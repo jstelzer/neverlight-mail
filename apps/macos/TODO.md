@@ -30,3 +30,4 @@
 - [ ] `CacheHandle` — second opaque type for offline cache
 - [ ] `send_email` — SMTP via lettre
 - [ ] Config resolution / account management
+- [ ] Moved to SPM later after we prove  this works.

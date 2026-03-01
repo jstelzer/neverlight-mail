@@ -13,18 +13,31 @@ neverlight-mail-macos/
 ├── README.md
 ├── TODO.md                     ← actionable items, check on resume
 ├── CLAUDE.md                   ← this file
-└── neverlight-mail-ffi/        ← Rust→Swift bridge crate
-    ├── Cargo.toml              ← staticlib, path deps to core + swift-bridge
-    ├── build.rs                ← generates Swift/C into ./generated/
-    ├── bridging-header.h       ← includes generated C header for Xcode
-    ├── .gitignore              ← ignores generated/ and target/
-    ├── src/
-    │   ├── lib.rs              ← mod bridge;
-    │   └── bridge.rs           ← #[swift_bridge::bridge] module
-    └── generated/              ← build output (gitignored)
-        └── neverlight-mail-ffi/
-            ├── neverlight-mail-ffi.swift
-            └── neverlight-mail-ffi.h
+├── neverlight-mail-ffi/        ← Rust→Swift bridge crate
+│   ├── Cargo.toml              ← staticlib, path deps to core + swift-bridge
+│   ├── build.rs                ← generates Swift/C into ./generated/
+│   ├── bridging-header.h       ← includes generated C header for Xcode
+│   ├── .gitignore              ← ignores generated/ and target/
+│   ├── src/
+│   │   ├── lib.rs              ← mod bridge;
+│   │   └── bridge.rs           ← #[swift_bridge::bridge] module
+│   └── generated/              ← build output (gitignored)
+│       ├── SwiftBridgeCore.swift
+│       ├── SwiftBridgeCore.h
+│       └── neverlight-mail-ffi/
+│           ├── neverlight-mail-ffi.swift
+│           └── neverlight-mail-ffi.h
+└── NeverlightMail/             ← Xcode project (SwiftUI app)
+    ├── project.yml             ← xcodegen spec (generates .xcodeproj)
+    ├── NeverlightMail.xcodeproj/  ← generated, do not edit by hand
+    ├── NeverlightMail/
+    │   ├── NeverlightMailApp.swift
+    │   ├── ContentView.swift
+    │   └── NeverlightMail.entitlements
+    └── BridgeImport/           ← copies of generated Swift + bridging header
+        ├── bridging-header.h   ← includes SwiftBridgeCore.h + ffi .h
+        ├── SwiftBridgeCore.swift
+        └── neverlight-mail-ffi.swift
 ```
 
 ## Sibling Crates (path deps from Cargo.toml)
@@ -38,20 +51,26 @@ All siblings live at `../../` relative to `neverlight-mail-ffi/`:
 
 ## FFI Bridge — Current State (PoC)
 
-Three async functions bridged, all returning `Result<T, String>`:
+Functions bridged, all returning `Result<T, String>`:
 
 | Function | Swift Signature | Notes |
 |----------|----------------|-------|
-| `ffi_imap_connect` | `(String, UInt16, String, String, Bool) async throws -> FfiImapSession` | Free function, builds `Config` internally |
-| `FfiImapSession.fetch_folders()` | `async throws -> RustVec<FfiFolder>` | Method on opaque type |
-| `FfiImapSession.fetch_messages(_:)` | `(UInt64) async throws -> RustVec<FfiMessageSummary>` | `mailbox_hash` as plain u64 |
+| `ffi_imap_connect` | `(String, UInt16, String, String, Bool) async throws -> FfiImapSession` | Explicit credentials |
+| `ffi_resolve_accounts` | `() throws -> FfiAccountList` | Reads config file + keychain |
+| `ffi_connect_account` | `(String) async throws -> FfiImapSession` | Connect by account ID |
+| `FfiImapSession.fetch_folders()` | `async throws -> FfiFolderList` | Returns opaque list |
+| `FfiImapSession.fetch_messages(_:)` | `(UInt64) async throws -> FfiMessageList` | `mailbox_hash` as plain u64 |
 
 **Transparent structs** (fields visible to Swift):
 - `FfiFolder` — 5 fields: name, path, unread_count, total_count, mailbox_hash
 - `FfiMessageSummary` — 16 fields including `Option<u64>` and `Option<String>`
+- `FfiAccountInfo` — 5 fields: id, label, imap_server, username, email
 
-**Opaque type**:
+**Opaque types** (accessed via methods):
 - `FfiImapSession` — wraps `Arc<ImapSession>` internally
+- `FfiFolderList` — `folder_count()`, `folder_at(index)` → `Option<FfiFolder>`
+- `FfiMessageList` — `message_count()`, `message_at(index)` → `Option<FfiMessageSummary>`
+- `FfiAccountList` — `account_count()`, `account_at(index)` → `Option<FfiAccountInfo>`
 
 ## Key Design Decisions
 
@@ -97,11 +116,29 @@ Build output:
 - `generated/neverlight-mail-ffi/neverlight-mail-ffi.swift` — generated Swift bindings
 - `generated/neverlight-mail-ffi/neverlight-mail-ffi.h` — generated C header
 
+## Xcode Project
+
+Generated via xcodegen (`project.yml`). After `cargo build` in the FFI crate:
+
+```bash
+# Copy regenerated bindings (not symlinked — Xcode doesn't follow symlinks reliably)
+cp neverlight-mail-ffi/generated/neverlight-mail-ffi/neverlight-mail-ffi.swift NeverlightMail/BridgeImport/
+cp neverlight-mail-ffi/generated/SwiftBridgeCore.swift NeverlightMail/BridgeImport/
+
+# Regenerate xcodeproj if project.yml changed
+cd NeverlightMail && xcodegen generate
+```
+
+**Bridging header** must include `SwiftBridgeCore.h` before the crate-specific header (defines `__private__OptionU64` etc.).
+
+**Signing:** Uses ad-hoc signing (`CODE_SIGN_IDENTITY: "-"`) for development. No sandbox for PoC (sandbox requires proper provisioning).
+
+**Linked frameworks:** Security.framework, SystemConfiguration.framework, libresolv.
+
 ## What's Not Done Yet
 
 See `TODO.md` for the full list. Key items:
-- Xcode project setup (link staticlib, import generated bindings)
-- Round-trip test: SwiftUI → bridge → core → IMAP → back
+- Round-trip test: open NeverlightMail.xcodeproj → Build & Run → click Connect → verify folders appear
 - Additional bridge functions: `fetch_body`, `set_flags`, `move_messages`, `CacheHandle`, `send_email`
 
 ## swift-bridge Patterns Worth Knowing
@@ -109,7 +146,8 @@ See `TODO.md` for the full list. Key items:
 - `#[swift_bridge(swift_repr = "struct")]` makes fields visible to Swift (transparent)
 - Opaque types (`extern "Rust" { type Foo; }`) are passed by pointer, methods declared in the same block
 - `async fn -> Result<T, String>` generates Swift `async throws` with untyped `Error`
-- `Vec<TransparentStruct>` returns as `RustVec<T>` which conforms to `IteratorProtocol`
+- `Vec<TransparentStruct>` does NOT work across the Swift boundary — use opaque list wrappers with `count()`/`at(index)` accessors instead
+- Multiple opaque types with `&self` methods need separate `extern "Rust"` blocks (swift-bridge can't disambiguate otherwise)
 - `Option<u64>` and `Option<String>` work in transparent struct fields
 - Build script uses `swift_bridge_build::parse_bridges(vec!["src/bridge.rs"]).write_all_concatenated(out_dir, crate_name)`
 

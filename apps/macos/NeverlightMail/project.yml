@@ -1,0 +1,34 @@
+name: NeverlightMail
+options:
+  bundleIdPrefix: com.neverlight
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+
+targets:
+  NeverlightMail:
+    type: application
+    platform: macOS
+    sources:
+      - NeverlightMail
+      - BridgeImport
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.neverlight.mail
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
+        CODE_SIGN_IDENTITY: "-"
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_OBJC_BRIDGING_HEADER: BridgeImport/bridging-header.h
+        LIBRARY_SEARCH_PATHS:
+          - $(PROJECT_DIR)/../neverlight-mail-ffi/target/debug
+        OTHER_LDFLAGS:
+          - -lneverlight_mail_ffi
+          - -lresolv
+          - -framework Security
+          - -framework SystemConfiguration
+        SWIFT_VERSION: "5.9"
+    entitlements:
+      path: NeverlightMail/NeverlightMail.entitlements
+      properties:
+        com.apple.security.network.client: true
