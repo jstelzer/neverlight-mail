@@ -18,14 +18,20 @@
 - [x] Justfile build automation
 - [x] Headless xcodebuild support
 - [x] MACOSX_DEPLOYMENT_TARGET alignment (14.0)
+- [x] Markdown body rendering (SwiftUI `LocalizedStringKey` markdown)
+- [x] Keyboard shortcuts (delete, archive, toggle read/star, refresh)
+- [x] Toolbar actions (refresh, delete, read/star toggle)
+- [x] Menu bar commands via `FocusedValue` + `Commands`
+- [x] Release build as default (`just build` → `cargo build --release`)
+- [x] Copy staticlib into BridgeImport (portable linking)
+- [x] Resilient `copy-bindings` (`mkdir -p`)
+- [x] `icon` won't clobber existing `Contents.json`
+- [x] `just dev` fast dev loop (debug build → launch)
 
 ## Next
 
-- [ ] Markdown body rendering (data available, need SwiftUI markdown view)
 - [ ] Compose / send email (bridge `send_email` via lettre SMTP)
 - [ ] Multiple account support in UI (sidebar sections per account)
 - [ ] Keychain entitlements (`com.apple.security.keychain-access-groups`)
 - [ ] Offline mode: load from cache first, fetch in background
-- [ ] Keyboard shortcuts (delete, archive, reply, forward)
-- [ ] Toolbar actions (compose, refresh, archive)
 - [ ] iOS target (shared SwiftUI, add APNS)

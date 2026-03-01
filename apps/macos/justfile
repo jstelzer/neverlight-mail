@@ -5,17 +5,21 @@ xcode_dir   := "NeverlightMail"
 bridge_dest := xcode_dir / "BridgeImport"
 icon_source := "images/neverlight-mail.png"
 iconset_dir := xcode_dir / "NeverlightMail/Assets.xcassets/AppIcon.appiconset"
+lib_name    := "libneverlight_mail_ffi.a"
 
 # Default: full prep (bridge + bindings + xcodegen)
 default: build
 
-# Build everything: Rust FFI (release) → copy bindings → generate Xcode project
-build: bridge copy-bindings xcodegen
+# Build everything: Rust FFI (release) → copy lib + bindings → generate Xcode project
+build: bridge copy-lib copy-bindings xcodegen
     @echo "✓ Ready — open NeverlightMail.xcodeproj and Build & Run"
 
-# Build everything (debug): Rust FFI (debug) → copy bindings → generate Xcode project
-build-debug: bridge-debug copy-bindings xcodegen
+# Build everything (debug): Rust FFI (debug) → copy lib + bindings → generate Xcode project
+build-debug: bridge-debug copy-lib-debug copy-bindings xcodegen
     @echo "✓ Ready (debug) — open NeverlightMail.xcodeproj and Build & Run"
+
+# Fast dev loop: debug build → copy → xcodegen → launch
+dev: bridge-debug copy-lib-debug copy-bindings xcodegen open-debug
 
 # Build the Rust FFI static library (release) + generate Swift bindings
 bridge:
@@ -25,8 +29,19 @@ bridge:
 bridge-debug:
     cd {{ffi_dir}} && cargo build
 
+# Copy the release static library into BridgeImport
+copy-lib:
+    mkdir -p {{bridge_dest}}
+    cp {{ffi_dir}}/target/release/{{lib_name}} {{bridge_dest}}/
+
+# Copy the debug static library into BridgeImport
+copy-lib-debug:
+    mkdir -p {{bridge_dest}}
+    cp {{ffi_dir}}/target/debug/{{lib_name}} {{bridge_dest}}/
+
 # Copy generated Swift bindings into the Xcode project
 copy-bindings:
+    mkdir -p {{bridge_dest}}
     cp {{ffi_dir}}/generated/neverlight-mail-ffi/neverlight-mail-ffi.swift {{bridge_dest}}/
     cp {{ffi_dir}}/generated/SwiftBridgeCore.swift {{bridge_dest}}/
 
@@ -46,7 +61,8 @@ icon:
     for size in 16 32 64 128 256 512 1024; do
         sips -z $size $size "{{icon_source}}" --out "{{iconset_dir}}/icon_${size}x${size}.png" >/dev/null
     done
-    cat > "{{iconset_dir}}/Contents.json" << 'ICON_JSON'
+    if [ ! -f "{{iconset_dir}}/Contents.json" ]; then
+        cat > "{{iconset_dir}}/Contents.json" << 'ICON_JSON'
     {
       "images": [
         { "filename": "icon_16x16.png",     "idiom": "mac", "scale": "1x", "size": "16x16" },
@@ -63,6 +79,7 @@ icon:
       "info": { "author": "xcode", "version": 1 }
     }
     ICON_JSON
+    fi
     echo "✓ App icon generated"
 
 # Headless Xcode build (release, ad-hoc signed)

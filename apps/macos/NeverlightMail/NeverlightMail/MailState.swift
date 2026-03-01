@@ -205,6 +205,14 @@ final class MailState {
         }
     }
 
+    // MARK: - Refresh
+
+    func refresh() async {
+        if let folder = selectedFolder {
+            await selectFolder(folder)
+        }
+    }
+
     // MARK: - Search
 
     func performSearch(_ query: String) async {

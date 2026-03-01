@@ -21,10 +21,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_OBJC_BRIDGING_HEADER: BridgeImport/bridging-header.h
         LIBRARY_SEARCH_PATHS:
-          - $(PROJECT_DIR)/../neverlight-mail-ffi/target/release
-      debug:
-        LIBRARY_SEARCH_PATHS:
-          - $(PROJECT_DIR)/../neverlight-mail-ffi/target/debug
+          - $(PROJECT_DIR)/BridgeImport
         OTHER_LDFLAGS:
           - -lneverlight_mail_ffi
           - -lresolv

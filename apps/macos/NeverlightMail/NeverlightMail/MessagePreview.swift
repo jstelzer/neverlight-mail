@@ -40,10 +40,17 @@ struct MessagePreview: View {
                     if let body = state.messageBody {
                         Divider()
 
-                        Text(body.plain)
-                            .font(.body)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if !body.markdown.isEmpty {
+                            Text(LocalizedStringKey(body.markdown))
+                                .font(.body)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            Text(body.plain)
+                                .font(.body)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
 
                         if !body.attachments.isEmpty {
                             AttachmentsSection(attachments: body.attachments, state: state)
