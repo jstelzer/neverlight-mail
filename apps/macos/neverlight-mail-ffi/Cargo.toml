@@ -1,0 +1,15 @@
+[package]
+name = "neverlight-mail-ffi"
+version = "0.0.1"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+neverlight-mail-core = { path = "../../neverlight-mail-core" }
+swift-bridge = { path = "../../swift-bridge", features = ["async"] }
+
+[build-dependencies]
+swift-bridge-build = { path = "../../swift-bridge/crates/swift-bridge-build" }
