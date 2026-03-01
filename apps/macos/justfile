@@ -87,8 +87,6 @@ xcode-build:
     xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
         -scheme NeverlightMail \
         -configuration Release \
-        CODE_SIGN_IDENTITY="-" \
-        CODE_SIGNING_ALLOWED=NO \
         build
 
 # Headless Xcode build (debug, ad-hoc signed)
@@ -96,8 +94,6 @@ xcode-build-debug:
     xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
         -scheme NeverlightMail \
         -configuration Debug \
-        CODE_SIGN_IDENTITY="-" \
-        CODE_SIGNING_ALLOWED=NO \
         build
 
 # Print path to the built .app bundle (release)
@@ -115,6 +111,13 @@ build-dir-debug:
         -configuration Debug \
         -showBuildSettings 2>/dev/null \
         | grep -m1 'BUILT_PRODUCTS_DIR' | awk '{print $3}'
+
+open-build-dir:
+    @open "$( xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail \
+        -configuration Release \
+        -showBuildSettings 2>/dev/null \
+        | grep -m1 'BUILT_PRODUCTS_DIR' | awk '{print $3}' )/.."
 
 # Launch the built app (release)
 open: xcode-build
