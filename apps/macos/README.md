@@ -1,6 +1,6 @@
 # neverlight-mail-macos
 
-macOS SwiftUI frontend for [neverlight-mail-core](../neverlight-mail-core). Native Apple UI powered by the shared Rust mail engine.
+macOS + iOS SwiftUI frontend for [neverlight-mail-core](../neverlight-mail-core). Native Apple UI powered by the shared Rust mail engine.
 
 ## Features
 
@@ -18,6 +18,8 @@ macOS SwiftUI frontend for [neverlight-mail-core](../neverlight-mail-core). Nati
 - **Transparent caching** — offline-first with cache fallback, background refresh
 - **Auto-mark read** — marks messages read after 5 seconds of viewing
 - **Auto-reconnect** — re-establishes stale IMAP sessions transparently
+- **Account setup** — built-in setup form on first launch, credentials stored in keychain
+- **iOS support** — same codebase, sideloadable to iPhone/iPad
 
 ## Architecture
 
@@ -28,15 +30,17 @@ neverlight-mail-core    (Rust — IMAP, SMTP, MIME, cache, keyring)
         │
 neverlight-mail-ffi     (bridge crate — staticlib + generated bindings)
         │
-NeverlightMail          (SwiftUI app)
+NeverlightMail          (SwiftUI app — macOS + iOS targets)
 ```
 
-**Rust owns:** IMAP/SMTP, MIME parsing, HTML sanitization, SQLite cache, credential storage, search.
-**Swift owns:** UI rendering, macOS integration, drag-and-drop, platform look-and-feel.
+**Rust owns:** IMAP/SMTP, MIME parsing, HTML sanitization, SQLite cache, credential storage, search, account setup.
+**Swift owns:** UI rendering, platform integration, drag-and-drop, platform look-and-feel.
 
 ## Building
 
 Requires: Rust toolchain, [just](https://github.com/casey/just), [xcodegen](https://github.com/yonaskolb/XcodeGen), Xcode 15+.
+
+### macOS
 
 ```bash
 # Full prep: build Rust FFI → copy bindings → generate Xcode project
@@ -52,32 +56,81 @@ open NeverlightMail/NeverlightMail.xcodeproj
 just xcode-build
 ```
 
+### iOS
+
+The Rust bridge is built from the command line; deployment goes through Xcode.
+
+**First-time setup:**
+
+```bash
+# Install cross-compilation targets (once)
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+```
+
+**Build and deploy to device:**
+
+```bash
+# Cross-compile the Rust static library + copy bindings + regenerate Xcode project
+just build-ios
+```
+
+Then in Xcode:
+1. Open `NeverlightMail/NeverlightMail.xcodeproj`
+2. Select the **NeverlightMail-iOS** scheme (dropdown, top left)
+3. Select your connected iPhone as the destination
+4. Build & Run (Cmd+R)
+5. First launch on device: Settings > General > VPN & Device Management > trust the dev certificate
+
+On first app launch you'll get the account setup form — fill in IMAP/SMTP details, credentials go straight to the iOS Keychain.
+
+**Build for simulator instead:**
+
+```bash
+just build-ios-sim
+```
+
+Then select a simulator destination in Xcode and Build & Run.
+
+**Re-signing after 7 days (free Apple ID):**
+
+Free developer profiles expire after 7 days. When the app stops launching on your phone:
+
+1. Connect the phone
+2. `just build-ios` (only needed if Rust code changed — otherwise skip)
+3. Build & Run from Xcode — it generates a fresh 7-day profile automatically
+4. No need to re-enter account credentials; the Keychain and config persist across re-signs
+
+A paid Apple Developer account ($99/yr) gives 1-year profiles if the weekly cycle gets old.
+
 ### Just Recipes
 
-| Recipe             | What                                                              |
-|--------------------|-------------------------------------------------------------------|
-| `just build`       | Rust FFI (release) → copy lib + bindings → xcodegen (default)     |
-| `just build-debug` | Same but debug Rust build                                         |
-| `just dev`         | Debug build → xcodegen → launch app                               |
-| `just icon`        | Generate app icon asset catalog from `images/neverlight-mail.png` |
-| `just xcode-build` | Headless `xcodebuild` (release)                                   |
-| `just all`         | Full pipeline: build + icon + xcode-build                         |
-| `just check`       | Fast `cargo check` (no linking)                                   |
-| `just clean`       | Clean Rust + Xcode artifacts                                      |
-| `just clean-cache` | Delete the SQLite mail cache                                      |
-| `just repin`       | Re-pin imap-codec/imap-types after cargo update                   |
+| Recipe              | What                                                              |
+|---------------------|-------------------------------------------------------------------|
+| `just build`        | Rust FFI (release) → copy lib + bindings → xcodegen (default)     |
+| `just build-debug`  | Same but debug Rust build                                         |
+| `just dev`          | Debug build → xcodegen → launch app                               |
+| `just build-ios`    | Cross-compile for iOS device → copy → xcodegen                    |
+| `just build-ios-sim`| Cross-compile for iOS simulator → copy → xcodegen                 |
+| `just icon`         | Generate app icon asset catalog from `images/neverlight-mail.png` |
+| `just xcode-build`  | Headless `xcodebuild` (release)                                   |
+| `just all`          | Full pipeline: build + icon + xcode-build                         |
+| `just check`        | Fast `cargo check` (no linking)                                   |
+| `just clean`        | Clean Rust + Xcode artifacts                                      |
+| `just clean-cache`  | Delete the SQLite mail cache                                      |
+| `just repin`        | Re-pin imap-codec/imap-types after cargo update                   |
 
 ## FFI Bridge
 
 The bridge exposes these operations to Swift:
 
-| Category    | Functions                                                 |
-|-------------|-----------------------------------------------------------|
-| **Connect** | `ffi_resolve_accounts`, `ffi_connect_account`             |
-| **Read**    | `fetch_folders`, `fetch_messages`, `fetch_body`, `search` |
-| **Cache**   | `load_cached_folders`, `load_cached_messages`             |
-| **Mutate**  | `move_message`, `set_flag`                                |
-| **Send**    | `send_message`, `send_message_with_attachments`           |
+| Category    | Functions                                                             |
+|-------------|-----------------------------------------------------------------------|
+| **Setup**   | `ffi_setup_submit`, `ffi_store_password`, `ffi_store_smtp_password`   |
+| **Connect** | `ffi_resolve_accounts`, `ffi_connect_account`                         |
+| **Read**    | `fetch_folders`, `fetch_messages`, `fetch_body`, `search`             |
+| **Cache**   | `load_cached_folders`, `load_cached_messages`                         |
+| **Mutate**  | `move_message`, `set_flag`                                            |
+| **Send**    | `send_message`, `send_message_with_attachments`                       |
 
 All async, all `Result<T, String>` → Swift `async throws`.
 
@@ -87,8 +140,7 @@ All async, all `Result<T, String>` → Swift `async throws`.
 neverlight-mail-core
 ├── neverlight-mail         COSMIC desktop (Linux)
 ├── neverlight-mail-tui     ratatui terminal client
-├── neverlight-mail-macos   SwiftUI macOS (this repo)
-└── neverlight-mail-ios     SwiftUI iOS (future, shares this codebase)
+└── neverlight-mail-macos   SwiftUI macOS + iOS (this repo)
 ```
 
 ## License

@@ -1,11 +1,12 @@
 # neverlight-mail-macos build automation
 
-ffi_dir     := "neverlight-mail-ffi"
-xcode_dir   := "NeverlightMail"
-bridge_dest := xcode_dir / "BridgeImport"
-icon_source := "images/neverlight-mail.png"
-iconset_dir := xcode_dir / "NeverlightMail/Assets.xcassets/AppIcon.appiconset"
-lib_name    := "libneverlight_mail_ffi.a"
+ffi_dir         := "neverlight-mail-ffi"
+xcode_dir       := "NeverlightMail"
+bridge_dest     := xcode_dir / "BridgeImport"
+bridge_dest_ios := xcode_dir / "BridgeImport-iOS"
+icon_source     := "images/neverlight-mail.png"
+iconset_dir     := xcode_dir / "NeverlightMail/Assets.xcassets/AppIcon.appiconset"
+lib_name        := "libneverlight_mail_ffi.a"
 
 # Default: full prep (bridge + bindings + xcodegen)
 default: build
@@ -48,6 +49,40 @@ copy-bindings:
 # Regenerate the Xcode project from project.yml
 xcodegen:
     cd {{xcode_dir}} && xcodegen generate
+
+# --- iOS ---
+
+# Build Rust FFI for iOS device (release, aarch64)
+bridge-ios:
+    cd {{ffi_dir}} && cargo build --release --target aarch64-apple-ios
+
+# Build Rust FFI for iOS simulator (release, aarch64-sim)
+bridge-ios-sim:
+    cd {{ffi_dir}} && cargo build --release --target aarch64-apple-ios-sim
+
+# Copy the iOS device static library into BridgeImport-iOS
+copy-lib-ios:
+    mkdir -p {{bridge_dest_ios}}
+    cp {{ffi_dir}}/target/aarch64-apple-ios/release/{{lib_name}} {{bridge_dest_ios}}/
+
+# Copy the iOS simulator static library into BridgeImport-iOS
+copy-lib-ios-sim:
+    mkdir -p {{bridge_dest_ios}}
+    cp {{ffi_dir}}/target/aarch64-apple-ios-sim/release/{{lib_name}} {{bridge_dest_ios}}/
+
+# Copy generated Swift bindings into BridgeImport-iOS
+copy-bindings-ios:
+    mkdir -p {{bridge_dest_ios}}
+    cp {{ffi_dir}}/generated/neverlight-mail-ffi/neverlight-mail-ffi.swift {{bridge_dest_ios}}/
+    cp {{ffi_dir}}/generated/SwiftBridgeCore.swift {{bridge_dest_ios}}/
+
+# Full iOS pipeline (device): cross-compile → copy lib + bindings → xcodegen
+build-ios: bridge-ios copy-lib-ios copy-bindings-ios xcodegen
+    @echo "✓ iOS ready — open NeverlightMail.xcodeproj, select NeverlightMail-iOS scheme"
+
+# Full iOS pipeline (simulator): cross-compile → copy lib + bindings → xcodegen
+build-ios-sim: bridge-ios-sim copy-lib-ios-sim copy-bindings-ios xcodegen
+    @echo "✓ iOS (sim) ready — open NeverlightMail.xcodeproj, select NeverlightMail-iOS scheme"
 
 # Fast type-check (no linking)
 check:

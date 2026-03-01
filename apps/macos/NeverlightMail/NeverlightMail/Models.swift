@@ -1,4 +1,10 @@
+#if os(macOS)
 import AppKit
+typealias PlatformImage = NSImage
+#else
+import UIKit
+typealias PlatformImage = UIImage
+#endif
 import CoreTransferable
 import Foundation
 import UniformTypeIdentifiers
@@ -37,7 +43,7 @@ struct AttachmentInfo: Identifiable {
     let mimeType: String
     let dataSize: UInt64
     let isImage: Bool
-    let image: NSImage?
+    let image: PlatformImage?
     let data: Data
 }
 

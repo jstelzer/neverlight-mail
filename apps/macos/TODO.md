@@ -44,6 +44,21 @@
 - [x] Forward email action (context menu + Cmd+Shift+F, quotes body)
 - [x] Attachment compose (file picker, attachment bar, `send_message_with_attachments` bridge)
 
+- [x] iOS target (shared SwiftUI, platform conditionals, sideloadable)
+- [x] Rust cross-compilation for aarch64-apple-ios + aarch64-apple-ios-sim
+- [x] `#if os()` guards for AppKit/UIKit APIs (Models, MailState, MessagePreview, ComposeView, App, ContentView)
+- [x] iOS entitlements (keychain only, no App Sandbox network client)
+- [x] BridgeImport-iOS directory + bridging header
+- [x] project.yml iOS target (NeverlightMail-iOS, no `-lresolv`)
+- [x] Justfile iOS recipes (`build-ios`, `build-ios-sim`)
+- [x] Universal app icon (iOS 17+ single 1024x1024)
+- [x] Account setup flow via `ffi_setup_submit` (drives core SetupModel)
+- [x] Password prompt via `ffi_store_password` / `ffi_store_smtp_password`
+- [x] SetupView.swift — full account setup form (works on both platforms)
+- [x] RustString error rendering fix (`errorMessage()` helper)
+
 ## Next
 
-- [ ] iOS target (shared SwiftUI, add APNS)
+- [ ] iOS share sheet for saving attachments (wired but untested)
+- [ ] BGAppRefreshTask for badge count updates
+- [ ] APNS relay server for near-realtime push (separate project)

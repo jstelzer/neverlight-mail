@@ -1,5 +1,17 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import Foundation
+
+/// Extract the actual message from swift-bridge RustString errors
+private func errorMessage(_ error: any Error) -> String {
+    if let rs = error as? RustString {
+        return rs.toString()
+    }
+    return error.localizedDescription
+}
 
 @Observable
 final class MailState {
@@ -14,6 +26,28 @@ final class MailState {
     var isSearching: Bool = false
     var status: String = "Ready"
     var isConnecting: Bool = false
+
+    // Setup / password prompt state
+    var needsSetup: Bool = false
+    var needsPassword: Bool = false
+    var passwordPromptUsername: String = ""
+    var passwordPromptServer: String = ""
+    var passwordPromptAccountId: String = ""
+    var passwordInput: String = ""
+
+    // Setup form fields
+    var setupServer: String = ""
+    var setupPort: String = "993"
+    var setupUsername: String = ""
+    var setupPassword: String = ""
+    var setupEmail: String = ""
+    var setupStarttls: Bool = false
+    var setupLabel: String = ""
+    var setupSmtpServer: String = ""
+    var setupSmtpPort: String = "587"
+    var setupSmtpUsername: String = ""
+    var setupSmtpPassword: String = ""
+    var setupSmtpStarttls: Bool = true
 
     private var sessions: [String: FfiImapSession] = [:]
     private var autoReadTask: Task<Void, Never>?
@@ -77,7 +111,7 @@ final class MailState {
 
                             return (account.id, sess, folders, nil)
                         } catch {
-                            return (account.id, nil, [], "Failed to connect \(account.label): \(error)")
+                            return (account.id, nil, [], "Failed to connect \(account.label): \(errorMessage(error))")
                         }
                     }
                 }
@@ -106,8 +140,55 @@ final class MailState {
             status = "Connected — \(sessions.count) account\(sessions.count == 1 ? "" : "s"), \(totalFolders) folders"
             startBackgroundRefresh()
         } catch {
-            status = "Error: \(error)"
+            let msg = errorMessage(error)
+            if msg == "SETUP_NEEDED" {
+                status = "Account setup required"
+                needsSetup = true
+                return
+            }
+            if msg.hasPrefix("PASSWORD_NEEDED:") {
+                let parts = msg.split(separator: ":").map(String.init)
+                if parts.count >= 4 {
+                    passwordPromptAccountId = parts[1]
+                    passwordPromptUsername = parts[2]
+                    passwordPromptServer = parts[3]
+                    status = "Password required for \(parts[2])"
+                    needsPassword = true
+                    return
+                }
+            }
+            status = "Error: \(msg)"
         }
+    }
+
+    func submitSetup() async {
+        do {
+            try ffi_setup_submit(
+                setupServer, setupPort, setupUsername, setupPassword,
+                setupEmail, setupStarttls, setupLabel,
+                setupSmtpServer, setupSmtpPort, setupSmtpUsername,
+                setupSmtpPassword, setupSmtpStarttls
+            )
+        } catch {
+            status = "Setup failed: \(errorMessage(error))"
+            return
+        }
+        needsSetup = false
+        await connect()
+    }
+
+    func submitPassword() async {
+        guard !passwordInput.isEmpty else { return }
+        do {
+            try ffi_store_password(passwordPromptUsername, passwordPromptServer, passwordInput)
+            try ffi_store_smtp_password(passwordPromptAccountId, passwordInput)
+        } catch {
+            status = "Failed to store password: \(errorMessage(error))"
+            return
+        }
+        needsPassword = false
+        passwordInput = ""
+        await connect()
     }
 
     func selectFolder(_ folder: FolderInfo) async {
@@ -145,7 +226,7 @@ final class MailState {
                 }
             }
             if messages.isEmpty {
-                status = "Error loading messages: \(error)"
+                status = "Error loading messages: \(errorMessage(error))"
             } else {
                 status = "Offline — showing cached messages"
             }
@@ -180,7 +261,7 @@ final class MailState {
         } catch {
             messageBody = MessageBody(
                 markdown: "",
-                plain: "Failed to load body: \(error)",
+                plain: "Failed to load body: \(errorMessage(error))",
                 attachments: []
             )
         }
@@ -227,6 +308,7 @@ final class MailState {
     }
 
     func saveAttachment(_ attachment: AttachmentInfo) {
+        #if os(macOS)
         let panel = NSSavePanel()
         panel.nameFieldStringValue = attachment.filename
         panel.canCreateDirectories = true
@@ -237,7 +319,16 @@ final class MailState {
         } catch {
             status = "Save failed: \(error.localizedDescription)"
         }
+        #else
+        pendingShareItems = [attachment.data]
+        showShareSheet = true
+        #endif
     }
+
+    #if os(iOS)
+    var showShareSheet: Bool = false
+    var pendingShareItems: [Any] = []
+    #endif
 
     // MARK: - Sidebar Unread Counts
 
@@ -283,7 +374,7 @@ final class MailState {
             }
             setTransientStatus("Moved to \(destination.name)")
         } catch {
-            status = "Move failed: \(error)"
+            status = "Move failed: \(errorMessage(error))"
         }
     }
 
@@ -309,7 +400,7 @@ final class MailState {
                 }
                 setTransientStatus("Message deleted")
             } catch {
-                status = "Delete failed: \(error)"
+                status = "Delete failed: \(errorMessage(error))"
             }
         }
     }
@@ -340,7 +431,7 @@ final class MailState {
                 delta: newValue ? -1 : 1
             )
         } catch {
-            status = "Flag update failed: \(error)"
+            status = "Flag update failed: \(errorMessage(error))"
         }
     }
 
@@ -365,7 +456,7 @@ final class MailState {
                 )
             }
         } catch {
-            status = "Flag update failed: \(error)"
+            status = "Flag update failed: \(errorMessage(error))"
         }
     }
 
@@ -468,7 +559,7 @@ final class MailState {
             isComposing = false
             setTransientStatus("Message sent")
         } catch {
-            status = "Send failed: \(error)"
+            status = "Send failed: \(errorMessage(error))"
         }
     }
 
@@ -567,7 +658,7 @@ final class MailState {
             messages = Self.convertMessages(results)
             status = "Search — \(messages.count) result\(messages.count == 1 ? "" : "s")"
         } catch {
-            status = "Search error: \(error)"
+            status = "Search error: \(errorMessage(error))"
         }
         isSearching = false
     }
@@ -659,9 +750,13 @@ final class MailState {
                 let bytes = result.attachment_bytes_at(i)
                 let data = Data(bytes: bytes.as_ptr(), count: bytes.count)
 
-                var image: NSImage?
+                var image: PlatformImage?
                 if info.is_image {
+                    #if os(macOS)
                     image = NSImage(data: data)
+                    #else
+                    image = UIImage(data: data)
+                    #endif
                 }
 
                 attachments.append(AttachmentInfo(

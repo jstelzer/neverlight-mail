@@ -17,9 +17,11 @@ build/
 NeverlightMail/NeverlightMail.xcodeproj/
 
 # Generated Swift bindings — copies from neverlight-mail-ffi/generated/
-# Regenerate with: cargo build in neverlight-mail-ffi, then copy to BridgeImport/
+# Regenerate with: cargo build in neverlight-mail-ffi, then copy to BridgeImport*/
 NeverlightMail/BridgeImport/neverlight-mail-ffi.swift
 NeverlightMail/BridgeImport/SwiftBridgeCore.swift
+NeverlightMail/BridgeImport-iOS/neverlight-mail-ffi.swift
+NeverlightMail/BridgeImport-iOS/SwiftBridgeCore.swift
 
 # macOS
 .DS_Store

@@ -14,6 +14,21 @@ struct ContentView: View {
         .sheet(isPresented: $state.isComposing) {
             ComposeView(state: state)
         }
+        .sheet(isPresented: $state.needsSetup) {
+            SetupView(state: state)
+        }
+        .alert("Password Required", isPresented: $state.needsPassword) {
+            SecureField("Password", text: $state.passwordInput)
+            Button("Connect") {
+                Task { await state.submitPassword() }
+            }
+            Button("Cancel", role: .cancel) {
+                state.needsPassword = false
+                state.passwordInput = ""
+            }
+        } message: {
+            Text("Enter password for \(state.passwordPromptUsername)@\(state.passwordPromptServer)")
+        }
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button {
@@ -70,12 +85,15 @@ struct ContentView: View {
             }
         }
         .task { await state.connect() }
+        #if os(macOS)
         .focusedSceneValue(\.mailState, state)
+        #endif
     }
 }
 
 // MARK: - Keyboard Shortcuts (Menu Bar)
 
+#if os(macOS)
 struct MailCommands: Commands {
     @FocusedValue(\.mailState) var state
 
@@ -156,3 +174,4 @@ extension FocusedValues {
         set { self[MailStateFocusedKey.self] = newValue }
     }
 }
+#endif

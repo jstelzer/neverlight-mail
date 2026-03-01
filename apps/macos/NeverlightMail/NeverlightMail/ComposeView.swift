@@ -3,6 +3,9 @@ import SwiftUI
 struct ComposeView: View {
     @Bindable var state: MailState
     @FocusState private var focusedField: Field?
+    #if os(iOS)
+    @State private var showFilePicker = false
+    #endif
 
     enum Field: Hashable {
         case to, subject, body
@@ -87,13 +90,31 @@ struct ComposeView: View {
             }
             .padding()
         }
+        #if os(macOS)
         .frame(minWidth: 500, minHeight: 400)
+        #endif
         .onAppear {
             focusedField = state.composeTo.isEmpty ? .to : .body
         }
+        #if os(iOS)
+        .fileImporter(
+            isPresented: $showFilePicker,
+            allowedContentTypes: [.data],
+            allowsMultipleSelection: true
+        ) { result in
+            if case .success(let urls) = result {
+                for url in urls {
+                    guard url.startAccessingSecurityScopedResource() else { continue }
+                    state.addComposeAttachment(url: url)
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+        }
+        #endif
     }
 
     private func pickFiles() {
+        #if os(macOS)
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
@@ -101,6 +122,9 @@ struct ComposeView: View {
         for url in panel.urls {
             state.addComposeAttachment(url: url)
         }
+        #else
+        showFilePicker = true
+        #endif
     }
 }
 

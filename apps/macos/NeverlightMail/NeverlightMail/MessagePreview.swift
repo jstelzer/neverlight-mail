@@ -95,12 +95,20 @@ struct AttachmentCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let nsImage = attachment.image {
-                Image(nsImage: nsImage)
+            if let image = attachment.image {
+                #if os(macOS)
+                Image(nsImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .frame(maxWidth: 500, maxHeight: 400)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
+                #else
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(maxWidth: 500, maxHeight: 400)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                #endif
             }
 
             HStack {

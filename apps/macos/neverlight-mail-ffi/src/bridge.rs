@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use neverlight_mail_core::config::{Config, ConfigNeedsInput, SmtpConfig};
 use neverlight_mail_core::imap::ImapSession;
+use neverlight_mail_core::keyring;
 use neverlight_mail_core::models::{AttachmentData, MessageSummary};
+use neverlight_mail_core::setup::{SetupInput, SetupModel, SetupOutcome, SetupTransition};
 use neverlight_mail_core::smtp::{send_email, OutgoingEmail};
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::{EnvelopeHash, Flag, FlagOp, MailboxHash};
@@ -67,6 +69,22 @@ mod ffi {
         ) -> Result<FfiImapSession, String>;
 
         fn ffi_resolve_accounts() -> Result<FfiAccountList, String>;
+        fn ffi_store_password(username: String, server: String, password: String) -> Result<(), String>;
+        fn ffi_store_smtp_password(account_id: String, password: String) -> Result<(), String>;
+        fn ffi_setup_submit(
+            server: String,
+            port: String,
+            username: String,
+            password: String,
+            email: String,
+            starttls: bool,
+            label: String,
+            smtp_server: String,
+            smtp_port: String,
+            smtp_username: String,
+            smtp_password: String,
+            smtp_starttls: bool,
+        ) -> Result<(), String>;
         async fn ffi_connect_account(account_id: String) -> Result<FfiImapSession, String>;
 
         async fn fetch_folders(&self) -> Result<FfiFolderList, String>;
@@ -368,29 +386,85 @@ fn ffi_resolve_accounts() -> Result<FfiAccountList, String> {
                 .collect(),
         }),
         Err(ConfigNeedsInput::FullSetup) => {
-            Err("No accounts configured — run setup first".to_string())
+            Err("SETUP_NEEDED".to_string())
         }
         Err(ConfigNeedsInput::PasswordOnly {
             account_id,
+            server,
             username,
             ..
         }) => Err(format!(
-            "Password missing for account '{}' (user: {})",
-            account_id, username
+            "PASSWORD_NEEDED:{}:{}:{}",
+            account_id, username, server
         )),
+    }
+}
+
+fn ffi_store_password(username: String, server: String, password: String) -> Result<(), String> {
+    keyring::set_password(&username, &server, &password)
+}
+
+fn ffi_store_smtp_password(account_id: String, password: String) -> Result<(), String> {
+    keyring::set_smtp_password(&account_id, &password)
+}
+
+fn ffi_setup_submit(
+    server: String,
+    port: String,
+    username: String,
+    password: String,
+    email: String,
+    starttls: bool,
+    label: String,
+    smtp_server: String,
+    smtp_port: String,
+    smtp_username: String,
+    smtp_password: String,
+    smtp_starttls: bool,
+) -> Result<(), String> {
+    use neverlight_mail_core::setup::FieldId;
+
+    let needs = ConfigNeedsInput::FullSetup;
+    let mut model = SetupModel::from_config_needs(&needs);
+
+    // Set all fields
+    model.update(SetupInput::SetField(FieldId::Server, server));
+    model.update(SetupInput::SetField(FieldId::Port, port));
+    model.update(SetupInput::SetField(FieldId::Username, username));
+    model.update(SetupInput::SetField(FieldId::Password, password));
+    model.update(SetupInput::SetField(FieldId::Email, email));
+    model.update(SetupInput::SetToggle(FieldId::Starttls, starttls));
+    model.update(SetupInput::SetField(FieldId::Label, label));
+    model.update(SetupInput::SetField(FieldId::SmtpServer, smtp_server));
+    model.update(SetupInput::SetField(FieldId::SmtpPort, smtp_port));
+    model.update(SetupInput::SetField(FieldId::SmtpUsername, smtp_username));
+    model.update(SetupInput::SetField(FieldId::SmtpPassword, smtp_password));
+    model.update(SetupInput::SetToggle(FieldId::SmtpStarttls, smtp_starttls));
+
+    // Validate
+    if let Some(err) = model.validate() {
+        return Err(err);
+    }
+
+    // Submit
+    match model.update(SetupInput::Submit) {
+        SetupTransition::Finished(SetupOutcome::Configured) => Ok(()),
+        SetupTransition::Finished(SetupOutcome::Cancelled) => Err("Setup cancelled".to_string()),
+        SetupTransition::Continue => Err(model.error.unwrap_or_else(|| "Setup failed".to_string())),
     }
 }
 
 async fn ffi_connect_account(account_id: String) -> Result<FfiImapSession, String> {
     let accounts = Config::resolve_all_accounts().map_err(|e| match e {
-        ConfigNeedsInput::FullSetup => "No accounts configured — run setup first".to_string(),
+        ConfigNeedsInput::FullSetup => "SETUP_NEEDED".to_string(),
         ConfigNeedsInput::PasswordOnly {
             account_id,
+            server,
             username,
             ..
         } => format!(
-            "Password missing for account '{}' (user: {})",
-            account_id, username
+            "PASSWORD_NEEDED:{}:{}:{}",
+            account_id, username, server
         ),
     })?;
 
