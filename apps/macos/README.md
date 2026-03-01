@@ -31,7 +31,7 @@ The core crate needs a sibling interop layer to expose a Swift-friendly surface:
 
 Direct Rust↔Swift codegen with no C middleman. Since this project only targets Apple platforms, there's no reason to pay for multi-language abstraction (UniFFI) or manual header management (raw C ABI). One boundary, one language pair.
 
-Async works in both directions — Rust `async fn` becomes Swift `async`, and `Result<T, E>` maps to Swift typed `throws(E)` (Swift 5.9+). This covers the core's API shape cleanly:
+Async works in both directions — Rust `async fn` becomes Swift `async`, and `Result<T, E>` maps to Swift throwing APIs. This covers the core's API shape cleanly:
 
 ```rust
 #[swift_bridge::bridge]

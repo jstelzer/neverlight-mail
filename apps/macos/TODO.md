@@ -1,5 +1,13 @@
 # TODO
 
+## Review Notes (2026-03-01)
+
+- [x] Ran `cargo check` in `neverlight-mail-ffi` (build is currently green)
+- [x] Verified lockfile pins for melib compatibility:
+  - `imap-codec = 2.0.0-alpha.4`
+  - `imap-types = 2.0.0-alpha.4`
+- [x] Fixed README wording: `Result<T, E>` currently maps to Swift throwing APIs (not typed `throws(E)` with current `Result<_, String>` bridge surface)
+
 ## Credentials / Keychain
 
 - [x] Enable `apple-native` feature on `keyring` in neverlight-mail-core

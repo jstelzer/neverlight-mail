@@ -1488,7 +1488,7 @@ dependencies = [
 
 [[package]]
 name = "neverlight-mail-core"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "dirs",
  "futures",
