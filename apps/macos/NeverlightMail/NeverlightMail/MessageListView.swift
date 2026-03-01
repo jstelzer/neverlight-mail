@@ -72,10 +72,22 @@ struct MessageContextMenu: View {
             )
         }
 
+        Button {
+            state.reply(to: message)
+        } label: {
+            Label("Reply", systemImage: "arrowshape.turn.up.left")
+        }
+
+        Button {
+            state.forward(message)
+        } label: {
+            Label("Forward", systemImage: "arrowshape.turn.up.right")
+        }
+
         Divider()
 
         Menu("Move to") {
-            ForEach(state.folders) { folder in
+            ForEach(state.currentAccountFolders) { folder in
                 Button(folder.name) {
                     Task { await state.moveMessage(message, to: folder) }
                 }

@@ -5,15 +5,19 @@ macOS SwiftUI frontend for [neverlight-mail-core](../neverlight-mail-core). Nati
 ## Features
 
 - **3-pane layout** — sidebar / message list / preview (NavigationSplitView)
-- **Account auto-connect** — resolves config + keychain on launch
+- **Multi-account** — concurrent connect, sidebar sections per account
+- **Compose & send** — new message, reply, forward with attachment support
 - **Folder management** — sorted sidebar with unread badges, folder icons
 - **Message browsing** — newest-first, read/star indicators, thread indentation
-- **Message body** — plain text rendering with full MIME parsing
+- **Message body** — markdown rendering with full MIME parsing
 - **Inline attachments** — image previews, save-to-disk for all types
 - **Full-text search** — SQLite FTS5 across subject, sender, body
 - **Drag and drop** — drag messages onto folders to move
-- **Context menu** — right-click for delete, move, mark read/unread, star/unstar
-- **Transparent caching** — folders, messages, and bodies cached on fetch
+- **Context menu** — right-click for delete, move, read/star toggle, reply, forward
+- **Keyboard shortcuts** — Cmd+N compose, Cmd+R refresh, delete, archive, read/star toggles
+- **Transparent caching** — offline-first with cache fallback, background refresh
+- **Auto-mark read** — marks messages read after 5 seconds of viewing
+- **Auto-reconnect** — re-establishes stale IMAP sessions transparently
 
 ## Architecture
 
@@ -50,25 +54,30 @@ just xcode-build
 
 ### Just Recipes
 
-| Recipe | What |
-|--------|------|
-| `just build` | Rust FFI → copy bindings → xcodegen (default) |
-| `just icon` | Generate app icon asset catalog from `images/neverlight-mail.png` |
-| `just xcode-build` | Headless `xcodebuild` (debug, ad-hoc) |
-| `just all` | Full pipeline: build + icon + xcode-build |
-| `just check` | Fast `cargo check` (no linking) |
-| `just clean` | Clean Rust + Xcode artifacts |
-| `just repin` | Re-pin imap-codec/imap-types after cargo update |
+| Recipe             | What                                                              |
+|--------------------|-------------------------------------------------------------------|
+| `just build`       | Rust FFI (release) → copy lib + bindings → xcodegen (default)     |
+| `just build-debug` | Same but debug Rust build                                         |
+| `just dev`         | Debug build → xcodegen → launch app                               |
+| `just icon`        | Generate app icon asset catalog from `images/neverlight-mail.png` |
+| `just xcode-build` | Headless `xcodebuild` (release)                                   |
+| `just all`         | Full pipeline: build + icon + xcode-build                         |
+| `just check`       | Fast `cargo check` (no linking)                                   |
+| `just clean`       | Clean Rust + Xcode artifacts                                      |
+| `just clean-cache` | Delete the SQLite mail cache                                      |
+| `just repin`       | Re-pin imap-codec/imap-types after cargo update                   |
 
 ## FFI Bridge
 
 The bridge exposes these operations to Swift:
 
-| Category | Functions |
-|----------|-----------|
-| **Connect** | `ffi_resolve_accounts`, `ffi_connect_account`, `ffi_imap_connect` |
-| **Read** | `fetch_folders`, `fetch_messages`, `fetch_body`, `search` |
-| **Mutate** | `move_message`, `set_flag` |
+| Category    | Functions                                                 |
+|-------------|-----------------------------------------------------------|
+| **Connect** | `ffi_resolve_accounts`, `ffi_connect_account`             |
+| **Read**    | `fetch_folders`, `fetch_messages`, `fetch_body`, `search` |
+| **Cache**   | `load_cached_folders`, `load_cached_messages`             |
+| **Mutate**  | `move_message`, `set_flag`                                |
+| **Send**    | `send_message`, `send_message_with_attachments`           |
 
 All async, all `Result<T, String>` → Swift `async throws`.
 

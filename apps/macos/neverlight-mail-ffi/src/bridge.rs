@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
-use neverlight_mail_core::config::{Config, ConfigNeedsInput};
+use neverlight_mail_core::config::{Config, ConfigNeedsInput, SmtpConfig};
 use neverlight_mail_core::imap::ImapSession;
 use neverlight_mail_core::models::{AttachmentData, MessageSummary};
+use neverlight_mail_core::smtp::{send_email, OutgoingEmail};
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::{EnvelopeHash, Flag, FlagOp, MailboxHash};
 
@@ -79,6 +80,9 @@ mod ffi {
             envelope_hash: u64,
         ) -> Result<FfiBodyResult, String>;
 
+        async fn load_cached_folders(&self) -> Result<FfiFolderList, String>;
+        async fn load_cached_messages(&self, mailbox_hash: u64) -> Result<FfiMessageList, String>;
+
         async fn search(
             &self,
             query: String,
@@ -98,6 +102,35 @@ mod ffi {
             flag: String,
             value: bool,
         ) -> Result<(), String>;
+
+        async fn send_message(
+            &self,
+            to: String,
+            subject: String,
+            body: String,
+            in_reply_to: Option<String>,
+            references: Option<String>,
+        ) -> Result<(), String>;
+
+        async fn send_message_with_attachments(
+            &self,
+            to: String,
+            subject: String,
+            body: String,
+            in_reply_to: Option<String>,
+            references: Option<String>,
+            attachments: &FfiOutgoingAttachments,
+        ) -> Result<(), String>;
+
+        fn sender_address(&self) -> String;
+    }
+
+    extern "Rust" {
+        type FfiOutgoingAttachments;
+
+        fn ffi_new_attachments() -> FfiOutgoingAttachments;
+        fn add(&mut self, filename: String, mime_type: String, data: Vec<u8>);
+        fn count(&self) -> usize;
     }
 
     extern "Rust" {
@@ -136,6 +169,8 @@ pub struct FfiImapSession {
     inner: Arc<ImapSession>,
     account_id: String,
     cache: Option<CacheHandle>,
+    smtp_config: Option<SmtpConfig>,
+    email_address: String,
 }
 
 pub struct FfiFolderList {
@@ -154,6 +189,28 @@ pub struct FfiBodyResult {
     markdown: String,
     plain: String,
     attachments: Vec<AttachmentData>,
+}
+
+pub struct FfiOutgoingAttachments {
+    items: Vec<AttachmentData>,
+}
+
+fn ffi_new_attachments() -> FfiOutgoingAttachments {
+    FfiOutgoingAttachments { items: vec![] }
+}
+
+impl FfiOutgoingAttachments {
+    fn add(&mut self, filename: String, mime_type: String, data: Vec<u8>) {
+        self.items.push(AttachmentData {
+            filename,
+            mime_type,
+            data,
+        });
+    }
+
+    fn count(&self) -> usize {
+        self.items.len()
+    }
 }
 
 fn to_ffi_summary(m: &MessageSummary) -> ffi::FfiMessageSummary {
@@ -291,6 +348,8 @@ async fn ffi_imap_connect(
         inner: session,
         account_id: String::new(),
         cache: CacheHandle::open().ok(),
+        smtp_config: None,
+        email_address: String::new(),
     })
 }
 
@@ -340,12 +399,16 @@ async fn ffi_connect_account(account_id: String) -> Result<FfiImapSession, Strin
         .find(|a| a.id == account_id)
         .ok_or_else(|| format!("Account '{}' not found", account_id))?;
 
+    let smtp_config = account.smtp.clone();
+    let email_address = account.email_addresses.first().cloned().unwrap_or_default();
     let imap_config = account.to_imap_config();
     let session = ImapSession::connect(imap_config).await?;
     Ok(FfiImapSession {
         inner: session,
         account_id,
         cache: CacheHandle::open().ok(),
+        smtp_config: Some(smtp_config),
+        email_address,
     })
 }
 
@@ -438,6 +501,39 @@ impl FfiImapSession {
         })
     }
 
+    async fn load_cached_folders(&self) -> Result<FfiFolderList, String> {
+        let cache = self
+            .cache
+            .as_ref()
+            .ok_or_else(|| "Cache not available".to_string())?;
+        let folders = cache.load_folders(self.account_id.clone()).await?;
+        Ok(FfiFolderList {
+            items: folders
+                .into_iter()
+                .map(|f| ffi::FfiFolder {
+                    name: f.name,
+                    path: f.path,
+                    unread_count: f.unread_count,
+                    total_count: f.total_count,
+                    mailbox_hash: f.mailbox_hash,
+                })
+                .collect(),
+        })
+    }
+
+    async fn load_cached_messages(&self, mailbox_hash: u64) -> Result<FfiMessageList, String> {
+        let cache = self
+            .cache
+            .as_ref()
+            .ok_or_else(|| "Cache not available".to_string())?;
+        let messages = cache
+            .load_messages(self.account_id.clone(), mailbox_hash, 200, 0)
+            .await?;
+        Ok(FfiMessageList {
+            items: messages.iter().map(to_ffi_summary).collect(),
+        })
+    }
+
     async fn search(
         &self,
         query: String,
@@ -465,6 +561,63 @@ impl FfiImapSession {
                 MailboxHash(dest_mailbox_hash),
             )
             .await
+    }
+
+    fn sender_address(&self) -> String {
+        self.email_address.clone()
+    }
+
+    async fn send_message(
+        &self,
+        to: String,
+        subject: String,
+        body: String,
+        in_reply_to: Option<String>,
+        references: Option<String>,
+    ) -> Result<(), String> {
+        let smtp_config = self
+            .smtp_config
+            .as_ref()
+            .ok_or_else(|| "SMTP not configured for this account".to_string())?;
+
+        let email = OutgoingEmail {
+            from: self.email_address.clone(),
+            to,
+            subject,
+            body,
+            in_reply_to,
+            references,
+            attachments: Vec::new(),
+        };
+
+        send_email(smtp_config, &email).await
+    }
+
+    async fn send_message_with_attachments(
+        &self,
+        to: String,
+        subject: String,
+        body: String,
+        in_reply_to: Option<String>,
+        references: Option<String>,
+        attachments: &FfiOutgoingAttachments,
+    ) -> Result<(), String> {
+        let smtp_config = self
+            .smtp_config
+            .as_ref()
+            .ok_or_else(|| "SMTP not configured for this account".to_string())?;
+
+        let email = OutgoingEmail {
+            from: self.email_address.clone(),
+            to,
+            subject,
+            body,
+            in_reply_to,
+            references,
+            attachments: attachments.items.clone(),
+        };
+
+        send_email(smtp_config, &email).await
     }
 
     async fn set_flag(

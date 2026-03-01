@@ -11,46 +11,62 @@ struct ContentView: View {
         } detail: {
             MessagePreview(state: state)
         }
+        .sheet(isPresented: $state.isComposing) {
+            ComposeView(state: state)
+        }
         .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button {
+                    state.newCompose()
+                } label: {
+                    Label("Compose", systemImage: "square.and.pencil")
+                }
+                .help("New message")
+            }
+
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
                     Task { await state.refresh() }
                 } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                 }
-                .keyboardShortcut("r", modifiers: .command)
                 .help("Refresh folder")
-            }
 
-            ToolbarItemGroup(placement: .secondaryAction) {
-                if let message = state.selectedMessage {
-                    Button {
+                Button {
+                    if let message = state.selectedMessage {
                         Task { await state.deleteMessage(message) }
-                    } label: {
-                        Label("Delete", systemImage: "trash")
                     }
-                    .help("Move to Trash")
-
-                    Button {
-                        Task { await state.toggleRead(message) }
-                    } label: {
-                        Label(
-                            message.isRead ? "Mark Unread" : "Mark Read",
-                            systemImage: message.isRead ? "envelope.badge" : "envelope.open"
-                        )
-                    }
-                    .help(message.isRead ? "Mark as unread" : "Mark as read")
-
-                    Button {
-                        Task { await state.toggleStar(message) }
-                    } label: {
-                        Label(
-                            message.isStarred ? "Unstar" : "Star",
-                            systemImage: message.isStarred ? "star.slash" : "star.fill"
-                        )
-                    }
-                    .help(message.isStarred ? "Remove star" : "Star message")
+                } label: {
+                    Label("Delete", systemImage: "trash")
                 }
+                .help("Move to Trash")
+                .disabled(state.selectedMessage == nil)
+
+                Button {
+                    if let message = state.selectedMessage {
+                        Task { await state.toggleRead(message) }
+                    }
+                } label: {
+                    Label(
+                        state.selectedMessage?.isRead == true ? "Mark Unread" : "Mark Read",
+                        systemImage: state.selectedMessage?.isRead == true ? "envelope.badge" : "envelope.open"
+                    )
+                }
+                .help(state.selectedMessage?.isRead == true ? "Mark as unread" : "Mark as read")
+                .disabled(state.selectedMessage == nil)
+
+                Button {
+                    if let message = state.selectedMessage {
+                        Task { await state.toggleStar(message) }
+                    }
+                } label: {
+                    Label(
+                        state.selectedMessage?.isStarred == true ? "Unstar" : "Star",
+                        systemImage: state.selectedMessage?.isStarred == true ? "star.slash" : "star.fill"
+                    )
+                }
+                .help(state.selectedMessage?.isStarred == true ? "Remove star" : "Star message")
+                .disabled(state.selectedMessage == nil)
             }
         }
         .task { await state.connect() }
@@ -64,6 +80,26 @@ struct MailCommands: Commands {
     @FocusedValue(\.mailState) var state
 
     var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Message") {
+                guard let state else { return }
+                state.newCompose()
+            }
+            .keyboardShortcut("n", modifiers: .command)
+
+            Button("Reply") {
+                guard let state, let message = state.selectedMessage else { return }
+                state.reply(to: message)
+            }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
+
+            Button("Forward") {
+                guard let state, let message = state.selectedMessage else { return }
+                state.forward(message)
+            }
+            .keyboardShortcut("f", modifiers: [.command, .shift])
+        }
+
         CommandGroup(after: .toolbar) {
             Section {
                 Button("Refresh") {
@@ -84,7 +120,7 @@ struct MailCommands: Commands {
 
                 Button("Archive Message") {
                     guard let state, let message = state.selectedMessage else { return }
-                    if let archive = state.folders.first(where: {
+                    if let archive = state.currentAccountFolders.first(where: {
                         $0.name.uppercased() == "ARCHIVE"
                     }) {
                         Task { await state.moveMessage(message, to: archive) }

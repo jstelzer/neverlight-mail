@@ -16,12 +16,13 @@ struct AccountInfo: Identifiable, Hashable {
 }
 
 struct FolderInfo: Identifiable, Hashable {
-    var id: UInt64 { mailboxHash }
+    var id: String { "\(accountId)-\(mailboxHash)" }
     let name: String
     let path: String
-    let unreadCount: UInt32
+    var unreadCount: UInt32
     let totalCount: UInt32
     let mailboxHash: UInt64
+    let accountId: String
 }
 
 struct MessageBody {
@@ -46,6 +47,13 @@ extension AttachmentInfo {
         formatter.countStyle = .file
         return formatter.string(fromByteCount: Int64(dataSize))
     }
+}
+
+struct ComposeAttachment: Identifiable {
+    let id: String
+    let filename: String
+    let mimeType: String
+    let data: Data
 }
 
 struct MessageInfo: Identifiable, Hashable, Codable, Transferable {

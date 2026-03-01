@@ -28,10 +28,22 @@
 - [x] `icon` won't clobber existing `Contents.json`
 - [x] `just dev` fast dev loop (debug build → launch)
 
+- [x] Compose / send email (bridge `send_message` via lettre SMTP)
+- [x] Compose sheet with From/To/Subject/Body
+- [x] Reply action (context menu + Cmd+Shift+R)
+
+- [x] Multiple account support (sidebar sections per account, concurrent connect)
+
+- [x] Keychain entitlements (`keychain-access-groups` in entitlements + project.yml)
+- [x] Offline mode: cache-first folder + message loading, graceful fallback
+
+- [x] Auto-mark read after 5 seconds of previewing (cancels on message change)
+- [x] Sidebar unread badges update on read/delete/move/auto-read
+
+- [x] Background refresh (2-minute periodic timer, starts after connect)
+- [x] Forward email action (context menu + Cmd+Shift+F, quotes body)
+- [x] Attachment compose (file picker, attachment bar, `send_message_with_attachments` bridge)
+
 ## Next
 
-- [ ] Compose / send email (bridge `send_email` via lettre SMTP)
-- [ ] Multiple account support in UI (sidebar sections per account)
-- [ ] Keychain entitlements (`com.apple.security.keychain-access-groups`)
-- [ ] Offline mode: load from cache first, fetch in background
 - [ ] iOS target (shared SwiftUI, add APNS)

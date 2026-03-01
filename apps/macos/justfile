@@ -157,6 +157,11 @@ clean-xcode:
 clean: clean-rust clean-xcode
     @echo "✓ Cleaned"
 
+# Delete the mail cache (~/Library/Application Support/neverlight-mail/cache.db)
+clean-cache:
+    rm -f "$HOME/Library/Application Support/neverlight-mail/cache.db"
+    @echo "✓ Cache deleted"
+
 # Re-pin imap-codec/imap-types after cargo update
 repin:
     cd {{ffi_dir}} && cargo update -p imap-codec --precise 2.0.0-alpha.4
