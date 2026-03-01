@@ -1,33 +1,31 @@
 # TODO
 
-## Review Notes (2026-03-01)
+## Done
 
-- [x] Ran `cargo check` in `neverlight-mail-ffi` (build is currently green)
-- [x] Verified lockfile pins for melib compatibility:
-  - `imap-codec = 2.0.0-alpha.4`
-  - `imap-types = 2.0.0-alpha.4`
-- [x] Fixed README wording: `Result<T, E>` currently maps to Swift throwing APIs (not typed `throws(E)` with current `Result<_, String>` bridge surface)
+- [x] FFI bridge crate with swift-bridge
+- [x] Account resolution + IMAP connect
+- [x] 3-pane layout (NavigationSplitView)
+- [x] Folder list with priority sort + unread badges
+- [x] Message list with read/star indicators, thread indent
+- [x] Message body fetch + plain text rendering
+- [x] Inline attachment previews (images) + save-to-disk
+- [x] FTS5 search across cached messages
+- [x] Transparent caching (folders, messages, bodies)
+- [x] Drag-and-drop messages to folders
+- [x] Right-click context menu (delete, move, read/star toggle)
+- [x] `move_message` + `set_flag` bridge functions
+- [x] App icon asset catalog
+- [x] Justfile build automation
+- [x] Headless xcodebuild support
+- [x] MACOSX_DEPLOYMENT_TARGET alignment (14.0)
 
-## Credentials / Keychain
+## Next
 
-- [x] Enable `apple-native` feature on `keyring` in neverlight-mail-core
-- [ ] Add Keychain entitlements to Xcode project (`com.apple.security.keychain-access-groups`)
-  - Without this, Keychain calls from the Rust staticlib will be denied at runtime
-  - This is an Xcode-side checkbox, not a Rust problem
-- [ ] If targeting iOS later: verify Keychain access group consistency across app/extension containers
-
-## FFI Bridge (neverlight-mail-ffi)
-
-- [x] PoC bridge crate: `ffi_imap_connect`, `fetch_folders`, `fetch_messages`
-- [ ] Xcode project setup — link the `.a` staticlib, import generated Swift/headers
-- [ ] Test round-trip: SwiftUI → bridge → core → IMAP server → back
-- [ ] Pin `imap-codec`/`imap-types` to `2.0.0-alpha.4` in any new workspace lockfile (melib 0.8 compat)
-
-## Future Bridge Functions (post-PoC)
-
-- [ ] `fetch_body` — returns `(String, String, Vec<AttachmentData>)`, needs wrapper struct
-- [ ] `set_flags` / `move_messages` — mutation operations
-- [ ] `CacheHandle` — second opaque type for offline cache
-- [ ] `send_email` — SMTP via lettre
-- [ ] Config resolution / account management
-- [ ] Moved to SPM later after we prove  this works.
+- [ ] Markdown body rendering (data available, need SwiftUI markdown view)
+- [ ] Compose / send email (bridge `send_email` via lettre SMTP)
+- [ ] Multiple account support in UI (sidebar sections per account)
+- [ ] Keychain entitlements (`com.apple.security.keychain-access-groups`)
+- [ ] Offline mode: load from cache first, fetch in background
+- [ ] Keyboard shortcuts (delete, archive, reply, forward)
+- [ ] Toolbar actions (compose, refresh, archive)
+- [ ] iOS target (shared SwiftUI, add APNS)

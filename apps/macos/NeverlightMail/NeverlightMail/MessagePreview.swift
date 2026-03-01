@@ -1,0 +1,133 @@
+import SwiftUI
+
+struct MessagePreview: View {
+    let state: MailState
+
+    var body: some View {
+        if let message = state.selectedMessage {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(message.subject.isEmpty ? "(No Subject)" : message.subject)
+                        .font(.title2)
+                        .fontWeight(.semibold)
+                        .textSelection(.enabled)
+
+                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
+                        GridRow {
+                            Text("From")
+                                .foregroundStyle(.secondary)
+                                .fontWeight(.medium)
+                            Text(message.from)
+                                .textSelection(.enabled)
+                        }
+                        GridRow {
+                            Text("To")
+                                .foregroundStyle(.secondary)
+                                .fontWeight(.medium)
+                            Text(message.to)
+                                .textSelection(.enabled)
+                        }
+                        GridRow {
+                            Text("Date")
+                                .foregroundStyle(.secondary)
+                                .fontWeight(.medium)
+                            Text(message.date)
+                                .textSelection(.enabled)
+                        }
+                    }
+                    .font(.body)
+
+                    if let body = state.messageBody {
+                        Divider()
+
+                        Text(body.plain)
+                            .font(.body)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                        if !body.attachments.isEmpty {
+                            AttachmentsSection(attachments: body.attachments, state: state)
+                        }
+                    } else if state.isLoadingBody {
+                        Divider()
+                        ProgressView("Loading message...")
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 20)
+                    }
+                }
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            ContentUnavailableView("Select a message to read", systemImage: "envelope.open", description: Text("Choose a message from the list"))
+        }
+    }
+}
+
+struct AttachmentsSection: View {
+    let attachments: [AttachmentInfo]
+    let state: MailState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Divider()
+
+            Label("Attachments (\(attachments.count))", systemImage: "paperclip")
+                .font(.headline)
+
+            ForEach(attachments) { attachment in
+                AttachmentCard(attachment: attachment, state: state)
+            }
+        }
+    }
+}
+
+struct AttachmentCard: View {
+    let attachment: AttachmentInfo
+    let state: MailState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let nsImage = attachment.image {
+                Image(nsImage: nsImage)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(maxWidth: 500, maxHeight: 400)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+
+            HStack {
+                Image(systemName: iconForMimeType(attachment.mimeType))
+                    .foregroundStyle(.secondary)
+
+                VStack(alignment: .leading) {
+                    Text(attachment.filename)
+                        .fontWeight(.medium)
+                    Text("\(attachment.mimeType) — \(attachment.humanSize)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                Button("Save…") {
+                    state.saveAttachment(attachment)
+                }
+            }
+        }
+        .padding(10)
+        .background(.quaternary.opacity(0.5))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func iconForMimeType(_ mimeType: String) -> String {
+        let lower = mimeType.lowercased()
+        if lower.hasPrefix("image/") { return "photo" }
+        if lower.contains("pdf") { return "doc.richtext" }
+        if lower.contains("zip") || lower.contains("tar") || lower.contains("gzip") { return "doc.zipper" }
+        if lower.contains("text/") { return "doc.text" }
+        if lower.contains("audio/") { return "waveform" }
+        if lower.contains("video/") { return "film" }
+        return "doc"
+    }
+}

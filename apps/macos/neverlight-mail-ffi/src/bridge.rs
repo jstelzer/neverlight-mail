@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use neverlight_mail_core::config::{Config, ConfigNeedsInput};
 use neverlight_mail_core::imap::ImapSession;
-use neverlight_mail_core::MailboxHash;
+use neverlight_mail_core::models::{AttachmentData, MessageSummary};
+use neverlight_mail_core::store::CacheHandle;
+use neverlight_mail_core::{EnvelopeHash, Flag, FlagOp, MailboxHash};
 
 #[swift_bridge::bridge]
 mod ffi {
@@ -36,6 +38,14 @@ mod ffi {
     }
 
     #[swift_bridge(swift_repr = "struct")]
+    struct FfiAttachmentInfo {
+        filename: String,
+        mime_type: String,
+        data_size: u64,
+        is_image: bool,
+    }
+
+    #[swift_bridge(swift_repr = "struct")]
     struct FfiAccountInfo {
         id: String,
         label: String,
@@ -63,6 +73,31 @@ mod ffi {
             &self,
             mailbox_hash: u64,
         ) -> Result<FfiMessageList, String>;
+
+        async fn fetch_body(
+            &self,
+            envelope_hash: u64,
+        ) -> Result<FfiBodyResult, String>;
+
+        async fn search(
+            &self,
+            query: String,
+        ) -> Result<FfiMessageList, String>;
+
+        async fn move_message(
+            &self,
+            envelope_hash: u64,
+            source_mailbox_hash: u64,
+            dest_mailbox_hash: u64,
+        ) -> Result<(), String>;
+
+        async fn set_flag(
+            &self,
+            envelope_hash: u64,
+            mailbox_hash: u64,
+            flag: String,
+            value: bool,
+        ) -> Result<(), String>;
     }
 
     extern "Rust" {
@@ -85,10 +120,22 @@ mod ffi {
         fn account_count(&self) -> usize;
         fn account_at(&self, index: usize) -> Option<FfiAccountInfo>;
     }
+
+    extern "Rust" {
+        type FfiBodyResult;
+
+        fn body_markdown(&self) -> &str;
+        fn body_plain(&self) -> &str;
+        fn attachment_count(&self) -> usize;
+        fn attachment_info_at(&self, index: usize) -> Option<FfiAttachmentInfo>;
+        fn attachment_bytes_at(&self, index: usize) -> Vec<u8>;
+    }
 }
 
 pub struct FfiImapSession {
     inner: Arc<ImapSession>,
+    account_id: String,
+    cache: Option<CacheHandle>,
 }
 
 pub struct FfiFolderList {
@@ -101,6 +148,33 @@ pub struct FfiMessageList {
 
 pub struct FfiAccountList {
     items: Vec<ffi::FfiAccountInfo>,
+}
+
+pub struct FfiBodyResult {
+    markdown: String,
+    plain: String,
+    attachments: Vec<AttachmentData>,
+}
+
+fn to_ffi_summary(m: &MessageSummary) -> ffi::FfiMessageSummary {
+    ffi::FfiMessageSummary {
+        uid: m.uid,
+        subject: m.subject.clone(),
+        from: m.from.clone(),
+        to: m.to.clone(),
+        date: m.date.clone(),
+        is_read: m.is_read,
+        is_starred: m.is_starred,
+        has_attachments: m.has_attachments,
+        thread_id: m.thread_id,
+        envelope_hash: m.envelope_hash,
+        timestamp: m.timestamp,
+        mailbox_hash: m.mailbox_hash,
+        message_id: m.message_id.clone(),
+        in_reply_to: m.in_reply_to.clone(),
+        reply_to: m.reply_to.clone(),
+        thread_depth: m.thread_depth,
+    }
 }
 
 // FfiFolderList accessors
@@ -165,6 +239,37 @@ impl FfiAccountList {
     }
 }
 
+// FfiBodyResult accessors
+impl FfiBodyResult {
+    fn body_markdown(&self) -> &str {
+        &self.markdown
+    }
+
+    fn body_plain(&self) -> &str {
+        &self.plain
+    }
+
+    fn attachment_count(&self) -> usize {
+        self.attachments.len()
+    }
+
+    fn attachment_info_at(&self, index: usize) -> Option<ffi::FfiAttachmentInfo> {
+        self.attachments.get(index).map(|a| ffi::FfiAttachmentInfo {
+            filename: a.filename.clone(),
+            mime_type: a.mime_type.clone(),
+            data_size: a.data.len() as u64,
+            is_image: a.is_image(),
+        })
+    }
+
+    fn attachment_bytes_at(&self, index: usize) -> Vec<u8> {
+        self.attachments
+            .get(index)
+            .map(|a| a.data.clone())
+            .unwrap_or_default()
+    }
+}
+
 async fn ffi_imap_connect(
     server: String,
     port: u16,
@@ -182,7 +287,11 @@ async fn ffi_imap_connect(
     };
 
     let session = ImapSession::connect(config).await?;
-    Ok(FfiImapSession { inner: session })
+    Ok(FfiImapSession {
+        inner: session,
+        account_id: String::new(),
+        cache: CacheHandle::open().ok(),
+    })
 }
 
 fn ffi_resolve_accounts() -> Result<FfiAccountList, String> {
@@ -233,12 +342,33 @@ async fn ffi_connect_account(account_id: String) -> Result<FfiImapSession, Strin
 
     let imap_config = account.to_imap_config();
     let session = ImapSession::connect(imap_config).await?;
-    Ok(FfiImapSession { inner: session })
+    Ok(FfiImapSession {
+        inner: session,
+        account_id,
+        cache: CacheHandle::open().ok(),
+    })
 }
 
 impl FfiImapSession {
     async fn fetch_folders(&self) -> Result<FfiFolderList, String> {
         let folders = self.inner.fetch_folders().await?;
+
+        if let Some(cache) = &self.cache {
+            let core_folders: Vec<neverlight_mail_core::models::Folder> = folders
+                .iter()
+                .map(|f| neverlight_mail_core::models::Folder {
+                    name: f.name.clone(),
+                    path: f.path.clone(),
+                    unread_count: f.unread_count,
+                    total_count: f.total_count,
+                    mailbox_hash: f.mailbox_hash,
+                })
+                .collect();
+            let _ = cache
+                .save_folders(self.account_id.clone(), core_folders)
+                .await;
+        }
+
         Ok(FfiFolderList {
             items: folders
                 .into_iter()
@@ -253,6 +383,41 @@ impl FfiImapSession {
         })
     }
 
+    async fn fetch_body(
+        &self,
+        envelope_hash: u64,
+    ) -> Result<FfiBodyResult, String> {
+        let (body_markdown, body_plain, attachments) = self
+            .inner
+            .fetch_body(EnvelopeHash(envelope_hash))
+            .await?;
+
+        if let Some(cache) = &self.cache {
+            let _ = cache
+                .save_body(
+                    self.account_id.clone(),
+                    envelope_hash,
+                    body_markdown.clone(),
+                    body_plain.clone(),
+                    attachments
+                        .iter()
+                        .map(|a| AttachmentData {
+                            filename: a.filename.clone(),
+                            mime_type: a.mime_type.clone(),
+                            data: a.data.clone(),
+                        })
+                        .collect(),
+                )
+                .await;
+        }
+
+        Ok(FfiBodyResult {
+            markdown: body_markdown,
+            plain: body_plain,
+            attachments,
+        })
+    }
+
     async fn fetch_messages(
         &self,
         mailbox_hash: u64,
@@ -261,28 +426,73 @@ impl FfiImapSession {
             .inner
             .fetch_messages(MailboxHash(mailbox_hash))
             .await?;
+
+        if let Some(cache) = &self.cache {
+            let _ = cache
+                .save_messages(self.account_id.clone(), mailbox_hash, messages.clone())
+                .await;
+        }
+
         Ok(FfiMessageList {
-            items: messages
-                .into_iter()
-                .map(|m| ffi::FfiMessageSummary {
-                    uid: m.uid,
-                    subject: m.subject,
-                    from: m.from,
-                    to: m.to,
-                    date: m.date,
-                    is_read: m.is_read,
-                    is_starred: m.is_starred,
-                    has_attachments: m.has_attachments,
-                    thread_id: m.thread_id,
-                    envelope_hash: m.envelope_hash,
-                    timestamp: m.timestamp,
-                    mailbox_hash: m.mailbox_hash,
-                    message_id: m.message_id,
-                    in_reply_to: m.in_reply_to,
-                    reply_to: m.reply_to,
-                    thread_depth: m.thread_depth,
-                })
-                .collect(),
+            items: messages.iter().map(to_ffi_summary).collect(),
         })
+    }
+
+    async fn search(
+        &self,
+        query: String,
+    ) -> Result<FfiMessageList, String> {
+        let cache = self
+            .cache
+            .as_ref()
+            .ok_or_else(|| "Cache not available".to_string())?;
+        let results = cache.search(query).await?;
+        Ok(FfiMessageList {
+            items: results.iter().map(to_ffi_summary).collect(),
+        })
+    }
+
+    async fn move_message(
+        &self,
+        envelope_hash: u64,
+        source_mailbox_hash: u64,
+        dest_mailbox_hash: u64,
+    ) -> Result<(), String> {
+        self.inner
+            .move_messages(
+                EnvelopeHash(envelope_hash),
+                MailboxHash(source_mailbox_hash),
+                MailboxHash(dest_mailbox_hash),
+            )
+            .await
+    }
+
+    async fn set_flag(
+        &self,
+        envelope_hash: u64,
+        mailbox_hash: u64,
+        flag: String,
+        value: bool,
+    ) -> Result<(), String> {
+        let flag_obj = match flag.as_str() {
+            "seen" => Flag::SEEN,
+            "flagged" => Flag::FLAGGED,
+            "deleted" => Flag::TRASHED,
+            "answered" => Flag::REPLIED,
+            "draft" => Flag::DRAFT,
+            _ => return Err(format!("Unknown flag: {}", flag)),
+        };
+        let op = if value {
+            FlagOp::Set(flag_obj)
+        } else {
+            FlagOp::UnSet(flag_obj)
+        };
+        self.inner
+            .set_flags(
+                EnvelopeHash(envelope_hash),
+                MailboxHash(mailbox_hash),
+                vec![op],
+            )
+            .await
     }
 }

@@ -1,0 +1,144 @@
+# neverlight-mail-macos build automation
+
+ffi_dir     := "neverlight-mail-ffi"
+xcode_dir   := "NeverlightMail"
+bridge_dest := xcode_dir / "BridgeImport"
+icon_source := "images/neverlight-mail.png"
+iconset_dir := xcode_dir / "NeverlightMail/Assets.xcassets/AppIcon.appiconset"
+
+# Default: full prep (bridge + bindings + xcodegen)
+default: build
+
+# Build everything: Rust FFI (release) → copy bindings → generate Xcode project
+build: bridge copy-bindings xcodegen
+    @echo "✓ Ready — open NeverlightMail.xcodeproj and Build & Run"
+
+# Build everything (debug): Rust FFI (debug) → copy bindings → generate Xcode project
+build-debug: bridge-debug copy-bindings xcodegen
+    @echo "✓ Ready (debug) — open NeverlightMail.xcodeproj and Build & Run"
+
+# Build the Rust FFI static library (release) + generate Swift bindings
+bridge:
+    cd {{ffi_dir}} && cargo build --release
+
+# Build the Rust FFI static library (debug) + generate Swift bindings
+bridge-debug:
+    cd {{ffi_dir}} && cargo build
+
+# Copy generated Swift bindings into the Xcode project
+copy-bindings:
+    cp {{ffi_dir}}/generated/neverlight-mail-ffi/neverlight-mail-ffi.swift {{bridge_dest}}/
+    cp {{ffi_dir}}/generated/SwiftBridgeCore.swift {{bridge_dest}}/
+
+# Regenerate the Xcode project from project.yml
+xcodegen:
+    cd {{xcode_dir}} && xcodegen generate
+
+# Fast type-check (no linking)
+check:
+    cd {{ffi_dir}} && cargo check
+
+# Generate app icon from source PNG into asset catalog
+icon:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p "{{iconset_dir}}"
+    for size in 16 32 64 128 256 512 1024; do
+        sips -z $size $size "{{icon_source}}" --out "{{iconset_dir}}/icon_${size}x${size}.png" >/dev/null
+    done
+    cat > "{{iconset_dir}}/Contents.json" << 'ICON_JSON'
+    {
+      "images": [
+        { "filename": "icon_16x16.png",     "idiom": "mac", "scale": "1x", "size": "16x16" },
+        { "filename": "icon_32x32.png",     "idiom": "mac", "scale": "2x", "size": "16x16" },
+        { "filename": "icon_32x32.png",     "idiom": "mac", "scale": "1x", "size": "32x32" },
+        { "filename": "icon_64x64.png",     "idiom": "mac", "scale": "2x", "size": "32x32" },
+        { "filename": "icon_128x128.png",   "idiom": "mac", "scale": "1x", "size": "128x128" },
+        { "filename": "icon_256x256.png",   "idiom": "mac", "scale": "2x", "size": "128x128" },
+        { "filename": "icon_256x256.png",   "idiom": "mac", "scale": "1x", "size": "256x256" },
+        { "filename": "icon_512x512.png",   "idiom": "mac", "scale": "2x", "size": "256x256" },
+        { "filename": "icon_512x512.png",   "idiom": "mac", "scale": "1x", "size": "512x512" },
+        { "filename": "icon_1024x1024.png", "idiom": "mac", "scale": "2x", "size": "512x512" }
+      ],
+      "info": { "author": "xcode", "version": 1 }
+    }
+    ICON_JSON
+    echo "✓ App icon generated"
+
+# Headless Xcode build (release, ad-hoc signed)
+xcode-build:
+    xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail \
+        -configuration Release \
+        CODE_SIGN_IDENTITY="-" \
+        CODE_SIGNING_ALLOWED=NO \
+        build
+
+# Headless Xcode build (debug, ad-hoc signed)
+xcode-build-debug:
+    xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail \
+        -configuration Debug \
+        CODE_SIGN_IDENTITY="-" \
+        CODE_SIGNING_ALLOWED=NO \
+        build
+
+# Print path to the built .app bundle (release)
+build-dir:
+    @xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail \
+        -configuration Release \
+        -showBuildSettings 2>/dev/null \
+        | grep -m1 'BUILT_PRODUCTS_DIR' | awk '{print $3}'
+
+# Print path to the built .app bundle (debug)
+build-dir-debug:
+    @xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail \
+        -configuration Debug \
+        -showBuildSettings 2>/dev/null \
+        | grep -m1 'BUILT_PRODUCTS_DIR' | awk '{print $3}'
+
+# Launch the built app (release)
+open: xcode-build
+    @open "$( xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail \
+        -configuration Release \
+        -showBuildSettings 2>/dev/null \
+        | grep -m1 'BUILT_PRODUCTS_DIR' | awk '{print $3}' )/NeverlightMail.app"
+
+# Launch the built app (debug)
+open-debug: xcode-build-debug
+    @open "$( xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail \
+        -configuration Debug \
+        -showBuildSettings 2>/dev/null \
+        | grep -m1 'BUILT_PRODUCTS_DIR' | awk '{print $3}' )/NeverlightMail.app"
+
+# Full pipeline: bridge + bindings + icon + xcodegen + Xcode build (release)
+all: build icon xcode-build
+    @echo "✓ Full build complete"
+
+# Full pipeline (debug)
+all-debug: build-debug icon xcode-build-debug
+    @echo "✓ Full debug build complete"
+
+# Clean Rust build artifacts
+clean-rust:
+    cd {{ffi_dir}} && cargo clean
+
+# Clean Xcode derived data for this project
+clean-xcode:
+    xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail \
+        clean 2>/dev/null || true
+
+# Clean everything
+clean: clean-rust clean-xcode
+    @echo "✓ Cleaned"
+
+# Re-pin imap-codec/imap-types after cargo update
+repin:
+    cd {{ffi_dir}} && cargo update -p imap-codec --precise 2.0.0-alpha.4
+    cd {{ffi_dir}} && cargo update -p imap-types --precise 2.0.0-alpha.4
+    @echo "✓ Pinned imap-codec + imap-types to 2.0.0-alpha.4"

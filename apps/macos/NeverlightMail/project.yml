@@ -21,6 +21,9 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_OBJC_BRIDGING_HEADER: BridgeImport/bridging-header.h
         LIBRARY_SEARCH_PATHS:
+          - $(PROJECT_DIR)/../neverlight-mail-ffi/target/release
+      debug:
+        LIBRARY_SEARCH_PATHS:
           - $(PROJECT_DIR)/../neverlight-mail-ffi/target/debug
         OTHER_LDFLAGS:
           - -lneverlight_mail_ffi
@@ -28,6 +31,16 @@ targets:
           - -framework Security
           - -framework SystemConfiguration
         SWIFT_VERSION: "5.9"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: NeverlightMail/Info.plist
+      properties:
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.neverlight.mail.message
+            UTTypeDescription: Neverlight Mail Message
+            UTTypeConformsTo:
+              - public.data
+            UTTypeTagSpecification: {}
     entitlements:
       path: NeverlightMail/NeverlightMail.entitlements
       properties:

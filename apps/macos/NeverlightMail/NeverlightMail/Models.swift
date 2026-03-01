@@ -1,0 +1,69 @@
+import AppKit
+import CoreTransferable
+import Foundation
+import UniformTypeIdentifiers
+
+extension UTType {
+    static let neverlightMessage = UTType(exportedAs: "com.neverlight.mail.message")
+}
+
+struct AccountInfo: Identifiable, Hashable {
+    let id: String
+    let label: String
+    let imapServer: String
+    let username: String
+    let email: String
+}
+
+struct FolderInfo: Identifiable, Hashable {
+    var id: UInt64 { mailboxHash }
+    let name: String
+    let path: String
+    let unreadCount: UInt32
+    let totalCount: UInt32
+    let mailboxHash: UInt64
+}
+
+struct MessageBody {
+    let markdown: String
+    let plain: String
+    let attachments: [AttachmentInfo]
+}
+
+struct AttachmentInfo: Identifiable {
+    let id: Int
+    let filename: String
+    let mimeType: String
+    let dataSize: UInt64
+    let isImage: Bool
+    let image: NSImage?
+    let data: Data
+}
+
+extension AttachmentInfo {
+    var humanSize: String {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        return formatter.string(fromByteCount: Int64(dataSize))
+    }
+}
+
+struct MessageInfo: Identifiable, Hashable, Codable, Transferable {
+    let id: String
+    let uid: UInt64
+    let subject: String
+    let from: String
+    let to: String
+    let date: String
+    let isRead: Bool
+    let isStarred: Bool
+    let hasAttachments: Bool
+    let threadDepth: UInt32
+    let timestamp: Int64
+    let envelopeHash: UInt64
+    let mailboxHash: UInt64
+
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: .neverlightMessage)
+    }
+}
