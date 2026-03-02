@@ -19,22 +19,27 @@ macOS + iOS SwiftUI frontend for [neverlight-mail-core](../neverlight-mail-core)
 - **Auto-mark read** — marks messages read after 5 seconds of viewing
 - **Auto-reconnect** — re-establishes stale IMAP sessions transparently
 - **Account setup** — built-in setup form on first launch, credentials stored in keychain
-- **iOS support** — same codebase, sideloadable to iPhone/iPad
+- **iOS support** — same codebase, sideloadable to iPhone/iPad, pull-to-refresh, bottom toolbar
+- **Background refresh** — periodic foreground polling + iOS BGAppRefreshTask
+- **New mail notifications** — local notifications on unread count increase, badge updates
+- **CI** — GitHub Actions builds both macOS and iOS on every push
 
 ## Architecture
 
 ```
-neverlight-mail-core    (Rust — IMAP, SMTP, MIME, cache, keyring)
+neverlight-mail-core    (crates.io — IMAP, SMTP, MIME, cache, keyring)
         │
-   swift-bridge         (Rust↔Swift codegen, no C middleman)
+   swift-bridge         (crates.io — Rust↔Swift codegen, no C middleman)
         │
-neverlight-mail-ffi     (bridge crate — staticlib + generated bindings)
+neverlight-mail-ffi     (this repo — bridge crate, staticlib + generated bindings)
         │
-NeverlightMail          (SwiftUI app — macOS + iOS targets)
+NeverlightMail          (this repo — SwiftUI app, macOS + iOS targets)
 ```
 
 **Rust owns:** IMAP/SMTP, MIME parsing, HTML sanitization, SQLite cache, credential storage, search, account setup.
 **Swift owns:** UI rendering, platform integration, drag-and-drop, platform look-and-feel.
+
+The core engine and bridge tooling are published crates. This repo is fully self-contained — no sibling checkouts needed.
 
 ## Building
 
@@ -136,12 +141,16 @@ All async, all `Result<T, String>` → Swift `async throws`.
 
 ## Multi-Platform
 
+One Rust engine, four interfaces:
+
 ```
-neverlight-mail-core
+neverlight-mail-core (crates.io)
 ├── neverlight-mail         COSMIC desktop (Linux)
 ├── neverlight-mail-tui     ratatui terminal client
 └── neverlight-mail-macos   SwiftUI macOS + iOS (this repo)
 ```
+
+Every frontend is a thin UI shell. All mail logic, credential storage, MIME rendering, caching, and search live in the shared Rust core.
 
 ## License
 

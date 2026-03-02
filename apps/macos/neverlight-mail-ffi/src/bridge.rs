@@ -365,7 +365,7 @@ async fn ffi_imap_connect(
     Ok(FfiImapSession {
         inner: session,
         account_id: String::new(),
-        cache: CacheHandle::open().ok(),
+        cache: CacheHandle::open("neverlight-mail").ok(),
         smtp_config: None,
         email_address: String::new(),
     })
@@ -480,7 +480,7 @@ async fn ffi_connect_account(account_id: String) -> Result<FfiImapSession, Strin
     Ok(FfiImapSession {
         inner: session,
         account_id,
-        cache: CacheHandle::open().ok(),
+        cache: CacheHandle::open("neverlight-mail").ok(),
         smtp_config: Some(smtp_config),
         email_address,
     })

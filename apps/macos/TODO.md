@@ -56,9 +56,15 @@
 - [x] Password prompt via `ffi_store_password` / `ffi_store_smtp_password`
 - [x] SetupView.swift — full account setup form (works on both platforms)
 - [x] RustString error rendering fix (`errorMessage()` helper)
+- [x] Pull-to-refresh on iOS (`.refreshable` on message list)
+- [x] iOS toolbar actions (compose, refresh on message list; reply, forward, read/star, delete on detail)
+- [x] BGAppRefreshTask for iOS background refresh + badge count
+- [x] Local notifications on new mail (unread delta detection)
+- [x] Notification permission request on first connect
+- [x] Switched FFI deps from path to crates.io (`neverlight-mail-core`, `swift-bridge`)
+- [x] GitHub Actions CI (macOS + iOS builds on push to main)
 
-## Next
+## Someday / Maybe
 
 - [ ] iOS share sheet for saving attachments (wired but untested)
-- [ ] BGAppRefreshTask for badge count updates
-- [ ] APNS relay server for near-realtime push (separate project)
+- [ ] APNs relay server for near-realtime push (separate project, probably never)

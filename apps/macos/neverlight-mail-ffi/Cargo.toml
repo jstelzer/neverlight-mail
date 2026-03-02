@@ -8,8 +8,8 @@ license = "GPL-3.0-or-later"
 crate-type = ["staticlib"]
 
 [dependencies]
-neverlight-mail-core = { path = "../../neverlight-mail-core" }
-swift-bridge = { path = "../../swift-bridge", features = ["async"] }
+neverlight-mail-core = "0.0.5"
+swift-bridge = { version = "0.1.59", features = ["async"] }
 
 [build-dependencies]
-swift-bridge-build = { path = "../../swift-bridge/crates/swift-bridge-build" }
+swift-bridge-build = "0.1.59"

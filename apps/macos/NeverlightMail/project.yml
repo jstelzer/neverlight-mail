@@ -74,6 +74,10 @@ targets:
     info:
       path: NeverlightMail/Info.plist
       properties:
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.neverlight.mail.refresh
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: com.neverlight.mail.message
             UTTypeDescription: Neverlight Mail Message

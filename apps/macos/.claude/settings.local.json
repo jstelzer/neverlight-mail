@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(xcodebuild:*)",
+      "WebSearch",
+      "Bash(cargo build:*)",
+      "Bash(grep:*)"
+    ]
+  }
+}

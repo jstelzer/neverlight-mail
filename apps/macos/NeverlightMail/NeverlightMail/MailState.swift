@@ -2,8 +2,10 @@
 import AppKit
 #else
 import UIKit
+import BackgroundTasks
 #endif
 import Foundation
+import UserNotifications
 
 /// Extract the actual message from swift-bridge RustString errors
 private func errorMessage(_ error: any Error) -> String {
@@ -52,6 +54,7 @@ final class MailState {
     private var sessions: [String: FfiImapSession] = [:]
     private var autoReadTask: Task<Void, Never>?
     private var refreshTimer: Task<Void, Never>?
+    private var previousUnreadCounts: [String: UInt32] = [:]  // mailboxHash-accountId -> count
 
     /// All folders across all accounts, for move-to menus
     var allFolders: [FolderInfo] {
@@ -138,7 +141,12 @@ final class MailState {
 
             let totalFolders = foldersByAccount.values.reduce(0) { $0 + $1.count }
             status = "Connected — \(sessions.count) account\(sessions.count == 1 ? "" : "s"), \(totalFolders) folders"
+            snapshotUnreadCounts()
+            requestNotificationPermission()
             startBackgroundRefresh()
+            #if os(iOS)
+            Self.scheduleBackgroundRefresh()
+            #endif
         } catch {
             let msg = errorMessage(error)
             if msg == "SETUP_NEEDED" {
@@ -602,9 +610,18 @@ final class MailState {
     // MARK: - Refresh
 
     func refresh() async {
+        snapshotUnreadCounts()
         if let folder = selectedFolder {
             await selectFolder(folder)
         }
+        // Re-fetch folder counts for all accounts to detect new mail globally
+        for account in accounts {
+            guard let session = sessions[account.id] else { continue }
+            if let folderList = try? await session.fetch_folders() {
+                foldersByAccount[account.id] = Self.convertFolders(folderList, accountId: account.id)
+            }
+        }
+        checkAndNotifyNewMail()
     }
 
     func reconnect() async {
@@ -634,6 +651,101 @@ final class MailState {
         refreshTimer?.cancel()
         refreshTimer = nil
     }
+
+    // MARK: - Notifications
+
+    func requestNotificationPermission() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { _, _ in }
+    }
+
+    /// Snapshot current unread counts so we can detect increases after refresh
+    private func snapshotUnreadCounts() {
+        previousUnreadCounts = [:]
+        for (accountId, folders) in foldersByAccount {
+            for folder in folders {
+                let key = "\(folder.mailboxHash)-\(accountId)"
+                previousUnreadCounts[key] = folder.unreadCount
+            }
+        }
+    }
+
+    /// Compare current unread counts to snapshot, notify if new mail arrived
+    private func checkAndNotifyNewMail() {
+        var totalNew: UInt32 = 0
+        var inboxNew: UInt32 = 0
+
+        for (accountId, folders) in foldersByAccount {
+            for folder in folders {
+                let key = "\(folder.mailboxHash)-\(accountId)"
+                let previous = previousUnreadCounts[key] ?? 0
+                if folder.unreadCount > previous {
+                    let delta = folder.unreadCount - previous
+                    totalNew += delta
+                    if folder.name.uppercased() == "INBOX" {
+                        inboxNew += delta
+                    }
+                }
+            }
+        }
+
+        guard totalNew > 0 else { return }
+
+        let content = UNMutableNotificationContent()
+        content.sound = .default
+        if inboxNew > 0 {
+            content.title = "New Mail"
+            content.body = inboxNew == 1
+                ? "1 new message in Inbox"
+                : "\(inboxNew) new messages in Inbox"
+        } else {
+            content.title = "New Mail"
+            content.body = "\(totalNew) new message\(totalNew == 1 ? "" : "s")"
+        }
+
+        // Update badge to total unread across all inboxes
+        let totalUnread = foldersByAccount.values.flatMap { $0 }
+            .filter { $0.name.uppercased() == "INBOX" }
+            .reduce(0) { $0 + Int($1.unreadCount) }
+        content.badge = NSNumber(value: totalUnread)
+
+        let request = UNNotificationRequest(
+            identifier: UUID().uuidString,
+            content: content,
+            trigger: nil
+        )
+        UNUserNotificationCenter.current().add(request)
+    }
+
+    /// Lightweight refresh for background: reconnect + fetch folder counts only
+    func backgroundRefresh() async {
+        snapshotUnreadCounts()
+
+        for account in accounts {
+            let session: FfiImapSession
+            if let existing = sessions[account.id] {
+                session = existing
+            } else if let reconnected = await reconnectAccount(account.id) {
+                session = reconnected
+            } else {
+                continue
+            }
+            if let folderList = try? await session.fetch_folders() {
+                foldersByAccount[account.id] = Self.convertFolders(folderList, accountId: account.id)
+            }
+        }
+
+        checkAndNotifyNewMail()
+    }
+
+    #if os(iOS)
+    static let backgroundTaskIdentifier = "com.neverlight.mail.refresh"
+
+    static func scheduleBackgroundRefresh() {
+        let request = BGAppRefreshTaskRequest(identifier: backgroundTaskIdentifier)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        try? BGTaskScheduler.shared.submit(request)
+    }
+    #endif
 
     // MARK: - Search
 

@@ -27,6 +27,9 @@ struct MessageListView: View {
                         Task { await state.selectMessage(message) }
                     }
                 }
+                .refreshable {
+                    await state.refresh()
+                }
             }
         }
         .searchable(text: $state.searchQuery, prompt: "Search messages")
@@ -38,6 +41,24 @@ struct MessageListView: View {
                 state.clearSearch()
             }
         }
+        #if os(iOS)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    state.newCompose()
+                } label: {
+                    Label("Compose", systemImage: "square.and.pencil")
+                }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    Task { await state.refresh() }
+                } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                }
+            }
+        }
+        #endif
     }
 }
 

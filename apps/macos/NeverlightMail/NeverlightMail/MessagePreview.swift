@@ -65,6 +65,51 @@ struct MessagePreview: View {
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            #if os(iOS)
+            .toolbar {
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Button {
+                        state.reply(to: message)
+                    } label: {
+                        Label("Reply", systemImage: "arrowshape.turn.up.left")
+                    }
+
+                    Button {
+                        state.forward(message)
+                    } label: {
+                        Label("Forward", systemImage: "arrowshape.turn.up.right")
+                    }
+
+                    Spacer()
+
+                    Button {
+                        Task { await state.toggleRead(message) }
+                    } label: {
+                        Label(
+                            message.isRead ? "Unread" : "Read",
+                            systemImage: message.isRead ? "envelope.badge" : "envelope.open"
+                        )
+                    }
+
+                    Button {
+                        Task { await state.toggleStar(message) }
+                    } label: {
+                        Label(
+                            message.isStarred ? "Unstar" : "Star",
+                            systemImage: message.isStarred ? "star.slash" : "star.fill"
+                        )
+                    }
+
+                    Spacer()
+
+                    Button(role: .destructive) {
+                        Task { await state.deleteMessage(message) }
+                    } label: {
+                        Label("Delete", systemImage: "trash")
+                    }
+                }
+            }
+            #endif
         } else {
             ContentUnavailableView("Select a message to read", systemImage: "envelope.open", description: Text("Choose a message from the list"))
         }
