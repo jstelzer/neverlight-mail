@@ -1489,8 +1489,6 @@ dependencies = [
 [[package]]
 name = "neverlight-mail-core"
 version = "0.0.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cc75382e3b0244052d50294bebb834b300df0d7d1fd89e175f97ddd06a7e4e22"
 dependencies = [
  "dirs",
  "futures",
