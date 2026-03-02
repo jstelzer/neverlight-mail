@@ -602,7 +602,7 @@ final class MailState {
             try? await Task.sleep(for: .seconds(3))
             // Only revert if nothing else has changed the status
             if status == expected {
-                if let folder = selectedFolder {
+                if selectedFolder != nil {
                     status = "Connected — \(messages.count) messages"
                 } else {
                     status = "Connected — \(sessions.count) account\(sessions.count == 1 ? "" : "s")"
