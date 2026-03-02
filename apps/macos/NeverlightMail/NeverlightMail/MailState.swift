@@ -328,7 +328,11 @@ final class MailState {
             status = "Save failed: \(error.localizedDescription)"
         }
         #else
-        pendingShareItems = [attachment.data]
+        if let image = attachment.image {
+            pendingShareItems = [image]
+        } else {
+            pendingShareItems = [attachment.data]
+        }
         showShareSheet = true
         #endif
     }

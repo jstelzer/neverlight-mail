@@ -22,6 +22,8 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save email attachments to your photo library</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>

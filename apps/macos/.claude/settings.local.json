@@ -4,7 +4,8 @@
       "Bash(xcodebuild:*)",
       "WebSearch",
       "Bash(cargo build:*)",
-      "Bash(grep:*)"
+      "Bash(grep:*)",
+      "Bash(git rm:*)"
     ]
   }
 }
