@@ -55,6 +55,7 @@ final class MailState {
     private var autoReadTask: Task<Void, Never>?
     private var refreshTimer: Task<Void, Never>?
     private var previousUnreadCounts: [String: UInt32] = [:]  // mailboxHash-accountId -> count
+    private var isRefreshing: Bool = false
 
     /// All folders across all accounts, for move-to menus
     var allFolders: [FolderInfo] {
@@ -86,8 +87,24 @@ final class MailState {
         do {
             let accountList = try ffi_resolve_accounts()
             accounts = Self.convertAccounts(accountList)
+            let accountIds = Set(accounts.map(\.id))
+            sessions = sessions.filter { accountIds.contains($0.key) }
+            foldersByAccount = foldersByAccount.filter { accountIds.contains($0.key) }
+            if let selected = selectedFolder, !accountIds.contains(selected.accountId) {
+                selectedFolder = nil
+                selectedMessage = nil
+                messageBody = nil
+                messages = []
+            }
 
             guard !accounts.isEmpty else {
+                sessions.removeAll()
+                foldersByAccount.removeAll()
+                selectedFolder = nil
+                selectedMessage = nil
+                messageBody = nil
+                messages = []
+                updateApplicationBadge()
                 status = "No accounts configured"
                 return
             }
@@ -135,15 +152,15 @@ final class MailState {
                let folders = foldersByAccount[firstAccount.id] {
                 if let inbox = folders.first(where: { $0.name.uppercased() == "INBOX" }) ?? folders.first {
                     selectedFolder = inbox
-                    await selectFolder(inbox)
                 }
             }
 
             let totalFolders = foldersByAccount.values.reduce(0) { $0 + $1.count }
             status = "Connected — \(sessions.count) account\(sessions.count == 1 ? "" : "s"), \(totalFolders) folders"
             snapshotUnreadCounts()
+            updateApplicationBadge()
             requestNotificationPermission()
-            startBackgroundRefresh()
+            startIdleWatch()
             #if os(iOS)
             Self.scheduleBackgroundRefresh()
             #endif
@@ -261,7 +278,10 @@ final class MailState {
         autoReadTask?.cancel()
         autoReadTask = nil
 
-        guard let session = activeSession() else { return }
+        guard let session = activeSession() else {
+            isLoadingBody = false
+            return
+        }
 
         do {
             let result = try await session.fetch_body(message.envelopeHash)
@@ -345,7 +365,17 @@ final class MailState {
     // MARK: - Sidebar Unread Counts
 
     private func adjustUnreadCount(accountId: String?, mailboxHash: UInt64, delta: Int32) {
-        guard let accountId else { return }
+        let resolvedAccountId: String? = {
+            if let accountId,
+               foldersByAccount[accountId]?.contains(where: { $0.mailboxHash == mailboxHash }) == true {
+                return accountId
+            }
+            return foldersByAccount.first { _, folders in
+                folders.contains(where: { $0.mailboxHash == mailboxHash })
+            }?.key
+        }()
+
+        guard let accountId = resolvedAccountId else { return }
         guard var folders = foldersByAccount[accountId] else { return }
         if let idx = folders.firstIndex(where: { $0.mailboxHash == mailboxHash }) {
             let newCount = Int32(folders[idx].unreadCount) + delta
@@ -355,6 +385,7 @@ final class MailState {
             if selectedFolder?.mailboxHash == mailboxHash && selectedFolder?.accountId == accountId {
                 selectedFolder = folders[idx]
             }
+            updateApplicationBadge()
         }
     }
 
@@ -436,6 +467,9 @@ final class MailState {
                     timestamp: m.timestamp, envelopeHash: m.envelopeHash,
                     mailboxHash: m.mailboxHash
                 )
+                if selectedMessage?.id == message.id {
+                    selectedMessage = messages[idx]
+                }
             }
             adjustUnreadCount(
                 accountId: selectedFolder?.accountId,
@@ -466,6 +500,9 @@ final class MailState {
                     timestamp: m.timestamp, envelopeHash: m.envelopeHash,
                     mailboxHash: m.mailboxHash
                 )
+                if selectedMessage?.id == message.id {
+                    selectedMessage = messages[idx]
+                }
             }
         } catch {
             status = "Flag update failed: \(errorMessage(error))"
@@ -614,22 +651,29 @@ final class MailState {
     // MARK: - Refresh
 
     func refresh() async {
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        defer { isRefreshing = false }
+
         snapshotUnreadCounts()
-        if let folder = selectedFolder {
-            await selectFolder(folder)
-        }
-        // Re-fetch folder counts for all accounts to detect new mail globally
+        // Fetch folder counts first — this sends LIST/STATUS which syncs
+        // server-side state after IDLE, so subsequent message fetch sees new mail
         for account in accounts {
             guard let session = sessions[account.id] else { continue }
             if let folderList = try? await session.fetch_folders() {
                 foldersByAccount[account.id] = Self.convertFolders(folderList, accountId: account.id)
             }
         }
+        if let folder = selectedFolder {
+            await selectFolder(folder)
+        }
         checkAndNotifyNewMail()
+        updateApplicationBadge()
     }
 
     func reconnect() async {
         stopBackgroundRefresh()
+        idleAvailable = true
         sessions.removeAll()
         foldersByAccount.removeAll()
         messages = []
@@ -640,13 +684,57 @@ final class MailState {
         await connect()
     }
 
-    func startBackgroundRefresh() {
+    private var idleAvailable: Bool = true
+
+    func startIdleWatch() {
         refreshTimer?.cancel()
         refreshTimer = Task {
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(120))
-                guard !Task.isCancelled else { break }
-                await refresh()
+                guard idleAvailable else {
+                    // Fallback: 60s polling when IDLE is not supported
+                    try? await Task.sleep(for: .seconds(60))
+                    guard !Task.isCancelled else { break }
+                    await refresh()
+                    continue
+                }
+
+                guard !sessions.isEmpty else {
+                    try? await Task.sleep(for: .seconds(10))
+                    continue
+                }
+
+                do {
+                    // Wait on all connected accounts; refresh as soon as any account reports changes.
+                    let changedAccountId = try await withThrowingTaskGroup(of: String?.self) { group in
+                        for (accountId, session) in sessions {
+                            group.addTask {
+                                let changed = try await session.wait_for_changes()
+                                return changed ? accountId : nil
+                            }
+                        }
+
+                        var changed: String?
+                        while let result = try await group.next() {
+                            if let accountId = result {
+                                changed = accountId
+                                group.cancelAll()
+                                break
+                            }
+                        }
+                        return changed
+                    }
+                    guard !Task.isCancelled else { break }
+                    if let changedAccountId {
+                        // Session's internal UID state is stale after IDLE —
+                        // reconnect to guarantee fetch_messages sees new mail
+                        _ = await reconnectAccount(changedAccountId)
+                        await refresh()
+                    }
+                    // If all accounts timed out/no changes, just re-enter IDLE loop.
+                } catch {
+                    // IDLE not supported or connection error — fall back to polling
+                    idleAvailable = false
+                }
             }
         }
     }
@@ -707,10 +795,7 @@ final class MailState {
         }
 
         // Update badge to total unread across all inboxes
-        let totalUnread = foldersByAccount.values.flatMap { $0 }
-            .filter { $0.name.uppercased() == "INBOX" }
-            .reduce(0) { $0 + Int($1.unreadCount) }
-        content.badge = NSNumber(value: totalUnread)
+        content.badge = NSNumber(value: totalInboxUnread())
 
         let request = UNNotificationRequest(
             identifier: UUID().uuidString,
@@ -718,6 +803,21 @@ final class MailState {
             trigger: nil
         )
         UNUserNotificationCenter.current().add(request)
+    }
+
+    private func totalInboxUnread() -> Int {
+        foldersByAccount.values.flatMap { $0 }
+            .filter { $0.name.uppercased() == "INBOX" }
+            .reduce(0) { $0 + Int($1.unreadCount) }
+    }
+
+    private func updateApplicationBadge() {
+        let unread = totalInboxUnread()
+        #if os(iOS)
+        UNUserNotificationCenter.current().setBadgeCount(unread) { _ in }
+        #elseif os(macOS)
+        NSApp.dockTile.badgeLabel = unread > 0 ? String(unread) : nil
+        #endif
     }
 
     /// Lightweight refresh for background: reconnect + fetch folder counts only
@@ -739,6 +839,80 @@ final class MailState {
         }
 
         checkAndNotifyNewMail()
+        updateApplicationBadge()
+    }
+
+    /// iOS background task: use cached folder counts as baseline, connect + fetch live counts, compare
+    static func backgroundRefreshWithCachedBaseline() async {
+        // Resolve accounts
+        guard let accountList = try? ffi_resolve_accounts() else { return }
+        let accounts = convertAccounts(accountList)
+        guard !accounts.isEmpty else { return }
+
+        // Load cached folder counts as baseline (no IMAP connection needed)
+        var previousCounts: [String: UInt32] = [:]  // "mailboxHash-accountId" -> unread
+        for account in accounts {
+            if let cached = try? await ffi_load_cached_folders(account.id) {
+                for i in 0..<cached.folder_count() {
+                    if let f = cached.folder_at(i) {
+                        let key = "\(f.mailbox_hash)-\(account.id)"
+                        previousCounts[key] = f.unread_count
+                    }
+                }
+            }
+        }
+
+        // Connect each account and fetch live folder counts
+        var liveFolders: [String: [FolderInfo]] = [:]
+        for account in accounts {
+            guard let session = try? await ffi_connect_account(account.id) else { continue }
+            if let folderList = try? await session.fetch_folders() {
+                liveFolders[account.id] = convertFolders(folderList, accountId: account.id)
+            }
+        }
+
+        // Compare live vs cached and notify
+        var totalNew: UInt32 = 0
+        var inboxNew: UInt32 = 0
+        for (accountId, folders) in liveFolders {
+            for folder in folders {
+                let key = "\(folder.mailboxHash)-\(accountId)"
+                let previous = previousCounts[key] ?? 0
+                if folder.unreadCount > previous {
+                    let delta = folder.unreadCount - previous
+                    totalNew += delta
+                    if folder.name.uppercased() == "INBOX" {
+                        inboxNew += delta
+                    }
+                }
+            }
+        }
+
+        guard totalNew > 0 else { return }
+
+        let content = UNMutableNotificationContent()
+        content.sound = .default
+        if inboxNew > 0 {
+            content.title = "New Mail"
+            content.body = inboxNew == 1
+                ? "1 new message in Inbox"
+                : "\(inboxNew) new messages in Inbox"
+        } else {
+            content.title = "New Mail"
+            content.body = "\(totalNew) new message\(totalNew == 1 ? "" : "s")"
+        }
+
+        let totalUnread = liveFolders.values.flatMap { $0 }
+            .filter { $0.name.uppercased() == "INBOX" }
+            .reduce(0) { $0 + Int($1.unreadCount) }
+        content.badge = NSNumber(value: totalUnread)
+
+        let request = UNNotificationRequest(
+            identifier: UUID().uuidString,
+            content: content,
+            trigger: nil
+        )
+        try? await UNUserNotificationCenter.current().add(request)
     }
 
     #if os(iOS)
@@ -746,7 +920,7 @@ final class MailState {
 
     static func scheduleBackgroundRefresh() {
         let request = BGAppRefreshTaskRequest(identifier: backgroundTaskIdentifier)
-        request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 5 * 60)
         try? BGTaskScheduler.shared.submit(request)
     }
     #endif
@@ -836,10 +1010,10 @@ final class MailState {
     }
 
     private static func convertMessages(_ list: FfiMessageList) -> [MessageInfo] {
-        var result: [MessageInfo] = []
+        var byKey: [String: MessageInfo] = [:]
         for i in 0..<list.message_count() {
             if let m = list.message_at(i) {
-                result.append(MessageInfo(
+                let message = MessageInfo(
                     id: "\(m.mailbox_hash)-\(m.envelope_hash)-\(m.uid)",
                     uid: m.uid,
                     subject: m.subject.toString(),
@@ -853,10 +1027,27 @@ final class MailState {
                     timestamp: m.timestamp,
                     envelopeHash: m.envelope_hash,
                     mailboxHash: m.mailbox_hash
-                ))
+                )
+                let dedupeKey: String
+                if m.envelope_hash != 0 {
+                    dedupeKey = "e:\(m.mailbox_hash):\(m.envelope_hash)"
+                } else {
+                    dedupeKey = "u:\(m.mailbox_hash):\(m.uid)"
+                }
+                if let existing = byKey[dedupeKey] {
+                    if message.timestamp >= existing.timestamp {
+                        byKey[dedupeKey] = message
+                    }
+                } else {
+                    byKey[dedupeKey] = message
+                }
             }
         }
-        return result.sorted { $0.timestamp > $1.timestamp }
+        return byKey.values.sorted { lhs, rhs in
+            if lhs.timestamp != rhs.timestamp { return lhs.timestamp > rhs.timestamp }
+            if lhs.mailboxHash != rhs.mailboxHash { return lhs.mailboxHash > rhs.mailboxHash }
+            return lhs.uid > rhs.uid
+        }
     }
 
     private static func convertBody(_ result: FfiBodyResult) -> MessageBody {

@@ -1,11 +1,27 @@
 import SwiftUI
+import UserNotifications
 #if os(iOS)
 import BackgroundTasks
 #endif
 
+/// Allow notifications to display even when the app is in the foreground
+class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .sound, .badge])
+    }
+}
+
 @main
 struct NeverlightMailApp: App {
+    private let notificationDelegate = NotificationDelegate()
+
     init() {
+        UNUserNotificationCenter.current().delegate = notificationDelegate
+
         #if os(iOS)
         BGTaskScheduler.shared.register(
             forTaskWithIdentifier: MailState.backgroundTaskIdentifier,
@@ -15,10 +31,8 @@ struct NeverlightMailApp: App {
             // Reschedule immediately
             MailState.scheduleBackgroundRefresh()
 
-            let state = MailState()
             let op = Task {
-                await state.connect()
-                await state.backgroundRefresh()
+                await MailState.backgroundRefreshWithCachedBaseline()
                 bgTask.setTaskCompleted(success: true)
             }
             bgTask.expirationHandler = {

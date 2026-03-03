@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use futures::StreamExt;
 use neverlight_mail_core::config::{Config, ConfigNeedsInput, SmtpConfig};
 use neverlight_mail_core::imap::ImapSession;
 use neverlight_mail_core::keyring;
@@ -86,6 +87,7 @@ mod ffi {
             smtp_starttls: bool,
         ) -> Result<(), String>;
         async fn ffi_connect_account(account_id: String) -> Result<FfiImapSession, String>;
+        async fn ffi_load_cached_folders(account_id: String) -> Result<FfiFolderList, String>;
 
         async fn fetch_folders(&self) -> Result<FfiFolderList, String>;
         async fn fetch_messages(
@@ -141,6 +143,7 @@ mod ffi {
         ) -> Result<(), String>;
 
         fn sender_address(&self) -> String;
+        async fn wait_for_changes(&self) -> Result<bool, String>;
     }
 
     extern "Rust" {
@@ -486,6 +489,24 @@ async fn ffi_connect_account(account_id: String) -> Result<FfiImapSession, Strin
     })
 }
 
+async fn ffi_load_cached_folders(account_id: String) -> Result<FfiFolderList, String> {
+    let cache = CacheHandle::open("neverlight-mail")
+        .map_err(|e| format!("Cache not available: {e}"))?;
+    let folders = cache.load_folders(account_id).await?;
+    Ok(FfiFolderList {
+        items: folders
+            .into_iter()
+            .map(|f| ffi::FfiFolder {
+                name: f.name,
+                path: f.path,
+                unread_count: f.unread_count,
+                total_count: f.total_count,
+                mailbox_hash: f.mailbox_hash,
+            })
+            .collect(),
+    })
+}
+
 impl FfiImapSession {
     async fn fetch_folders(&self) -> Result<FfiFolderList, String> {
         let folders = self.inner.fetch_folders().await?;
@@ -692,6 +713,21 @@ impl FfiImapSession {
         };
 
         send_email(smtp_config, &email).await
+    }
+
+    async fn wait_for_changes(&self) -> Result<bool, String> {
+        let mut stream = self.inner.watch().await?;
+        match tokio::time::timeout(
+            std::time::Duration::from_secs(300),
+            stream.next(),
+        )
+        .await
+        {
+            Ok(Some(Ok(_event))) => Ok(true),
+            Ok(Some(Err(e))) => Err(format!("IDLE error: {e}")),
+            Ok(None) => Ok(false), // stream ended
+            Err(_timeout) => Ok(false),
+        }
     }
 
     async fn set_flag(

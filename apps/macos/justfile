@@ -52,7 +52,7 @@ xcodegen:
 
 # --- iOS ---
 
-# Build Rust FFI for iOS device (release, aarch64)
+# Build Rust FFI for iOS device (release, aarch64)    
 bridge-ios:
     cd {{ffi_dir}} && cargo build --release --target aarch64-apple-ios
 
@@ -190,6 +190,7 @@ clean-xcode:
 
 # Clean everything
 clean: clean-rust clean-xcode
+    rm -rf neverlight-mail-ffi/generated neverlight-mail-ffi/target
     @echo "✓ Cleaned"
 
 # Delete the mail cache (~/Library/Application Support/neverlight-mail/cache.db)
