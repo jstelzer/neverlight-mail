@@ -28,13 +28,16 @@ jobs:
         run: just xcodegen
 
       - name: Build macOS app
+        run: just xcode-build
+
+      - name: Run macOS unit tests
         run: |
+          set -euo pipefail
           xcodebuild -project NeverlightMail/NeverlightMail.xcodeproj \
             -scheme NeverlightMail \
-            -configuration Release \
-            CODE_SIGN_IDENTITY="-" \
-            CODE_SIGNING_ALLOWED=NO \
-            build
+            -destination 'platform=macOS,arch=arm64' \
+            -only-testing NeverlightMailTests \
+            test 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\."
 
   ios:
     name: iOS
@@ -59,11 +62,4 @@ jobs:
         run: just xcodegen
 
       - name: Build iOS app (simulator)
-        run: |
-          xcodebuild -project NeverlightMail/NeverlightMail.xcodeproj \
-            -scheme NeverlightMail-iOS \
-            -configuration Release \
-            -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGN_IDENTITY="-" \
-            CODE_SIGNING_ALLOWED=NO \
-            build
+        run: just xcode-build-ios-sim

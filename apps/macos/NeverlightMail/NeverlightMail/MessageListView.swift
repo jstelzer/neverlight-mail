@@ -24,7 +24,7 @@ struct MessageListView: View {
                 }
                 .onChange(of: state.selectedMessage) { _, newMessage in
                     if let message = newMessage {
-                        Task { await state.selectMessage(message) }
+                        state.requestMessageSelection(message)
                     }
                 }
                 .refreshable {
@@ -34,11 +34,11 @@ struct MessageListView: View {
         }
         .searchable(text: $state.searchQuery, prompt: "Search messages")
         .onSubmit(of: .search) {
-            Task { await state.performSearch(state.searchQuery) }
+            state.requestSearch(state.searchQuery)
         }
         .onChange(of: state.searchQuery) { _, newValue in
             if newValue.isEmpty && state.isSearching {
-                state.clearSearch()
+                state.requestSearch("")
             }
         }
         #if os(iOS)
@@ -52,7 +52,7 @@ struct MessageListView: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Button {
-                    Task { await state.refresh() }
+                    state.requestRefresh()
                 } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                 }

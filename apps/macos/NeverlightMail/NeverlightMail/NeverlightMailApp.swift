@@ -33,7 +33,7 @@ struct NeverlightMailApp: App {
 
             let op = Task {
                 await MailState.backgroundRefreshWithCachedBaseline()
-                bgTask.setTaskCompleted(success: true)
+                bgTask.setTaskCompleted(success: !Task.isCancelled)
             }
             bgTask.expirationHandler = {
                 op.cancel()

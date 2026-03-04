@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @State private var state = MailState()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationSplitView {
@@ -29,6 +30,20 @@ struct ContentView: View {
         } message: {
             Text("Enter password for \(state.passwordPromptUsername)@\(state.passwordPromptServer)")
         }
+        #if os(iOS)
+        .alert(state.actionErrorTitle, isPresented: $state.showActionError) {
+            if state.hasRetryableActionError {
+                Button("Retry") {
+                    state.retryLastAction()
+                }
+            }
+            Button("Dismiss", role: .cancel) {
+                state.clearActionError()
+            }
+        } message: {
+            Text(state.actionErrorMessage)
+        }
+        #endif
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button {
@@ -41,7 +56,7 @@ struct ContentView: View {
 
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
-                    Task { await state.refresh() }
+                    state.requestRefresh()
                 } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                 }
@@ -84,7 +99,10 @@ struct ContentView: View {
                 .disabled(state.selectedMessage == nil)
             }
         }
-        .task { await state.connect() }
+        .task { await state.connect(opId: "initial-connect") }
+        .onChange(of: scenePhase) { _, newPhase in
+            Task { await state.handleScenePhase(newPhase) }
+        }
         #if os(macOS)
         .focusedSceneValue(\.mailState, state)
         #endif
@@ -122,7 +140,7 @@ struct MailCommands: Commands {
             Section {
                 Button("Refresh") {
                     guard let state else { return }
-                    Task { await state.refresh() }
+                    state.requestRefresh()
                 }
                 .keyboardShortcut("r", modifiers: .command)
             }

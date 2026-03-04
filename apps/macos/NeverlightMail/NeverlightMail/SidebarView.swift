@@ -30,7 +30,7 @@ struct SidebarView: View {
         }
         .onChange(of: state.selectedFolder) { _, newFolder in
             if let folder = newFolder {
-                Task { await state.selectFolder(folder) }
+                state.requestFolderSelection(folder)
             }
         }
     }
@@ -49,7 +49,7 @@ struct SidebarView: View {
 }
 
 struct StatusBar: View {
-    let state: MailState
+    @Bindable var state: MailState
 
     var body: some View {
         HStack(spacing: 6) {
@@ -77,6 +77,24 @@ struct StatusBar: View {
                 .buttonStyle(.plain)
                 .help("Reconnect")
             }
+
+            Text(healthLabel)
+                .font(.caption2.weight(.semibold))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(healthColor.opacity(0.18))
+                .foregroundStyle(healthColor)
+                .clipShape(Capsule())
+                .help("Runtime health")
+
+            Button {
+                state.showDiagnosticsPanel = true
+            } label: {
+                Image(systemName: "info.circle")
+                    .font(.caption)
+            }
+            .buttonStyle(.plain)
+            .help("Diagnostics")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -85,8 +103,11 @@ struct StatusBar: View {
         .contentShape(Rectangle())
         .onTapGesture {
             if !state.isConnecting {
-                Task { await state.refresh() }
+                state.requestRefresh()
             }
+        }
+        .popover(isPresented: $state.showDiagnosticsPanel, arrowEdge: .top) {
+            DiagnosticsPanel(state: state)
         }
     }
 
@@ -100,5 +121,108 @@ struct StatusBar: View {
         if state.status.hasPrefix("Connected") { return .green }
         if state.status.hasPrefix("Cached") { return .yellow }
         return .orange
+    }
+
+    private var healthLabel: String {
+        if isError { return "Bad" }
+        if state.diagnosticsRefreshPending || !state.diagnosticsIdleAvailable || state.diagnosticsNotificationStatus == "denied" {
+            return "Warn"
+        }
+        return "Good"
+    }
+
+    private var healthColor: Color {
+        switch healthLabel {
+        case "Bad": return .red
+        case "Warn": return .orange
+        default: return .green
+        }
+    }
+}
+
+struct DiagnosticsPanel: View {
+    @Bindable var state: MailState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Diagnostics")
+                .font(.headline)
+
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
+                row("Scene", state.diagnosticsScenePhase)
+                row("Last Op", state.diagnosticsLastOperationId)
+                row("Accounts", "\(state.accounts.count)")
+                row("Sessions", "\(state.diagnosticsSessionCount)")
+                row("Folders", "\(state.allFolders.count)")
+                row("Selected", state.selectedFolder?.name ?? "none")
+                row("Messages", "\(state.messages.count)")
+                row("Connecting", state.isConnecting ? "true" : "false")
+                row("Refreshing", state.diagnosticsIsRefreshing ? "true" : "false")
+                row("Refresh Pending", state.diagnosticsRefreshPending ? "true" : "false")
+                row("Idle Available", state.diagnosticsIdleAvailable ? "true" : "false")
+                row("Idle Running", state.diagnosticsIdleWatcherRunning ? "true" : "false")
+                row("Notification Auth", state.diagnosticsNotificationStatus)
+                row("Bundle ID", state.diagnosticsBundleId)
+                row("Version", state.diagnosticsAppVersion)
+                row("Build", state.diagnosticsBuildNumber)
+                row("Sandboxed", state.diagnosticsSandboxed)
+            }
+
+            Text("Recent Events")
+                .font(.subheadline)
+                .fontWeight(.semibold)
+                .padding(.top, 4)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(state.diagnosticsRecentEvents.suffix(20).enumerated()), id: \.offset) { _, line in
+                        Text(line)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(height: 140)
+            .overlay {
+                RoundedRectangle(cornerRadius: 6)
+                    .stroke(.quaternary)
+            }
+
+            HStack {
+                Button("Refresh Snapshot") {
+                    Task { await state.refreshDiagnosticsSnapshot() }
+                }
+                Button("Copy Report") {
+                    let report = state.diagnosticsReport()
+                    #if os(macOS)
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(report, forType: .string)
+                    #else
+                    UIPasteboard.general.string = report
+                    #endif
+                }
+                Spacer()
+                Button("Close") {
+                    state.showDiagnosticsPanel = false
+                }
+            }
+            .padding(.top, 6)
+        }
+        .padding(12)
+        .frame(width: 360)
+    }
+
+    @ViewBuilder
+    private func row(_ name: String, _ value: String) -> some View {
+        GridRow {
+            Text(name)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .textSelection(.enabled)
+                .lineLimit(1)
+        }
     }
 }

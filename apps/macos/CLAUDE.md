@@ -1,6 +1,6 @@
 # Claude Context: neverlight-mail-macos
 
-**Last Updated:** 2026-03-01
+**Last Updated:** 2026-03-03
 
 ## What This Is
 
@@ -124,6 +124,32 @@ Free function: `ffi_new_attachments() -> FfiOutgoingAttachments` (opaque, mutabl
 - **Setup flow via core** — `ffi_setup_submit` drives `SetupModel` state machine, validates + persists
 - **Sentinel error strings** — `SETUP_NEEDED` / `PASSWORD_NEEDED:id:user:server` for structured error handling across the FFI boundary
 - **RustString error fix** — `errorMessage()` helper extracts `.toString()` from swift-bridge errors
+
+## State Machine Invariants (2026-03-03)
+
+- **IMAP TOC is canonical truth** for folder contents. Cached SQLite TOC is only a fast provisional view.
+- **TOC reconciliation rule:** when cached and live IMAP TOC differ, apply IMAP results and treat cache as stale.
+- **Selection safety rule:** after TOC apply, if `selectedMessage` is missing from canonical TOC, clear `selectedMessage` + `messageBody`.
+- **Action routing rule:** message actions resolve account context from `message.mailboxHash`, not from potentially stale UI selection state.
+- **Delete/move postcondition rule:** after success, re-fetch source TOC and verify the message is absent; if still present, refresh/reconcile immediately and surface an actionable error.
+- **iOS external-change convergence:** run targeted inbox reconcile on scene `.active` and after IDLE change signals before/with broader refresh.
+- **Error surfacing on iOS:** delete/move failures and postcondition failures are durable alerts with retry, not transient status-only messages.
+
+### Regression Checklist (Mailbox/Notification)
+
+Run this after any `MailState`/`MailStore` change:
+
+1. **Delete in iOS preview toolbar** removes message immediately from list.
+2. **Concurrent external delete** (Mail.app/other client) disappears after app foreground or idle-triggered refresh.
+3. **Cached-vs-live mismatch** resolves to live IMAP TOC (no stale rows remain).
+4. **Selected message eviction** clears preview/body when message is removed from canonical TOC.
+5. **Move/Delete postcondition failure path** shows actionable iOS alert and retry flow.
+6. **Unread counts** stay non-negative and track source/destination mailbox changes.
+7. **Lifecycle path**: background → active does not resurrect deleted messages.
+8. **Build gates** all pass:
+   - `just xcode-build-debug`
+   - `just xcode-build-ios-sim`
+   - `just xcode-build-ios`
 
 ## Platform Conditionals
 

@@ -5,6 +5,8 @@ import UIKit
 import BackgroundTasks
 #endif
 import Foundation
+import OSLog
+import SwiftUI
 import UserNotifications
 
 /// Extract the actual message from swift-bridge RustString errors
@@ -15,6 +17,12 @@ private func errorMessage(_ error: any Error) -> String {
     return error.localizedDescription
 }
 
+private enum MessageActionRetry: Sendable {
+    case delete(MessageInfo)
+    case move(MessageInfo, FolderInfo)
+}
+
+@MainActor
 @Observable
 final class MailState {
     var accounts: [AccountInfo] = []
@@ -28,6 +36,10 @@ final class MailState {
     var isSearching: Bool = false
     var status: String = "Ready"
     var isConnecting: Bool = false
+    var actionErrorTitle: String = "Action Failed"
+    var actionErrorMessage: String = ""
+    var showActionError: Bool = false
+    private var actionRetry: MessageActionRetry?
 
     // Setup / password prompt state
     var needsSetup: Bool = false
@@ -51,11 +63,52 @@ final class MailState {
     var setupSmtpPassword: String = ""
     var setupSmtpStarttls: Bool = true
 
-    private var sessions: [String: FfiImapSession] = [:]
+    private let store = MailStore()
     private var autoReadTask: Task<Void, Never>?
     private var refreshTimer: Task<Void, Never>?
-    private var previousUnreadCounts: [String: UInt32] = [:]  // mailboxHash-accountId -> count
     private var isRefreshing: Bool = false
+    private var folderSelectionGeneration: UInt64 = 0
+    private var messageSelectionGeneration: UInt64 = 0
+    private var searchGeneration: UInt64 = 0
+    private var statusTask: Task<Void, Never>?
+    private var folderSelectionTask: Task<Void, Never>?
+    private var messageSelectionTask: Task<Void, Never>?
+    private var searchTask: Task<Void, Never>?
+    private var refreshTask: Task<Void, Never>?
+    private var operationSequence: UInt64 = 0
+    private var hasPerformedInitialConnect = false
+    private var refreshPending = false
+    private var lastRefreshStartedAt: Date = .distantPast
+    private let minRefreshInterval: TimeInterval = 1.5
+    private static let logger = Logger(subsystem: "com.neverlight.mail", category: "mailstate")
+    private var messageActionGate = MessageActionGate()
+    private var diagnosticsPersistTask: Task<Void, Never>?
+    var showDiagnosticsPanel: Bool = false
+    var diagnosticsScenePhase: String = "unknown"
+    var diagnosticsSessionCount: Int = 0
+    var diagnosticsNotificationStatus: String = "unknown"
+    var diagnosticsLastOperationId: String = "-"
+    var diagnosticsIsRefreshing: Bool = false
+    var diagnosticsRefreshPending: Bool = false
+    var diagnosticsIdleAvailable: Bool = true
+    var diagnosticsIdleWatcherRunning: Bool = false
+    var diagnosticsRecentEvents: [String] = []
+    var diagnosticsBundleId: String = "-"
+    var diagnosticsAppVersion: String = "-"
+    var diagnosticsBuildNumber: String = "-"
+    var diagnosticsSandboxed: String = "unknown"
+
+    init() {
+        diagnosticsBundleId = Bundle.main.bundleIdentifier ?? "-"
+        diagnosticsAppVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "-"
+        diagnosticsBuildNumber = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "-"
+        #if os(macOS)
+        diagnosticsSandboxed = ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] == nil ? "false" : "true"
+        #else
+        diagnosticsSandboxed = "true"
+        #endif
+        diagnosticsRecentEvents = DiagnosticsPersistence.load(maxEvents: 40)
+    }
 
     /// All folders across all accounts, for move-to menus
     var allFolders: [FolderInfo] {
@@ -68,107 +121,110 @@ final class MailState {
         return foldersByAccount[accountId] ?? []
     }
 
-    private func session(for accountId: String) -> FfiImapSession? {
-        sessions[accountId]
+    func requestFolderSelection(_ folder: FolderInfo) {
+        let opId = beginOperation(
+            "select-folder",
+            ["folder": folder.name, "mailboxHash": String(folder.mailboxHash), "accountId": folder.accountId]
+        )
+        searchTask?.cancel()
+        searchGeneration &+= 1
+        isSearching = false
+        searchQuery = ""
+        folderSelectionTask?.cancel()
+        folderSelectionTask = Task { await selectFolder(folder, opId: opId) }
     }
 
-    private func activeSession() -> FfiImapSession? {
-        if let accountId = selectedFolder?.accountId {
-            return sessions[accountId]
+    func requestMessageSelection(_ message: MessageInfo) {
+        let opId = beginOperation(
+            "select-message",
+            ["id": message.id, "mailboxHash": String(message.mailboxHash)]
+        )
+        messageSelectionTask?.cancel()
+        messageSelectionTask = Task { await selectMessage(message, opId: opId) }
+    }
+
+    func requestSearch(_ query: String) {
+        let opId = beginOperation("search", ["query": query])
+        folderSelectionTask?.cancel()
+        searchTask?.cancel()
+        searchTask = Task { await performSearch(query, opId: opId) }
+    }
+
+    func requestRefresh(force: Bool = false) {
+        let opId = beginOperation("refresh")
+        switch RefreshPolicy.decideRequest(
+            isRefreshing: isRefreshing,
+            force: force,
+            lastStartedAt: lastRefreshStartedAt,
+            minInterval: minRefreshInterval,
+            now: Date()
+        ) {
+        case .queued:
+            refreshPending = true
+            diagnosticsRefreshPending = true
+            trace(opId, "queued-while-refreshing")
+            return
+        case let .throttled(elapsed):
+            trace(opId, "throttled", ["elapsed": String(format: "%.2f", elapsed)])
+            return
+        case .startNow:
+            break
         }
-        return sessions.values.first
+        refreshTask?.cancel()
+        refreshTask = Task { await refresh(opId: opId) }
     }
 
-    func connect() async {
+    func connect(opId: String? = nil) async {
+        let op = opId ?? beginOperation("connect")
+        cancelInFlightOperations()
         isConnecting = true
         defer { isConnecting = false }
 
         status = "Resolving accounts..."
         do {
-            let accountList = try ffi_resolve_accounts()
-            accounts = Self.convertAccounts(accountList)
-            let accountIds = Set(accounts.map(\.id))
-            sessions = sessions.filter { accountIds.contains($0.key) }
-            foldersByAccount = foldersByAccount.filter { accountIds.contains($0.key) }
-            if let selected = selectedFolder, !accountIds.contains(selected.accountId) {
-                selectedFolder = nil
-                selectedMessage = nil
-                messageBody = nil
-                messages = []
-            }
+            let result = try await store.connectAll()
+            trace(op, "resolved-accounts", ["count": String(result.accounts.count)])
+            accounts = result.accounts
+            foldersByAccount = result.foldersByAccount
+            selectedFolder = result.selectedFolder
+            selectedMessage = nil
+            messageBody = nil
+            messages = []
 
             guard !accounts.isEmpty else {
-                sessions.removeAll()
-                foldersByAccount.removeAll()
-                selectedFolder = nil
-                selectedMessage = nil
-                messageBody = nil
-                messages = []
                 updateApplicationBadge()
                 status = "No accounts configured"
+                trace(op, "no-accounts")
+                hasPerformedInitialConnect = true
                 return
             }
 
-            // Connect all accounts concurrently
-            await withTaskGroup(of: (String, FfiImapSession?, [FolderInfo], String?).self) { group in
-                for account in accounts {
-                    group.addTask {
-                        do {
-                            let sess = try await ffi_connect_account(account.id)
-
-                            // Load cached folders first for instant display
-                            var folders: [FolderInfo] = []
-                            if let cached = try? await sess.load_cached_folders() {
-                                let cachedFolders = Self.convertFolders(cached, accountId: account.id)
-                                if !cachedFolders.isEmpty {
-                                    folders = cachedFolders
-                                }
-                            }
-
-                            // Fetch live folders (updates cache transparently)
-                            let folderList = try await sess.fetch_folders()
-                            folders = Self.convertFolders(folderList, accountId: account.id)
-
-                            return (account.id, sess, folders, nil)
-                        } catch {
-                            return (account.id, nil, [], "Failed to connect \(account.label): \(errorMessage(error))")
-                        }
-                    }
-                }
-
-                for await (accountId, sess, folders, error) in group {
-                    if let sess {
-                        sessions[accountId] = sess
-                        foldersByAccount[accountId] = folders
-                    }
-                    if let error {
-                        status = error
-                    }
-                }
-            }
-
-            // Auto-select first account's INBOX
-            if let firstAccount = accounts.first,
-               let folders = foldersByAccount[firstAccount.id] {
-                if let inbox = folders.first(where: { $0.name.uppercased() == "INBOX" }) ?? folders.first {
-                    selectedFolder = inbox
-                }
-            }
-
+            let count = await store.sessionCount()
+            diagnosticsSessionCount = count
             let totalFolders = foldersByAccount.values.reduce(0) { $0 + $1.count }
-            status = "Connected — \(sessions.count) account\(sessions.count == 1 ? "" : "s"), \(totalFolders) folders"
-            snapshotUnreadCounts()
+            if let lastError = result.errors.last {
+                status = lastError
+                trace(op, "partial-failure", ["error": lastError])
+            } else {
+                status = "Connected — \(count) account\(count == 1 ? "" : "s"), \(totalFolders) folders"
+                trace(op, "connected", ["sessions": String(count), "folders": String(totalFolders)])
+            }
+            await store.snapshotUnreadBaseline()
             updateApplicationBadge()
-            requestNotificationPermission()
+            await requestNotificationPermission()
+            diagnosticsIdleAvailable = true
+            await refreshDiagnosticsSnapshot()
             startIdleWatch()
             #if os(iOS)
             Self.scheduleBackgroundRefresh()
             #endif
+            hasPerformedInitialConnect = true
         } catch {
             let msg = errorMessage(error)
             if msg == "SETUP_NEEDED" {
                 status = "Account setup required"
                 needsSetup = true
+                trace(op, "setup-needed")
                 return
             }
             if msg.hasPrefix("PASSWORD_NEEDED:") {
@@ -179,10 +235,51 @@ final class MailState {
                     passwordPromptServer = parts[3]
                     status = "Password required for \(parts[2])"
                     needsPassword = true
+                    trace(op, "password-needed", ["accountId": parts[1], "username": parts[2]])
                     return
                 }
             }
             status = "Error: \(msg)"
+            trace(op, "failed", ["error": msg])
+        }
+    }
+
+    func handleScenePhase(_ phase: ScenePhase) async {
+        switch phase {
+        case .active:
+            diagnosticsScenePhase = "active"
+            trace(beginOperation("lifecycle"), "active")
+            if !hasPerformedInitialConnect && !isConnecting {
+                await connect(opId: beginOperation("connect-on-active"))
+                return
+            }
+            if refreshTimer == nil {
+                startIdleWatch()
+            }
+            await reconcileInboxOnIOS(reason: "scene-active", opId: beginOperation("inbox-reconcile-active"))
+            if !isSearching {
+                requestRefresh()
+            }
+            await refreshDiagnosticsSnapshot()
+        case .inactive:
+            diagnosticsScenePhase = "inactive"
+            trace(beginOperation("lifecycle"), "inactive")
+            stopBackgroundRefresh()
+            cancelInFlightOperations()
+            autoReadTask?.cancel()
+            autoReadTask = nil
+        case .background:
+            diagnosticsScenePhase = "background"
+            trace(beginOperation("lifecycle"), "background")
+            stopBackgroundRefresh()
+            cancelInFlightOperations()
+            autoReadTask?.cancel()
+            autoReadTask = nil
+            #if os(iOS)
+            Self.scheduleBackgroundRefresh()
+            #endif
+        @unknown default:
+            break
         }
     }
 
@@ -216,35 +313,59 @@ final class MailState {
         await connect()
     }
 
-    func selectFolder(_ folder: FolderInfo) async {
+    func selectFolder(_ folder: FolderInfo, preserveSelection: Bool = false, opId: String? = nil) async {
+        let op = opId ?? beginOperation(
+            "select-folder",
+            ["folder": folder.name, "mailboxHash": String(folder.mailboxHash), "accountId": folder.accountId]
+        )
+        folderSelectionGeneration &+= 1
+        let generation = folderSelectionGeneration
         selectedFolder = folder
-        selectedMessage = nil
-        messageBody = nil
-        messages = []
-
-        guard let session = session(for: folder.accountId) else { return }
+        if !preserveSelection {
+            selectedMessage = nil
+            messageBody = nil
+            messages = []
+        }
 
         // Load cached messages first for instant display
-        if let cached = try? await session.load_cached_messages(folder.mailboxHash) {
-            let cachedMessages = Self.convertMessages(cached)
-            if !cachedMessages.isEmpty {
-                messages = cachedMessages
-                status = "Cached — \(cachedMessages.count) messages"
+        let cached = await store.loadCachedMessages(accountId: folder.accountId, mailboxHash: folder.mailboxHash)
+        if !cached.isEmpty {
+            guard generation == folderSelectionGeneration, selectedFolder?.id == folder.id else {
+                trace(op, "discard-cached-stale")
+                return
             }
+            applyFolderTOC(cached, source: "cache", preserveSelection: preserveSelection, opId: op)
         }
 
         // Fetch live messages (updates cache transparently)
         do {
-            let msgList = try await session.fetch_messages(folder.mailboxHash)
-            messages = Self.convertMessages(msgList)
-            status = "Connected — \(messages.count) messages"
+            let msgList = try await store.fetchMessages(accountId: folder.accountId, mailboxHash: folder.mailboxHash)
+            guard generation == folderSelectionGeneration, selectedFolder?.id == folder.id else {
+                trace(op, "discard-live-stale")
+                return
+            }
+            if !cached.isEmpty, tocSignature(cached) != tocSignature(msgList) {
+                trace(op, "toc-reconciled-imap-over-cache", ["cached": String(cached.count), "imap": String(msgList.count)])
+            }
+            applyFolderTOC(msgList, source: "imap", preserveSelection: preserveSelection, opId: op)
         } catch {
+            guard generation == folderSelectionGeneration, selectedFolder?.id == folder.id else {
+                trace(op, "discard-error-stale")
+                return
+            }
             // Session likely went stale — try reconnecting once
-            if let newSession = await reconnectAccount(folder.accountId) {
+            if await store.reconnectAccount(folder.accountId) {
                 do {
-                    let msgList = try await newSession.fetch_messages(folder.mailboxHash)
-                    messages = Self.convertMessages(msgList)
-                    status = "Connected — \(messages.count) messages"
+                    let msgList = try await store.fetchMessages(accountId: folder.accountId, mailboxHash: folder.mailboxHash)
+                    guard generation == folderSelectionGeneration, selectedFolder?.id == folder.id else {
+                        trace(op, "discard-reconnect-stale")
+                        return
+                    }
+                    if !cached.isEmpty, tocSignature(cached) != tocSignature(msgList) {
+                        trace(op, "toc-reconciled-imap-over-cache", ["cached": String(cached.count), "imap": String(msgList.count)])
+                    }
+                    applyFolderTOC(msgList, source: "imap", preserveSelection: preserveSelection, opId: op)
+                    trace(op, "live-applied-after-reconnect", ["count": String(messages.count)])
                     return
                 } catch {
                     // Reconnect succeeded but fetch still failed
@@ -252,24 +373,18 @@ final class MailState {
             }
             if messages.isEmpty {
                 status = "Error loading messages: \(errorMessage(error))"
+                trace(op, "failed", ["error": errorMessage(error)])
             } else {
                 status = "Offline — showing cached messages"
+                trace(op, "offline-cached")
             }
         }
     }
 
-    /// Reconnect a single account session, returning the new session on success
-    private func reconnectAccount(_ accountId: String) async -> FfiImapSession? {
-        do {
-            let newSession = try await ffi_connect_account(accountId)
-            sessions[accountId] = newSession
-            return newSession
-        } catch {
-            return nil
-        }
-    }
-
-    func selectMessage(_ message: MessageInfo) async {
+    func selectMessage(_ message: MessageInfo, opId: String? = nil) async {
+        let op = opId ?? beginOperation("select-message", ["id": message.id])
+        messageSelectionGeneration &+= 1
+        let generation = messageSelectionGeneration
         selectedMessage = message
         messageBody = nil
         isLoadingBody = true
@@ -278,28 +393,42 @@ final class MailState {
         autoReadTask?.cancel()
         autoReadTask = nil
 
-        guard let session = activeSession() else {
-            isLoadingBody = false
-            return
-        }
-
         do {
-            let result = try await session.fetch_body(message.envelopeHash)
-            messageBody = Self.convertBody(result)
+            let payload = try await store.fetchBody(
+                accountHint: selectedFolder?.accountId,
+                mailboxHash: message.mailboxHash,
+                envelopeHash: message.envelopeHash
+            )
+            guard generation == messageSelectionGeneration, selectedMessage?.id == message.id else {
+                trace(op, "discard-body-stale")
+                return
+            }
+            messageBody = Self.convertBody(payload)
         } catch {
+            guard generation == messageSelectionGeneration, selectedMessage?.id == message.id else {
+                trace(op, "discard-error-stale")
+                return
+            }
             messageBody = MessageBody(
                 markdown: "",
                 plain: "Failed to load body: \(errorMessage(error))",
                 attachments: []
             )
+            trace(op, "failed", ["error": errorMessage(error)])
+        }
+        guard generation == messageSelectionGeneration, selectedMessage?.id == message.id else {
+            trace(op, "discard-finalize-stale")
+            return
         }
         isLoadingBody = false
+        trace(op, "body-applied")
 
         // Auto-mark as read after 5 seconds of viewing
         if !message.isRead {
             autoReadTask = Task {
                 try? await Task.sleep(for: .seconds(5))
                 guard !Task.isCancelled else { return }
+                guard self.selectedMessage?.id == message.id else { return }
                 await markRead(message)
             }
         }
@@ -308,13 +437,16 @@ final class MailState {
     /// Mark a message as read (no toggle) and update sidebar counts
     private func markRead(_ message: MessageInfo) async {
         guard !message.isRead else { return }
-        guard let session = activeSession() else { return }
+        guard beginMessageAction(id: "read:\(message.id)") else { return }
+        defer { endMessageAction(id: "read:\(message.id)") }
+        let sourceAccountId = accountIdForMailbox(message.mailboxHash)
         do {
-            try await session.set_flag(
-                message.envelopeHash,
-                message.mailboxHash,
-                "seen",
-                true
+            try await store.setFlag(
+                accountHint: sourceAccountId,
+                mailboxHash: message.mailboxHash,
+                envelopeHash: message.envelopeHash,
+                flag: "seen",
+                value: true
             )
             if let idx = messages.firstIndex(where: { $0.id == message.id }) {
                 let m = messages[idx]
@@ -329,7 +461,7 @@ final class MailState {
                     selectedMessage = messages[idx]
                 }
             }
-            adjustUnreadCount(accountId: selectedFolder?.accountId, mailboxHash: message.mailboxHash, delta: -1)
+            adjustUnreadCount(accountId: sourceAccountId, mailboxHash: message.mailboxHash, delta: -1)
         } catch {
             // Silent — not critical
         }
@@ -381,6 +513,9 @@ final class MailState {
             let newCount = Int32(folders[idx].unreadCount) + delta
             folders[idx].unreadCount = UInt32(max(0, newCount))
             foldersByAccount[accountId] = folders
+            Task {
+                await store.applyUnreadDelta(accountId: accountId, mailboxHash: mailboxHash, delta: delta)
+            }
             // Keep selectedFolder in sync
             if selectedFolder?.mailboxHash == mailboxHash && selectedFolder?.accountId == accountId {
                 selectedFolder = folders[idx]
@@ -389,22 +524,163 @@ final class MailState {
         }
     }
 
-    // MARK: - Message Actions
+    private func accountIdForMailbox(_ mailboxHash: UInt64) -> String? {
+        foldersByAccount.first { _, folders in
+            folders.contains(where: { $0.mailboxHash == mailboxHash })
+        }?.key
+    }
 
-    var trashFolder: FolderInfo? {
-        currentAccountFolders.first { folder in
+    private func trashFolder(for mailboxHash: UInt64) -> FolderInfo? {
+        guard let accountId = accountIdForMailbox(mailboxHash),
+              let folders = foldersByAccount[accountId] else {
+            return nil
+        }
+        return folders.first { folder in
             let upper = folder.name.uppercased()
             return upper == "TRASH" || upper == "DELETED ITEMS" || upper == "[GMAIL]/TRASH"
         }
     }
 
-    func moveMessage(_ message: MessageInfo, to destination: FolderInfo) async {
-        guard let session = session(for: destination.accountId) else { return }
+    private func inboxFolder(preferredAccountId: String? = nil) -> FolderInfo? {
+        if let preferredAccountId,
+           let inbox = foldersByAccount[preferredAccountId]?.first(where: { $0.name.uppercased() == "INBOX" }) {
+            return inbox
+        }
+        if let selectedAccountId = selectedFolder?.accountId,
+           let inbox = foldersByAccount[selectedAccountId]?.first(where: { $0.name.uppercased() == "INBOX" }) {
+            return inbox
+        }
+        for folders in foldersByAccount.values {
+            if let inbox = folders.first(where: { $0.name.uppercased() == "INBOX" }) {
+                return inbox
+            }
+        }
+        return nil
+    }
+
+    private func tocSignature(_ toc: [MessageInfo]) -> Set<String> {
+        Set(toc.map { "\($0.mailboxHash)-\($0.envelopeHash)" })
+    }
+
+    private func applyFolderTOC(
+        _ toc: [MessageInfo],
+        source: String,
+        preserveSelection: Bool,
+        opId: String
+    ) {
+        messages = toc
+        if preserveSelection, let selected = selectedMessage {
+            if let canonical = toc.first(where: { $0.id == selected.id }) {
+                selectedMessage = canonical
+            } else {
+                selectedMessage = nil
+                messageBody = nil
+                trace(opId, "selected-message-evicted", ["source": source, "messageId": selected.id])
+            }
+        }
+        status = source == "cache" ? "Cached — \(toc.count) messages" : "Connected — \(toc.count) messages"
+        trace(opId, "\(source)-applied", ["count": String(toc.count)])
+    }
+
+    private func presentActionError(title: String, message: String, retry: MessageActionRetry?) {
+        actionErrorTitle = title
+        actionErrorMessage = message
+        actionRetry = retry
+        showActionError = true
+    }
+
+    var hasRetryableActionError: Bool {
+        actionRetry != nil
+    }
+
+    func clearActionError() {
+        showActionError = false
+        actionRetry = nil
+        actionErrorMessage = ""
+    }
+
+    func retryLastAction() {
+        guard let retry = actionRetry else { return }
+        showActionError = false
+        Task {
+            switch retry {
+            case let .delete(message):
+                await deleteMessage(message)
+            case let .move(message, destination):
+                await moveMessage(message, to: destination)
+            }
+        }
+    }
+
+    private func verifyMessageRemovedFromSourceTOC(
+        _ message: MessageInfo,
+        sourceAccountId: String?,
+        action: String,
+        opId: String
+    ) async {
+        guard let sourceAccountId else {
+            trace(opId, "postcondition-skipped", ["action": action, "reason": "no-source-account"])
+            return
+        }
+        try? await Task.sleep(for: .milliseconds(200))
         do {
-            try await session.move_message(
-                message.envelopeHash,
-                message.mailboxHash,
-                destination.mailboxHash
+            let sourceTOC = try await store.fetchMessages(accountId: sourceAccountId, mailboxHash: message.mailboxHash)
+            let stillPresent = sourceTOC.contains {
+                $0.id == message.id ||
+                ($0.envelopeHash == message.envelopeHash && $0.mailboxHash == message.mailboxHash)
+            }
+            if !stillPresent {
+                trace(opId, "postcondition-ok", ["action": action])
+                return
+            }
+            trace(opId, "postcondition-failed", ["action": action, "messageId": message.id])
+            if selectedFolder?.accountId == sourceAccountId, selectedFolder?.mailboxHash == message.mailboxHash {
+                applyFolderTOC(sourceTOC, source: "imap", preserveSelection: true, opId: opId)
+            }
+            presentActionError(
+                title: "\(action.capitalized) not confirmed",
+                message: "Server still reports this message in the source folder. Refreshed from IMAP.",
+                retry: action == "delete" ? .delete(message) : nil
+            )
+            requestRefresh(force: true)
+        } catch {
+            trace(opId, "postcondition-check-failed", ["action": action, "error": errorMessage(error)])
+        }
+    }
+
+    private func reconcileInboxOnIOS(reason: String, preferredAccountId: String? = nil, opId: String? = nil) async {
+        #if os(iOS)
+        guard let inbox = inboxFolder(preferredAccountId: preferredAccountId) else { return }
+        let op = opId ?? beginOperation("inbox-reconcile", ["reason": reason, "accountId": inbox.accountId])
+        do {
+            let liveTOC = try await store.fetchMessages(accountId: inbox.accountId, mailboxHash: inbox.mailboxHash)
+            if selectedFolder?.accountId == inbox.accountId, selectedFolder?.mailboxHash == inbox.mailboxHash {
+                if tocSignature(messages) != tocSignature(liveTOC) {
+                    trace(op, "inbox-toc-drift", ["local": String(messages.count), "imap": String(liveTOC.count), "reason": reason])
+                }
+                applyFolderTOC(liveTOC, source: "imap", preserveSelection: true, opId: op)
+            } else {
+                trace(op, "inbox-reconcile-skipped-not-selected", ["reason": reason])
+            }
+        } catch {
+            trace(op, "inbox-reconcile-failed", ["reason": reason, "error": errorMessage(error)])
+        }
+        #endif
+    }
+
+    // MARK: - Message Actions
+
+    func moveMessage(_ message: MessageInfo, to destination: FolderInfo) async {
+        let actionId = "move:\(message.id)"
+        guard beginMessageAction(id: actionId) else { return }
+        defer { endMessageAction(id: actionId) }
+        let sourceAccountId = accountIdForMailbox(message.mailboxHash)
+        do {
+            try await store.moveMessage(
+                accountId: destination.accountId,
+                envelopeHash: message.envelopeHash,
+                sourceMailboxHash: message.mailboxHash,
+                destinationMailboxHash: destination.mailboxHash
             )
             messages.removeAll { $0.id == message.id }
             if selectedMessage?.id == message.id {
@@ -412,26 +688,41 @@ final class MailState {
                 messageBody = nil
             }
             if !message.isRead {
-                adjustUnreadCount(accountId: selectedFolder?.accountId, mailboxHash: message.mailboxHash, delta: -1)
+                adjustUnreadCount(accountId: sourceAccountId, mailboxHash: message.mailboxHash, delta: -1)
                 adjustUnreadCount(accountId: destination.accountId, mailboxHash: destination.mailboxHash, delta: 1)
             }
             setTransientStatus("Moved to \(destination.name)")
+            await verifyMessageRemovedFromSourceTOC(
+                message,
+                sourceAccountId: sourceAccountId,
+                action: "move",
+                opId: beginOperation("post-move-verify", ["messageId": message.id])
+            )
         } catch {
             status = "Move failed: \(errorMessage(error))"
+            presentActionError(
+                title: "Move failed",
+                message: errorMessage(error),
+                retry: .move(message, destination)
+            )
         }
     }
 
     func deleteMessage(_ message: MessageInfo) async {
-        if let trash = trashFolder, message.mailboxHash != trash.mailboxHash {
+        let actionId = "delete:\(message.id)"
+        guard beginMessageAction(id: actionId) else { return }
+        defer { endMessageAction(id: actionId) }
+        let sourceAccountId = accountIdForMailbox(message.mailboxHash)
+        if let trash = trashFolder(for: message.mailboxHash), message.mailboxHash != trash.mailboxHash {
             await moveMessage(message, to: trash)
         } else {
-            guard let session = activeSession() else { return }
             do {
-                try await session.set_flag(
-                    message.envelopeHash,
-                    message.mailboxHash,
-                    "deleted",
-                    true
+                try await store.setFlag(
+                    accountHint: sourceAccountId,
+                    mailboxHash: message.mailboxHash,
+                    envelopeHash: message.envelopeHash,
+                    flag: "deleted",
+                    value: true
                 )
                 messages.removeAll { $0.id == message.id }
                 if selectedMessage?.id == message.id {
@@ -439,24 +730,39 @@ final class MailState {
                     messageBody = nil
                 }
                 if !message.isRead {
-                    adjustUnreadCount(accountId: selectedFolder?.accountId, mailboxHash: message.mailboxHash, delta: -1)
+                    adjustUnreadCount(accountId: sourceAccountId, mailboxHash: message.mailboxHash, delta: -1)
                 }
                 setTransientStatus("Message deleted")
+                await verifyMessageRemovedFromSourceTOC(
+                    message,
+                    sourceAccountId: sourceAccountId,
+                    action: "delete",
+                    opId: beginOperation("post-delete-verify", ["messageId": message.id])
+                )
             } catch {
                 status = "Delete failed: \(errorMessage(error))"
+                presentActionError(
+                    title: "Delete failed",
+                    message: errorMessage(error),
+                    retry: .delete(message)
+                )
             }
         }
     }
 
     func toggleRead(_ message: MessageInfo) async {
-        guard let session = activeSession() else { return }
+        let actionId = "toggle-read:\(message.id)"
+        guard beginMessageAction(id: actionId) else { return }
+        defer { endMessageAction(id: actionId) }
         let newValue = !message.isRead
+        let sourceAccountId = accountIdForMailbox(message.mailboxHash)
         do {
-            try await session.set_flag(
-                message.envelopeHash,
-                message.mailboxHash,
-                "seen",
-                newValue
+            try await store.setFlag(
+                accountHint: sourceAccountId,
+                mailboxHash: message.mailboxHash,
+                envelopeHash: message.envelopeHash,
+                flag: "seen",
+                value: newValue
             )
             if let idx = messages.firstIndex(where: { $0.id == message.id }) {
                 let m = messages[idx]
@@ -472,7 +778,7 @@ final class MailState {
                 }
             }
             adjustUnreadCount(
-                accountId: selectedFolder?.accountId,
+                accountId: sourceAccountId,
                 mailboxHash: message.mailboxHash,
                 delta: newValue ? -1 : 1
             )
@@ -482,14 +788,18 @@ final class MailState {
     }
 
     func toggleStar(_ message: MessageInfo) async {
-        guard let session = activeSession() else { return }
+        let actionId = "toggle-star:\(message.id)"
+        guard beginMessageAction(id: actionId) else { return }
+        defer { endMessageAction(id: actionId) }
         let newValue = !message.isStarred
+        let sourceAccountId = accountIdForMailbox(message.mailboxHash)
         do {
-            try await session.set_flag(
-                message.envelopeHash,
-                message.mailboxHash,
-                "flagged",
-                newValue
+            try await store.setFlag(
+                accountHint: sourceAccountId,
+                mailboxHash: message.mailboxHash,
+                envelopeHash: message.envelopeHash,
+                flag: "flagged",
+                value: newValue
             )
             if let idx = messages.firstIndex(where: { $0.id == message.id }) {
                 let m = messages[idx]
@@ -521,7 +831,11 @@ final class MailState {
     var isSending: Bool = false
 
     var senderAddress: String {
-        activeSession()?.sender_address().toString() ?? accounts.first?.email ?? ""
+        if let accountId = selectedFolder?.accountId,
+           let account = accounts.first(where: { $0.id == accountId }) {
+            return account.email
+        }
+        return accounts.first?.email ?? ""
     }
 
     private func resetCompose() {
@@ -570,7 +884,7 @@ final class MailState {
     }
 
     func sendCompose() async {
-        guard let session = activeSession() else {
+        guard !accounts.isEmpty else {
             status = "Not connected"
             return
         }
@@ -580,29 +894,23 @@ final class MailState {
 
         do {
             if composeAttachments.isEmpty {
-                try await session.send_message(
-                    composeTo,
-                    composeSubject,
-                    composeBody,
-                    composeInReplyTo,
-                    composeReferences
+                try await store.sendMessage(
+                    accountHint: selectedFolder?.accountId,
+                    to: composeTo,
+                    subject: composeSubject,
+                    body: composeBody,
+                    inReplyTo: composeInReplyTo,
+                    references: composeReferences
                 )
             } else {
-                let atts = ffi_new_attachments()
-                for att in composeAttachments {
-                    let rustVec = RustVec<UInt8>()
-                    for byte in att.data {
-                        rustVec.push(value: byte)
-                    }
-                    atts.add(att.filename, att.mimeType, rustVec)
-                }
-                try await session.send_message_with_attachments(
-                    composeTo,
-                    composeSubject,
-                    composeBody,
-                    composeInReplyTo,
-                    composeReferences,
-                    atts
+                try await store.sendMessageWithAttachments(
+                    accountHint: selectedFolder?.accountId,
+                    to: composeTo,
+                    subject: composeSubject,
+                    body: composeBody,
+                    inReplyTo: composeInReplyTo,
+                    references: composeReferences,
+                    attachments: composeAttachments
                 )
             }
             isComposing = false
@@ -635,14 +943,16 @@ final class MailState {
     private func setTransientStatus(_ message: String) {
         status = message
         let expected = message
-        Task {
+        statusTask?.cancel()
+        statusTask = Task {
             try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
             // Only revert if nothing else has changed the status
             if status == expected {
                 if selectedFolder != nil {
                     status = "Connected — \(messages.count) messages"
                 } else {
-                    status = "Connected — \(sessions.count) account\(sessions.count == 1 ? "" : "s")"
+                    status = "Connected — \(accounts.count) account\(accounts.count == 1 ? "" : "s")"
                 }
             }
         }
@@ -650,32 +960,64 @@ final class MailState {
 
     // MARK: - Refresh
 
-    func refresh() async {
-        guard !isRefreshing else { return }
+    func refresh(opId: String? = nil) async {
+        let op = opId ?? beginOperation("refresh")
+        guard !isRefreshing else {
+            refreshPending = true
+            diagnosticsRefreshPending = true
+            trace(op, "queued-reentrant")
+            return
+        }
         isRefreshing = true
-        defer { isRefreshing = false }
-
-        snapshotUnreadCounts()
-        // Fetch folder counts first — this sends LIST/STATUS which syncs
-        // server-side state after IDLE, so subsequent message fetch sees new mail
-        for account in accounts {
-            guard let session = sessions[account.id] else { continue }
-            if let folderList = try? await session.fetch_folders() {
-                foldersByAccount[account.id] = Self.convertFolders(folderList, accountId: account.id)
+        diagnosticsIsRefreshing = true
+        lastRefreshStartedAt = Date()
+        var runQueuedRefreshAfterFinalize = false
+        defer {
+            if refreshPending {
+                runQueuedRefreshAfterFinalize = true
+                refreshPending = false
+                diagnosticsRefreshPending = false
+            }
+            diagnosticsIsRefreshing = false
+            isRefreshing = false
+            if runQueuedRefreshAfterFinalize {
+                requestRefresh(force: true)
             }
         }
+
+        await store.snapshotUnreadBaseline()
+        // Fetch folder counts first — this sends LIST/STATUS which syncs
+        // server-side state after IDLE, so subsequent message fetch sees new mail
+        foldersByAccount = await store.fetchFoldersForAllAccounts()
         if let folder = selectedFolder {
-            await selectFolder(folder)
+            guard let canonicalFolder = resolveFolderSelection(folder) else {
+                selectedFolder = nil
+                selectedMessage = nil
+                messageBody = nil
+                messages = []
+                status = "Selected folder no longer exists on server"
+                trace(op, "selected-folder-missing", ["folder": folder.name, "accountId": folder.accountId])
+                diagnosticsRefreshPending = false
+                return
+            }
+            selectedFolder = canonicalFolder
+            await selectFolder(canonicalFolder, preserveSelection: true, opId: op)
         }
-        checkAndNotifyNewMail()
+        await checkAndNotifyNewMail()
         updateApplicationBadge()
+        diagnosticsRefreshPending = false
+        trace(op, "completed")
     }
 
     func reconnect() async {
         stopBackgroundRefresh()
+        cancelInFlightOperations()
         idleAvailable = true
-        sessions.removeAll()
-        foldersByAccount.removeAll()
+        diagnosticsIdleAvailable = true
+        await store.clearAll()
+        diagnosticsSessionCount = 0
+        foldersByAccount = [:]
+        accounts = []
         messages = []
         selectedFolder = nil
         selectedMessage = nil
@@ -688,6 +1030,7 @@ final class MailState {
 
     func startIdleWatch() {
         refreshTimer?.cancel()
+        diagnosticsIdleWatcherRunning = true
         refreshTimer = Task {
             while !Task.isCancelled {
                 guard idleAvailable else {
@@ -698,42 +1041,30 @@ final class MailState {
                     continue
                 }
 
-                guard !sessions.isEmpty else {
+                guard await store.sessionCount() > 0 else {
                     try? await Task.sleep(for: .seconds(10))
                     continue
                 }
 
                 do {
-                    // Wait on all connected accounts; refresh as soon as any account reports changes.
-                    let changedAccountId = try await withThrowingTaskGroup(of: String?.self) { group in
-                        for (accountId, session) in sessions {
-                            group.addTask {
-                                let changed = try await session.wait_for_changes()
-                                return changed ? accountId : nil
-                            }
-                        }
-
-                        var changed: String?
-                        while let result = try await group.next() {
-                            if let accountId = result {
-                                changed = accountId
-                                group.cancelAll()
-                                break
-                            }
-                        }
-                        return changed
-                    }
+                    let idleOp = beginOperation("idle-wait")
+                    let changedAccountId = try await store.waitForChanges()
                     guard !Task.isCancelled else { break }
                     if let changedAccountId {
+                        trace(idleOp, "changed", ["accountId": changedAccountId])
                         // Session's internal UID state is stale after IDLE —
                         // reconnect to guarantee fetch_messages sees new mail
-                        _ = await reconnectAccount(changedAccountId)
-                        await refresh()
+                        _ = await store.reconnectAccount(changedAccountId)
+                        await reconcileInboxOnIOS(reason: "idle-change", preferredAccountId: changedAccountId, opId: idleOp)
+                        await refresh(opId: idleOp)
+                    } else {
+                        trace(idleOp, "timeout-no-change")
                     }
                     // If all accounts timed out/no changes, just re-enter IDLE loop.
                 } catch {
                     // IDLE not supported or connection error — fall back to polling
                     idleAvailable = false
+                    diagnosticsIdleAvailable = false
                 }
             }
         }
@@ -742,67 +1073,97 @@ final class MailState {
     func stopBackgroundRefresh() {
         refreshTimer?.cancel()
         refreshTimer = nil
+        diagnosticsIdleWatcherRunning = false
     }
 
     // MARK: - Notifications
 
-    func requestNotificationPermission() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { _, _ in }
+    func requestNotificationPermission() async {
+        let center = UNUserNotificationCenter.current()
+        let current = await center.notificationSettings()
+        diagnosticsNotificationStatus = authorizationStatusText(current.authorizationStatus)
+        switch current.authorizationStatus {
+        case .notDetermined:
+            _ = try? await center.requestAuthorization(options: [.alert, .badge, .sound])
+            let updated = await center.notificationSettings()
+            diagnosticsNotificationStatus = authorizationStatusText(updated.authorizationStatus)
+            if updated.authorizationStatus == .denied {
+                Self.logger.info("Notifications denied by user")
+            }
+        case .denied:
+            Self.logger.info("Notifications already denied")
+        case .authorized, .provisional, .ephemeral:
+            break
+        @unknown default:
+            break
+        }
     }
 
-    /// Snapshot current unread counts so we can detect increases after refresh
-    private func snapshotUnreadCounts() {
-        previousUnreadCounts = [:]
-        for (accountId, folders) in foldersByAccount {
-            for folder in folders {
-                let key = "\(folder.mailboxHash)-\(accountId)"
-                previousUnreadCounts[key] = folder.unreadCount
-            }
+    private func notificationsEnabled() async -> Bool {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        diagnosticsNotificationStatus = authorizationStatusText(settings.authorizationStatus)
+        switch settings.authorizationStatus {
+        case .authorized, .provisional, .ephemeral:
+            return true
+        case .notDetermined, .denied:
+            return false
+        @unknown default:
+            return false
+        }
+    }
+
+    func refreshDiagnosticsSnapshot() async {
+        diagnosticsSessionCount = await store.sessionCount()
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        diagnosticsNotificationStatus = authorizationStatusText(settings.authorizationStatus)
+        diagnosticsBundleId = Bundle.main.bundleIdentifier ?? "-"
+        diagnosticsAppVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "-"
+        diagnosticsBuildNumber = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "-"
+        #if os(macOS)
+        diagnosticsSandboxed = ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] == nil ? "false" : "true"
+        #else
+        diagnosticsSandboxed = "true"
+        #endif
+    }
+
+    private func authorizationStatusText(_ status: UNAuthorizationStatus) -> String {
+        switch status {
+        case .notDetermined: return "notDetermined"
+        case .denied: return "denied"
+        case .authorized: return "authorized"
+        case .provisional: return "provisional"
+        case .ephemeral: return "ephemeral"
+        @unknown default: return "unknown"
         }
     }
 
     /// Compare current unread counts to snapshot, notify if new mail arrived
-    private func checkAndNotifyNewMail() {
-        var totalNew: UInt32 = 0
-        var inboxNew: UInt32 = 0
-
-        for (accountId, folders) in foldersByAccount {
-            for folder in folders {
-                let key = "\(folder.mailboxHash)-\(accountId)"
-                let previous = previousUnreadCounts[key] ?? 0
-                if folder.unreadCount > previous {
-                    let delta = folder.unreadCount - previous
-                    totalNew += delta
-                    if folder.name.uppercased() == "INBOX" {
-                        inboxNew += delta
-                    }
-                }
-            }
-        }
-
-        guard totalNew > 0 else { return }
+    private func checkAndNotifyNewMail() async {
+        guard await notificationsEnabled() else { return }
+        let delta = await store.unreadDeltaSinceBaseline()
+        guard delta.totalNew > 0 else { return }
 
         let content = UNMutableNotificationContent()
         content.sound = .default
-        if inboxNew > 0 {
+        if delta.inboxNew > 0 {
             content.title = "New Mail"
-            content.body = inboxNew == 1
+            content.body = delta.inboxNew == 1
                 ? "1 new message in Inbox"
-                : "\(inboxNew) new messages in Inbox"
+                : "\(delta.inboxNew) new messages in Inbox"
         } else {
             content.title = "New Mail"
-            content.body = "\(totalNew) new message\(totalNew == 1 ? "" : "s")"
+            content.body = "\(delta.totalNew) new message\(delta.totalNew == 1 ? "" : "s")"
         }
 
         // Update badge to total unread across all inboxes
-        content.badge = NSNumber(value: totalInboxUnread())
+        content.badge = NSNumber(value: delta.totalInboxUnread)
 
         let request = UNNotificationRequest(
             identifier: UUID().uuidString,
             content: content,
             trigger: nil
         )
-        UNUserNotificationCenter.current().add(request)
+        try? await UNUserNotificationCenter.current().add(request)
     }
 
     private func totalInboxUnread() -> Int {
@@ -822,23 +1183,10 @@ final class MailState {
 
     /// Lightweight refresh for background: reconnect + fetch folder counts only
     func backgroundRefresh() async {
-        snapshotUnreadCounts()
+        await store.snapshotUnreadBaseline()
+        foldersByAccount = await store.fetchFoldersForAllAccountsWithReconnect()
 
-        for account in accounts {
-            let session: FfiImapSession
-            if let existing = sessions[account.id] {
-                session = existing
-            } else if let reconnected = await reconnectAccount(account.id) {
-                session = reconnected
-            } else {
-                continue
-            }
-            if let folderList = try? await session.fetch_folders() {
-                foldersByAccount[account.id] = Self.convertFolders(folderList, accountId: account.id)
-            }
-        }
-
-        checkAndNotifyNewMail()
+        await checkAndNotifyNewMail()
         updateApplicationBadge()
     }
 
@@ -921,49 +1269,165 @@ final class MailState {
     static func scheduleBackgroundRefresh() {
         let request = BGAppRefreshTaskRequest(identifier: backgroundTaskIdentifier)
         request.earliestBeginDate = Date(timeIntervalSinceNow: 5 * 60)
-        try? BGTaskScheduler.shared.submit(request)
+        do {
+            try BGTaskScheduler.shared.submit(request)
+        } catch {
+            logger.error("Failed to schedule background refresh: \(error.localizedDescription, privacy: .public)")
+        }
     }
     #endif
 
     // MARK: - Search
 
-    func performSearch(_ query: String) async {
+    func performSearch(_ query: String, opId: String? = nil) async {
+        let op = opId ?? beginOperation("search", ["query": query])
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else {
-            clearSearch()
+            await clearSearch()
+            trace(op, "cleared")
             return
         }
+
+        searchGeneration &+= 1
+        let generation = searchGeneration
 
         isSearching = true
         selectedMessage = nil
         messageBody = nil
 
-        guard let session = activeSession() else {
-            isSearching = false
-            return
-        }
-
         do {
-            let results = try await session.search(trimmed)
-            messages = Self.convertMessages(results)
+            let results = try await store.search(query: trimmed, accountHint: selectedFolder?.accountId)
+            guard generation == searchGeneration else {
+                trace(op, "discard-stale")
+                return
+            }
+            messages = results
             status = "Search — \(messages.count) result\(messages.count == 1 ? "" : "s")"
+            trace(op, "applied", ["count": String(messages.count)])
         } catch {
+            guard generation == searchGeneration else {
+                trace(op, "discard-error-stale")
+                return
+            }
             status = "Search error: \(errorMessage(error))"
+            trace(op, "failed", ["error": errorMessage(error)])
+        }
+        guard generation == searchGeneration else {
+            trace(op, "discard-finalize-stale")
+            return
         }
         isSearching = false
     }
 
-    func clearSearch() {
+    private func beginOperation(_ name: String, _ fields: [String: String] = [:]) -> String {
+        operationSequence &+= 1
+        let opId = "\(name)#\(operationSequence)"
+        diagnosticsLastOperationId = opId
+        trace(opId, "start", fields)
+        return opId
+    }
+
+    private func cancelInFlightOperations() {
+        folderSelectionTask?.cancel()
+        folderSelectionTask = nil
+        messageSelectionTask?.cancel()
+        messageSelectionTask = nil
+        searchTask?.cancel()
+        searchTask = nil
+        refreshTask?.cancel()
+        refreshTask = nil
+        statusTask?.cancel()
+        statusTask = nil
+        diagnosticsPersistTask?.cancel()
+        diagnosticsPersistTask = nil
+        folderSelectionGeneration &+= 1
+        messageSelectionGeneration &+= 1
+        searchGeneration &+= 1
+        isSearching = false
+        refreshPending = false
+        diagnosticsRefreshPending = false
+        messageActionGate.reset()
+    }
+
+    private func resolveFolderSelection(_ folder: FolderInfo) -> FolderInfo? {
+        FolderSelectionResolver.resolve(folder, foldersByAccount: foldersByAccount)
+    }
+
+    private func beginMessageAction(id: String) -> Bool {
+        messageActionGate.begin(id)
+    }
+
+    private func endMessageAction(id: String) {
+        messageActionGate.end(id)
+    }
+
+    private func trace(_ opId: String, _ event: String, _ fields: [String: String] = [:]) {
+        let message: String
+        if fields.isEmpty {
+            message = "[\(opId)] \(event)"
+        } else {
+            let detail = fields.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: " ")
+            message = "[\(opId)] \(event) \(detail)"
+        }
+        diagnosticsRecentEvents.append(message)
+        if diagnosticsRecentEvents.count > 40 {
+            diagnosticsRecentEvents.removeFirst(diagnosticsRecentEvents.count - 40)
+        }
+        scheduleDiagnosticsPersist()
+        Self.logger.info("\(message, privacy: .public)")
+    }
+
+    private func scheduleDiagnosticsPersist() {
+        let snapshot = diagnosticsRecentEvents
+        diagnosticsPersistTask?.cancel()
+        diagnosticsPersistTask = Task.detached(priority: .utility) {
+            try? await Task.sleep(for: .milliseconds(350))
+            try? DiagnosticsPersistence.save(events: snapshot)
+        }
+    }
+
+    func diagnosticsReport() -> String {
+        var lines: [String] = []
+        lines.append("Neverlight Mail Diagnostics")
+        lines.append("scene=\(diagnosticsScenePhase)")
+        lines.append("lastOp=\(diagnosticsLastOperationId)")
+        lines.append("accounts=\(accounts.count)")
+        lines.append("sessions=\(diagnosticsSessionCount)")
+        lines.append("folders=\(allFolders.count)")
+        lines.append("selected=\(selectedFolder?.name ?? "none")")
+        lines.append("messages=\(messages.count)")
+        lines.append("connecting=\(isConnecting)")
+        lines.append("refreshing=\(diagnosticsIsRefreshing)")
+        lines.append("idleAvailable=\(diagnosticsIdleAvailable)")
+        lines.append("idleRunning=\(diagnosticsIdleWatcherRunning)")
+        lines.append("notificationAuth=\(diagnosticsNotificationStatus)")
+        lines.append("bundleId=\(diagnosticsBundleId)")
+        lines.append("appVersion=\(diagnosticsAppVersion)")
+        lines.append("build=\(diagnosticsBuildNumber)")
+        lines.append("sandboxed=\(diagnosticsSandboxed)")
+        if let diagnosticsFile = DiagnosticsPersistence.fileURL()?.path {
+            lines.append("diagnosticsFile=\(diagnosticsFile)")
+        }
+        lines.append("status=\(status)")
+        lines.append("recentEvents:")
+        for event in diagnosticsRecentEvents.suffix(20) {
+            lines.append("  \(event)")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    func clearSearch() async {
+        searchGeneration &+= 1
         searchQuery = ""
         isSearching = false
         if let folder = selectedFolder {
-            Task { await selectFolder(folder) }
+            await selectFolder(folder)
         }
     }
 
     // MARK: - FFI Conversions
 
-    private static func convertAccounts(_ list: FfiAccountList) -> [AccountInfo] {
+    nonisolated private static func convertAccounts(_ list: FfiAccountList) -> [AccountInfo] {
         var result: [AccountInfo] = []
         for i in 0..<list.account_count() {
             if let acct = list.account_at(i) {
@@ -979,7 +1443,7 @@ final class MailState {
         return result
     }
 
-    private static func convertFolders(_ list: FfiFolderList, accountId: String) -> [FolderInfo] {
+    nonisolated private static func convertFolders(_ list: FfiFolderList, accountId: String) -> [FolderInfo] {
         var result: [FolderInfo] = []
         for i in 0..<list.folder_count() {
             if let f = list.folder_at(i) {
@@ -996,7 +1460,7 @@ final class MailState {
         return result.sorted { folderSortKey($0.name) < folderSortKey($1.name) }
     }
 
-    private static func folderSortKey(_ name: String) -> (Int, String) {
+    nonisolated private static func folderSortKey(_ name: String) -> (Int, String) {
         let priority: [String: Int] = [
             "INBOX": 0,
             "DRAFTS": 1,
@@ -1009,7 +1473,7 @@ final class MailState {
         return (rank, name.lowercased())
     }
 
-    private static func convertMessages(_ list: FfiMessageList) -> [MessageInfo] {
+    nonisolated private static func convertMessages(_ list: FfiMessageList) -> [MessageInfo] {
         var byKey: [String: MessageInfo] = [:]
         for i in 0..<list.message_count() {
             if let m = list.message_at(i) {
@@ -1050,37 +1514,32 @@ final class MailState {
         }
     }
 
-    private static func convertBody(_ result: FfiBodyResult) -> MessageBody {
+    nonisolated private static func convertBody(_ result: MailStoreBodyPayload) -> MessageBody {
         var attachments: [AttachmentInfo] = []
-        for i in 0..<result.attachment_count() {
-            if let info = result.attachment_info_at(i) {
-                let bytes = result.attachment_bytes_at(i)
-                let data = Data(bytes: bytes.as_ptr(), count: bytes.count)
-
-                var image: PlatformImage?
-                if info.is_image {
-                    #if os(macOS)
-                    image = NSImage(data: data)
-                    #else
-                    image = UIImage(data: data)
-                    #endif
-                }
-
-                attachments.append(AttachmentInfo(
-                    id: Int(i),
-                    filename: info.filename.toString(),
-                    mimeType: info.mime_type.toString(),
-                    dataSize: info.data_size,
-                    isImage: info.is_image,
-                    image: image,
-                    data: data
-                ))
+        for info in result.attachments {
+            var image: PlatformImage?
+            if info.isImage {
+                #if os(macOS)
+                image = NSImage(data: info.data)
+                #else
+                image = UIImage(data: info.data)
+                #endif
             }
+
+            attachments.append(AttachmentInfo(
+                id: info.id,
+                filename: info.filename,
+                mimeType: info.mimeType,
+                dataSize: info.dataSize,
+                isImage: info.isImage,
+                image: image,
+                data: info.data
+            ))
         }
 
         return MessageBody(
-            markdown: result.body_markdown().toString(),
-            plain: result.body_plain().toString(),
+            markdown: result.markdown,
+            plain: result.plain,
             attachments: attachments
         )
     }

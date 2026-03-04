@@ -29,6 +29,12 @@ targets:
           - -framework Security
           - -framework SystemConfiguration
         SWIFT_VERSION: "5.9"
+        SWIFT_STRICT_CONCURRENCY: complete
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+        GCC_TREAT_WARNINGS_AS_ERRORS: YES
+        OTHER_CFLAGS:
+          - -Wno-visibility
+        ENABLE_APP_INTENTS_METADATA_GENERATION: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ALLOW_ENTITLEMENTS_MODIFICATION: YES
     info:
@@ -69,6 +75,12 @@ targets:
           - -framework Security
           - -framework SystemConfiguration
         SWIFT_VERSION: "5.9"
+        SWIFT_STRICT_CONCURRENCY: complete
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+        GCC_TREAT_WARNINGS_AS_ERRORS: YES
+        OTHER_CFLAGS:
+          - -Wno-visibility
+        ENABLE_APP_INTENTS_METADATA_GENERATION: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ALLOW_ENTITLEMENTS_MODIFICATION: YES
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -101,3 +113,17 @@ targets:
       properties:
         keychain-access-groups:
           - $(AppIdentifierPrefix)com.neverlight.mail
+
+  NeverlightMailTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - NeverlightMailTests
+    dependencies:
+      - target: NeverlightMail
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.9"
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+        GCC_TREAT_WARNINGS_AS_ERRORS: YES

@@ -13,7 +13,7 @@ extension UTType {
     static let neverlightMessage = UTType(exportedAs: "com.neverlight.mail.message")
 }
 
-struct AccountInfo: Identifiable, Hashable {
+struct AccountInfo: Identifiable, Hashable, Sendable {
     let id: String
     let label: String
     let imapServer: String
@@ -21,7 +21,7 @@ struct AccountInfo: Identifiable, Hashable {
     let email: String
 }
 
-struct FolderInfo: Identifiable, Hashable {
+struct FolderInfo: Identifiable, Hashable, Sendable {
     var id: String { "\(accountId)-\(mailboxHash)" }
     let name: String
     let path: String
@@ -55,14 +55,14 @@ extension AttachmentInfo {
     }
 }
 
-struct ComposeAttachment: Identifiable {
+struct ComposeAttachment: Identifiable, Sendable {
     let id: String
     let filename: String
     let mimeType: String
     let data: Data
 }
 
-struct MessageInfo: Identifiable, Hashable, Codable, Transferable {
+struct MessageInfo: Identifiable, Hashable, Codable, Transferable, Sendable {
     let id: String
     let uid: UInt64
     let subject: String

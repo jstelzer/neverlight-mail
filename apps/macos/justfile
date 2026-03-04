@@ -118,18 +118,46 @@ icon:
     echo "✓ App icon generated"
 
 # Headless Xcode build (release, ad-hoc signed)
-xcode-build:
+xcode-build: build
+    #!/usr/bin/env bash
+    set -euo pipefail
     xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
         -scheme NeverlightMail \
         -configuration Release \
-        build
+        -destination 'platform=macOS,arch=arm64' \
+        build 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\."
 
 # Headless Xcode build (debug, ad-hoc signed)
-xcode-build-debug:
+xcode-build-debug: build-debug
+    #!/usr/bin/env bash
+    set -euo pipefail
     xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
         -scheme NeverlightMail \
         -configuration Debug \
-        build
+        -destination 'platform=macOS,arch=arm64' \
+        build 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\."
+
+# Headless iOS simulator Xcode build (debug, no signing)
+xcode-build-ios-sim: build-ios-sim
+    #!/usr/bin/env bash
+    set -euo pipefail
+    xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail-iOS \
+        -configuration Debug \
+        -destination 'generic/platform=iOS Simulator' \
+        CODE_SIGNING_ALLOWED=NO \
+        build 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\.|appintentsnltrainingprocessor.*No AppShortcuts found - Skipping\\."
+
+# Headless iOS device Xcode build (debug, no signing)
+xcode-build-ios: build-ios
+    #!/usr/bin/env bash
+    set -euo pipefail
+    xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail-iOS \
+        -configuration Debug \
+        -destination 'generic/platform=iOS' \
+        CODE_SIGNING_ALLOWED=NO \
+        build 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\.|appintentsnltrainingprocessor.*No AppShortcuts found - Skipping\\."
 
 # Print path to the built .app bundle (release)
 build-dir:
