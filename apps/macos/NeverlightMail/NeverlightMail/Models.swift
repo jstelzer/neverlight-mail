@@ -81,3 +81,21 @@ struct MessageInfo: Identifiable, Hashable, Codable, Transferable, Sendable {
         CodableRepresentation(contentType: .neverlightMessage)
     }
 }
+
+enum MailboxPhase: String, Sendable {
+    case idle
+    case loading
+    case refreshing
+    case searching
+    case error
+}
+
+struct MailboxSnapshot: Sendable {
+    let accounts: [AccountInfo]
+    let foldersByAccount: [String: [FolderInfo]]
+    let messages: [MessageInfo]
+    let selectedFolder: FolderInfo?
+    let selectedMessage: MessageInfo?
+    let phase: MailboxPhase
+    let status: String
+}

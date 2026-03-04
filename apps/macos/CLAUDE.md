@@ -130,14 +130,25 @@ Free function: `ffi_new_attachments() -> FfiOutgoingAttachments` (opaque, mutabl
 - **IMAP TOC is canonical truth** for folder contents. Cached SQLite TOC is only a fast provisional view.
 - **TOC reconciliation rule:** when cached and live IMAP TOC differ, apply IMAP results and treat cache as stale.
 - **Selection safety rule:** after TOC apply, if `selectedMessage` is missing from canonical TOC, clear `selectedMessage` + `messageBody`.
+- **Folder eviction safety rule:** if selected folder cannot be resolved in canonical folder set, clear `selectedFolder`/message viewport immediately and surface error phase.
+- **Folder revalidation trigger rule:** selected-folder canonical revalidation runs after any folder snapshot refresh (including mutation/flag aftermath), not only explicit mailbox selection.
 - **Action routing rule:** message actions resolve account context from `message.mailboxHash`, not from potentially stale UI selection state.
 - **Delete/move postcondition rule:** after success, re-fetch source TOC and verify the message is absent; if still present, refresh/reconcile immediately and surface an actionable error.
 - **iOS external-change convergence:** run targeted inbox reconcile on scene `.active` and after IDLE change signals before/with broader refresh.
 - **Error surfacing on iOS:** delete/move failures and postcondition failures are durable alerts with retry, not transient status-only messages.
 - **Intent lane rule:** SwiftUI dispatches mailbox/lifecycle/setup/compose actions via `request*` entrypoints on `MailState`; view code should not spawn ad-hoc async tasks for these operations.
 - **Mailbox lanes:** delete/move intents run on a mutation lane; read/star intents run on a flag lane so flag toggles are not serialized behind move/delete work.
+- **Stale-apply guard rule:** stale suppression for folder/message/search and operation-level paths is store-owned via typed tickets, not UI-owned raw generation math.
 - **iOS attachment export rule:** attachments are staged to app temp files and exported via `UIActivityViewController`; diagnostics surface share readiness/error.
 - **Refresh watchdog rule:** refresh operations longer than threshold emit `stuck` diagnostics event and increment counters.
+- **Refresh lane sequencing rule:** refresh completion counting is store-owned (`MailStore` lane snapshot), so waiters do not depend on UI-local completion state.
+
+## Cross-Client Architecture Note (2026-03-04)
+
+- Treat mailbox domain state as **single-owner serialized state** (Swift actor, or single-threaded event loop in Linux/TUI).
+- Keep lanes explicit (`folder`, `message`, `search`, `refresh`, `mutation`, `flag`) with one in-flight operation and stale-result suppression per lane.
+- Keep UI/renderers as projection layers only: they dispatch intents and render immutable snapshots; they do not directly mutate canonical TOC state.
+- Preserve the canonical rule across clients: **IMAP TOC trumps SQLite TOC** when drift is detected.
 
 ### Regression Checklist (Mailbox/Notification)
 

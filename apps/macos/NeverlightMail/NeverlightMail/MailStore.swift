@@ -49,18 +49,273 @@ struct MailStoreUnreadDelta: Sendable {
     let totalInboxUnread: Int
 }
 
+struct MailStoreRefreshLaneSnapshot: Sendable {
+    let isRefreshing: Bool
+    let refreshPending: Bool
+    let lastStartedAt: Date
+    let completionCount: UInt64
+}
+
+struct MailboxTocSnapshot: Sendable {
+    let accountId: String
+    let mailboxHash: UInt64
+    let messages: [MessageInfo]
+}
+
+struct MailStoreFolderSelectionTicket: Sendable {
+    let laneGeneration: UInt64
+    let operationGeneration: UInt64
+}
+
+struct MailStoreMessageSelectionTicket: Sendable {
+    let laneGeneration: UInt64
+    let operationGeneration: UInt64
+}
+
+struct MailStoreSearchTicket: Sendable {
+    let laneGeneration: UInt64
+    let operationGeneration: UInt64
+}
+
+struct MailStoreOperationTicket: Sendable {
+    let generation: UInt64
+}
+
+enum MailStoreMutationAction: String, Sendable {
+    case move
+    case delete
+}
+
+enum MailStoreMutationPostcondition: Sendable {
+    case skippedNoSourceAccount
+    case removed
+    case stillPresent
+    case checkFailed
+}
+
+struct MailStoreMutationResult: Sendable {
+    let action: MailStoreMutationAction
+    let sourceAccountId: String?
+    let sourceMailboxHash: UInt64
+    let destinationAccountId: String?
+    let destinationMailboxHash: UInt64?
+    let destinationFolderName: String?
+    let postcondition: MailStoreMutationPostcondition
+}
+
+struct MailStoreFlagMutationResult: Sendable {
+    let sourceAccountId: String?
+    let mailboxHash: UInt64
+    let updatedMessage: MessageInfo
+}
+
 actor MailStore {
+    private struct LaneState {
+        var nextTicket: UInt64 = 0
+        var servingTicket: UInt64 = 0
+    }
+
     private var sessions: [String: FfiImapSession] = [:]
     private var accounts: [AccountInfo] = []
     private var foldersByAccount: [String: [FolderInfo]] = [:]
+    private var messagesByMailbox: [String: [MessageInfo]] = [:]
     private var unreadBaseline: [String: UInt32] = [:]
+    private var folderSelectionGeneration: UInt64 = 0
+    private var messageSelectionGeneration: UInt64 = 0
+    private var searchGeneration: UInt64 = 0
+    private var operationGeneration: UInt64 = 0
+    private var refreshIsRefreshing = false
+    private var refreshPending = false
+    private var refreshLastStartedAt: Date = .distantPast
+    private var refreshCompletionCount: UInt64 = 0
+    private let refreshMinInterval: TimeInterval = 1.5
+    private var mutationLane = LaneState()
+    private var flagLane = LaneState()
 
     func clearAll() {
         sessions.removeAll()
         accounts = []
         foldersByAccount = [:]
+        messagesByMailbox = [:]
         unreadBaseline = [:]
+        folderSelectionGeneration = 0
+        messageSelectionGeneration = 0
+        searchGeneration = 0
+        operationGeneration &+= 1
+        refreshIsRefreshing = false
+        refreshPending = false
+        refreshLastStartedAt = .distantPast
+        refreshCompletionCount = 0
+        mutationLane = LaneState()
+        flagLane = LaneState()
     }
+
+    func withMutationLane<T: Sendable>(
+        _ operation: @Sendable () async throws -> T
+    ) async throws -> T {
+        let ticket = mutationLane.nextTicket &+ 1
+        mutationLane.nextTicket = ticket
+        while mutationLane.servingTicket &+ 1 != ticket {
+            try Task.checkCancellation()
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        defer { mutationLane.servingTicket = ticket }
+        return try await operation()
+    }
+
+    func withFlagLane<T: Sendable>(
+        _ operation: @Sendable () async throws -> T
+    ) async throws -> T {
+        let ticket = flagLane.nextTicket &+ 1
+        flagLane.nextTicket = ticket
+        while flagLane.servingTicket &+ 1 != ticket {
+            try Task.checkCancellation()
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        defer { flagLane.servingTicket = ticket }
+        return try await operation()
+    }
+
+    func beginFolderSelectionGeneration() -> UInt64 {
+        folderSelectionGeneration &+= 1
+        return folderSelectionGeneration
+    }
+
+    func isCurrentFolderSelectionGeneration(_ generation: UInt64) -> Bool {
+        generation == folderSelectionGeneration
+    }
+
+    func beginMessageSelectionGeneration() -> UInt64 {
+        messageSelectionGeneration &+= 1
+        return messageSelectionGeneration
+    }
+
+    func isCurrentMessageSelectionGeneration(_ generation: UInt64) -> Bool {
+        generation == messageSelectionGeneration
+    }
+
+    func beginSearchGeneration() -> UInt64 {
+        searchGeneration &+= 1
+        return searchGeneration
+    }
+
+    func isCurrentSearchGeneration(_ generation: UInt64) -> Bool {
+        generation == searchGeneration
+    }
+
+    func invalidateOperationGenerations() {
+        folderSelectionGeneration &+= 1
+        messageSelectionGeneration &+= 1
+        searchGeneration &+= 1
+        operationGeneration &+= 1
+    }
+
+    private func isCurrentOperationGeneration(_ generation: UInt64) -> Bool {
+        generation == operationGeneration
+    }
+
+    func beginOperationTicket() -> MailStoreOperationTicket {
+        MailStoreOperationTicket(generation: operationGeneration)
+    }
+
+    func isCurrentOperationTicket(_ ticket: MailStoreOperationTicket) -> Bool {
+        isCurrentOperationGeneration(ticket.generation)
+    }
+
+    func beginFolderSelectionTicket() -> MailStoreFolderSelectionTicket {
+        MailStoreFolderSelectionTicket(
+            laneGeneration: beginFolderSelectionGeneration(),
+            operationGeneration: operationGeneration
+        )
+    }
+
+    func isCurrentFolderSelectionTicket(_ ticket: MailStoreFolderSelectionTicket) -> Bool {
+        isCurrentFolderSelectionGeneration(ticket.laneGeneration)
+            && isCurrentOperationGeneration(ticket.operationGeneration)
+    }
+
+    func beginMessageSelectionTicket() -> MailStoreMessageSelectionTicket {
+        MailStoreMessageSelectionTicket(
+            laneGeneration: beginMessageSelectionGeneration(),
+            operationGeneration: operationGeneration
+        )
+    }
+
+    func isCurrentMessageSelectionTicket(_ ticket: MailStoreMessageSelectionTicket) -> Bool {
+        isCurrentMessageSelectionGeneration(ticket.laneGeneration)
+            && isCurrentOperationGeneration(ticket.operationGeneration)
+    }
+
+    func beginSearchTicket() -> MailStoreSearchTicket {
+        MailStoreSearchTicket(
+            laneGeneration: beginSearchGeneration(),
+            operationGeneration: operationGeneration
+        )
+    }
+
+    func isCurrentSearchTicket(_ ticket: MailStoreSearchTicket) -> Bool {
+        isCurrentSearchGeneration(ticket.laneGeneration)
+            && isCurrentOperationGeneration(ticket.operationGeneration)
+    }
+
+    func requestRefreshDecision(force: Bool, now: Date) -> RefreshRequestDecision {
+        let decision = RefreshPolicy.decideRequest(
+            isRefreshing: refreshIsRefreshing,
+            force: force,
+            lastStartedAt: refreshLastStartedAt,
+            minInterval: refreshMinInterval,
+            now: now
+        )
+        switch decision {
+        case .queued:
+            refreshPending = true
+        case .startNow:
+            refreshIsRefreshing = true
+            refreshLastStartedAt = now
+        case .throttled:
+            break
+        }
+        return decision
+    }
+
+    func completeRefreshCycle(startedAt: Date) -> Bool {
+        guard refreshIsRefreshing, refreshLastStartedAt == startedAt else {
+            return false
+        }
+        refreshIsRefreshing = false
+        let runQueuedRefresh = refreshPending
+        refreshPending = false
+        refreshCompletionCount &+= 1
+        return runQueuedRefresh
+    }
+
+    func refreshLaneSnapshot() -> MailStoreRefreshLaneSnapshot {
+        MailStoreRefreshLaneSnapshot(
+            isRefreshing: refreshIsRefreshing,
+            refreshPending: refreshPending,
+            lastStartedAt: refreshLastStartedAt,
+            completionCount: refreshCompletionCount
+        )
+    }
+
+    func resetRefreshLane() {
+        refreshIsRefreshing = false
+        refreshPending = false
+        refreshLastStartedAt = .distantPast
+        refreshCompletionCount = 0
+    }
+
+#if DEBUG
+    func debugSetRefreshLaneState(isRefreshing: Bool, refreshPending: Bool, lastStartedAt: Date) {
+        refreshIsRefreshing = isRefreshing
+        self.refreshPending = refreshPending
+        refreshLastStartedAt = lastStartedAt
+    }
+
+    func debugIncrementRefreshCompletionCount() {
+        refreshCompletionCount &+= 1
+    }
+#endif
 
     func sessionCount() -> Int {
         sessions.count
@@ -133,7 +388,9 @@ actor MailStore {
     func loadCachedMessages(accountId: String, mailboxHash: UInt64) async -> [MessageInfo] {
         guard let session = sessions[accountId] else { return [] }
         guard let cached = try? await session.load_cached_messages(mailboxHash) else { return [] }
-        return Self.convertMessages(cached)
+        let messages = Self.convertMessages(cached)
+        messagesByMailbox[mailboxKey(accountId: accountId, mailboxHash: mailboxHash)] = messages
+        return messages
     }
 
     func fetchMessages(accountId: String, mailboxHash: UInt64) async throws -> [MessageInfo] {
@@ -141,7 +398,43 @@ actor MailStore {
             throw MailStoreError.accountSessionMissing(accountId)
         }
         let result = try await session.fetch_messages(mailboxHash)
-        return Self.convertMessages(result)
+        let messages = Self.convertMessages(result)
+        messagesByMailbox[mailboxKey(accountId: accountId, mailboxHash: mailboxHash)] = messages
+        return messages
+    }
+
+    func mailboxMessages(accountId: String, mailboxHash: UInt64) -> [MessageInfo] {
+        messagesByMailbox[mailboxKey(accountId: accountId, mailboxHash: mailboxHash)] ?? []
+    }
+
+    func mailboxSnapshot(accountId: String, mailboxHash: UInt64) -> MailboxTocSnapshot {
+        MailboxTocSnapshot(
+            accountId: accountId,
+            mailboxHash: mailboxHash,
+            messages: mailboxMessages(accountId: accountId, mailboxHash: mailboxHash)
+        )
+    }
+
+    func replaceMailboxMessages(accountId: String, mailboxHash: UInt64, messages: [MessageInfo]) {
+        messagesByMailbox[mailboxKey(accountId: accountId, mailboxHash: mailboxHash)] = messages
+    }
+
+    func removeMessageFromMailbox(accountId: String, mailboxHash: UInt64, messageId: String) {
+        let key = mailboxKey(accountId: accountId, mailboxHash: mailboxHash)
+        guard var current = messagesByMailbox[key] else { return }
+        current.removeAll { $0.id == messageId }
+        messagesByMailbox[key] = current
+    }
+
+    func upsertMessageInMailbox(accountId: String, mailboxHash: UInt64, message: MessageInfo) {
+        let key = mailboxKey(accountId: accountId, mailboxHash: mailboxHash)
+        var current = messagesByMailbox[key] ?? []
+        if let idx = current.firstIndex(where: { $0.id == message.id }) {
+            current[idx] = message
+        } else {
+            current.append(message)
+        }
+        messagesByMailbox[key] = current
     }
 
     func fetchFoldersForAllAccounts() async -> [String: [FolderInfo]] {
@@ -240,6 +533,10 @@ actor MailStore {
         foldersByAccount[accountId] = folders
     }
 
+    func foldersSnapshot() -> [String: [FolderInfo]] {
+        foldersByAccount
+    }
+
     private func accountId(for mailboxHash: UInt64) -> String? {
         for (accountId, folders) in foldersByAccount {
             if folders.contains(where: { $0.mailboxHash == mailboxHash }) {
@@ -247,6 +544,10 @@ actor MailStore {
             }
         }
         return nil
+    }
+
+    private func mailboxKey(accountId: String, mailboxHash: UInt64) -> String {
+        "\(accountId)-\(mailboxHash)"
     }
 
     private func sessionFor(mailboxHash: UInt64, accountHint: String?) -> FfiImapSession? {
@@ -294,6 +595,202 @@ actor MailStore {
             throw MailStoreError.accountSessionMissing(accountId)
         }
         try await session.move_message(envelopeHash, sourceMailboxHash, destinationMailboxHash)
+    }
+
+    func mutateMove(message: MessageInfo, destination: FolderInfo) async throws -> MailStoreMutationResult {
+        let sourceAccountId = accountId(for: message.mailboxHash)
+        try await moveMessage(
+            accountId: destination.accountId,
+            envelopeHash: message.envelopeHash,
+            sourceMailboxHash: message.mailboxHash,
+            destinationMailboxHash: destination.mailboxHash
+        )
+        if let sourceAccountId {
+            removeMessageFromMailbox(
+                accountId: sourceAccountId,
+                mailboxHash: message.mailboxHash,
+                messageId: message.id
+            )
+        }
+        if !message.isRead {
+            if let sourceAccountId {
+                applyUnreadDelta(accountId: sourceAccountId, mailboxHash: message.mailboxHash, delta: -1)
+            }
+            applyUnreadDelta(accountId: destination.accountId, mailboxHash: destination.mailboxHash, delta: 1)
+        }
+        let postcondition = await verifyMessageRemovedPostcondition(
+            message: message,
+            sourceAccountId: sourceAccountId
+        )
+        return MailStoreMutationResult(
+            action: .move,
+            sourceAccountId: sourceAccountId,
+            sourceMailboxHash: message.mailboxHash,
+            destinationAccountId: destination.accountId,
+            destinationMailboxHash: destination.mailboxHash,
+            destinationFolderName: destination.name,
+            postcondition: postcondition
+        )
+    }
+
+    func mutateDelete(message: MessageInfo) async throws -> MailStoreMutationResult {
+        if let trash = trashFolder(for: message.mailboxHash), message.mailboxHash != trash.mailboxHash {
+            let moved = try await mutateMove(message: message, destination: trash)
+            return MailStoreMutationResult(
+                action: .delete,
+                sourceAccountId: moved.sourceAccountId,
+                sourceMailboxHash: moved.sourceMailboxHash,
+                destinationAccountId: moved.destinationAccountId,
+                destinationMailboxHash: moved.destinationMailboxHash,
+                destinationFolderName: moved.destinationFolderName,
+                postcondition: moved.postcondition
+            )
+        }
+
+        let sourceAccountId = accountId(for: message.mailboxHash)
+        try await setFlag(
+            accountHint: sourceAccountId,
+            mailboxHash: message.mailboxHash,
+            envelopeHash: message.envelopeHash,
+            flag: "deleted",
+            value: true
+        )
+        if let sourceAccountId {
+            removeMessageFromMailbox(
+                accountId: sourceAccountId,
+                mailboxHash: message.mailboxHash,
+                messageId: message.id
+            )
+        }
+        if !message.isRead, let sourceAccountId {
+            applyUnreadDelta(accountId: sourceAccountId, mailboxHash: message.mailboxHash, delta: -1)
+        }
+        let postcondition = await verifyMessageRemovedPostcondition(
+            message: message,
+            sourceAccountId: sourceAccountId
+        )
+        return MailStoreMutationResult(
+            action: .delete,
+            sourceAccountId: sourceAccountId,
+            sourceMailboxHash: message.mailboxHash,
+            destinationAccountId: nil,
+            destinationMailboxHash: nil,
+            destinationFolderName: nil,
+            postcondition: postcondition
+        )
+    }
+
+    func mutateToggleRead(message: MessageInfo) async throws -> MailStoreFlagMutationResult {
+        let sourceAccountId = accountId(for: message.mailboxHash)
+        let newValue = !message.isRead
+        try await setFlag(
+            accountHint: sourceAccountId,
+            mailboxHash: message.mailboxHash,
+            envelopeHash: message.envelopeHash,
+            flag: "seen",
+            value: newValue
+        )
+        let updated = MessageInfo(
+            id: message.id,
+            uid: message.uid,
+            subject: message.subject,
+            from: message.from,
+            to: message.to,
+            date: message.date,
+            isRead: newValue,
+            isStarred: message.isStarred,
+            hasAttachments: message.hasAttachments,
+            threadDepth: message.threadDepth,
+            timestamp: message.timestamp,
+            envelopeHash: message.envelopeHash,
+            mailboxHash: message.mailboxHash
+        )
+        if let sourceAccountId {
+            upsertMessageInMailbox(
+                accountId: sourceAccountId,
+                mailboxHash: message.mailboxHash,
+                message: updated
+            )
+            applyUnreadDelta(
+                accountId: sourceAccountId,
+                mailboxHash: message.mailboxHash,
+                delta: newValue ? -1 : 1
+            )
+        }
+        return MailStoreFlagMutationResult(
+            sourceAccountId: sourceAccountId,
+            mailboxHash: message.mailboxHash,
+            updatedMessage: updated
+        )
+    }
+
+    func mutateToggleStar(message: MessageInfo) async throws -> MailStoreFlagMutationResult {
+        let sourceAccountId = accountId(for: message.mailboxHash)
+        let newValue = !message.isStarred
+        try await setFlag(
+            accountHint: sourceAccountId,
+            mailboxHash: message.mailboxHash,
+            envelopeHash: message.envelopeHash,
+            flag: "flagged",
+            value: newValue
+        )
+        let updated = MessageInfo(
+            id: message.id,
+            uid: message.uid,
+            subject: message.subject,
+            from: message.from,
+            to: message.to,
+            date: message.date,
+            isRead: message.isRead,
+            isStarred: newValue,
+            hasAttachments: message.hasAttachments,
+            threadDepth: message.threadDepth,
+            timestamp: message.timestamp,
+            envelopeHash: message.envelopeHash,
+            mailboxHash: message.mailboxHash
+        )
+        if let sourceAccountId {
+            upsertMessageInMailbox(
+                accountId: sourceAccountId,
+                mailboxHash: message.mailboxHash,
+                message: updated
+            )
+        }
+        return MailStoreFlagMutationResult(
+            sourceAccountId: sourceAccountId,
+            mailboxHash: message.mailboxHash,
+            updatedMessage: updated
+        )
+    }
+
+    private func trashFolder(for mailboxHash: UInt64) -> FolderInfo? {
+        guard let accountId = accountId(for: mailboxHash),
+              let folders = foldersByAccount[accountId] else {
+            return nil
+        }
+        return folders.first { folder in
+            let upper = folder.name.uppercased()
+            return upper == "TRASH" || upper == "DELETED ITEMS" || upper == "[GMAIL]/TRASH"
+        }
+    }
+
+    private func verifyMessageRemovedPostcondition(
+        message: MessageInfo,
+        sourceAccountId: String?
+    ) async -> MailStoreMutationPostcondition {
+        guard let sourceAccountId else { return .skippedNoSourceAccount }
+        try? await Task.sleep(for: .milliseconds(200))
+        do {
+            let sourceTOC = try await fetchMessages(
+                accountId: sourceAccountId,
+                mailboxHash: message.mailboxHash
+            )
+            return MessagePostconditionEvaluator.evaluate(message: message, sourceTOC: sourceTOC) == .removed
+                ? .removed
+                : .stillPresent
+        } catch {
+            return .checkFailed
+        }
     }
 
     func search(query: String, accountHint: String?) async throws -> [MessageInfo] {

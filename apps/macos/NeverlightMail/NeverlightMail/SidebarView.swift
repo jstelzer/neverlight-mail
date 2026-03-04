@@ -156,6 +156,7 @@ struct DiagnosticsPanel: View {
                 row("Folders", "\(state.allFolders.count)")
                 row("Selected", state.selectedFolder?.name ?? "none")
                 row("Messages", "\(state.messages.count)")
+                row("Phase", state.mailboxPhase.rawValue)
                 row("Connecting", state.isConnecting ? "true" : "false")
                 row("Refreshing", state.diagnosticsIsRefreshing ? "true" : "false")
                 row("Refresh Pending", state.diagnosticsRefreshPending ? "true" : "false")
