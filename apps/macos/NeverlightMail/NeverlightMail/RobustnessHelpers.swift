@@ -6,6 +6,19 @@ enum RefreshRequestDecision: Equatable, Sendable {
     case throttled(elapsed: TimeInterval)
 }
 
+enum RefreshAwaitPlanner {
+    static func requiredCompletions(for decision: RefreshRequestDecision) -> UInt64 {
+        switch decision {
+        case .startNow:
+            return 1
+        case .queued:
+            return 2
+        case .throttled:
+            return 0
+        }
+    }
+}
+
 enum RefreshPolicy {
     static func decideRequest(
         isRefreshing: Bool,
@@ -44,6 +57,29 @@ struct MessageActionGate: Sendable {
 
     mutating func reset() {
         inFlight.removeAll()
+    }
+}
+
+enum MailboxIntentAction: Sendable {
+    case delete
+    case move
+    case toggleRead
+    case toggleStar
+}
+
+enum MailboxIntentLane: Equatable, Sendable {
+    case mutation
+    case flag
+}
+
+enum MailboxIntentLanePlanner {
+    static func lane(for action: MailboxIntentAction) -> MailboxIntentLane {
+        switch action {
+        case .delete, .move:
+            return .mutation
+        case .toggleRead, .toggleStar:
+            return .flag
+        }
     }
 }
 
@@ -89,5 +125,73 @@ enum MessagePostconditionEvaluator {
             ($0.envelopeHash == message.envelopeHash && $0.mailboxHash == message.mailboxHash)
         }
         return present ? .stillPresent : .removed
+    }
+}
+
+enum FocusedReconcilePlanner {
+    static func plan(selected: FolderInfo?, inbox: FolderInfo?) -> [FolderInfo] {
+        var result: [FolderInfo] = []
+        if let selected {
+            result.append(selected)
+        }
+        if let inbox {
+            let isDuplicate = result.contains {
+                $0.accountId == inbox.accountId && $0.mailboxHash == inbox.mailboxHash
+            }
+            if !isDuplicate {
+                result.append(inbox)
+            }
+        }
+        return result
+    }
+}
+
+struct ActionErrorState: Equatable, Sendable {
+    let title: String
+    let message: String
+    let isVisible: Bool
+    let isRetryable: Bool
+}
+
+enum ActionErrorStateMachine {
+    static func initial(defaultTitle: String) -> ActionErrorState {
+        ActionErrorState(
+            title: defaultTitle,
+            message: "",
+            isVisible: false,
+            isRetryable: false
+        )
+    }
+
+    static func present(
+        current: ActionErrorState,
+        title: String,
+        message: String,
+        retryable: Bool
+    ) -> ActionErrorState {
+        ActionErrorState(
+            title: title.isEmpty ? current.title : title,
+            message: message,
+            isVisible: true,
+            isRetryable: retryable
+        )
+    }
+
+    static func beginRetry(current: ActionErrorState) -> ActionErrorState {
+        ActionErrorState(
+            title: current.title,
+            message: "",
+            isVisible: false,
+            isRetryable: false
+        )
+    }
+
+    static func clear(current: ActionErrorState) -> ActionErrorState {
+        ActionErrorState(
+            title: current.title,
+            message: "",
+            isVisible: false,
+            isRetryable: false
+        )
     }
 }

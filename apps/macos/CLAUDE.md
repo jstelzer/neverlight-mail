@@ -134,6 +134,8 @@ Free function: `ffi_new_attachments() -> FfiOutgoingAttachments` (opaque, mutabl
 - **Delete/move postcondition rule:** after success, re-fetch source TOC and verify the message is absent; if still present, refresh/reconcile immediately and surface an actionable error.
 - **iOS external-change convergence:** run targeted inbox reconcile on scene `.active` and after IDLE change signals before/with broader refresh.
 - **Error surfacing on iOS:** delete/move failures and postcondition failures are durable alerts with retry, not transient status-only messages.
+- **Intent lane rule:** SwiftUI dispatches mailbox/lifecycle/setup/compose actions via `request*` entrypoints on `MailState`; view code should not spawn ad-hoc async tasks for these operations.
+- **Mailbox lanes:** delete/move intents run on a mutation lane; read/star intents run on a flag lane so flag toggles are not serialized behind move/delete work.
 
 ### Regression Checklist (Mailbox/Notification)
 

@@ -75,9 +75,18 @@ final class MailState {
     private var messageSelectionTask: Task<Void, Never>?
     private var searchTask: Task<Void, Never>?
     private var refreshTask: Task<Void, Never>?
+    private var scenePhaseTask: Task<Void, Never>?
+    private var reconnectTask: Task<Void, Never>?
+    private var submitSetupTask: Task<Void, Never>?
+    private var submitPasswordTask: Task<Void, Never>?
+    private var sendComposeTask: Task<Void, Never>?
+    private var mailboxMutationTask: Task<Void, Never>?
+    private var mailboxFlagTask: Task<Void, Never>?
+    private var diagnosticsRefreshTask: Task<Void, Never>?
     private var operationSequence: UInt64 = 0
     private var hasPerformedInitialConnect = false
     private var refreshPending = false
+    private var refreshCompletionCount: UInt64 = 0
     private var lastRefreshStartedAt: Date = .distantPast
     private let minRefreshInterval: TimeInterval = 1.5
     private static let logger = Logger(subsystem: "com.neverlight.mail", category: "mailstate")
@@ -154,27 +163,117 @@ final class MailState {
     }
 
     func requestRefresh(force: Bool = false) {
+        _ = enqueueRefresh(force: force)
+    }
+
+    func requestRefreshAndWait(force: Bool = false) async {
+        let baseline = refreshCompletionCount
+        let decision = enqueueRefresh(force: force)
+        let required = RefreshAwaitPlanner.requiredCompletions(for: decision)
+        guard required > 0 else { return }
+        let target = baseline + required
+        while refreshCompletionCount < target {
+            if Task.isCancelled {
+                return
+            }
+            if !isRefreshing, !refreshPending, refreshCompletionCount > baseline {
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    @discardableResult
+    private func enqueueRefresh(force: Bool) -> RefreshRequestDecision {
         let opId = beginOperation("refresh")
-        switch RefreshPolicy.decideRequest(
+        let decision = RefreshPolicy.decideRequest(
             isRefreshing: isRefreshing,
             force: force,
             lastStartedAt: lastRefreshStartedAt,
             minInterval: minRefreshInterval,
             now: Date()
-        ) {
+        )
+        switch decision {
         case .queued:
             refreshPending = true
             diagnosticsRefreshPending = true
             trace(opId, "queued-while-refreshing")
-            return
+            return decision
         case let .throttled(elapsed):
             trace(opId, "throttled", ["elapsed": String(format: "%.2f", elapsed)])
-            return
+            return decision
         case .startNow:
             break
         }
         refreshTask?.cancel()
         refreshTask = Task { await refresh(opId: opId) }
+        return decision
+    }
+
+    func requestScenePhase(_ phase: ScenePhase) {
+        scenePhaseTask?.cancel()
+        scenePhaseTask = Task { await handleScenePhase(phase) }
+    }
+
+    func requestReconnect() {
+        reconnectTask?.cancel()
+        reconnectTask = Task { await reconnect() }
+    }
+
+    func requestSubmitSetup() {
+        submitSetupTask?.cancel()
+        submitSetupTask = Task { await submitSetup() }
+    }
+
+    func requestSubmitPassword() {
+        submitPasswordTask?.cancel()
+        submitPasswordTask = Task { await submitPassword() }
+    }
+
+    func requestSendCompose() {
+        sendComposeTask?.cancel()
+        sendComposeTask = Task { await sendCompose() }
+    }
+
+    func requestRefreshDiagnosticsSnapshot() {
+        diagnosticsRefreshTask?.cancel()
+        diagnosticsRefreshTask = Task { await refreshDiagnosticsSnapshot() }
+    }
+
+    func requestDeleteMessage(_ message: MessageInfo) {
+        switch MailboxIntentLanePlanner.lane(for: .delete) {
+        case .mutation:
+            enqueueMailboxMutation { await self.deleteMessage(message) }
+        case .flag:
+            enqueueMailboxFlag { await self.deleteMessage(message) }
+        }
+    }
+
+    func requestMoveMessage(_ message: MessageInfo, to destination: FolderInfo) {
+        switch MailboxIntentLanePlanner.lane(for: .move) {
+        case .mutation:
+            enqueueMailboxMutation { await self.moveMessage(message, to: destination) }
+        case .flag:
+            enqueueMailboxFlag { await self.moveMessage(message, to: destination) }
+        }
+    }
+
+    func requestToggleRead(_ message: MessageInfo) {
+        switch MailboxIntentLanePlanner.lane(for: .toggleRead) {
+        case .mutation:
+            enqueueMailboxMutation { await self.toggleRead(message) }
+        case .flag:
+            enqueueMailboxFlag { await self.toggleRead(message) }
+        }
+    }
+
+    func requestToggleStar(_ message: MessageInfo) {
+        switch MailboxIntentLanePlanner.lane(for: .toggleStar) {
+        case .mutation:
+            enqueueMailboxMutation { await self.toggleStar(message) }
+        case .flag:
+            enqueueMailboxFlag { await self.toggleStar(message) }
+        }
     }
 
     func connect(opId: String? = nil) async {
@@ -585,10 +684,16 @@ final class MailState {
     }
 
     private func presentActionError(title: String, message: String, retry: MessageActionRetry?) {
-        actionErrorTitle = title
-        actionErrorMessage = message
+        let next = ActionErrorStateMachine.present(
+            current: currentActionErrorState(),
+            title: title,
+            message: message,
+            retryable: retry != nil
+        )
+        actionErrorTitle = next.title
+        actionErrorMessage = next.message
         actionRetry = retry
-        showActionError = true
+        showActionError = next.isVisible
     }
 
     var hasRetryableActionError: Bool {
@@ -596,23 +701,45 @@ final class MailState {
     }
 
     func clearActionError() {
-        showActionError = false
+        let next = ActionErrorStateMachine.clear(current: currentActionErrorState())
+        actionErrorTitle = next.title
+        actionErrorMessage = next.message
+        showActionError = next.isVisible
         actionRetry = nil
-        actionErrorMessage = ""
     }
 
     func retryLastAction() {
         guard let retry = actionRetry else { return }
         diagnosticsActionRetryCount += 1
-        showActionError = false
-        Task {
+        let retryFields: [String: String] = {
             switch retry {
             case let .delete(message):
-                await deleteMessage(message)
+                return ["type": "delete", "messageId": message.id]
             case let .move(message, destination):
-                await moveMessage(message, to: destination)
+                return ["type": "move", "messageId": message.id, "destination": destination.name]
             }
+        }()
+        trace(beginOperation("action-retry"), "invoked", retryFields)
+        let next = ActionErrorStateMachine.beginRetry(current: currentActionErrorState())
+        actionErrorTitle = next.title
+        actionErrorMessage = next.message
+        showActionError = next.isVisible
+        actionRetry = nil
+        switch retry {
+        case let .delete(message):
+            requestDeleteMessage(message)
+        case let .move(message, destination):
+            requestMoveMessage(message, to: destination)
         }
+    }
+
+    private func currentActionErrorState() -> ActionErrorState {
+        ActionErrorState(
+            title: actionErrorTitle,
+            message: actionErrorMessage,
+            isVisible: showActionError,
+            isRetryable: actionRetry != nil
+        )
     }
 
     private func verifyMessageRemovedFromSourceTOC(
@@ -673,12 +800,13 @@ final class MailState {
     private func reconcileFocusedFoldersOnIOS(reason: String, preferredAccountId: String? = nil, opId: String? = nil) async {
         #if os(iOS)
         let op = opId ?? beginOperation("focused-reconcile", ["reason": reason])
-        if let selected = selectedFolder, let canonicalSelected = resolveFolderSelection(selected) {
-            await reconcileFolderTOCOnIOS(canonicalSelected, reason: reason, opId: op)
-        }
-        if let inbox = inboxFolder(preferredAccountId: preferredAccountId),
-           !(selectedFolder?.accountId == inbox.accountId && selectedFolder?.mailboxHash == inbox.mailboxHash) {
-            await reconcileFolderTOCOnIOS(inbox, reason: reason, opId: op)
+        let canonicalSelected: FolderInfo? = {
+            guard let selected = selectedFolder else { return nil }
+            return resolveFolderSelection(selected)
+        }()
+        let inbox = inboxFolder(preferredAccountId: preferredAccountId)
+        for folder in FocusedReconcilePlanner.plan(selected: canonicalSelected, inbox: inbox) {
+            await reconcileFolderTOCOnIOS(folder, reason: reason, opId: op)
         }
         #endif
     }
@@ -986,15 +1114,13 @@ final class MailState {
         isRefreshing = true
         diagnosticsIsRefreshing = true
         lastRefreshStartedAt = Date()
-        var runQueuedRefreshAfterFinalize = false
         defer {
-            if refreshPending {
-                runQueuedRefreshAfterFinalize = true
-                refreshPending = false
-                diagnosticsRefreshPending = false
-            }
+            let runQueuedRefreshAfterFinalize = refreshPending
+            refreshPending = false
+            diagnosticsRefreshPending = false
             diagnosticsIsRefreshing = false
             isRefreshing = false
+            refreshCompletionCount &+= 1
             if runQueuedRefreshAfterFinalize {
                 requestRefresh(force: true)
             }
@@ -1012,7 +1138,6 @@ final class MailState {
                 messages = []
                 status = "Selected folder no longer exists on server"
                 trace(op, "selected-folder-missing", ["folder": folder.name, "accountId": folder.accountId])
-                diagnosticsRefreshPending = false
                 return
             }
             selectedFolder = canonicalFolder
@@ -1020,7 +1145,6 @@ final class MailState {
         }
         await checkAndNotifyNewMail()
         updateApplicationBadge()
-        diagnosticsRefreshPending = false
         trace(op, "completed")
     }
 
@@ -1351,6 +1475,22 @@ final class MailState {
         searchTask = nil
         refreshTask?.cancel()
         refreshTask = nil
+        scenePhaseTask?.cancel()
+        scenePhaseTask = nil
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        submitSetupTask?.cancel()
+        submitSetupTask = nil
+        submitPasswordTask?.cancel()
+        submitPasswordTask = nil
+        sendComposeTask?.cancel()
+        sendComposeTask = nil
+        mailboxMutationTask?.cancel()
+        mailboxMutationTask = nil
+        mailboxFlagTask?.cancel()
+        mailboxFlagTask = nil
+        diagnosticsRefreshTask?.cancel()
+        diagnosticsRefreshTask = nil
         statusTask?.cancel()
         statusTask = nil
         diagnosticsPersistTask?.cancel()
@@ -1362,6 +1502,24 @@ final class MailState {
         refreshPending = false
         diagnosticsRefreshPending = false
         messageActionGate.reset()
+    }
+
+    private func enqueueMailboxMutation(_ operation: @escaping @MainActor () async -> Void) {
+        let previous = mailboxMutationTask
+        mailboxMutationTask = Task {
+            _ = await previous?.result
+            guard !Task.isCancelled else { return }
+            await operation()
+        }
+    }
+
+    private func enqueueMailboxFlag(_ operation: @escaping @MainActor () async -> Void) {
+        let previous = mailboxFlagTask
+        mailboxFlagTask = Task {
+            _ = await previous?.result
+            guard !Task.isCancelled else { return }
+            await operation()
+        }
     }
 
     private func resolveFolderSelection(_ folder: FolderInfo) -> FolderInfo? {

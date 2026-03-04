@@ -21,7 +21,7 @@ struct ContentView: View {
         .alert("Password Required", isPresented: $state.needsPassword) {
             SecureField("Password", text: $state.passwordInput)
             Button("Connect") {
-                Task { await state.submitPassword() }
+                state.requestSubmitPassword()
             }
             Button("Cancel", role: .cancel) {
                 state.needsPassword = false
@@ -64,7 +64,7 @@ struct ContentView: View {
 
                 Button {
                     if let message = state.selectedMessage {
-                        Task { await state.deleteMessage(message) }
+                        state.requestDeleteMessage(message)
                     }
                 } label: {
                     Label("Delete", systemImage: "trash")
@@ -74,7 +74,7 @@ struct ContentView: View {
 
                 Button {
                     if let message = state.selectedMessage {
-                        Task { await state.toggleRead(message) }
+                        state.requestToggleRead(message)
                     }
                 } label: {
                     Label(
@@ -87,7 +87,7 @@ struct ContentView: View {
 
                 Button {
                     if let message = state.selectedMessage {
-                        Task { await state.toggleStar(message) }
+                        state.requestToggleStar(message)
                     }
                 } label: {
                     Label(
@@ -101,7 +101,7 @@ struct ContentView: View {
         }
         .task { await state.connect(opId: "initial-connect") }
         .onChange(of: scenePhase) { _, newPhase in
-            Task { await state.handleScenePhase(newPhase) }
+            state.requestScenePhase(newPhase)
         }
         #if os(macOS)
         .focusedSceneValue(\.mailState, state)
@@ -150,7 +150,7 @@ struct MailCommands: Commands {
             Section {
                 Button("Delete Message") {
                     guard let state, let message = state.selectedMessage else { return }
-                    Task { await state.deleteMessage(message) }
+                    state.requestDeleteMessage(message)
                 }
                 .keyboardShortcut(.delete, modifiers: [])
 
@@ -159,20 +159,20 @@ struct MailCommands: Commands {
                     if let archive = state.currentAccountFolders.first(where: {
                         $0.name.uppercased() == "ARCHIVE"
                     }) {
-                        Task { await state.moveMessage(message, to: archive) }
+                        state.requestMoveMessage(message, to: archive)
                     }
                 }
                 .keyboardShortcut("e", modifiers: .command)
 
                 Button("Toggle Read") {
                     guard let state, let message = state.selectedMessage else { return }
-                    Task { await state.toggleRead(message) }
+                    state.requestToggleRead(message)
                 }
                 .keyboardShortcut("u", modifiers: .command)
 
                 Button("Toggle Star") {
                     guard let state, let message = state.selectedMessage else { return }
-                    Task { await state.toggleStar(message) }
+                    state.requestToggleStar(message)
                 }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
             }

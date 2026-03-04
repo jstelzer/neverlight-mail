@@ -83,7 +83,7 @@ struct ComposeView: View {
                 }
 
                 Button("Send") {
-                    Task { await state.sendCompose() }
+                    state.requestSendCompose()
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(state.composeTo.isEmpty || state.isSending)

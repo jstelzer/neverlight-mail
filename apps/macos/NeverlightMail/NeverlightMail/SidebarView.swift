@@ -14,7 +14,7 @@ struct SidebarView: View {
                             .dropDestination(for: MessageInfo.self) { messages, _ in
                                 guard let message = messages.first else { return false }
                                 guard message.mailboxHash != folder.mailboxHash else { return false }
-                                Task { await state.moveMessage(message, to: folder) }
+                                state.requestMoveMessage(message, to: folder)
                                 return true
                             }
                     }
@@ -69,7 +69,7 @@ struct StatusBar: View {
                     .controlSize(.mini)
             } else if isError {
                 Button {
-                    Task { await state.reconnect() }
+                    state.requestReconnect()
                 } label: {
                     Image(systemName: "arrow.clockwise")
                         .font(.caption)
@@ -196,7 +196,7 @@ struct DiagnosticsPanel: View {
 
             HStack {
                 Button("Refresh Snapshot") {
-                    Task { await state.refreshDiagnosticsSnapshot() }
+                    state.requestRefreshDiagnosticsSnapshot()
                 }
                 Button("Copy Report") {
                     let report = state.diagnosticsReport()

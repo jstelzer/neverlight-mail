@@ -41,12 +41,28 @@ final class RobustnessHelpersTests: XCTestCase {
         XCTAssertEqual(decision, .startNow)
     }
 
+    func testRefreshAwaitPlannerCompletionCounts() {
+        XCTAssertEqual(RefreshAwaitPlanner.requiredCompletions(for: .startNow), 1)
+        XCTAssertEqual(RefreshAwaitPlanner.requiredCompletions(for: .queued), 2)
+        XCTAssertEqual(
+            RefreshAwaitPlanner.requiredCompletions(for: .throttled(elapsed: 0.2)),
+            0
+        )
+    }
+
     func testMessageActionGateDedupesUntilEnded() {
         var gate = MessageActionGate()
         XCTAssertTrue(gate.begin("delete:abc"))
         XCTAssertFalse(gate.begin("delete:abc"))
         gate.end("delete:abc")
         XCTAssertTrue(gate.begin("delete:abc"))
+    }
+
+    func testMailboxIntentLanePlannerRoutesMutationAndFlags() {
+        XCTAssertEqual(MailboxIntentLanePlanner.lane(for: .delete), .mutation)
+        XCTAssertEqual(MailboxIntentLanePlanner.lane(for: .move), .mutation)
+        XCTAssertEqual(MailboxIntentLanePlanner.lane(for: .toggleRead), .flag)
+        XCTAssertEqual(MailboxIntentLanePlanner.lane(for: .toggleStar), .flag)
     }
 
     func testFolderSelectionResolverReturnsCanonicalAndHandlesMissing() {
@@ -110,6 +126,80 @@ final class RobustnessHelpersTests: XCTestCase {
             MessagePostconditionEvaluator.evaluate(message: target, sourceTOC: [unrelated]),
             .removed
         )
+    }
+
+    func testFocusedReconcilePlannerOrdersAndDedupes() {
+        let selected = FolderInfo(
+            name: "INBOX",
+            path: "INBOX",
+            unreadCount: 0,
+            totalCount: 1,
+            mailboxHash: 10,
+            accountId: "a1"
+        )
+        let sameInbox = FolderInfo(
+            name: "Inbox",
+            path: "INBOX",
+            unreadCount: 3,
+            totalCount: 3,
+            mailboxHash: 10,
+            accountId: "a1"
+        )
+        let otherInbox = FolderInfo(
+            name: "INBOX",
+            path: "INBOX",
+            unreadCount: 0,
+            totalCount: 2,
+            mailboxHash: 20,
+            accountId: "a2"
+        )
+
+        XCTAssertEqual(FocusedReconcilePlanner.plan(selected: nil, inbox: nil).count, 0)
+        XCTAssertEqual(FocusedReconcilePlanner.plan(selected: nil, inbox: otherInbox).map(\.id), [otherInbox.id])
+        XCTAssertEqual(FocusedReconcilePlanner.plan(selected: selected, inbox: sameInbox).map(\.id), [selected.id])
+        XCTAssertEqual(
+            FocusedReconcilePlanner.plan(selected: selected, inbox: otherInbox).map(\.id),
+            [selected.id, otherInbox.id]
+        )
+    }
+
+    func testActionErrorStateMachinePresentRetryClearTransitions() {
+        let initial = ActionErrorStateMachine.initial(defaultTitle: "Action Failed")
+        XCTAssertFalse(initial.isVisible)
+        XCTAssertFalse(initial.isRetryable)
+        XCTAssertEqual(initial.title, "Action Failed")
+
+        let presented = ActionErrorStateMachine.present(
+            current: initial,
+            title: "Delete failed",
+            message: "boom",
+            retryable: true
+        )
+        XCTAssertTrue(presented.isVisible)
+        XCTAssertTrue(presented.isRetryable)
+        XCTAssertEqual(presented.title, "Delete failed")
+        XCTAssertEqual(presented.message, "boom")
+
+        let retrying = ActionErrorStateMachine.beginRetry(current: presented)
+        XCTAssertFalse(retrying.isVisible)
+        XCTAssertFalse(retrying.isRetryable)
+        XCTAssertEqual(retrying.title, "Delete failed")
+        XCTAssertEqual(retrying.message, "")
+
+        let presentedNoRetry = ActionErrorStateMachine.present(
+            current: retrying,
+            title: "",
+            message: "non-retry",
+            retryable: false
+        )
+        XCTAssertEqual(presentedNoRetry.title, "Delete failed")
+        XCTAssertTrue(presentedNoRetry.isVisible)
+        XCTAssertFalse(presentedNoRetry.isRetryable)
+
+        let cleared = ActionErrorStateMachine.clear(current: presentedNoRetry)
+        XCTAssertFalse(cleared.isVisible)
+        XCTAssertFalse(cleared.isRetryable)
+        XCTAssertEqual(cleared.message, "")
     }
 
     private func sampleMessage(id: String, envelopeHash: UInt64, mailboxHash: UInt64) -> MessageInfo {

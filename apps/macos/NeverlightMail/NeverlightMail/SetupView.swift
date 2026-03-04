@@ -65,7 +65,7 @@ struct SetupView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Connect") {
-                        Task { await state.submitSetup() }
+                        state.requestSubmitSetup()
                     }
                     .disabled(state.setupServer.isEmpty || state.setupUsername.isEmpty || state.setupPassword.isEmpty)
                 }

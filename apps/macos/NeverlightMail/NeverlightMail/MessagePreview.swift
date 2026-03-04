@@ -83,7 +83,7 @@ struct MessagePreview: View {
                     Spacer()
 
                     Button {
-                        Task { await state.toggleRead(message) }
+                        state.requestToggleRead(message)
                     } label: {
                         Label(
                             message.isRead ? "Unread" : "Read",
@@ -92,7 +92,7 @@ struct MessagePreview: View {
                     }
 
                     Button {
-                        Task { await state.toggleStar(message) }
+                        state.requestToggleStar(message)
                     } label: {
                         Label(
                             message.isStarred ? "Unstar" : "Star",
@@ -103,7 +103,7 @@ struct MessagePreview: View {
                     Spacer()
 
                     Button(role: .destructive) {
-                        Task { await state.deleteMessage(message) }
+                        state.requestDeleteMessage(message)
                     } label: {
                         Label("Delete", systemImage: "trash")
                     }

@@ -28,7 +28,7 @@ struct MessageListView: View {
                     }
                 }
                 .refreshable {
-                    await state.refresh()
+                    await state.requestRefreshAndWait(force: true)
                 }
             }
         }
@@ -68,7 +68,7 @@ struct MessageContextMenu: View {
 
     var body: some View {
         Button(role: .destructive) {
-            Task { await state.deleteMessage(message) }
+            state.requestDeleteMessage(message)
         } label: {
             Label("Delete", systemImage: "trash")
         }
@@ -76,7 +76,7 @@ struct MessageContextMenu: View {
         Divider()
 
         Button {
-            Task { await state.toggleRead(message) }
+            state.requestToggleRead(message)
         } label: {
             Label(
                 message.isRead ? "Mark as Unread" : "Mark as Read",
@@ -85,7 +85,7 @@ struct MessageContextMenu: View {
         }
 
         Button {
-            Task { await state.toggleStar(message) }
+            state.requestToggleStar(message)
         } label: {
             Label(
                 message.isStarred ? "Unstar" : "Star",
@@ -110,7 +110,7 @@ struct MessageContextMenu: View {
         Menu("Move to") {
             ForEach(state.currentAccountFolders) { folder in
                 Button(folder.name) {
-                    Task { await state.moveMessage(message, to: folder) }
+                    state.requestMoveMessage(message, to: folder)
                 }
                 .disabled(folder.mailboxHash == message.mailboxHash)
             }
