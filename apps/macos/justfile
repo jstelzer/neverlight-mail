@@ -169,6 +169,17 @@ xcode-test-debug: build-debug
         -only-testing NeverlightMailTests \
         test 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\.|appintentsnltrainingprocessor.*No AppShortcuts found - Skipping\\."
 
+# Headless macOS unit tests (debug + TSAN) with known AppIntents warning noise filtered
+xcode-test-tsan-debug: build-debug
+    #!/usr/bin/env bash
+    set -euo pipefail
+    xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail \
+        -destination 'platform=macOS,arch=arm64' \
+        -enableThreadSanitizer YES \
+        -only-testing NeverlightMailTests \
+        test 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\.|appintentsnltrainingprocessor.*No AppShortcuts found - Skipping\\."
+
 # Print path to the built .app bundle (release)
 build-dir:
     @xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \

@@ -18,6 +18,13 @@ struct ContentView: View {
         .sheet(isPresented: $state.needsSetup) {
             SetupView(state: state)
         }
+        #if os(iOS)
+        .sheet(isPresented: $state.showShareSheet, onDismiss: {
+            state.clearPendingShareItems()
+        }) {
+            ShareSheet(items: state.pendingShareItems)
+        }
+        #endif
         .alert("Password Required", isPresented: $state.needsPassword) {
             SecureField("Password", text: $state.passwordInput)
             Button("Connect") {

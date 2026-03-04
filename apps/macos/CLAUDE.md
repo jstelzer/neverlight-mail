@@ -136,6 +136,8 @@ Free function: `ffi_new_attachments() -> FfiOutgoingAttachments` (opaque, mutabl
 - **Error surfacing on iOS:** delete/move failures and postcondition failures are durable alerts with retry, not transient status-only messages.
 - **Intent lane rule:** SwiftUI dispatches mailbox/lifecycle/setup/compose actions via `request*` entrypoints on `MailState`; view code should not spawn ad-hoc async tasks for these operations.
 - **Mailbox lanes:** delete/move intents run on a mutation lane; read/star intents run on a flag lane so flag toggles are not serialized behind move/delete work.
+- **iOS attachment export rule:** attachments are staged to app temp files and exported via `UIActivityViewController`; diagnostics surface share readiness/error.
+- **Refresh watchdog rule:** refresh operations longer than threshold emit `stuck` diagnostics event and increment counters.
 
 ### Regression Checklist (Mailbox/Notification)
 
@@ -153,6 +155,28 @@ Run this after any `MailState`/`MailStore` change:
    - `just xcode-build-ios-sim`
    - `just xcode-build-ios`
    - `just xcode-test-debug`
+   - `just xcode-test-tsan-debug`
+9. **iOS attachment export** from message preview opens share sheet and exports the selected file with expected filename.
+10. **Refresh watchdog diagnostics**: forcing long refresh shows stuck counter/event, then clears stuck state on completion.
+
+### iOS Manual QA (Device)
+
+Run these on physical iPhone before shipping iOS behavior changes:
+
+1. **Attachment export**
+   - Open message with attachment, tap `Save…`
+   - Confirm share sheet appears
+   - Save to Files / another target and verify filename + bytes are correct
+2. **Delete/move action confirmation**
+   - Delete a message from preview toolbar
+   - Confirm row disappears and does not reappear after foreground/background cycle
+3. **External-change convergence**
+   - Delete message from another IMAP client
+   - Foreground app and confirm inbox TOC converges to IMAP reality
+4. **Diagnostics sanity**
+   - Open diagnostics panel
+   - Confirm `Refresh Stuck` returns to `false` after normal refresh
+   - On iOS, confirm share diagnostics do not show stale error after successful export
 
 ## Platform Conditionals
 

@@ -125,7 +125,7 @@ struct StatusBar: View {
 
     private var healthLabel: String {
         if isError { return "Bad" }
-        if state.diagnosticsRefreshPending || !state.diagnosticsIdleAvailable || state.diagnosticsNotificationStatus == "denied" {
+        if state.diagnosticsRefreshStuck || state.diagnosticsRefreshPending || !state.diagnosticsIdleAvailable || state.diagnosticsNotificationStatus == "denied" {
             return "Warn"
         }
         return "Good"
@@ -159,12 +159,19 @@ struct DiagnosticsPanel: View {
                 row("Connecting", state.isConnecting ? "true" : "false")
                 row("Refreshing", state.diagnosticsIsRefreshing ? "true" : "false")
                 row("Refresh Pending", state.diagnosticsRefreshPending ? "true" : "false")
+                row("Refresh Stuck", state.diagnosticsRefreshStuck ? "true" : "false")
+                row("Refresh Stuck Count", "\(state.diagnosticsRefreshStuckCount)")
+                row("Last Refresh (ms)", "\(state.diagnosticsLastRefreshDurationMs)")
                 row("Idle Available", state.diagnosticsIdleAvailable ? "true" : "false")
                 row("Idle Running", state.diagnosticsIdleWatcherRunning ? "true" : "false")
                 row("TOC Drift", "\(state.diagnosticsTocDriftCount)")
                 row("Postcondition Fail", "\(state.diagnosticsPostconditionFailureCount)")
                 row("Action Retries", "\(state.diagnosticsActionRetryCount)")
                 row("Notification Auth", state.diagnosticsNotificationStatus)
+                #if os(iOS)
+                row("Share Ready", state.diagnosticsAttachmentShareReady)
+                row("Share Error", state.diagnosticsAttachmentShareError)
+                #endif
                 row("Bundle ID", state.diagnosticsBundleId)
                 row("Version", state.diagnosticsAppVersion)
                 row("Build", state.diagnosticsBuildNumber)

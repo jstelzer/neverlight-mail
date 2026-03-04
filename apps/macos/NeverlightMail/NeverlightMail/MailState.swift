@@ -92,6 +92,10 @@ final class MailState {
     private static let logger = Logger(subsystem: "com.neverlight.mail", category: "mailstate")
     private var messageActionGate = MessageActionGate()
     private var diagnosticsPersistTask: Task<Void, Never>?
+    private var unreadDeltaTask: Task<Void, Never>?
+    private var refreshWatchdogTask: Task<Void, Never>?
+    private var refreshInFlightOpId: String?
+    private var refreshStuckThresholdSeconds: Double = 8.0
     var showDiagnosticsPanel: Bool = false
     var diagnosticsScenePhase: String = "unknown"
     var diagnosticsSessionCount: Int = 0
@@ -105,10 +109,15 @@ final class MailState {
     var diagnosticsTocDriftCount: Int = 0
     var diagnosticsPostconditionFailureCount: Int = 0
     var diagnosticsActionRetryCount: Int = 0
+    var diagnosticsRefreshStuckCount: Int = 0
+    var diagnosticsRefreshStuck: Bool = false
+    var diagnosticsLastRefreshDurationMs: Int = 0
     var diagnosticsBundleId: String = "-"
     var diagnosticsAppVersion: String = "-"
     var diagnosticsBuildNumber: String = "-"
     var diagnosticsSandboxed: String = "unknown"
+    var diagnosticsAttachmentShareReady: String = "n/a"
+    var diagnosticsAttachmentShareError: String = "-"
 
     init() {
         diagnosticsBundleId = Bundle.main.bundleIdentifier ?? "-"
@@ -118,6 +127,7 @@ final class MailState {
         diagnosticsSandboxed = ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] == nil ? "false" : "true"
         #else
         diagnosticsSandboxed = "true"
+        diagnosticsAttachmentShareReady = "false"
         #endif
         diagnosticsRecentEvents = DiagnosticsPersistence.load(maxEvents: 40)
     }
@@ -584,18 +594,51 @@ final class MailState {
             status = "Save failed: \(error.localizedDescription)"
         }
         #else
-        if let image = attachment.image {
-            pendingShareItems = [image]
-        } else {
-            pendingShareItems = [attachment.data]
+        do {
+            let stagedURL = try stageAttachmentForShare(attachment)
+            pendingShareItems = [stagedURL]
+            diagnosticsAttachmentShareReady = "true"
+            diagnosticsAttachmentShareError = "-"
+            showShareSheet = true
+        } catch {
+            diagnosticsAttachmentShareReady = "false"
+            diagnosticsAttachmentShareError = error.localizedDescription
+            status = "Share failed: \(error.localizedDescription)"
+            trace(beginOperation("attachment-share"), "stage-failed", ["filename": attachment.filename, "error": error.localizedDescription])
         }
-        showShareSheet = true
         #endif
     }
 
     #if os(iOS)
     var showShareSheet: Bool = false
     var pendingShareItems: [Any] = []
+
+    private var pendingShareTempFiles: [URL] = []
+
+    private func stageAttachmentForShare(_ attachment: AttachmentInfo) throws -> URL {
+        let fileManager = FileManager.default
+        let shareDirectory = fileManager.temporaryDirectory.appendingPathComponent("neverlight-share", isDirectory: true)
+        try fileManager.createDirectory(at: shareDirectory, withIntermediateDirectories: true)
+
+        let baseName = attachment.filename.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fallbackExt = attachment.isImage ? "png" : "bin"
+        let resolvedName = baseName.isEmpty ? "attachment.\(fallbackExt)" : baseName
+        let stagedURL = shareDirectory.appendingPathComponent("\(UUID().uuidString)-\(resolvedName)")
+        try attachment.data.write(to: stagedURL, options: .atomic)
+        pendingShareTempFiles.append(stagedURL)
+        trace(beginOperation("attachment-share"), "staged", ["filename": resolvedName, "bytes": String(attachment.data.count)])
+        return stagedURL
+    }
+
+    func clearPendingShareItems() {
+        pendingShareItems = []
+        showShareSheet = false
+        let fileManager = FileManager.default
+        for url in pendingShareTempFiles {
+            try? fileManager.removeItem(at: url)
+        }
+        pendingShareTempFiles.removeAll()
+    }
     #endif
 
     // MARK: - Sidebar Unread Counts
@@ -617,9 +660,7 @@ final class MailState {
             let newCount = Int32(folders[idx].unreadCount) + delta
             folders[idx].unreadCount = UInt32(max(0, newCount))
             foldersByAccount[accountId] = folders
-            Task {
-                await store.applyUnreadDelta(accountId: accountId, mailboxHash: mailboxHash, delta: delta)
-            }
+            enqueueUnreadDelta(accountId: accountId, mailboxHash: mailboxHash, delta: delta)
             // Keep selectedFolder in sync
             if selectedFolder?.mailboxHash == mailboxHash && selectedFolder?.accountId == accountId {
                 selectedFolder = folders[idx]
@@ -1113,13 +1154,31 @@ final class MailState {
         }
         isRefreshing = true
         diagnosticsIsRefreshing = true
-        lastRefreshStartedAt = Date()
+        let startedAt = Date()
+        lastRefreshStartedAt = startedAt
+        refreshInFlightOpId = op
+        diagnosticsRefreshStuck = false
+        refreshWatchdogTask?.cancel()
+        refreshWatchdogTask = Task {
+            try? await Task.sleep(for: .seconds(refreshStuckThresholdSeconds))
+            guard !Task.isCancelled else { return }
+            guard isRefreshing, refreshInFlightOpId == op else { return }
+            diagnosticsRefreshStuck = true
+            diagnosticsRefreshStuckCount += 1
+            let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1000)
+            trace(op, "stuck", ["elapsedMs": String(elapsedMs), "thresholdMs": String(Int(refreshStuckThresholdSeconds * 1000))])
+        }
         defer {
             let runQueuedRefreshAfterFinalize = refreshPending
             refreshPending = false
             diagnosticsRefreshPending = false
             diagnosticsIsRefreshing = false
             isRefreshing = false
+            diagnosticsRefreshStuck = false
+            refreshInFlightOpId = nil
+            refreshWatchdogTask?.cancel()
+            refreshWatchdogTask = nil
+            diagnosticsLastRefreshDurationMs = Int(Date().timeIntervalSince(startedAt) * 1000)
             refreshCompletionCount &+= 1
             if runQueuedRefreshAfterFinalize {
                 requestRefresh(force: true)
@@ -1145,7 +1204,7 @@ final class MailState {
         }
         await checkAndNotifyNewMail()
         updateApplicationBadge()
-        trace(op, "completed")
+        trace(op, "completed", ["durationMs": String(diagnosticsLastRefreshDurationMs)])
     }
 
     func reconnect() async {
@@ -1491,6 +1550,12 @@ final class MailState {
         mailboxFlagTask = nil
         diagnosticsRefreshTask?.cancel()
         diagnosticsRefreshTask = nil
+        unreadDeltaTask?.cancel()
+        unreadDeltaTask = nil
+        refreshWatchdogTask?.cancel()
+        refreshWatchdogTask = nil
+        refreshInFlightOpId = nil
+        diagnosticsRefreshStuck = false
         statusTask?.cancel()
         statusTask = nil
         diagnosticsPersistTask?.cancel()
@@ -1521,6 +1586,60 @@ final class MailState {
             await operation()
         }
     }
+
+    private func enqueueUnreadDelta(accountId: String, mailboxHash: UInt64, delta: Int32) {
+        let previous = unreadDeltaTask
+        unreadDeltaTask = Task {
+            _ = await previous?.result
+            guard !Task.isCancelled else { return }
+            await store.applyUnreadDelta(accountId: accountId, mailboxHash: mailboxHash, delta: delta)
+        }
+    }
+
+#if DEBUG
+    func _debugSetRefreshState(isRefreshing: Bool, refreshPending: Bool, lastStartedAt: Date) {
+        self.isRefreshing = isRefreshing
+        self.diagnosticsIsRefreshing = isRefreshing
+        self.refreshPending = refreshPending
+        self.diagnosticsRefreshPending = refreshPending
+        self.lastRefreshStartedAt = lastStartedAt
+    }
+
+    func _debugIncrementRefreshCompletion() {
+        refreshCompletionCount &+= 1
+    }
+
+    func _debugSetRefreshWatchdogThreshold(seconds: Double) {
+        refreshStuckThresholdSeconds = max(0.01, seconds)
+    }
+
+    func _debugTriggerRefreshWatchdog(opId: String = "refresh-test") {
+        let startedAt = Date()
+        isRefreshing = true
+        diagnosticsIsRefreshing = true
+        refreshInFlightOpId = opId
+        diagnosticsRefreshStuck = false
+        refreshWatchdogTask?.cancel()
+        refreshWatchdogTask = Task {
+            try? await Task.sleep(for: .seconds(refreshStuckThresholdSeconds))
+            guard !Task.isCancelled else { return }
+            guard isRefreshing, refreshInFlightOpId == opId else { return }
+            diagnosticsRefreshStuck = true
+            diagnosticsRefreshStuckCount += 1
+            let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1000)
+            trace(opId, "stuck", ["elapsedMs": String(elapsedMs), "thresholdMs": String(Int(refreshStuckThresholdSeconds * 1000))])
+        }
+    }
+
+    func _debugClearRefreshWatchdog() {
+        refreshWatchdogTask?.cancel()
+        refreshWatchdogTask = nil
+        refreshInFlightOpId = nil
+        diagnosticsRefreshStuck = false
+        isRefreshing = false
+        diagnosticsIsRefreshing = false
+    }
+#endif
 
     private func resolveFolderSelection(_ folder: FolderInfo) -> FolderInfo? {
         FolderSelectionResolver.resolve(folder, foldersByAccount: foldersByAccount)
@@ -1573,10 +1692,17 @@ final class MailState {
         lines.append("refreshing=\(diagnosticsIsRefreshing)")
         lines.append("idleAvailable=\(diagnosticsIdleAvailable)")
         lines.append("idleRunning=\(diagnosticsIdleWatcherRunning)")
+        lines.append("refreshStuck=\(diagnosticsRefreshStuck)")
+        lines.append("refreshStuckCount=\(diagnosticsRefreshStuckCount)")
+        lines.append("lastRefreshDurationMs=\(diagnosticsLastRefreshDurationMs)")
         lines.append("tocDriftCount=\(diagnosticsTocDriftCount)")
         lines.append("postconditionFailureCount=\(diagnosticsPostconditionFailureCount)")
         lines.append("actionRetryCount=\(diagnosticsActionRetryCount)")
         lines.append("notificationAuth=\(diagnosticsNotificationStatus)")
+        #if os(iOS)
+        lines.append("attachmentShareReady=\(diagnosticsAttachmentShareReady)")
+        lines.append("attachmentShareError=\(diagnosticsAttachmentShareError)")
+        #endif
         lines.append("bundleId=\(diagnosticsBundleId)")
         lines.append("appVersion=\(diagnosticsAppVersion)")
         lines.append("build=\(diagnosticsBuildNumber)")
