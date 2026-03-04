@@ -139,6 +139,8 @@ Free function: `ffi_new_attachments() -> FfiOutgoingAttachments` (opaque, mutabl
 - **Intent lane rule:** SwiftUI dispatches mailbox/lifecycle/setup/compose actions via `request*` entrypoints on `MailState`; view code should not spawn ad-hoc async tasks for these operations.
 - **Mailbox lanes:** delete/move intents run on a mutation lane; read/star intents run on a flag lane so flag toggles are not serialized behind move/delete work.
 - **Stale-apply guard rule:** stale suppression for folder/message/search and operation-level paths is store-owned via typed tickets, not UI-owned raw generation math.
+- **Mailbox intent scheduling rule:** folder/message/search/refresh latest-intent task scheduling (cancel previous, run newest) is store-owned in `MailStore`.
+- **Lifecycle intent scheduling rule:** scene/setup/password/reconnect/compose-send/diagnostics latest-intent task scheduling (cancel previous, run newest per intent) is store-owned in `MailStore`.
 - **iOS attachment export rule:** attachments are staged to app temp files and exported via `UIActivityViewController`; diagnostics surface share readiness/error.
 - **Refresh watchdog rule:** refresh operations longer than threshold emit `stuck` diagnostics event and increment counters.
 - **Refresh lane sequencing rule:** refresh completion counting is store-owned (`MailStore` lane snapshot), so waiters do not depend on UI-local completion state.
@@ -149,6 +151,7 @@ Free function: `ffi_new_attachments() -> FfiOutgoingAttachments` (opaque, mutabl
 - Keep lanes explicit (`folder`, `message`, `search`, `refresh`, `mutation`, `flag`) with one in-flight operation and stale-result suppression per lane.
 - Keep UI/renderers as projection layers only: they dispatch intents and render immutable snapshots; they do not directly mutate canonical TOC state.
 - Preserve the canonical rule across clients: **IMAP TOC trumps SQLite TOC** when drift is detected.
+- Keep the cross-client contract implementation-neutral: no Swift/FFI assumptions are required for Linux/TUI clients using `neverlight-mail-core` directly.
 
 ### Regression Checklist (Mailbox/Notification)
 

@@ -68,18 +68,8 @@ final class MailState {
     private var autoReadTask: Task<Void, Never>?
     private var refreshTimer: Task<Void, Never>?
     private var statusTask: Task<Void, Never>?
-    private var folderSelectionTask: Task<Void, Never>?
-    private var messageSelectionTask: Task<Void, Never>?
-    private var searchTask: Task<Void, Never>?
-    private var refreshTask: Task<Void, Never>?
-    private var scenePhaseTask: Task<Void, Never>?
-    private var reconnectTask: Task<Void, Never>?
-    private var submitSetupTask: Task<Void, Never>?
-    private var submitPasswordTask: Task<Void, Never>?
-    private var sendComposeTask: Task<Void, Never>?
-    private var mailboxMutationTask: Task<Void, Never>?
-    private var mailboxFlagTask: Task<Void, Never>?
-    private var diagnosticsRefreshTask: Task<Void, Never>?
+    private var mailboxMutationTasks: [UUID: Task<Void, Never>] = [:]
+    private var mailboxFlagTasks: [UUID: Task<Void, Never>] = [:]
     private var operationSequence: UInt64 = 0
     private var hasPerformedInitialConnect = false
     private static let logger = Logger(subsystem: "com.neverlight.mail", category: "mailstate")
@@ -141,12 +131,15 @@ final class MailState {
             "select-folder",
             ["folder": folder.name, "mailboxHash": String(folder.mailboxHash), "accountId": folder.accountId]
         )
-        searchTask?.cancel()
         isSearching = false
         searchQuery = ""
-        Task { _ = await store.beginSearchGeneration() }
-        folderSelectionTask?.cancel()
-        folderSelectionTask = Task { await selectFolder(folder, opId: opId) }
+        Task {
+            await store.cancelSearchIntentTask()
+            _ = await store.beginSearchGeneration()
+            await store.scheduleLatestFolderIntent {
+                await self.selectFolder(folder, opId: opId)
+            }
+        }
     }
 
     func requestMessageSelection(_ message: MessageInfo) {
@@ -154,15 +147,21 @@ final class MailState {
             "select-message",
             ["id": message.id, "mailboxHash": String(message.mailboxHash)]
         )
-        messageSelectionTask?.cancel()
-        messageSelectionTask = Task { await selectMessage(message, opId: opId) }
+        Task {
+            await store.scheduleLatestMessageIntent {
+                await self.selectMessage(message, opId: opId)
+            }
+        }
     }
 
     func requestSearch(_ query: String) {
         let opId = beginOperation("search", ["query": query])
-        folderSelectionTask?.cancel()
-        searchTask?.cancel()
-        searchTask = Task { await performSearch(query, opId: opId) }
+        Task {
+            await store.cancelFolderIntentTask()
+            await store.scheduleLatestSearchIntent {
+                await self.performSearch(query, opId: opId)
+            }
+        }
     }
 
     func requestRefresh(force: Bool = false) {
@@ -205,39 +204,58 @@ final class MailState {
         case .startNow:
             break
         }
-        refreshTask?.cancel()
-        refreshTask = Task { await refresh(opId: opId) }
+        await store.scheduleLatestRefreshIntent {
+            await self.refresh(opId: opId)
+        }
         return decision
     }
 
     func requestScenePhase(_ phase: ScenePhase) {
-        scenePhaseTask?.cancel()
-        scenePhaseTask = Task { await handleScenePhase(phase) }
+        Task {
+            await store.scheduleLatestLifecycleIntent(.scenePhase) {
+                await self.handleScenePhase(phase)
+            }
+        }
     }
 
     func requestReconnect() {
-        reconnectTask?.cancel()
-        reconnectTask = Task { await reconnect() }
+        Task {
+            await store.scheduleLatestLifecycleIntent(.reconnect) {
+                await self.reconnect()
+            }
+        }
     }
 
     func requestSubmitSetup() {
-        submitSetupTask?.cancel()
-        submitSetupTask = Task { await submitSetup() }
+        Task {
+            await store.scheduleLatestLifecycleIntent(.submitSetup) {
+                await self.submitSetup()
+            }
+        }
     }
 
     func requestSubmitPassword() {
-        submitPasswordTask?.cancel()
-        submitPasswordTask = Task { await submitPassword() }
+        Task {
+            await store.scheduleLatestLifecycleIntent(.submitPassword) {
+                await self.submitPassword()
+            }
+        }
     }
 
     func requestSendCompose() {
-        sendComposeTask?.cancel()
-        sendComposeTask = Task { await sendCompose() }
+        Task {
+            await store.scheduleLatestLifecycleIntent(.sendCompose) {
+                await self.sendCompose()
+            }
+        }
     }
 
     func requestRefreshDiagnosticsSnapshot() {
-        diagnosticsRefreshTask?.cancel()
-        diagnosticsRefreshTask = Task { await refreshDiagnosticsSnapshot() }
+        Task {
+            await store.scheduleLatestLifecycleIntent(.refreshDiagnostics) {
+                await self.refreshDiagnosticsSnapshot()
+            }
+        }
     }
 
     func requestDeleteMessage(_ message: MessageInfo) {
@@ -1604,30 +1622,16 @@ final class MailState {
     }
 
     private func cancelInFlightOperations() async {
-        folderSelectionTask?.cancel()
-        folderSelectionTask = nil
-        messageSelectionTask?.cancel()
-        messageSelectionTask = nil
-        searchTask?.cancel()
-        searchTask = nil
-        refreshTask?.cancel()
-        refreshTask = nil
-        scenePhaseTask?.cancel()
-        scenePhaseTask = nil
-        reconnectTask?.cancel()
-        reconnectTask = nil
-        submitSetupTask?.cancel()
-        submitSetupTask = nil
-        submitPasswordTask?.cancel()
-        submitPasswordTask = nil
-        sendComposeTask?.cancel()
-        sendComposeTask = nil
-        mailboxMutationTask?.cancel()
-        mailboxMutationTask = nil
-        mailboxFlagTask?.cancel()
-        mailboxFlagTask = nil
-        diagnosticsRefreshTask?.cancel()
-        diagnosticsRefreshTask = nil
+        await store.cancelMailboxIntentTasks()
+        await store.cancelLifecycleIntentTasks()
+        for task in mailboxMutationTasks.values {
+            task.cancel()
+        }
+        mailboxMutationTasks.removeAll()
+        for task in mailboxFlagTasks.values {
+            task.cancel()
+        }
+        mailboxFlagTasks.removeAll()
         refreshWatchdogTask?.cancel()
         refreshWatchdogTask = nil
         refreshInFlightOpId = nil
@@ -1644,23 +1648,31 @@ final class MailState {
     }
 
     private func enqueueMailboxMutation(_ operation: @escaping @MainActor @Sendable () async -> Void) {
-        mailboxMutationTask = Task {
+        let id = UUID()
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.mailboxMutationTasks[id] = nil }
             guard !Task.isCancelled else { return }
-            _ = try? await store.withMutationLane {
+            _ = try? await self.store.withMutationLane {
                 await operation()
                 return true
             }
         }
+        mailboxMutationTasks[id] = task
     }
 
     private func enqueueMailboxFlag(_ operation: @escaping @MainActor @Sendable () async -> Void) {
-        mailboxFlagTask = Task {
+        let id = UUID()
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.mailboxFlagTasks[id] = nil }
             guard !Task.isCancelled else { return }
-            _ = try? await store.withFlagLane {
+            _ = try? await self.store.withFlagLane {
                 await operation()
                 return true
             }
         }
+        mailboxFlagTasks[id] = task
     }
 
 #if DEBUG

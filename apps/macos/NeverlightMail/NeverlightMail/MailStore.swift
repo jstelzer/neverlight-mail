@@ -81,6 +81,15 @@ struct MailStoreOperationTicket: Sendable {
     let generation: UInt64
 }
 
+enum MailStoreLifecycleIntent: Sendable {
+    case scenePhase
+    case reconnect
+    case submitSetup
+    case submitPassword
+    case sendCompose
+    case refreshDiagnostics
+}
+
 enum MailStoreMutationAction: String, Sendable {
     case move
     case delete
@@ -131,8 +140,15 @@ actor MailStore {
     private let refreshMinInterval: TimeInterval = 1.5
     private var mutationLane = LaneState()
     private var flagLane = LaneState()
+    private var folderIntentTask: Task<Void, Never>?
+    private var messageIntentTask: Task<Void, Never>?
+    private var searchIntentTask: Task<Void, Never>?
+    private var refreshIntentTask: Task<Void, Never>?
+    private var lifecycleIntentTasks: [MailStoreLifecycleIntent: Task<Void, Never>] = [:]
 
     func clearAll() {
+        cancelLifecycleIntentTasks()
+        cancelMailboxIntentTasks()
         sessions.removeAll()
         accounts = []
         foldersByAccount = [:]
@@ -148,6 +164,85 @@ actor MailStore {
         refreshCompletionCount = 0
         mutationLane = LaneState()
         flagLane = LaneState()
+    }
+
+    func scheduleLatestFolderIntent(
+        _ operation: @escaping @MainActor @Sendable () async -> Void
+    ) {
+        folderIntentTask?.cancel()
+        folderIntentTask = Task { @MainActor in
+            guard !Task.isCancelled else { return }
+            await operation()
+        }
+    }
+
+    func scheduleLatestMessageIntent(
+        _ operation: @escaping @MainActor @Sendable () async -> Void
+    ) {
+        messageIntentTask?.cancel()
+        messageIntentTask = Task { @MainActor in
+            guard !Task.isCancelled else { return }
+            await operation()
+        }
+    }
+
+    func scheduleLatestSearchIntent(
+        _ operation: @escaping @MainActor @Sendable () async -> Void
+    ) {
+        searchIntentTask?.cancel()
+        searchIntentTask = Task { @MainActor in
+            guard !Task.isCancelled else { return }
+            await operation()
+        }
+    }
+
+    func scheduleLatestRefreshIntent(
+        _ operation: @escaping @MainActor @Sendable () async -> Void
+    ) {
+        refreshIntentTask?.cancel()
+        refreshIntentTask = Task { @MainActor in
+            guard !Task.isCancelled else { return }
+            await operation()
+        }
+    }
+
+    func scheduleLatestLifecycleIntent(
+        _ intent: MailStoreLifecycleIntent,
+        _ operation: @escaping @MainActor @Sendable () async -> Void
+    ) {
+        lifecycleIntentTasks[intent]?.cancel()
+        lifecycleIntentTasks[intent] = Task { @MainActor in
+            guard !Task.isCancelled else { return }
+            await operation()
+        }
+    }
+
+    func cancelFolderIntentTask() {
+        folderIntentTask?.cancel()
+        folderIntentTask = nil
+    }
+
+    func cancelSearchIntentTask() {
+        searchIntentTask?.cancel()
+        searchIntentTask = nil
+    }
+
+    func cancelMailboxIntentTasks() {
+        folderIntentTask?.cancel()
+        folderIntentTask = nil
+        messageIntentTask?.cancel()
+        messageIntentTask = nil
+        searchIntentTask?.cancel()
+        searchIntentTask = nil
+        refreshIntentTask?.cancel()
+        refreshIntentTask = nil
+    }
+
+    func cancelLifecycleIntentTasks() {
+        for task in lifecycleIntentTasks.values {
+            task.cancel()
+        }
+        lifecycleIntentTasks.removeAll()
     }
 
     func withMutationLane<T: Sendable>(
