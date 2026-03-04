@@ -61,3 +61,33 @@ enum FolderSelectionResolver {
         return nil
     }
 }
+
+enum TocReconciler {
+    static func signature(_ toc: [MessageInfo]) -> Set<String> {
+        Set(toc.map { "\($0.mailboxHash)-\($0.envelopeHash)" })
+    }
+
+    static func didDrift(cached: [MessageInfo], live: [MessageInfo]) -> Bool {
+        signature(cached) != signature(live)
+    }
+
+    static func resolvedSelection(currentSelectedId: String?, toc: [MessageInfo]) -> String? {
+        guard let currentSelectedId else { return nil }
+        return toc.contains(where: { $0.id == currentSelectedId }) ? currentSelectedId : nil
+    }
+}
+
+enum MessagePostcondition: Equatable, Sendable {
+    case removed
+    case stillPresent
+}
+
+enum MessagePostconditionEvaluator {
+    static func evaluate(message: MessageInfo, sourceTOC: [MessageInfo]) -> MessagePostcondition {
+        let present = sourceTOC.contains {
+            $0.id == message.id ||
+            ($0.envelopeHash == message.envelopeHash && $0.mailboxHash == message.mailboxHash)
+        }
+        return present ? .stillPresent : .removed
+    }
+}

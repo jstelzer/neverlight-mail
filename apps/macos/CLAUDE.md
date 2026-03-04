@@ -150,6 +150,7 @@ Run this after any `MailState`/`MailStore` change:
    - `just xcode-build-debug`
    - `just xcode-build-ios-sim`
    - `just xcode-build-ios`
+   - `just xcode-test-debug`
 
 ## Platform Conditionals
 

@@ -93,6 +93,9 @@ final class MailState {
     var diagnosticsIdleAvailable: Bool = true
     var diagnosticsIdleWatcherRunning: Bool = false
     var diagnosticsRecentEvents: [String] = []
+    var diagnosticsTocDriftCount: Int = 0
+    var diagnosticsPostconditionFailureCount: Int = 0
+    var diagnosticsActionRetryCount: Int = 0
     var diagnosticsBundleId: String = "-"
     var diagnosticsAppVersion: String = "-"
     var diagnosticsBuildNumber: String = "-"
@@ -256,7 +259,7 @@ final class MailState {
             if refreshTimer == nil {
                 startIdleWatch()
             }
-            await reconcileInboxOnIOS(reason: "scene-active", opId: beginOperation("inbox-reconcile-active"))
+            await reconcileFocusedFoldersOnIOS(reason: "scene-active", opId: beginOperation("focused-reconcile-active"))
             if !isSearching {
                 requestRefresh()
             }
@@ -344,7 +347,8 @@ final class MailState {
                 trace(op, "discard-live-stale")
                 return
             }
-            if !cached.isEmpty, tocSignature(cached) != tocSignature(msgList) {
+            if !cached.isEmpty, TocReconciler.didDrift(cached: cached, live: msgList) {
+                diagnosticsTocDriftCount += 1
                 trace(op, "toc-reconciled-imap-over-cache", ["cached": String(cached.count), "imap": String(msgList.count)])
             }
             applyFolderTOC(msgList, source: "imap", preserveSelection: preserveSelection, opId: op)
@@ -361,7 +365,8 @@ final class MailState {
                         trace(op, "discard-reconnect-stale")
                         return
                     }
-                    if !cached.isEmpty, tocSignature(cached) != tocSignature(msgList) {
+                    if !cached.isEmpty, TocReconciler.didDrift(cached: cached, live: msgList) {
+                        diagnosticsTocDriftCount += 1
                         trace(op, "toc-reconciled-imap-over-cache", ["cached": String(cached.count), "imap": String(msgList.count)])
                     }
                     applyFolderTOC(msgList, source: "imap", preserveSelection: preserveSelection, opId: op)
@@ -558,10 +563,6 @@ final class MailState {
         return nil
     }
 
-    private func tocSignature(_ toc: [MessageInfo]) -> Set<String> {
-        Set(toc.map { "\($0.mailboxHash)-\($0.envelopeHash)" })
-    }
-
     private func applyFolderTOC(
         _ toc: [MessageInfo],
         source: String,
@@ -570,7 +571,8 @@ final class MailState {
     ) {
         messages = toc
         if preserveSelection, let selected = selectedMessage {
-            if let canonical = toc.first(where: { $0.id == selected.id }) {
+            let nextSelectedId = TocReconciler.resolvedSelection(currentSelectedId: selected.id, toc: toc)
+            if let nextSelectedId, let canonical = toc.first(where: { $0.id == nextSelectedId }) {
                 selectedMessage = canonical
             } else {
                 selectedMessage = nil
@@ -601,6 +603,7 @@ final class MailState {
 
     func retryLastAction() {
         guard let retry = actionRetry else { return }
+        diagnosticsActionRetryCount += 1
         showActionError = false
         Task {
             switch retry {
@@ -625,14 +628,11 @@ final class MailState {
         try? await Task.sleep(for: .milliseconds(200))
         do {
             let sourceTOC = try await store.fetchMessages(accountId: sourceAccountId, mailboxHash: message.mailboxHash)
-            let stillPresent = sourceTOC.contains {
-                $0.id == message.id ||
-                ($0.envelopeHash == message.envelopeHash && $0.mailboxHash == message.mailboxHash)
-            }
-            if !stillPresent {
+            if MessagePostconditionEvaluator.evaluate(message: message, sourceTOC: sourceTOC) == .removed {
                 trace(opId, "postcondition-ok", ["action": action])
                 return
             }
+            diagnosticsPostconditionFailureCount += 1
             trace(opId, "postcondition-failed", ["action": action, "messageId": message.id])
             if selectedFolder?.accountId == sourceAccountId, selectedFolder?.mailboxHash == message.mailboxHash {
                 applyFolderTOC(sourceTOC, source: "imap", preserveSelection: true, opId: opId)
@@ -648,22 +648,37 @@ final class MailState {
         }
     }
 
-    private func reconcileInboxOnIOS(reason: String, preferredAccountId: String? = nil, opId: String? = nil) async {
-        #if os(iOS)
-        guard let inbox = inboxFolder(preferredAccountId: preferredAccountId) else { return }
-        let op = opId ?? beginOperation("inbox-reconcile", ["reason": reason, "accountId": inbox.accountId])
+    private func reconcileFolderTOCOnIOS(_ folder: FolderInfo, reason: String, opId: String) async {
         do {
-            let liveTOC = try await store.fetchMessages(accountId: inbox.accountId, mailboxHash: inbox.mailboxHash)
-            if selectedFolder?.accountId == inbox.accountId, selectedFolder?.mailboxHash == inbox.mailboxHash {
-                if tocSignature(messages) != tocSignature(liveTOC) {
-                    trace(op, "inbox-toc-drift", ["local": String(messages.count), "imap": String(liveTOC.count), "reason": reason])
+            let liveTOC = try await store.fetchMessages(accountId: folder.accountId, mailboxHash: folder.mailboxHash)
+            if selectedFolder?.accountId == folder.accountId, selectedFolder?.mailboxHash == folder.mailboxHash {
+                if TocReconciler.didDrift(cached: messages, live: liveTOC) {
+                    diagnosticsTocDriftCount += 1
+                    trace(opId, "folder-toc-drift", [
+                        "folder": folder.name,
+                        "local": String(messages.count),
+                        "imap": String(liveTOC.count),
+                        "reason": reason
+                    ])
                 }
-                applyFolderTOC(liveTOC, source: "imap", preserveSelection: true, opId: op)
+                applyFolderTOC(liveTOC, source: "imap", preserveSelection: true, opId: opId)
             } else {
-                trace(op, "inbox-reconcile-skipped-not-selected", ["reason": reason])
+                trace(opId, "folder-reconciled-cache-only", ["folder": folder.name, "reason": reason])
             }
         } catch {
-            trace(op, "inbox-reconcile-failed", ["reason": reason, "error": errorMessage(error)])
+            trace(opId, "folder-reconcile-failed", ["folder": folder.name, "reason": reason, "error": errorMessage(error)])
+        }
+    }
+
+    private func reconcileFocusedFoldersOnIOS(reason: String, preferredAccountId: String? = nil, opId: String? = nil) async {
+        #if os(iOS)
+        let op = opId ?? beginOperation("focused-reconcile", ["reason": reason])
+        if let selected = selectedFolder, let canonicalSelected = resolveFolderSelection(selected) {
+            await reconcileFolderTOCOnIOS(canonicalSelected, reason: reason, opId: op)
+        }
+        if let inbox = inboxFolder(preferredAccountId: preferredAccountId),
+           !(selectedFolder?.accountId == inbox.accountId && selectedFolder?.mailboxHash == inbox.mailboxHash) {
+            await reconcileFolderTOCOnIOS(inbox, reason: reason, opId: op)
         }
         #endif
     }
@@ -1055,7 +1070,7 @@ final class MailState {
                         // Session's internal UID state is stale after IDLE —
                         // reconnect to guarantee fetch_messages sees new mail
                         _ = await store.reconnectAccount(changedAccountId)
-                        await reconcileInboxOnIOS(reason: "idle-change", preferredAccountId: changedAccountId, opId: idleOp)
+                        await reconcileFocusedFoldersOnIOS(reason: "idle-change", preferredAccountId: changedAccountId, opId: idleOp)
                         await refresh(opId: idleOp)
                     } else {
                         trace(idleOp, "timeout-no-change")
@@ -1400,6 +1415,9 @@ final class MailState {
         lines.append("refreshing=\(diagnosticsIsRefreshing)")
         lines.append("idleAvailable=\(diagnosticsIdleAvailable)")
         lines.append("idleRunning=\(diagnosticsIdleWatcherRunning)")
+        lines.append("tocDriftCount=\(diagnosticsTocDriftCount)")
+        lines.append("postconditionFailureCount=\(diagnosticsPostconditionFailureCount)")
+        lines.append("actionRetryCount=\(diagnosticsActionRetryCount)")
         lines.append("notificationAuth=\(diagnosticsNotificationStatus)")
         lines.append("bundleId=\(diagnosticsBundleId)")
         lines.append("appVersion=\(diagnosticsAppVersion)")
