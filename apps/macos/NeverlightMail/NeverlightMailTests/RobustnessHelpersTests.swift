@@ -91,6 +91,27 @@ final class RobustnessHelpersTests: XCTestCase {
         XCTAssertNil(missing)
     }
 
+    func testFolderInfoEqualityUsesStableMailboxIdentity() {
+        let original = FolderInfo(
+            name: "INBOX",
+            path: "INBOX",
+            unreadCount: 1,
+            totalCount: 10,
+            mailboxHash: 42,
+            accountId: "a1"
+        )
+        let updatedCounts = FolderInfo(
+            name: "Inbox",
+            path: "INBOX",
+            unreadCount: 6,
+            totalCount: 12,
+            mailboxHash: 42,
+            accountId: "a1"
+        )
+        XCTAssertEqual(original, updatedCounts)
+        XCTAssertEqual(Set([original, updatedCounts]).count, 1)
+    }
+
     func testTocReconcilerDetectsDriftAndStableSets() {
         let a = sampleMessage(id: "a", envelopeHash: 1, mailboxHash: 100)
         let b = sampleMessage(id: "b", envelopeHash: 2, mailboxHash: 100)

@@ -125,7 +125,7 @@ struct StatusBar: View {
 
     private var healthLabel: String {
         if isError { return "Bad" }
-        if state.diagnosticsRefreshStuck || state.diagnosticsRefreshPending || !state.diagnosticsIdleAvailable || state.diagnosticsNotificationStatus == "denied" {
+        if state.diagnosticsRefreshStuck || state.diagnosticsRefreshPending || !state.diagnosticsIdleAvailable || state.diagnosticsNotificationStatus == "denied" || state.diagnosticsReconnectCount > 0 {
             return "Warn"
         }
         return "Good"
@@ -163,6 +163,15 @@ struct DiagnosticsPanel: View {
                 row("Refresh Stuck", state.diagnosticsRefreshStuck ? "true" : "false")
                 row("Refresh Stuck Count", "\(state.diagnosticsRefreshStuckCount)")
                 row("Last Refresh (ms)", "\(state.diagnosticsLastRefreshDurationMs)")
+                if state.diagnosticsReconnectCount > 0 {
+                    row("Auto-Reconnects", "\(state.diagnosticsReconnectCount)")
+                }
+                if let lastRefresh = state.diagnosticsLastRefreshAt {
+                    row("Last Refresh At", Self.shortTimestamp(lastRefresh))
+                }
+                if let lastSync = state.diagnosticsLastSyncAt {
+                    row("Last Sync At", Self.shortTimestamp(lastSync))
+                }
                 row("Idle Available", state.diagnosticsIdleAvailable ? "true" : "false")
                 row("Idle Running", state.diagnosticsIdleWatcherRunning ? "true" : "false")
                 row("TOC Drift", "\(state.diagnosticsTocDriftCount)")
@@ -235,5 +244,11 @@ struct DiagnosticsPanel: View {
                 .textSelection(.enabled)
                 .lineLimit(1)
         }
+    }
+
+    private static func shortTimestamp(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss"
+        return formatter.string(from: date)
     }
 }

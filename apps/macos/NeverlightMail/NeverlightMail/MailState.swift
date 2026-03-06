@@ -70,6 +70,7 @@ final class MailState {
     private var statusTask: Task<Void, Never>?
     private var mailboxMutationTasks: [UUID: Task<Void, Never>] = [:]
     private var mailboxFlagTasks: [UUID: Task<Void, Never>] = [:]
+    private var reconnectTasks: [String: Task<Void, Never>] = [:]
     private var operationSequence: UInt64 = 0
     private var hasPerformedInitialConnect = false
     private static let logger = Logger(subsystem: "com.neverlight.mail", category: "mailstate")
@@ -101,6 +102,9 @@ final class MailState {
     var diagnosticsSandboxed: String = "unknown"
     var diagnosticsAttachmentShareReady: String = "n/a"
     var diagnosticsAttachmentShareError: String = "-"
+    var diagnosticsReconnectCount: Int = 0
+    var diagnosticsLastRefreshAt: Date?
+    var diagnosticsLastSyncAt: Date?
 
     init() {
         diagnosticsBundleId = Bundle.main.bundleIdentifier ?? "-"
@@ -442,7 +446,12 @@ final class MailState {
         await connect()
     }
 
-    func selectFolder(_ folder: FolderInfo, preserveSelection: Bool = false, opId: String? = nil) async {
+    func selectFolder(
+        _ folder: FolderInfo,
+        preserveSelection: Bool = false,
+        preferCachedProjection: Bool = true,
+        opId: String? = nil
+    ) async {
         let op = opId ?? beginOperation(
             "select-folder",
             ["folder": folder.name, "mailboxHash": String(folder.mailboxHash), "accountId": folder.accountId]
@@ -451,7 +460,12 @@ final class MailState {
         projectFolderSelectionTransition(folder: folder, preserveSelection: preserveSelection)
 
         // Load cached messages first for instant display
-        let cached = await store.loadCachedMessages(accountId: folder.accountId, mailboxHash: folder.mailboxHash)
+        let cached: [MessageInfo]
+        if preferCachedProjection {
+            cached = await store.loadCachedMessages(accountId: folder.accountId, mailboxHash: folder.mailboxHash)
+        } else {
+            cached = []
+        }
         if !cached.isEmpty {
             guard await store.isCurrentFolderSelectionTicket(ticket),
                   selectedFolder?.id == folder.id else {
@@ -484,6 +498,8 @@ final class MailState {
                 opId: op,
                 expectedFolderId: folder.id
             )
+            foldersByAccount = await store.foldersSnapshot()
+            updateApplicationBadge()
         } catch {
             guard await store.isCurrentFolderSelectionTicket(ticket),
                   selectedFolder?.id == folder.id else {
@@ -509,11 +525,17 @@ final class MailState {
                         opId: op,
                         expectedFolderId: folder.id
                     )
+                    foldersByAccount = await store.foldersSnapshot()
+                    updateApplicationBadge()
                     trace(op, "live-applied-after-reconnect", ["count": String(messages.count)])
                     return
                 } catch {
-                    // Reconnect succeeded but fetch still failed
+                    // Reconnect succeeded but fetch still failed — drop and schedule
+                    await dropSessionAndScheduleReconnect(folder.accountId, reason: "fetch-after-reconnect")
                 }
+            } else {
+                // Reconnect itself failed — drop session and schedule backoff reconnect
+                await dropSessionAndScheduleReconnect(folder.accountId, reason: "select-folder-reconnect-failed")
             }
             if messages.isEmpty {
                 status = "Error loading messages: \(errorMessage(error))"
@@ -554,12 +576,16 @@ final class MailState {
                 trace(op, "discard-error-stale")
                 return
             }
-            messageBody = MessageBody(
-                markdown: "",
-                plain: "Failed to load body: \(errorMessage(error))",
-                attachments: []
-            )
-            trace(op, "failed", ["error": errorMessage(error)])
+            if bodyErrorIndicatesStaleMessage(error) {
+                await reconcileStaleMessageAfterBodyFailure(message, opId: op)
+            }
+            // Message likely stale (cached TOC vs live session) — clear selection
+            // silently so the next TOC reconciliation removes it from the list
+            selectedMessage = nil
+            messageBody = nil
+            isLoadingBody = false
+            trace(op, "evicted-stale-message", ["error": errorMessage(error)])
+            return
         }
         guard await store.isCurrentMessageSelectionTicket(ticket),
               selectedMessage?.id == message.id else {
@@ -696,6 +722,61 @@ final class MailState {
     private func isSelectedMailbox(accountId: String?, mailboxHash: UInt64) -> Bool {
         guard let accountId else { return false }
         return selectedFolder?.accountId == accountId && selectedFolder?.mailboxHash == mailboxHash
+    }
+
+    private func bodyErrorIndicatesStaleMessage(_ error: any Error) -> Bool {
+        let normalized = errorMessage(error).lowercased()
+        return normalized.contains("not found")
+            || normalized.contains("deleted before you requested")
+            || normalized.contains("local cache")
+    }
+
+    private func reconcileStaleMessageAfterBodyFailure(_ message: MessageInfo, opId: String) async {
+        guard let accountId = await store.accountIdForMailbox(message.mailboxHash) else { return }
+        if let selected = selectedFolder,
+           selected.accountId == accountId,
+           selected.mailboxHash == message.mailboxHash {
+            do {
+                let liveTOC = try await store.fetchMessages(accountId: accountId, mailboxHash: message.mailboxHash)
+                if TocReconciler.didDrift(cached: messages, live: liveTOC) {
+                    diagnosticsTocDriftCount += 1
+                    trace(opId, "stale-body-reconciled-imap-over-local", [
+                        "local": String(messages.count),
+                        "imap": String(liveTOC.count)
+                    ])
+                }
+                _ = await projectSelectedMailboxTOC(
+                    source: "imap",
+                    preserveSelection: true,
+                    opId: opId,
+                    expectedFolderId: selected.id
+                )
+                foldersByAccount = await store.foldersSnapshot()
+                updateApplicationBadge()
+                return
+            } catch {
+                trace(opId, "stale-body-reconcile-failed", ["error": errorMessage(error)])
+            }
+        }
+        if !message.isRead {
+            await store.applyUnreadDelta(accountId: accountId, mailboxHash: message.mailboxHash, delta: -1)
+        }
+        await store.removeMessageFromMailbox(
+            accountId: accountId,
+            mailboxHash: message.mailboxHash,
+            messageId: message.id
+        )
+        if isSelectedMailbox(accountId: accountId, mailboxHash: message.mailboxHash) {
+            await applyCanonicalMailboxTOC(
+                accountId: accountId,
+                mailboxHash: message.mailboxHash,
+                source: "stale-evict",
+                preserveSelection: true,
+                opId: opId
+            )
+        }
+        foldersByAccount = await store.foldersSnapshot()
+        updateApplicationBadge()
     }
 
     private func presentActionError(title: String, message: String, retry: MessageActionRetry?) {
@@ -1013,6 +1094,7 @@ final class MailState {
         do {
             let result = try await store.mutateMove(message: message, destination: destination)
             guard await store.isCurrentOperationTicket(ticket) else { return }
+            diagnosticsLastSyncAt = Date()
             await applyMutationResult(result, message: message, source: "local-move")
             let destinationName = result.destinationFolderName ?? destination.name
             setTransientStatus("Moved to \(destinationName)")
@@ -1024,6 +1106,12 @@ final class MailState {
                 message: errorMessage(error),
                 retry: .move(message, destination)
             )
+            if let accountId = await store.accountIdForMailbox(message.mailboxHash) {
+                let hasSession = await store.hasSession(accountId)
+                if error is MailStoreError || !hasSession {
+                    await dropSessionAndScheduleReconnect(accountId, reason: "move-failed")
+                }
+            }
         }
     }
 
@@ -1032,19 +1120,60 @@ final class MailState {
         guard beginMessageAction(id: actionId) else { return }
         defer { endMessageAction(id: actionId) }
         let ticket = await store.beginOperationTicket()
+        let optimistic = await store.beginOptimisticDelete(message: message)
+        if let sourceAccountId = optimistic.sourceAccountId {
+            await refreshSelectedMailboxProjectionIfNeeded(
+                sourceAccountId: sourceAccountId,
+                mailboxHash: optimistic.sourceMailboxHash,
+                source: "local-delete-optimistic",
+                opId: beginOperation("delete-optimistic-apply", ["messageId": message.id])
+            )
+        } else {
+            await reprojectActiveViewportAfterMailboxChange(
+                opId: beginOperation("delete-optimistic-reproject", ["messageId": message.id])
+            )
+        }
+        if selectedMessage?.id == message.id {
+            selectedMessage = nil
+            messageBody = nil
+        }
+        foldersByAccount = await store.foldersSnapshot()
+        updateApplicationBadge()
         do {
-            let result = try await store.mutateDelete(message: message)
+            let result = try await store.mutateDelete(message: message, applyLocalMutation: false)
             guard await store.isCurrentOperationTicket(ticket) else { return }
+            diagnosticsLastSyncAt = Date()
             await applyMutationResult(result, message: message, source: "local-delete")
             setTransientStatus("Message deleted")
         } catch {
             guard await store.isCurrentOperationTicket(ticket) else { return }
+            await store.rollbackOptimisticDelete(optimistic)
+            if let sourceAccountId = optimistic.sourceAccountId {
+                await refreshSelectedMailboxProjectionIfNeeded(
+                    sourceAccountId: sourceAccountId,
+                    mailboxHash: optimistic.sourceMailboxHash,
+                    source: "local-delete-rollback",
+                    opId: beginOperation("delete-optimistic-rollback", ["messageId": message.id])
+                )
+            } else {
+                await reprojectActiveViewportAfterMailboxChange(
+                    opId: beginOperation("delete-rollback-reproject", ["messageId": message.id])
+                )
+            }
+            foldersByAccount = await store.foldersSnapshot()
+            updateApplicationBadge()
             status = "Delete failed: \(errorMessage(error))"
             presentActionError(
                 title: "Delete failed",
                 message: errorMessage(error),
                 retry: .delete(message)
             )
+            if let accountId = await store.accountIdForMailbox(message.mailboxHash) {
+                let hasSession = await store.hasSession(accountId)
+                if error is MailStoreError || !hasSession {
+                    await dropSessionAndScheduleReconnect(accountId, reason: "delete-failed")
+                }
+            }
         }
     }
 
@@ -1238,7 +1367,7 @@ final class MailState {
         await store.snapshotUnreadBaseline()
         // Fetch folder counts first — this sends LIST/STATUS which syncs
         // server-side state after IDLE, so subsequent message fetch sees new mail
-        foldersByAccount = await store.fetchFoldersForAllAccounts()
+        foldersByAccount = await store.fetchFoldersForAllAccountsWithReconnect()
         guard await store.isCurrentOperationTicket(ticket) else {
             let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(startedAt: startedAt)
             await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)
@@ -1252,7 +1381,12 @@ final class MailState {
                 await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)
                 return
             }
-            await selectFolder(canonicalFolder, preserveSelection: true, opId: op)
+            await selectFolder(
+                canonicalFolder,
+                preserveSelection: true,
+                preferCachedProjection: false,
+                opId: op
+            )
         }
         guard await store.isCurrentOperationTicket(ticket) else {
             let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(startedAt: startedAt)
@@ -1262,6 +1396,7 @@ final class MailState {
         }
         await checkAndNotifyNewMail()
         updateApplicationBadge()
+        diagnosticsLastRefreshAt = Date()
         let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(startedAt: startedAt)
         await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)
         trace(op, "completed", ["durationMs": String(diagnosticsLastRefreshDurationMs)])
@@ -1285,6 +1420,44 @@ final class MailState {
         ))
         messageBody = nil
         await connect()
+    }
+
+    private func scheduleReconnect(accountId: String) {
+        reconnectTasks[accountId]?.cancel()
+        reconnectTasks[accountId] = Task { [weak self] in
+            guard let self else { return }
+            let delay = await store.reconnectBackoff(accountId)
+            let opId = beginOperation("auto-reconnect", ["accountId": accountId, "delaySeconds": String(Int(delay))])
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            let success = await store.reconnectAccount(accountId)
+            if success {
+                diagnosticsReconnectCount += 1
+                diagnosticsSessionCount = await store.sessionCount()
+                trace(opId, "reconnected")
+                reconnectTasks.removeValue(forKey: accountId)
+                await enqueueRefresh(force: true)
+            } else {
+                let attempts = await store.reconnectAttempts[accountId] ?? 0
+                trace(opId, "failed", ["attempt": String(attempts)])
+                scheduleReconnect(accountId: accountId)
+            }
+        }
+    }
+
+    private func cancelReconnectTasks() {
+        for task in reconnectTasks.values {
+            task.cancel()
+        }
+        reconnectTasks.removeAll()
+    }
+
+    private func dropSessionAndScheduleReconnect(_ accountId: String, reason: String) async {
+        let label = await store.dropSession(accountId)
+        diagnosticsSessionCount = await store.sessionCount()
+        let opId = beginOperation("session-drop", ["accountId": accountId, "reason": reason])
+        trace(opId, "dropped", ["label": label ?? accountId])
+        scheduleReconnect(accountId: accountId)
     }
 
     private var idleAvailable: Bool = true
@@ -1632,6 +1805,7 @@ final class MailState {
             task.cancel()
         }
         mailboxFlagTasks.removeAll()
+        cancelReconnectTasks()
         refreshWatchdogTask?.cancel()
         refreshWatchdogTask = nil
         refreshInFlightOpId = nil
@@ -1749,6 +1923,14 @@ final class MailState {
             diagnosticsRefreshStuckCount += 1
             let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1000)
             trace(observedOp, "stuck", ["elapsedMs": String(elapsedMs), "thresholdMs": String(Int(thresholdSeconds * 1000))])
+            // Force-clear the stuck refresh lane and start a fresh one
+            let newGen = await store.forceResetRefreshLane()
+            // Project lane diagnostics but preserve the stuck flag — it clears on next successful refresh
+            let lane = await store.refreshLaneSnapshot()
+            diagnosticsIsRefreshing = lane.isRefreshing
+            diagnosticsRefreshPending = lane.refreshPending
+            trace(observedOp, "force-cleared", ["newOperationGeneration": String(newGen)])
+            await enqueueRefresh(force: true)
         }
     }
 
@@ -1810,6 +1992,13 @@ final class MailState {
         lines.append("tocDriftCount=\(diagnosticsTocDriftCount)")
         lines.append("postconditionFailureCount=\(diagnosticsPostconditionFailureCount)")
         lines.append("actionRetryCount=\(diagnosticsActionRetryCount)")
+        lines.append("autoReconnectCount=\(diagnosticsReconnectCount)")
+        if let lastRefresh = diagnosticsLastRefreshAt {
+            lines.append("lastRefreshAt=\(lastRefresh)")
+        }
+        if let lastSync = diagnosticsLastSyncAt {
+            lines.append("lastSyncAt=\(lastSync)")
+        }
         lines.append("notificationAuth=\(diagnosticsNotificationStatus)")
         #if os(iOS)
         lines.append("attachmentShareReady=\(diagnosticsAttachmentShareReady)")

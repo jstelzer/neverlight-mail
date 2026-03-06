@@ -52,12 +52,11 @@ final class MailStateBehaviorTests: XCTestCase {
         state._debugSetRefreshWatchdogThreshold(seconds: 0.05)
         await state._debugTriggerRefreshWatchdog(opId: "refresh-watchdog-test")
 
-        try? await Task.sleep(for: .milliseconds(120))
-        XCTAssertTrue(state.diagnosticsRefreshStuck)
+        // Wait for watchdog to fire + force-clear + recovery refresh to complete
+        try? await Task.sleep(for: .milliseconds(200))
+        // Stuck was detected (count incremented) and auto-cleared by recovery refresh
         XCTAssertEqual(state.diagnosticsRefreshStuckCount, 1)
-
-        await state._debugClearRefreshWatchdog()
-        XCTAssertFalse(state.diagnosticsRefreshStuck)
+        XCTAssertFalse(state.diagnosticsRefreshStuck, "Stuck auto-clears after force-clear recovery refresh")
         XCTAssertFalse(state.diagnosticsIsRefreshing)
     }
 

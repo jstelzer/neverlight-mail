@@ -29,6 +29,15 @@ struct FolderInfo: Identifiable, Hashable, Sendable {
     let totalCount: UInt32
     let mailboxHash: UInt64
     let accountId: String
+
+    static func == (lhs: FolderInfo, rhs: FolderInfo) -> Bool {
+        lhs.accountId == rhs.accountId && lhs.mailboxHash == rhs.mailboxHash
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(accountId)
+        hasher.combine(mailboxHash)
+    }
 }
 
 struct MessageBody {

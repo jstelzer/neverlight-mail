@@ -118,6 +118,13 @@ struct MailStoreFlagMutationResult: Sendable {
     let updatedMessage: MessageInfo
 }
 
+struct MailStoreOptimisticDeleteContext: Sendable {
+    let sourceAccountId: String?
+    let sourceMailboxHash: UInt64
+    let message: MessageInfo
+    let unreadAdjusted: Bool
+}
+
 actor MailStore {
     private struct LaneState {
         var nextTicket: UInt64 = 0
@@ -129,6 +136,8 @@ actor MailStore {
     private var foldersByAccount: [String: [FolderInfo]] = [:]
     private var messagesByMailbox: [String: [MessageInfo]] = [:]
     private var unreadBaseline: [String: UInt32] = [:]
+    private(set) var reconnectAttempts: [String: UInt32] = [:]
+    private(set) var lastError: [String: String] = [:]
     private var folderSelectionGeneration: UInt64 = 0
     private var messageSelectionGeneration: UInt64 = 0
     private var searchGeneration: UInt64 = 0
@@ -154,6 +163,8 @@ actor MailStore {
         foldersByAccount = [:]
         messagesByMailbox = [:]
         unreadBaseline = [:]
+        reconnectAttempts = [:]
+        lastError = [:]
         folderSelectionGeneration = 0
         messageSelectionGeneration = 0
         searchGeneration = 0
@@ -474,10 +485,42 @@ actor MailStore {
         do {
             let session = try await ffi_connect_account(accountId)
             sessions[accountId] = session
+            reconnectAttempts[accountId] = 0
+            lastError.removeValue(forKey: accountId)
             return true
         } catch {
+            reconnectAttempts[accountId] = (reconnectAttempts[accountId] ?? 0) + 1
+            lastError[accountId] = storeErrorMessage(error)
             return false
         }
+    }
+
+    @discardableResult
+    func dropSession(_ accountId: String) -> String? {
+        guard sessions.removeValue(forKey: accountId) != nil else { return nil }
+        let label = accounts.first(where: { $0.id == accountId })?.label
+        return label ?? accountId
+    }
+
+    func hasSession(_ accountId: String) -> Bool {
+        sessions[accountId] != nil
+    }
+
+    func reconnectBackoff(_ accountId: String) -> TimeInterval {
+        let attempts = reconnectAttempts[accountId] ?? 0
+        switch attempts {
+        case 0: return 5
+        case 1: return 15
+        case 2: return 30
+        default: return 60
+        }
+    }
+
+    func forceResetRefreshLane() -> UInt64 {
+        refreshIsRefreshing = false
+        refreshPending = false
+        operationGeneration &+= 1
+        return operationGeneration
     }
 
     func loadCachedMessages(accountId: String, mailboxHash: UInt64) async -> [MessageInfo] {
@@ -495,6 +538,11 @@ actor MailStore {
         let result = try await session.fetch_messages(mailboxHash)
         let messages = Self.convertMessages(result)
         messagesByMailbox[mailboxKey(accountId: accountId, mailboxHash: mailboxHash)] = messages
+        reconcileFolderUnreadCount(
+            accountId: accountId,
+            mailboxHash: mailboxHash,
+            unreadCount: unreadCount(from: messages)
+        )
         return messages
     }
 
@@ -632,6 +680,10 @@ actor MailStore {
         foldersByAccount
     }
 
+    func accountIdForMailbox(_ mailboxHash: UInt64) -> String? {
+        accountId(for: mailboxHash)
+    }
+
     private func accountId(for mailboxHash: UInt64) -> String? {
         for (accountId, folders) in foldersByAccount {
             if folders.contains(where: { $0.mailboxHash == mailboxHash }) {
@@ -643,6 +695,22 @@ actor MailStore {
 
     private func mailboxKey(accountId: String, mailboxHash: UInt64) -> String {
         "\(accountId)-\(mailboxHash)"
+    }
+
+    private func unreadCount(from messages: [MessageInfo]) -> UInt32 {
+        let count = messages.reduce(into: 0) { partial, message in
+            if !message.isRead {
+                partial += 1
+            }
+        }
+        return UInt32(clamping: count)
+    }
+
+    private func reconcileFolderUnreadCount(accountId: String, mailboxHash: UInt64, unreadCount: UInt32) {
+        guard var folders = foldersByAccount[accountId] else { return }
+        guard let idx = folders.firstIndex(where: { $0.mailboxHash == mailboxHash }) else { return }
+        folders[idx].unreadCount = unreadCount
+        foldersByAccount[accountId] = folders
     }
 
     private func sessionFor(mailboxHash: UInt64, accountHint: String?) -> FfiImapSession? {
@@ -692,7 +760,11 @@ actor MailStore {
         try await session.move_message(envelopeHash, sourceMailboxHash, destinationMailboxHash)
     }
 
-    func mutateMove(message: MessageInfo, destination: FolderInfo) async throws -> MailStoreMutationResult {
+    func mutateMove(
+        message: MessageInfo,
+        destination: FolderInfo,
+        applyLocalMutation: Bool = true
+    ) async throws -> MailStoreMutationResult {
         let sourceAccountId = accountId(for: message.mailboxHash)
         try await moveMessage(
             accountId: destination.accountId,
@@ -700,18 +772,20 @@ actor MailStore {
             sourceMailboxHash: message.mailboxHash,
             destinationMailboxHash: destination.mailboxHash
         )
-        if let sourceAccountId {
-            removeMessageFromMailbox(
-                accountId: sourceAccountId,
-                mailboxHash: message.mailboxHash,
-                messageId: message.id
-            )
-        }
-        if !message.isRead {
+        if applyLocalMutation {
             if let sourceAccountId {
-                applyUnreadDelta(accountId: sourceAccountId, mailboxHash: message.mailboxHash, delta: -1)
+                removeMessageFromMailbox(
+                    accountId: sourceAccountId,
+                    mailboxHash: message.mailboxHash,
+                    messageId: message.id
+                )
             }
-            applyUnreadDelta(accountId: destination.accountId, mailboxHash: destination.mailboxHash, delta: 1)
+            if !message.isRead {
+                if let sourceAccountId {
+                    applyUnreadDelta(accountId: sourceAccountId, mailboxHash: message.mailboxHash, delta: -1)
+                }
+                applyUnreadDelta(accountId: destination.accountId, mailboxHash: destination.mailboxHash, delta: 1)
+            }
         }
         let postcondition = await verifyMessageRemovedPostcondition(
             message: message,
@@ -728,9 +802,13 @@ actor MailStore {
         )
     }
 
-    func mutateDelete(message: MessageInfo) async throws -> MailStoreMutationResult {
+    func mutateDelete(message: MessageInfo, applyLocalMutation: Bool = true) async throws -> MailStoreMutationResult {
         if let trash = trashFolder(for: message.mailboxHash), message.mailboxHash != trash.mailboxHash {
-            let moved = try await mutateMove(message: message, destination: trash)
+            let moved = try await mutateMove(
+                message: message,
+                destination: trash,
+                applyLocalMutation: applyLocalMutation
+            )
             return MailStoreMutationResult(
                 action: .delete,
                 sourceAccountId: moved.sourceAccountId,
@@ -750,15 +828,17 @@ actor MailStore {
             flag: "deleted",
             value: true
         )
-        if let sourceAccountId {
-            removeMessageFromMailbox(
-                accountId: sourceAccountId,
-                mailboxHash: message.mailboxHash,
-                messageId: message.id
-            )
-        }
-        if !message.isRead, let sourceAccountId {
-            applyUnreadDelta(accountId: sourceAccountId, mailboxHash: message.mailboxHash, delta: -1)
+        if applyLocalMutation {
+            if let sourceAccountId {
+                removeMessageFromMailbox(
+                    accountId: sourceAccountId,
+                    mailboxHash: message.mailboxHash,
+                    messageId: message.id
+                )
+            }
+            if !message.isRead, let sourceAccountId {
+                applyUnreadDelta(accountId: sourceAccountId, mailboxHash: message.mailboxHash, delta: -1)
+            }
         }
         let postcondition = await verifyMessageRemovedPostcondition(
             message: message,
@@ -773,6 +853,39 @@ actor MailStore {
             destinationFolderName: nil,
             postcondition: postcondition
         )
+    }
+
+    func beginOptimisticDelete(message: MessageInfo) -> MailStoreOptimisticDeleteContext {
+        let sourceAccountId = accountId(for: message.mailboxHash)
+        let unreadAdjusted = !message.isRead && sourceAccountId != nil
+        if let sourceAccountId {
+            removeMessageFromMailbox(
+                accountId: sourceAccountId,
+                mailboxHash: message.mailboxHash,
+                messageId: message.id
+            )
+            if unreadAdjusted {
+                applyUnreadDelta(accountId: sourceAccountId, mailboxHash: message.mailboxHash, delta: -1)
+            }
+        }
+        return MailStoreOptimisticDeleteContext(
+            sourceAccountId: sourceAccountId,
+            sourceMailboxHash: message.mailboxHash,
+            message: message,
+            unreadAdjusted: unreadAdjusted
+        )
+    }
+
+    func rollbackOptimisticDelete(_ context: MailStoreOptimisticDeleteContext) {
+        guard let sourceAccountId = context.sourceAccountId else { return }
+        upsertMessageInMailbox(
+            accountId: sourceAccountId,
+            mailboxHash: context.sourceMailboxHash,
+            message: context.message
+        )
+        if context.unreadAdjusted {
+            applyUnreadDelta(accountId: sourceAccountId, mailboxHash: context.sourceMailboxHash, delta: 1)
+        }
     }
 
     func mutateToggleRead(message: MessageInfo) async throws -> MailStoreFlagMutationResult {
