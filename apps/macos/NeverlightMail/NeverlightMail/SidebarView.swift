@@ -177,6 +177,19 @@ struct DiagnosticsPanel: View {
                 row("TOC Drift", "\(state.diagnosticsTocDriftCount)")
                 row("Postcondition Fail", "\(state.diagnosticsPostconditionFailureCount)")
                 row("Action Retries", "\(state.diagnosticsActionRetryCount)")
+                row("SMTP Attempts", "\(state.diagnosticsSmtpSendAttempts)")
+                row("SMTP Success", "\(state.diagnosticsSmtpSendSuccessCount)")
+                row("SMTP Failures", "\(state.diagnosticsSmtpSendFailureCount)")
+                row("Last SMTP (ms)", "\(state.diagnosticsLastSmtpSendDurationMs)")
+                if let lastSmtpSuccess = state.diagnosticsLastSmtpSuccessAt {
+                    row("Last SMTP OK", Self.shortTimestamp(lastSmtpSuccess))
+                }
+                if let lastSmtpFailure = state.diagnosticsLastSmtpFailureAt {
+                    row("Last SMTP Fail", Self.shortTimestamp(lastSmtpFailure))
+                }
+                if state.diagnosticsLastSmtpError != "-" {
+                    row("Last SMTP Error", state.diagnosticsLastSmtpError)
+                }
                 row("Notification Auth", state.diagnosticsNotificationStatus)
                 #if os(iOS)
                 row("Share Ready", state.diagnosticsAttachmentShareReady)

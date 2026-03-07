@@ -80,6 +80,9 @@ final class MailState {
     private var refreshInFlightOpId: String?
     private var refreshWatchdogObservedStartAt: Date = .distantPast
     private var refreshStuckThresholdSeconds: Double = 8.0
+    private let pollingFallbackIntervalSeconds: Double = 20.0
+    private let pollingFallbackInboxIntervalSeconds: Double = 8.0
+    private let pollingIdleReprobeTicks: Int = 12
     var showDiagnosticsPanel: Bool = false
     var diagnosticsScenePhase: String = "unknown"
     var diagnosticsSessionCount: Int = 0
@@ -105,6 +108,13 @@ final class MailState {
     var diagnosticsReconnectCount: Int = 0
     var diagnosticsLastRefreshAt: Date?
     var diagnosticsLastSyncAt: Date?
+    var diagnosticsSmtpSendAttempts: Int = 0
+    var diagnosticsSmtpSendSuccessCount: Int = 0
+    var diagnosticsSmtpSendFailureCount: Int = 0
+    var diagnosticsLastSmtpSendDurationMs: Int = 0
+    var diagnosticsLastSmtpSuccessAt: Date?
+    var diagnosticsLastSmtpFailureAt: Date?
+    var diagnosticsLastSmtpError: String = "-"
 
     init() {
         diagnosticsBundleId = Bundle.main.bundleIdentifier ?? "-"
@@ -197,7 +207,7 @@ final class MailState {
     private func enqueueRefresh(force: Bool) async -> RefreshRequestDecision {
         let opId = beginOperation("refresh")
         let decision = await store.requestRefreshDecision(force: force, now: Date())
-        await projectRefreshLaneDiagnostics()
+        await projectRefreshLaneDiagnostics(opId: opId)
         switch decision {
         case .queued:
             trace(opId, "queued-while-refreshing")
@@ -1049,6 +1059,58 @@ final class MailState {
         )
     }
 
+    private func selectedFolderUnreadMismatch() -> (folder: FolderInfo, tocUnread: Int)? {
+        guard let selected = selectedFolder,
+              let canonical = resolveFolderSelection(selected) else {
+            return nil
+        }
+        let tocUnread = messages.reduce(into: 0) { partial, message in
+            if !message.isRead {
+                partial += 1
+            }
+        }
+        let folderUnread = Int(canonical.unreadCount)
+        guard folderUnread > tocUnread else { return nil }
+        return (canonical, tocUnread)
+    }
+
+    private func reconcileSelectedFolderIfUnreadLeadsTOC(opId: String) async {
+        guard let mismatch = selectedFolderUnreadMismatch() else { return }
+        trace(opId, "selected-unread-mismatch", [
+            "folder": mismatch.folder.name,
+            "folderUnread": String(mismatch.folder.unreadCount),
+            "tocUnread": String(mismatch.tocUnread)
+        ])
+        let reconnected = await store.reconnectAccount(mismatch.folder.accountId)
+        guard reconnected else {
+            trace(opId, "selected-unread-mismatch-reconnect-failed", [
+                "folder": mismatch.folder.name
+            ])
+            return
+        }
+        do {
+            _ = try await store.fetchMessages(
+                accountId: mismatch.folder.accountId,
+                mailboxHash: mismatch.folder.mailboxHash
+            )
+            _ = await projectSelectedMailboxTOC(
+                source: "imap-resync",
+                preserveSelection: true,
+                opId: opId,
+                expectedFolderId: mismatch.folder.id
+            )
+            foldersByAccount = await store.foldersSnapshot()
+            updateApplicationBadge()
+            diagnosticsLastSyncAt = Date()
+            trace(opId, "selected-unread-mismatch-reconciled", ["folder": mismatch.folder.name])
+        } catch {
+            trace(opId, "selected-unread-mismatch-fetch-failed", [
+                "folder": mismatch.folder.name,
+                "error": errorMessage(error)
+            ])
+        }
+    }
+
     @discardableResult
     private func enforceSelectedFolderCanonicalOrEvict(source: String, opId: String) -> Bool {
         guard let selected = selectedFolder else { return true }
@@ -1277,8 +1339,17 @@ final class MailState {
             return
         }
 
+        let opId = beginOperation(
+            "smtp-send",
+            [
+                "accountId": selectedFolder?.accountId ?? "-",
+                "attachments": String(composeAttachments.count)
+            ]
+        )
         isSending = true
         defer { isSending = false }
+        diagnosticsSmtpSendAttempts += 1
+        let sendStartedAt = Date()
 
         do {
             if composeAttachments.isEmpty {
@@ -1301,10 +1372,24 @@ final class MailState {
                     attachments: composeAttachments
                 )
             }
+            diagnosticsSmtpSendSuccessCount += 1
+            diagnosticsLastSmtpSuccessAt = Date()
+            diagnosticsLastSmtpSendDurationMs = Int(Date().timeIntervalSince(sendStartedAt) * 1000)
+            diagnosticsLastSmtpError = "-"
+            trace(opId, "succeeded", ["durationMs": String(diagnosticsLastSmtpSendDurationMs)])
             isComposing = false
             setTransientStatus("Message sent")
         } catch {
-            status = "Send failed: \(errorMessage(error))"
+            diagnosticsSmtpSendFailureCount += 1
+            diagnosticsLastSmtpFailureAt = Date()
+            diagnosticsLastSmtpSendDurationMs = Int(Date().timeIntervalSince(sendStartedAt) * 1000)
+            let message = errorMessage(error)
+            diagnosticsLastSmtpError = message
+            trace(opId, "failed", [
+                "durationMs": String(diagnosticsLastSmtpSendDurationMs),
+                "error": message
+            ])
+            status = "Send failed: \(message)"
         }
     }
 
@@ -1388,6 +1473,22 @@ final class MailState {
                 opId: op
             )
         }
+        if await store.sessionCount() == 0 {
+            if !status.hasPrefix("Failed") && !status.hasPrefix("Error") {
+                status = "Error: No active mail session"
+            }
+            let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(startedAt: startedAt)
+            await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)
+            trace(op, "no-sessions-fast-fail")
+            return
+        }
+        guard await store.isCurrentOperationTicket(ticket) else {
+            let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(startedAt: startedAt)
+            await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)
+            trace(op, "discard-stale-operation")
+            return
+        }
+        await reconcileSelectedFolderIfUnreadLeadsTOC(opId: op)
         guard await store.isCurrentOperationTicket(ticket) else {
             let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(startedAt: startedAt)
             await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)
@@ -1462,18 +1563,35 @@ final class MailState {
 
     private var idleAvailable: Bool = true
 
+    private func pollingFallbackInterval() -> Double {
+        if selectedFolder?.name.uppercased() == "INBOX" {
+            return pollingFallbackInboxIntervalSeconds
+        }
+        return pollingFallbackIntervalSeconds
+    }
+
     func startIdleWatch() {
         refreshTimer?.cancel()
         diagnosticsIdleWatcherRunning = true
         refreshTimer = Task {
+            var fallbackPollTicks = 0
             while !Task.isCancelled {
                 guard idleAvailable else {
-                    // Fallback: 60s polling when IDLE is not supported
-                    try? await Task.sleep(for: .seconds(60))
+                    // Fallback polling when IDLE is not supported.
+                    try? await Task.sleep(for: .seconds(pollingFallbackInterval()))
                     guard !Task.isCancelled else { break }
+                    fallbackPollTicks += 1
+                    if fallbackPollTicks >= pollingIdleReprobeTicks {
+                        fallbackPollTicks = 0
+                        idleAvailable = true
+                        diagnosticsIdleAvailable = true
+                        let reprobeOp = beginOperation("idle-reprobe")
+                        trace(reprobeOp, "scheduled")
+                    }
                     await enqueueRefresh(force: true)
                     continue
                 }
+                fallbackPollTicks = 0
 
                 guard await store.sessionCount() > 0 else {
                     try? await Task.sleep(for: .seconds(10))
@@ -1993,12 +2111,23 @@ final class MailState {
         lines.append("postconditionFailureCount=\(diagnosticsPostconditionFailureCount)")
         lines.append("actionRetryCount=\(diagnosticsActionRetryCount)")
         lines.append("autoReconnectCount=\(diagnosticsReconnectCount)")
+        lines.append("smtpSendAttempts=\(diagnosticsSmtpSendAttempts)")
+        lines.append("smtpSendSuccessCount=\(diagnosticsSmtpSendSuccessCount)")
+        lines.append("smtpSendFailureCount=\(diagnosticsSmtpSendFailureCount)")
+        lines.append("lastSmtpSendDurationMs=\(diagnosticsLastSmtpSendDurationMs)")
         if let lastRefresh = diagnosticsLastRefreshAt {
             lines.append("lastRefreshAt=\(lastRefresh)")
         }
         if let lastSync = diagnosticsLastSyncAt {
             lines.append("lastSyncAt=\(lastSync)")
         }
+        if let lastSmtpSuccess = diagnosticsLastSmtpSuccessAt {
+            lines.append("lastSmtpSuccessAt=\(lastSmtpSuccess)")
+        }
+        if let lastSmtpFailure = diagnosticsLastSmtpFailureAt {
+            lines.append("lastSmtpFailureAt=\(lastSmtpFailure)")
+        }
+        lines.append("lastSmtpError=\(diagnosticsLastSmtpError)")
         lines.append("notificationAuth=\(diagnosticsNotificationStatus)")
         #if os(iOS)
         lines.append("attachmentShareReady=\(diagnosticsAttachmentShareReady)")
