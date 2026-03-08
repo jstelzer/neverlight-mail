@@ -177,18 +177,18 @@ struct DiagnosticsPanel: View {
                 row("TOC Drift", "\(state.diagnosticsTocDriftCount)")
                 row("Postcondition Fail", "\(state.diagnosticsPostconditionFailureCount)")
                 row("Action Retries", "\(state.diagnosticsActionRetryCount)")
-                row("Send Attempts", "\(state.diagnosticsSmtpSendAttempts)")
-                row("Send Success", "\(state.diagnosticsSmtpSendSuccessCount)")
-                row("Send Failures", "\(state.diagnosticsSmtpSendFailureCount)")
-                row("Last Send (ms)", "\(state.diagnosticsLastSmtpSendDurationMs)")
-                if let lastSmtpSuccess = state.diagnosticsLastSmtpSuccessAt {
-                    row("Last Send OK", Self.shortTimestamp(lastSmtpSuccess))
+                row("Send Attempts", "\(state.diagnosticsSendAttempts)")
+                row("Send Success", "\(state.diagnosticsSendSuccessCount)")
+                row("Send Failures", "\(state.diagnosticsSendFailureCount)")
+                row("Last Send (ms)", "\(state.diagnosticsLastSendDurationMs)")
+                if let lastSendSuccess = state.diagnosticsLastSendSuccessAt {
+                    row("Last Send OK", Self.shortTimestamp(lastSendSuccess))
                 }
-                if let lastSmtpFailure = state.diagnosticsLastSmtpFailureAt {
-                    row("Last Send Fail", Self.shortTimestamp(lastSmtpFailure))
+                if let lastSendFailure = state.diagnosticsLastSendFailureAt {
+                    row("Last Send Fail", Self.shortTimestamp(lastSendFailure))
                 }
-                if state.diagnosticsLastSmtpError != "-" {
-                    row("Last Send Error", state.diagnosticsLastSmtpError)
+                if state.diagnosticsLastSendError != "-" {
+                    row("Last Send Error", state.diagnosticsLastSendError)
                 }
                 row("Notification Auth", state.diagnosticsNotificationStatus)
                 #if os(iOS)

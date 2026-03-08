@@ -113,13 +113,13 @@ final class MailState {
     var diagnosticsReconnectCount: Int = 0
     var diagnosticsLastRefreshAt: Date?
     var diagnosticsLastSyncAt: Date?
-    var diagnosticsSmtpSendAttempts: Int = 0
-    var diagnosticsSmtpSendSuccessCount: Int = 0
-    var diagnosticsSmtpSendFailureCount: Int = 0
-    var diagnosticsLastSmtpSendDurationMs: Int = 0
-    var diagnosticsLastSmtpSuccessAt: Date?
-    var diagnosticsLastSmtpFailureAt: Date?
-    var diagnosticsLastSmtpError: String = "-"
+    var diagnosticsSendAttempts: Int = 0
+    var diagnosticsSendSuccessCount: Int = 0
+    var diagnosticsSendFailureCount: Int = 0
+    var diagnosticsLastSendDurationMs: Int = 0
+    var diagnosticsLastSendSuccessAt: Date?
+    var diagnosticsLastSendFailureAt: Date?
+    var diagnosticsLastSendError: String = "-"
 
     #if os(iOS)
     static let backgroundTaskIdentifier = "com.neverlight.mail.refresh"

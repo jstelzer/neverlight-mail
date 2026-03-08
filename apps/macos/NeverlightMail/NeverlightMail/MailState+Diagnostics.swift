@@ -237,23 +237,23 @@ extension MailState {
         lines.append("postconditionFailureCount=\(diagnosticsPostconditionFailureCount)")
         lines.append("actionRetryCount=\(diagnosticsActionRetryCount)")
         lines.append("autoReconnectCount=\(diagnosticsReconnectCount)")
-        lines.append("smtpSendAttempts=\(diagnosticsSmtpSendAttempts)")
-        lines.append("smtpSendSuccessCount=\(diagnosticsSmtpSendSuccessCount)")
-        lines.append("smtpSendFailureCount=\(diagnosticsSmtpSendFailureCount)")
-        lines.append("lastSmtpSendDurationMs=\(diagnosticsLastSmtpSendDurationMs)")
+        lines.append("sendAttempts=\(diagnosticsSendAttempts)")
+        lines.append("sendSuccessCount=\(diagnosticsSendSuccessCount)")
+        lines.append("sendFailureCount=\(diagnosticsSendFailureCount)")
+        lines.append("lastSendDurationMs=\(diagnosticsLastSendDurationMs)")
         if let lastRefresh = diagnosticsLastRefreshAt {
             lines.append("lastRefreshAt=\(lastRefresh)")
         }
         if let lastSync = diagnosticsLastSyncAt {
             lines.append("lastSyncAt=\(lastSync)")
         }
-        if let lastSmtpSuccess = diagnosticsLastSmtpSuccessAt {
-            lines.append("lastSmtpSuccessAt=\(lastSmtpSuccess)")
+        if let lastSmtpSuccess = diagnosticsLastSendSuccessAt {
+            lines.append("lastSendSuccessAt=\(lastSmtpSuccess)")
         }
-        if let lastSmtpFailure = diagnosticsLastSmtpFailureAt {
-            lines.append("lastSmtpFailureAt=\(lastSmtpFailure)")
+        if let lastSmtpFailure = diagnosticsLastSendFailureAt {
+            lines.append("lastSendFailureAt=\(lastSmtpFailure)")
         }
-        lines.append("lastSmtpError=\(diagnosticsLastSmtpError)")
+        lines.append("lastSendError=\(diagnosticsLastSendError)")
         lines.append("notificationAuth=\(diagnosticsNotificationStatus)")
         #if os(iOS)
         lines.append("attachmentShareReady=\(diagnosticsAttachmentShareReady)")

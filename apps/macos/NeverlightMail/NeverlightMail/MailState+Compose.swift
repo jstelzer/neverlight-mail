@@ -69,7 +69,7 @@ extension MailState {
         )
         isSending = true
         defer { isSending = false }
-        diagnosticsSmtpSendAttempts += 1
+        diagnosticsSendAttempts += 1
         let sendStartedAt = Date()
 
         do {
@@ -93,21 +93,21 @@ extension MailState {
                     attachments: composeAttachments
                 )
             }
-            diagnosticsSmtpSendSuccessCount += 1
-            diagnosticsLastSmtpSuccessAt = Date()
-            diagnosticsLastSmtpSendDurationMs = Int(Date().timeIntervalSince(sendStartedAt) * 1000)
-            diagnosticsLastSmtpError = "-"
-            trace(opId, "succeeded", ["durationMs": String(diagnosticsLastSmtpSendDurationMs)])
+            diagnosticsSendSuccessCount += 1
+            diagnosticsLastSendSuccessAt = Date()
+            diagnosticsLastSendDurationMs = Int(Date().timeIntervalSince(sendStartedAt) * 1000)
+            diagnosticsLastSendError = "-"
+            trace(opId, "succeeded", ["durationMs": String(diagnosticsLastSendDurationMs)])
             isComposing = false
             setTransientStatus("Message sent")
         } catch {
-            diagnosticsSmtpSendFailureCount += 1
-            diagnosticsLastSmtpFailureAt = Date()
-            diagnosticsLastSmtpSendDurationMs = Int(Date().timeIntervalSince(sendStartedAt) * 1000)
+            diagnosticsSendFailureCount += 1
+            diagnosticsLastSendFailureAt = Date()
+            diagnosticsLastSendDurationMs = Int(Date().timeIntervalSince(sendStartedAt) * 1000)
             let message = errorMessage(error)
-            diagnosticsLastSmtpError = message
+            diagnosticsLastSendError = message
             trace(opId, "failed", [
-                "durationMs": String(diagnosticsLastSmtpSendDurationMs),
+                "durationMs": String(diagnosticsLastSendDurationMs),
                 "error": message
             ])
             status = "Send failed: \(message)"

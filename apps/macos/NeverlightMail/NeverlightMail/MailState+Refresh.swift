@@ -160,7 +160,7 @@ extension MailState {
             var fallbackPollTicks = 0
             while !Task.isCancelled {
                 guard idleAvailable else {
-                    // Fallback polling when IDLE is not supported.
+                    // Fallback polling when EventSource push is not supported.
                     try? await Task.sleep(for: .seconds(pollingFallbackInterval()))
                     guard !Task.isCancelled else { break }
                     fallbackPollTicks += 1
@@ -194,7 +194,7 @@ extension MailState {
                         trace(idleOp, "timeout-no-change")
                     }
                 } catch {
-                    // IDLE not supported or connection error — fall back to polling
+                    // EventSource push not supported or connection error — fall back to polling
                     idleAvailable = false
                     diagnosticsIdleAvailable = false
                 }
