@@ -16,27 +16,29 @@ extension UTType {
 struct AccountInfo: Identifiable, Hashable, Sendable {
     let id: String
     let label: String
-    let imapServer: String
+    let jmapUrl: String
     let username: String
     let email: String
 }
 
 struct FolderInfo: Identifiable, Hashable, Sendable {
-    var id: String { "\(accountId)-\(mailboxHash)" }
+    var id: String { "\(accountId)-\(mailboxId)" }
     let name: String
     let path: String
     var unreadCount: UInt32
     let totalCount: UInt32
-    let mailboxHash: UInt64
+    let mailboxId: String
     let accountId: String
+    let role: String?
+    let sortOrder: UInt32
 
     static func == (lhs: FolderInfo, rhs: FolderInfo) -> Bool {
-        lhs.accountId == rhs.accountId && lhs.mailboxHash == rhs.mailboxHash
+        lhs.accountId == rhs.accountId && lhs.mailboxId == rhs.mailboxId
     }
 
     func hash(into hasher: inout Hasher) {
         hasher.combine(accountId)
-        hasher.combine(mailboxHash)
+        hasher.combine(mailboxId)
     }
 }
 
@@ -73,7 +75,7 @@ struct ComposeAttachment: Identifiable, Sendable {
 
 struct MessageInfo: Identifiable, Hashable, Codable, Transferable, Sendable {
     let id: String
-    let uid: UInt64
+    let emailId: String
     let subject: String
     let from: String
     let to: String
@@ -83,8 +85,9 @@ struct MessageInfo: Identifiable, Hashable, Codable, Transferable, Sendable {
     let hasAttachments: Bool
     let threadDepth: UInt32
     let timestamp: Int64
-    let envelopeHash: UInt64
-    let mailboxHash: UInt64
+    let mailboxId: String
+    let accountId: String
+    let threadId: String?
 
     static var transferRepresentation: some TransferRepresentation {
         CodableRepresentation(contentType: .neverlightMessage)

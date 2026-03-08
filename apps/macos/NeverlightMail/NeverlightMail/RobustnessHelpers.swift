@@ -86,11 +86,11 @@ enum MailboxIntentLanePlanner {
 enum FolderSelectionResolver {
     static func resolve(_ folder: FolderInfo, foldersByAccount: [String: [FolderInfo]]) -> FolderInfo? {
         if let folders = foldersByAccount[folder.accountId],
-           let canonical = folders.first(where: { $0.mailboxHash == folder.mailboxHash }) {
+           let canonical = folders.first(where: { $0.mailboxId == folder.mailboxId }) {
             return canonical
         }
         for folders in foldersByAccount.values {
-            if let canonical = folders.first(where: { $0.mailboxHash == folder.mailboxHash }) {
+            if let canonical = folders.first(where: { $0.mailboxId == folder.mailboxId }) {
                 return canonical
             }
         }
@@ -100,7 +100,7 @@ enum FolderSelectionResolver {
 
 enum TocReconciler {
     static func signature(_ toc: [MessageInfo]) -> Set<String> {
-        Set(toc.map { "\($0.mailboxHash)-\($0.envelopeHash)" })
+        Set(toc.map { "\($0.mailboxId)-\($0.emailId)" })
     }
 
     static func didDrift(cached: [MessageInfo], live: [MessageInfo]) -> Bool {
@@ -122,7 +122,7 @@ enum MessagePostconditionEvaluator {
     static func evaluate(message: MessageInfo, sourceTOC: [MessageInfo]) -> MessagePostcondition {
         let present = sourceTOC.contains {
             $0.id == message.id ||
-            ($0.envelopeHash == message.envelopeHash && $0.mailboxHash == message.mailboxHash)
+            ($0.emailId == message.emailId && $0.mailboxId == message.mailboxId)
         }
         return present ? .stillPresent : .removed
     }
@@ -136,7 +136,7 @@ enum FocusedReconcilePlanner {
         }
         if let inbox {
             let isDuplicate = result.contains {
-                $0.accountId == inbox.accountId && $0.mailboxHash == inbox.mailboxHash
+                $0.accountId == inbox.accountId && $0.mailboxId == inbox.mailboxId
             }
             if !isDuplicate {
                 result.append(inbox)

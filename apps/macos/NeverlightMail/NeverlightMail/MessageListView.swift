@@ -112,7 +112,7 @@ struct MessageContextMenu: View {
                 Button(folder.name) {
                     state.requestMoveMessage(message, to: folder)
                 }
-                .disabled(folder.mailboxHash == message.mailboxHash)
+                .disabled(folder.mailboxId == message.mailboxId)
             }
         }
     }

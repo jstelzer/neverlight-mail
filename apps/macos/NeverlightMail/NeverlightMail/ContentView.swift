@@ -25,17 +25,17 @@ struct ContentView: View {
             ShareSheet(items: state.pendingShareItems)
         }
         #endif
-        .alert("Password Required", isPresented: $state.needsPassword) {
-            SecureField("Password", text: $state.passwordInput)
+        .alert("Token Required", isPresented: $state.needsToken) {
+            SecureField("Token / App Password", text: $state.tokenInput)
             Button("Connect") {
-                state.requestSubmitPassword()
+                state.requestSubmitToken()
             }
             Button("Cancel", role: .cancel) {
-                state.needsPassword = false
-                state.passwordInput = ""
+                state.needsToken = false
+                state.tokenInput = ""
             }
         } message: {
-            Text("Enter password for \(state.passwordPromptUsername)@\(state.passwordPromptServer)")
+            Text("Enter token for \(state.tokenPromptUsername) at \(state.tokenPromptJmapUrl)")
         }
         #if os(iOS)
         .alert(state.actionErrorTitle, isPresented: $state.showActionError) {

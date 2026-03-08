@@ -292,3 +292,66 @@ Tests are not optional. New logic gets tests. Changed logic gets updated tests. 
 - **No protocol abstraction.** This is JMAP-only. Don't design for hypothetical IMAP support.
 - **No `Clone` on large types just to avoid lifetime issues.** If you're cloning a `Vec<MessageSummary>` to avoid a borrow, rethink the data flow.
 - **No untested code.** If it's worth writing, it's worth testing.
+
+---
+
+## Swift Conventions
+
+The Swift frontend follows the same core principles as Rust: enums over boolean flags, flat early-return style, warnings are errors, no dead code, no speculative abstraction. The conventions below address Swift-specific concerns.
+
+### File Size Limits
+
+**Target: ≤ 300 lines per file.** If a file grows past 400 lines, split it.
+
+Split using **extensions in separate files**:
+
+```
+MailState.swift              — class declaration, properties, init, intent request handlers
+MailState+Lifecycle.swift    — connect, scene phase, setup, token
+MailState+Selection.swift    — folder/message selection, attachments
+MailState+Projection.swift   — TOC apply, reconciliation, viewport reprojection
+MailState+Compose.swift      — compose state, reply/forward, send
+MailState+Refresh.swift      — refresh cycle, idle watch, reconnect
+...
+```
+
+**Rules:**
+
+- The **base file** holds the type declaration, all stored properties, `init`, computed properties, and thin intent-routing methods (`request*` handlers).
+- Each **extension file** is named `TypeName+Topic.swift` and contains a single `extension TypeName { ... }` block.
+- Standalone types (structs, enums) that support the main type go in their own file: `MailStoreTypes.swift`, not inside the actor extension.
+- Access control relaxes from `private` to `internal` when methods move to extensions (Swift requires this for same-module extensions). This is acceptable — the module boundary is the real access control.
+- Each extension file should have a single clear responsibility. If you can't name it in two words, it's doing too much.
+
+### Naming
+
+Follow Swift API Design Guidelines (https://www.swift.org/documentation/api-design-guidelines/):
+
+- Types: `PascalCase` — `MailState`, `FolderInfo`, `MessageActionRetry`
+- Methods/properties: `camelCase` — `selectFolder`, `isSearching`, `mailboxPhase`
+- Extension files: `TypeName+Topic.swift` — `MailState+Refresh.swift`, `MailStore+Cache.swift`
+
+### `@Observable` State
+
+- Single `@Observable` class (`MailState`) owns all UI-visible state.
+- Views bind to `MailState` — no Combine, no `@Published`.
+- Views dispatch actions via `request*` methods. Views never spawn ad-hoc async tasks for mail operations.
+- The `MailStore` actor owns all FFI interaction and is only accessed from `MailState`.
+
+### Platform Conditionals
+
+Use `#if os(macOS)` / `#else` / `#endif` for platform-specific code. Keep the blocks minimal — extract shared logic above the conditional.
+
+### FFI Boundary
+
+- FFI types ≠ Swift view types. Convert at the boundary in `+Conversions.swift` files.
+- Use `errorMessage(_:)` to extract strings from `RustString` errors — never `\(error)` directly.
+- `nonisolated static` for pure conversion functions that don't touch actor/class state.
+
+### What Not to Do (Swift-specific)
+
+- **No god modules.** Split past 400 lines. The compiler handles extensions across files.
+- **No `ObservableObject` + `@Published`.** Use `@Observable` (macOS 14+ / iOS 17+).
+- **No protocol abstraction layers.** This is one app, not a framework.
+- **No manual Xcode project edits.** Use `project.yml` + `xcodegen`.
+- **No `Vec<String>` in transparent swift-bridge struct fields.** Use flat args instead.

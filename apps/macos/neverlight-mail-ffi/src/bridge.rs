@@ -1,14 +1,10 @@
-use std::sync::Arc;
-
-use futures::StreamExt;
-use neverlight_mail_core::config::{Config, ConfigNeedsInput, SmtpConfig};
-use neverlight_mail_core::imap::ImapSession;
-use neverlight_mail_core::keyring;
+use neverlight_mail_core::client::JmapClient;
+use neverlight_mail_core::config::{self, ConfigNeedsInput};
 use neverlight_mail_core::models::{AttachmentData, MessageSummary};
+use neverlight_mail_core::session::JmapSession;
 use neverlight_mail_core::setup::{SetupInput, SetupModel, SetupOutcome, SetupTransition};
-use neverlight_mail_core::smtp::{send_email, OutgoingEmail};
 use neverlight_mail_core::store::CacheHandle;
-use neverlight_mail_core::{EnvelopeHash, Flag, FlagOp, MailboxHash};
+use neverlight_mail_core::{email, keyring, mailbox, push, submit, FlagOp};
 
 #[swift_bridge::bridge]
 mod ffi {
@@ -18,12 +14,15 @@ mod ffi {
         path: String,
         unread_count: u32,
         total_count: u32,
-        mailbox_hash: u64,
+        mailbox_id: String,
+        role: Option<String>,
+        sort_order: u32,
     }
 
     #[swift_bridge(swift_repr = "struct")]
     struct FfiMessageSummary {
-        uid: u64,
+        email_id: String,
+        account_id: String,
         subject: String,
         from: String,
         to: String,
@@ -31,10 +30,9 @@ mod ffi {
         is_read: bool,
         is_starred: bool,
         has_attachments: bool,
-        thread_id: Option<u64>,
-        envelope_hash: u64,
+        thread_id: Option<String>,
+        mailbox_id: String,
         timestamp: i64,
-        mailbox_hash: u64,
         message_id: String,
         in_reply_to: Option<String>,
         reply_to: Option<String>,
@@ -53,55 +51,39 @@ mod ffi {
     struct FfiAccountInfo {
         id: String,
         label: String,
-        imap_server: String,
+        jmap_url: String,
         username: String,
         email: String,
     }
 
     extern "Rust" {
-        type FfiImapSession;
-
-        async fn ffi_imap_connect(
-            server: String,
-            port: u16,
-            username: String,
-            password: String,
-            use_starttls: bool,
-        ) -> Result<FfiImapSession, String>;
+        type FfiJmapSession;
 
         fn ffi_resolve_accounts() -> Result<FfiAccountList, String>;
-        fn ffi_store_password(username: String, server: String, password: String) -> Result<(), String>;
-        fn ffi_store_smtp_password(account_id: String, password: String) -> Result<(), String>;
+        fn ffi_store_token(username: String, jmap_url: String, token: String) -> Result<(), String>;
         fn ffi_setup_submit(
-            server: String,
-            port: String,
+            jmap_url: String,
             username: String,
-            password: String,
+            token: String,
             email: String,
-            starttls: bool,
             label: String,
-            smtp_server: String,
-            smtp_port: String,
-            smtp_username: String,
-            smtp_password: String,
-            smtp_starttls: bool,
         ) -> Result<(), String>;
-        async fn ffi_connect_account(account_id: String) -> Result<FfiImapSession, String>;
+        async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, String>;
         async fn ffi_load_cached_folders(account_id: String) -> Result<FfiFolderList, String>;
 
         async fn fetch_folders(&self) -> Result<FfiFolderList, String>;
         async fn fetch_messages(
             &self,
-            mailbox_hash: u64,
+            mailbox_id: String,
         ) -> Result<FfiMessageList, String>;
 
         async fn fetch_body(
             &self,
-            envelope_hash: u64,
+            email_id: String,
         ) -> Result<FfiBodyResult, String>;
 
         async fn load_cached_folders(&self) -> Result<FfiFolderList, String>;
-        async fn load_cached_messages(&self, mailbox_hash: u64) -> Result<FfiMessageList, String>;
+        async fn load_cached_messages(&self, mailbox_id: String) -> Result<FfiMessageList, String>;
 
         async fn search(
             &self,
@@ -110,15 +92,14 @@ mod ffi {
 
         async fn move_message(
             &self,
-            envelope_hash: u64,
-            source_mailbox_hash: u64,
-            dest_mailbox_hash: u64,
+            email_id: String,
+            source_mailbox_id: String,
+            dest_mailbox_id: String,
         ) -> Result<(), String>;
 
         async fn set_flag(
             &self,
-            envelope_hash: u64,
-            mailbox_hash: u64,
+            email_id: String,
             flag: String,
             value: bool,
         ) -> Result<(), String>;
@@ -186,12 +167,14 @@ mod ffi {
     }
 }
 
-pub struct FfiImapSession {
-    inner: Arc<ImapSession>,
+pub struct FfiJmapSession {
+    client: JmapClient,
     account_id: String,
     cache: Option<CacheHandle>,
-    smtp_config: Option<SmtpConfig>,
     email_address: String,
+    identity_id: Option<String>,
+    drafts_mailbox_id: Option<String>,
+    sent_mailbox_id: Option<String>,
 }
 
 pub struct FfiFolderList {
@@ -236,7 +219,8 @@ impl FfiOutgoingAttachments {
 
 fn to_ffi_summary(m: &MessageSummary) -> ffi::FfiMessageSummary {
     ffi::FfiMessageSummary {
-        uid: m.uid,
+        email_id: m.email_id.clone(),
+        account_id: m.account_id.clone(),
         subject: m.subject.clone(),
         from: m.from.clone(),
         to: m.to.clone(),
@@ -244,14 +228,25 @@ fn to_ffi_summary(m: &MessageSummary) -> ffi::FfiMessageSummary {
         is_read: m.is_read,
         is_starred: m.is_starred,
         has_attachments: m.has_attachments,
-        thread_id: m.thread_id,
-        envelope_hash: m.envelope_hash,
+        thread_id: m.thread_id.clone(),
+        mailbox_id: m.mailbox_id.clone(),
         timestamp: m.timestamp,
-        mailbox_hash: m.mailbox_hash,
         message_id: m.message_id.clone(),
         in_reply_to: m.in_reply_to.clone(),
         reply_to: m.reply_to.clone(),
         thread_depth: m.thread_depth,
+    }
+}
+
+fn to_ffi_folder(f: &neverlight_mail_core::models::Folder) -> ffi::FfiFolder {
+    ffi::FfiFolder {
+        name: f.name.clone(),
+        path: f.path.clone(),
+        unread_count: f.unread_count,
+        total_count: f.total_count,
+        mailbox_id: f.mailbox_id.clone(),
+        role: f.role.clone(),
+        sort_order: f.sort_order,
     }
 }
 
@@ -267,7 +262,9 @@ impl FfiFolderList {
             path: f.path.clone(),
             unread_count: f.unread_count,
             total_count: f.total_count,
-            mailbox_hash: f.mailbox_hash,
+            mailbox_id: f.mailbox_id.clone(),
+            role: f.role.clone(),
+            sort_order: f.sort_order,
         })
     }
 }
@@ -280,7 +277,8 @@ impl FfiMessageList {
 
     fn message_at(&self, index: usize) -> Option<ffi::FfiMessageSummary> {
         self.items.get(index).map(|m| ffi::FfiMessageSummary {
-            uid: m.uid,
+            email_id: m.email_id.clone(),
+            account_id: m.account_id.clone(),
             subject: m.subject.clone(),
             from: m.from.clone(),
             to: m.to.clone(),
@@ -288,10 +286,9 @@ impl FfiMessageList {
             is_read: m.is_read,
             is_starred: m.is_starred,
             has_attachments: m.has_attachments,
-            thread_id: m.thread_id,
-            envelope_hash: m.envelope_hash,
+            thread_id: m.thread_id.clone(),
+            mailbox_id: m.mailbox_id.clone(),
             timestamp: m.timestamp,
-            mailbox_hash: m.mailbox_hash,
             message_id: m.message_id.clone(),
             in_reply_to: m.in_reply_to.clone(),
             reply_to: m.reply_to.clone(),
@@ -310,7 +307,7 @@ impl FfiAccountList {
         self.items.get(index).map(|a| ffi::FfiAccountInfo {
             id: a.id.clone(),
             label: a.label.clone(),
-            imap_server: a.imap_server.clone(),
+            jmap_url: a.jmap_url.clone(),
             username: a.username.clone(),
             email: a.email.clone(),
         })
@@ -348,108 +345,63 @@ impl FfiBodyResult {
     }
 }
 
-async fn ffi_imap_connect(
-    server: String,
-    port: u16,
-    username: String,
-    password: String,
-    use_starttls: bool,
-) -> Result<FfiImapSession, String> {
-    let config = Config {
-        imap_server: server,
-        imap_port: port,
-        username,
-        password,
-        use_starttls,
-        email_addresses: vec![],
-    };
-
-    let session = ImapSession::connect(config).await?;
-    Ok(FfiImapSession {
-        inner: session,
-        account_id: String::new(),
-        cache: CacheHandle::open("neverlight-mail").ok(),
-        smtp_config: None,
-        email_address: String::new(),
-    })
-}
+// ---------------------------------------------------------------------------
+// Free functions
+// ---------------------------------------------------------------------------
 
 fn ffi_resolve_accounts() -> Result<FfiAccountList, String> {
-    match Config::resolve_all_accounts() {
+    match config::resolve_all_accounts() {
         Ok(accounts) => Ok(FfiAccountList {
             items: accounts
                 .into_iter()
                 .map(|a| ffi::FfiAccountInfo {
                     id: a.id,
                     label: a.label,
-                    imap_server: a.imap_server,
+                    jmap_url: a.jmap_url,
                     username: a.username,
                     email: a.email_addresses.first().cloned().unwrap_or_default(),
                 })
                 .collect(),
         }),
-        Err(ConfigNeedsInput::FullSetup) => {
-            Err("SETUP_NEEDED".to_string())
-        }
-        Err(ConfigNeedsInput::PasswordOnly {
+        Err(ConfigNeedsInput::FullSetup) => Err("SETUP_NEEDED".to_string()),
+        Err(ConfigNeedsInput::TokenOnly {
             account_id,
-            server,
             username,
+            jmap_url,
             ..
         }) => Err(format!(
-            "PASSWORD_NEEDED:{}:{}:{}",
-            account_id, username, server
+            "TOKEN_NEEDED:{}:{}:{}",
+            account_id, username, jmap_url
         )),
     }
 }
 
-fn ffi_store_password(username: String, server: String, password: String) -> Result<(), String> {
-    keyring::set_password(&username, &server, &password)
-}
-
-fn ffi_store_smtp_password(account_id: String, password: String) -> Result<(), String> {
-    keyring::set_smtp_password(&account_id, &password)
+fn ffi_store_token(username: String, jmap_url: String, token: String) -> Result<(), String> {
+    keyring::set_password(&username, &jmap_url, &token)
 }
 
 fn ffi_setup_submit(
-    server: String,
-    port: String,
+    jmap_url: String,
     username: String,
-    password: String,
+    token: String,
     email: String,
-    starttls: bool,
     label: String,
-    smtp_server: String,
-    smtp_port: String,
-    smtp_username: String,
-    smtp_password: String,
-    smtp_starttls: bool,
 ) -> Result<(), String> {
     use neverlight_mail_core::setup::FieldId;
 
     let needs = ConfigNeedsInput::FullSetup;
     let mut model = SetupModel::from_config_needs(&needs);
 
-    // Set all fields
-    model.update(SetupInput::SetField(FieldId::Server, server));
-    model.update(SetupInput::SetField(FieldId::Port, port));
+    model.update(SetupInput::SetField(FieldId::JmapUrl, jmap_url));
     model.update(SetupInput::SetField(FieldId::Username, username));
-    model.update(SetupInput::SetField(FieldId::Password, password));
+    model.update(SetupInput::SetField(FieldId::Token, token));
     model.update(SetupInput::SetField(FieldId::Email, email));
-    model.update(SetupInput::SetToggle(FieldId::Starttls, starttls));
     model.update(SetupInput::SetField(FieldId::Label, label));
-    model.update(SetupInput::SetField(FieldId::SmtpServer, smtp_server));
-    model.update(SetupInput::SetField(FieldId::SmtpPort, smtp_port));
-    model.update(SetupInput::SetField(FieldId::SmtpUsername, smtp_username));
-    model.update(SetupInput::SetField(FieldId::SmtpPassword, smtp_password));
-    model.update(SetupInput::SetToggle(FieldId::SmtpStarttls, smtp_starttls));
 
-    // Validate
     if let Some(err) = model.validate() {
         return Err(err);
     }
 
-    // Submit
     match model.update(SetupInput::Submit) {
         SetupTransition::Finished(SetupOutcome::Configured) => Ok(()),
         SetupTransition::Finished(SetupOutcome::Cancelled) => Err("Setup cancelled".to_string()),
@@ -457,18 +409,15 @@ fn ffi_setup_submit(
     }
 }
 
-async fn ffi_connect_account(account_id: String) -> Result<FfiImapSession, String> {
-    let accounts = Config::resolve_all_accounts().map_err(|e| match e {
+async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, String> {
+    let accounts = config::resolve_all_accounts().map_err(|e| match e {
         ConfigNeedsInput::FullSetup => "SETUP_NEEDED".to_string(),
-        ConfigNeedsInput::PasswordOnly {
+        ConfigNeedsInput::TokenOnly {
             account_id,
-            server,
             username,
+            jmap_url,
             ..
-        } => format!(
-            "PASSWORD_NEEDED:{}:{}:{}",
-            account_id, username, server
-        ),
+        } => format!("TOKEN_NEEDED:{}:{}:{}", account_id, username, jmap_url),
     })?;
 
     let account = accounts
@@ -476,95 +425,73 @@ async fn ffi_connect_account(account_id: String) -> Result<FfiImapSession, Strin
         .find(|a| a.id == account_id)
         .ok_or_else(|| format!("Account '{}' not found", account_id))?;
 
-    let smtp_config = account.smtp.clone();
     let email_address = account.email_addresses.first().cloned().unwrap_or_default();
-    let imap_config = account.to_imap_config();
-    let session = ImapSession::connect(imap_config).await?;
-    Ok(FfiImapSession {
-        inner: session,
+    let (_session, client) = JmapSession::connect(&account).await?;
+
+    // Pre-fetch identity + special mailbox IDs for sending
+    let identity_id = submit::get_identities(&client)
+        .await
+        .ok()
+        .and_then(|ids| ids.into_iter().next().map(|i| i.id));
+
+    let folders = mailbox::fetch_all(&client).await.unwrap_or_default();
+    let drafts_mailbox_id = mailbox::find_by_role(&folders, "drafts");
+    let sent_mailbox_id = mailbox::find_by_role(&folders, "sent");
+
+    Ok(FfiJmapSession {
+        client,
         account_id,
         cache: CacheHandle::open("neverlight-mail").ok(),
-        smtp_config: Some(smtp_config),
         email_address,
+        identity_id,
+        drafts_mailbox_id,
+        sent_mailbox_id,
     })
 }
 
 async fn ffi_load_cached_folders(account_id: String) -> Result<FfiFolderList, String> {
-    let cache = CacheHandle::open("neverlight-mail")
-        .map_err(|e| format!("Cache not available: {e}"))?;
+    let cache =
+        CacheHandle::open("neverlight-mail").map_err(|e| format!("Cache not available: {e}"))?;
     let folders = cache.load_folders(account_id).await?;
     Ok(FfiFolderList {
-        items: folders
-            .into_iter()
-            .map(|f| ffi::FfiFolder {
-                name: f.name,
-                path: f.path,
-                unread_count: f.unread_count,
-                total_count: f.total_count,
-                mailbox_hash: f.mailbox_hash,
-            })
-            .collect(),
+        items: folders.iter().map(to_ffi_folder).collect(),
     })
 }
 
-impl FfiImapSession {
+// ---------------------------------------------------------------------------
+// FfiJmapSession methods
+// ---------------------------------------------------------------------------
+
+impl FfiJmapSession {
     async fn fetch_folders(&self) -> Result<FfiFolderList, String> {
-        let folders = self.inner.fetch_folders().await?;
+        let folders = mailbox::fetch_all(&self.client)
+            .await
+            .map_err(|e| e.to_string())?;
 
         if let Some(cache) = &self.cache {
-            let core_folders: Vec<neverlight_mail_core::models::Folder> = folders
-                .iter()
-                .map(|f| neverlight_mail_core::models::Folder {
-                    name: f.name.clone(),
-                    path: f.path.clone(),
-                    unread_count: f.unread_count,
-                    total_count: f.total_count,
-                    mailbox_hash: f.mailbox_hash,
-                })
-                .collect();
             let _ = cache
-                .save_folders(self.account_id.clone(), core_folders)
+                .save_folders(self.account_id.clone(), folders.clone())
                 .await;
         }
 
         Ok(FfiFolderList {
-            items: folders
-                .into_iter()
-                .map(|f| ffi::FfiFolder {
-                    name: f.name,
-                    path: f.path,
-                    unread_count: f.unread_count,
-                    total_count: f.total_count,
-                    mailbox_hash: f.mailbox_hash,
-                })
-                .collect(),
+            items: folders.iter().map(to_ffi_folder).collect(),
         })
     }
 
-    async fn fetch_body(
-        &self,
-        envelope_hash: u64,
-    ) -> Result<FfiBodyResult, String> {
-        let (body_markdown, body_plain, attachments) = self
-            .inner
-            .fetch_body(EnvelopeHash(envelope_hash))
-            .await?;
+    async fn fetch_body(&self, email_id: String) -> Result<FfiBodyResult, String> {
+        let (body_markdown, body_plain, attachments) = email::get_body(&self.client, &email_id)
+            .await
+            .map_err(|e| e.to_string())?;
 
         if let Some(cache) = &self.cache {
             let _ = cache
                 .save_body(
                     self.account_id.clone(),
-                    envelope_hash,
+                    email_id,
                     body_markdown.clone(),
                     body_plain.clone(),
-                    attachments
-                        .iter()
-                        .map(|a| AttachmentData {
-                            filename: a.filename.clone(),
-                            mime_type: a.mime_type.clone(),
-                            data: a.data.clone(),
-                        })
-                        .collect(),
+                    attachments.clone(),
                 )
                 .await;
         }
@@ -576,18 +503,15 @@ impl FfiImapSession {
         })
     }
 
-    async fn fetch_messages(
-        &self,
-        mailbox_hash: u64,
-    ) -> Result<FfiMessageList, String> {
-        let messages = self
-            .inner
-            .fetch_messages(MailboxHash(mailbox_hash))
-            .await?;
+    async fn fetch_messages(&self, mailbox_id: String) -> Result<FfiMessageList, String> {
+        let (messages, _query_result) =
+            email::query_and_get(&self.client, &mailbox_id, 200, 0)
+                .await
+                .map_err(|e| e.to_string())?;
 
         if let Some(cache) = &self.cache {
             let _ = cache
-                .save_messages(self.account_id.clone(), mailbox_hash, messages.clone())
+                .save_messages(self.account_id.clone(), mailbox_id, messages.clone())
                 .await;
         }
 
@@ -603,41 +527,31 @@ impl FfiImapSession {
             .ok_or_else(|| "Cache not available".to_string())?;
         let folders = cache.load_folders(self.account_id.clone()).await?;
         Ok(FfiFolderList {
-            items: folders
-                .into_iter()
-                .map(|f| ffi::FfiFolder {
-                    name: f.name,
-                    path: f.path,
-                    unread_count: f.unread_count,
-                    total_count: f.total_count,
-                    mailbox_hash: f.mailbox_hash,
-                })
-                .collect(),
+            items: folders.iter().map(to_ffi_folder).collect(),
         })
     }
 
-    async fn load_cached_messages(&self, mailbox_hash: u64) -> Result<FfiMessageList, String> {
+    async fn load_cached_messages(&self, mailbox_id: String) -> Result<FfiMessageList, String> {
         let cache = self
             .cache
             .as_ref()
             .ok_or_else(|| "Cache not available".to_string())?;
         let messages = cache
-            .load_messages(self.account_id.clone(), mailbox_hash, 200, 0)
+            .load_messages(self.account_id.clone(), mailbox_id, 200, 0)
             .await?;
         Ok(FfiMessageList {
             items: messages.iter().map(to_ffi_summary).collect(),
         })
     }
 
-    async fn search(
-        &self,
-        query: String,
-    ) -> Result<FfiMessageList, String> {
-        let cache = self
-            .cache
-            .as_ref()
-            .ok_or_else(|| "Cache not available".to_string())?;
-        let results = cache.search(query).await?;
+    async fn search(&self, query: String) -> Result<FfiMessageList, String> {
+        let filter = email::SearchFilter {
+            text: Some(query),
+            ..Default::default()
+        };
+        let (results, _) = email::search(&self.client, &filter, 200)
+            .await
+            .map_err(|e| e.to_string())?;
         Ok(FfiMessageList {
             items: results.iter().map(to_ffi_summary).collect(),
         })
@@ -645,17 +559,13 @@ impl FfiImapSession {
 
     async fn move_message(
         &self,
-        envelope_hash: u64,
-        source_mailbox_hash: u64,
-        dest_mailbox_hash: u64,
+        email_id: String,
+        source_mailbox_id: String,
+        dest_mailbox_id: String,
     ) -> Result<(), String> {
-        self.inner
-            .move_messages(
-                EnvelopeHash(envelope_hash),
-                MailboxHash(source_mailbox_hash),
-                MailboxHash(dest_mailbox_hash),
-            )
+        email::move_to(&self.client, &email_id, &source_mailbox_id, &dest_mailbox_id)
             .await
+            .map_err(|e| e.to_string())
     }
 
     fn sender_address(&self) -> String {
@@ -668,24 +578,45 @@ impl FfiImapSession {
         subject: String,
         body: String,
         in_reply_to: Option<String>,
-        references: Option<String>,
+        _references: Option<String>,
     ) -> Result<(), String> {
-        let smtp_config = self
-            .smtp_config
-            .as_ref()
-            .ok_or_else(|| "SMTP not configured for this account".to_string())?;
+        let identity_id = self
+            .identity_id
+            .as_deref()
+            .ok_or_else(|| "No sending identity available".to_string())?;
+        let drafts = self
+            .drafts_mailbox_id
+            .as_deref()
+            .unwrap_or("");
+        let sent = self
+            .sent_mailbox_id
+            .as_deref()
+            .unwrap_or("");
 
-        let email = OutgoingEmail {
-            from: self.email_address.clone(),
-            to,
-            subject,
-            body,
-            in_reply_to,
-            references,
-            attachments: Vec::new(),
+        let to_addrs = to
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .collect::<Vec<_>>();
+
+        let req = submit::SendRequest {
+            identity_id,
+            from: &self.email_address,
+            to: &to_addrs,
+            cc: &[],
+            subject: &subject,
+            text_body: &body,
+            html_body: None,
+            drafts_mailbox_id: drafts,
+            sent_mailbox_id: sent,
+            in_reply_to: in_reply_to.as_deref(),
+            references: _references.as_deref(),
+            attachments: &[],
         };
 
-        send_email(smtp_config, &email).await
+        submit::send(&self.client, &req)
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
 
     async fn send_message_with_attachments(
@@ -697,65 +628,99 @@ impl FfiImapSession {
         references: Option<String>,
         attachments: &FfiOutgoingAttachments,
     ) -> Result<(), String> {
-        let smtp_config = self
-            .smtp_config
-            .as_ref()
-            .ok_or_else(|| "SMTP not configured for this account".to_string())?;
+        let identity_id = self
+            .identity_id
+            .as_deref()
+            .ok_or_else(|| "No sending identity available".to_string())?;
+        let drafts = self
+            .drafts_mailbox_id
+            .as_deref()
+            .unwrap_or("");
+        let sent = self
+            .sent_mailbox_id
+            .as_deref()
+            .unwrap_or("");
 
-        let email = OutgoingEmail {
-            from: self.email_address.clone(),
-            to,
-            subject,
-            body,
-            in_reply_to,
-            references,
-            attachments: attachments.items.clone(),
+        let to_addrs = to
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .collect::<Vec<_>>();
+
+        // Upload blobs first
+        let mut uploaded: Vec<submit::AttachmentBlob> = Vec::new();
+        for att in &attachments.items {
+            let blob_id = self
+                .client
+                .upload_blob(&att.data, &att.mime_type)
+                .await
+                .map_err(|e| e.to_string())?;
+            uploaded.push(submit::AttachmentBlob {
+                blob_id,
+                type_: att.mime_type.clone(),
+                name: att.filename.clone(),
+                size: att.data.len() as u64,
+            });
+        }
+
+        let req = submit::SendRequest {
+            identity_id,
+            from: &self.email_address,
+            to: &to_addrs,
+            cc: &[],
+            subject: &subject,
+            text_body: &body,
+            html_body: None,
+            drafts_mailbox_id: drafts,
+            sent_mailbox_id: sent,
+            in_reply_to: in_reply_to.as_deref(),
+            references: references.as_deref(),
+            attachments: &uploaded,
         };
 
-        send_email(smtp_config, &email).await
+        submit::send(&self.client, &req)
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
 
     async fn wait_for_changes(&self) -> Result<bool, String> {
-        let mut stream = self.inner.watch().await?;
-        match tokio::time::timeout(
+        let config = push::EventSourceConfig::default();
+        let (tx, mut rx) = tokio::sync::oneshot::channel::<bool>();
+        let mut tx = Some(tx);
+
+        let result = tokio::time::timeout(
             std::time::Duration::from_secs(300),
-            stream.next(),
+            push::listen(&self.client, &config, |_change| {
+                if let Some(sender) = tx.take() {
+                    let _ = sender.send(true);
+                }
+            }),
         )
-        .await
-        {
-            Ok(Some(Ok(_event))) => Ok(true),
-            Ok(Some(Err(e))) => Err(format!("IDLE error: {e}")),
-            Ok(None) => Ok(false), // stream ended
-            Err(_timeout) => Ok(false),
+        .await;
+
+        match rx.try_recv() {
+            Ok(true) => Ok(true),
+            _ => match result {
+                Ok(Ok(())) => Ok(false),
+                Ok(Err(e)) => Err(format!("Push error: {e}")),
+                Err(_timeout) => Ok(false),
+            },
         }
     }
 
     async fn set_flag(
         &self,
-        envelope_hash: u64,
-        mailbox_hash: u64,
+        email_id: String,
         flag: String,
         value: bool,
     ) -> Result<(), String> {
-        let flag_obj = match flag.as_str() {
-            "seen" => Flag::SEEN,
-            "flagged" => Flag::FLAGGED,
-            "deleted" => Flag::TRASHED,
-            "answered" => Flag::REPLIED,
-            "draft" => Flag::DRAFT,
+        let op = match flag.as_str() {
+            "seen" => FlagOp::SetSeen(value),
+            "flagged" => FlagOp::SetFlagged(value),
             _ => return Err(format!("Unknown flag: {}", flag)),
         };
-        let op = if value {
-            FlagOp::Set(flag_obj)
-        } else {
-            FlagOp::UnSet(flag_obj)
-        };
-        self.inner
-            .set_flags(
-                EnvelopeHash(envelope_hash),
-                MailboxHash(mailbox_hash),
-                vec![op],
-            )
+        email::set_flag(&self.client, &email_id, &op)
             .await
+            .map_err(|e| e.to_string())
     }
 }

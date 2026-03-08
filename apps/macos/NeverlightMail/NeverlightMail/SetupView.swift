@@ -6,49 +6,26 @@ struct SetupView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("IMAP Server") {
+                Section("JMAP Account") {
                     TextField("Label (optional)", text: $state.setupLabel)
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
                         #endif
-                    TextField("Server", text: $state.setupServer)
+                    TextField("JMAP URL", text: $state.setupJmapUrl)
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
                         .keyboardType(.URL)
-                        #endif
-                    TextField("Port", text: $state.setupPort)
-                        #if os(iOS)
-                        .keyboardType(.numberPad)
                         #endif
                     TextField("Username", text: $state.setupUsername)
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
                         #endif
-                    SecureField("Password", text: $state.setupPassword)
+                    SecureField("Token / App Password", text: $state.setupToken)
                     TextField("Email address", text: $state.setupEmail)
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
                         .keyboardType(.emailAddress)
                         #endif
-                    Toggle("Use STARTTLS", isOn: $state.setupStarttls)
-                }
-
-                Section("SMTP (leave blank to mirror IMAP)") {
-                    TextField("SMTP Server", text: $state.setupSmtpServer)
-                        #if os(iOS)
-                        .textInputAutocapitalization(.never)
-                        .keyboardType(.URL)
-                        #endif
-                    TextField("SMTP Port", text: $state.setupSmtpPort)
-                        #if os(iOS)
-                        .keyboardType(.numberPad)
-                        #endif
-                    TextField("SMTP Username", text: $state.setupSmtpUsername)
-                        #if os(iOS)
-                        .textInputAutocapitalization(.never)
-                        #endif
-                    SecureField("SMTP Password", text: $state.setupSmtpPassword)
-                    Toggle("SMTP STARTTLS", isOn: $state.setupSmtpStarttls)
                 }
 
                 if !state.status.isEmpty && state.status != "Account setup required" {
@@ -67,7 +44,7 @@ struct SetupView: View {
                     Button("Connect") {
                         state.requestSubmitSetup()
                     }
-                    .disabled(state.setupServer.isEmpty || state.setupUsername.isEmpty || state.setupPassword.isEmpty)
+                    .disabled(state.setupJmapUrl.isEmpty || state.setupUsername.isEmpty || state.setupToken.isEmpty)
                 }
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {

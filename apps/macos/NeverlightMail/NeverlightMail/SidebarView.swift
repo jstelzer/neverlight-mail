@@ -13,7 +13,7 @@ struct SidebarView: View {
                             .tag(folder)
                             .dropDestination(for: MessageInfo.self) { messages, _ in
                                 guard let message = messages.first else { return false }
-                                guard message.mailboxHash != folder.mailboxHash else { return false }
+                                guard message.mailboxId != folder.mailboxId else { return false }
                                 state.requestMoveMessage(message, to: folder)
                                 return true
                             }
@@ -177,18 +177,18 @@ struct DiagnosticsPanel: View {
                 row("TOC Drift", "\(state.diagnosticsTocDriftCount)")
                 row("Postcondition Fail", "\(state.diagnosticsPostconditionFailureCount)")
                 row("Action Retries", "\(state.diagnosticsActionRetryCount)")
-                row("SMTP Attempts", "\(state.diagnosticsSmtpSendAttempts)")
-                row("SMTP Success", "\(state.diagnosticsSmtpSendSuccessCount)")
-                row("SMTP Failures", "\(state.diagnosticsSmtpSendFailureCount)")
-                row("Last SMTP (ms)", "\(state.diagnosticsLastSmtpSendDurationMs)")
+                row("Send Attempts", "\(state.diagnosticsSmtpSendAttempts)")
+                row("Send Success", "\(state.diagnosticsSmtpSendSuccessCount)")
+                row("Send Failures", "\(state.diagnosticsSmtpSendFailureCount)")
+                row("Last Send (ms)", "\(state.diagnosticsLastSmtpSendDurationMs)")
                 if let lastSmtpSuccess = state.diagnosticsLastSmtpSuccessAt {
-                    row("Last SMTP OK", Self.shortTimestamp(lastSmtpSuccess))
+                    row("Last Send OK", Self.shortTimestamp(lastSmtpSuccess))
                 }
                 if let lastSmtpFailure = state.diagnosticsLastSmtpFailureAt {
-                    row("Last SMTP Fail", Self.shortTimestamp(lastSmtpFailure))
+                    row("Last Send Fail", Self.shortTimestamp(lastSmtpFailure))
                 }
                 if state.diagnosticsLastSmtpError != "-" {
-                    row("Last SMTP Error", state.diagnosticsLastSmtpError)
+                    row("Last Send Error", state.diagnosticsLastSmtpError)
                 }
                 row("Notification Auth", state.diagnosticsNotificationStatus)
                 #if os(iOS)
