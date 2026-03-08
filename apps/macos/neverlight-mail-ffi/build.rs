@@ -3,10 +3,13 @@ use std::path::PathBuf;
 fn main() {
     let out_dir = PathBuf::from("./generated");
 
-    let bridges = vec!["src/bridge.rs"];
+    let bridges = vec!["src/bridge/mod.rs"];
     for path in &bridges {
         println!("cargo:rerun-if-changed={}", path);
     }
+    println!("cargo:rerun-if-changed=src/bridge/types.rs");
+    println!("cargo:rerun-if-changed=src/bridge/connect.rs");
+    println!("cargo:rerun-if-changed=src/bridge/session.rs");
 
     swift_bridge_build::parse_bridges(bridges)
         .write_all_concatenated(out_dir, env!("CARGO_PKG_NAME"));

@@ -1,0 +1,167 @@
+mod connect;
+mod session;
+mod types;
+
+pub use connect::*;
+pub use types::*;
+
+#[swift_bridge::bridge]
+mod ffi {
+    #[swift_bridge(swift_repr = "struct")]
+    struct FfiFolder {
+        name: String,
+        path: String,
+        unread_count: u32,
+        total_count: u32,
+        mailbox_id: String,
+        role: Option<String>,
+        sort_order: u32,
+    }
+
+    #[swift_bridge(swift_repr = "struct")]
+    struct FfiMessageSummary {
+        email_id: String,
+        account_id: String,
+        subject: String,
+        from: String,
+        to: String,
+        date: String,
+        is_read: bool,
+        is_starred: bool,
+        has_attachments: bool,
+        thread_id: Option<String>,
+        mailbox_id: String,
+        timestamp: i64,
+        message_id: String,
+        in_reply_to: Option<String>,
+        reply_to: Option<String>,
+        thread_depth: u32,
+    }
+
+    #[swift_bridge(swift_repr = "struct")]
+    struct FfiAttachmentInfo {
+        filename: String,
+        mime_type: String,
+        data_size: u64,
+        is_image: bool,
+    }
+
+    #[swift_bridge(swift_repr = "struct")]
+    struct FfiAccountInfo {
+        id: String,
+        label: String,
+        jmap_url: String,
+        username: String,
+        email: String,
+    }
+
+    extern "Rust" {
+        type FfiJmapSession;
+
+        fn ffi_resolve_accounts() -> Result<FfiAccountList, String>;
+        fn ffi_store_token(username: String, jmap_url: String, token: String) -> Result<(), String>;
+        fn ffi_setup_submit(
+            jmap_url: String,
+            username: String,
+            token: String,
+            email: String,
+            label: String,
+        ) -> Result<(), String>;
+        async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, String>;
+        async fn ffi_load_cached_folders(account_id: String) -> Result<FfiFolderList, String>;
+
+        async fn fetch_folders(&self) -> Result<FfiFolderList, String>;
+        async fn fetch_messages(
+            &self,
+            mailbox_id: String,
+        ) -> Result<FfiMessageList, String>;
+
+        async fn fetch_body(
+            &self,
+            email_id: String,
+        ) -> Result<FfiBodyResult, String>;
+
+        async fn load_cached_folders(&self) -> Result<FfiFolderList, String>;
+        async fn load_cached_messages(&self, mailbox_id: String) -> Result<FfiMessageList, String>;
+
+        async fn search(
+            &self,
+            query: String,
+        ) -> Result<FfiMessageList, String>;
+
+        async fn move_message(
+            &self,
+            email_id: String,
+            source_mailbox_id: String,
+            dest_mailbox_id: String,
+        ) -> Result<(), String>;
+
+        async fn set_flag(
+            &self,
+            email_id: String,
+            flag: String,
+            value: bool,
+        ) -> Result<(), String>;
+
+        async fn send_message(
+            &self,
+            to: String,
+            subject: String,
+            body: String,
+            in_reply_to: Option<String>,
+            references: Option<String>,
+        ) -> Result<(), String>;
+
+        async fn send_message_with_attachments(
+            &self,
+            to: String,
+            subject: String,
+            body: String,
+            in_reply_to: Option<String>,
+            references: Option<String>,
+            attachments: &FfiOutgoingAttachments,
+        ) -> Result<(), String>;
+
+        fn sender_address(&self) -> String;
+        async fn wait_for_changes(&self) -> Result<bool, String>;
+    }
+
+    extern "Rust" {
+        type FfiOutgoingAttachments;
+
+        fn ffi_new_attachments() -> FfiOutgoingAttachments;
+        fn add(&mut self, filename: String, mime_type: String, data: Vec<u8>);
+        fn count(&self) -> usize;
+    }
+
+    extern "Rust" {
+        type FfiFolderList;
+
+        fn folder_count(&self) -> usize;
+        fn folder_at(&self, index: usize) -> Option<FfiFolder>;
+    }
+
+    extern "Rust" {
+        type FfiMessageList;
+
+        fn message_count(&self) -> usize;
+        fn message_at(&self, index: usize) -> Option<FfiMessageSummary>;
+    }
+
+    extern "Rust" {
+        type FfiAccountList;
+
+        fn account_count(&self) -> usize;
+        fn account_at(&self, index: usize) -> Option<FfiAccountInfo>;
+    }
+
+    extern "Rust" {
+        type FfiBodyResult;
+
+        fn body_markdown(&self) -> &str;
+        fn body_plain(&self) -> &str;
+        fn attachment_count(&self) -> usize;
+        fn attachment_info_at(&self, index: usize) -> Option<FfiAttachmentInfo>;
+        fn attachment_bytes_at(&self, index: usize) -> Vec<u8>;
+    }
+}

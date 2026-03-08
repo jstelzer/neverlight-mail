@@ -1,0 +1,107 @@
+use neverlight_mail_core::config::{self, ConfigNeedsInput};
+use neverlight_mail_core::session::JmapSession;
+use neverlight_mail_core::setup::{SetupInput, SetupModel, SetupOutcome, SetupTransition};
+use neverlight_mail_core::store::CacheHandle;
+use neverlight_mail_core::{keyring, mailbox, submit};
+
+use super::ffi;
+use super::types::{FfiAccountList, FfiFolderList, FfiJmapSession};
+
+fn format_config_error(e: ConfigNeedsInput) -> String {
+    match e {
+        ConfigNeedsInput::FullSetup => "SETUP_NEEDED".to_string(),
+        ConfigNeedsInput::TokenOnly {
+            account_id,
+            username,
+            jmap_url,
+            ..
+        } => format!("TOKEN_NEEDED:{}:{}:{}", account_id, username, jmap_url),
+    }
+}
+
+pub fn ffi_resolve_accounts() -> Result<FfiAccountList, String> {
+    let accounts = config::resolve_all_accounts().map_err(format_config_error)?;
+    Ok(FfiAccountList::new(
+        accounts
+            .into_iter()
+            .map(|a| ffi::FfiAccountInfo {
+                id: a.id,
+                label: a.label,
+                jmap_url: a.jmap_url,
+                username: a.username,
+                email: a.email_addresses.first().cloned().unwrap_or_default(),
+            })
+            .collect(),
+    ))
+}
+
+pub fn ffi_store_token(username: String, jmap_url: String, token: String) -> Result<(), String> {
+    keyring::set_password(&username, &jmap_url, &token)
+}
+
+pub fn ffi_setup_submit(
+    jmap_url: String,
+    username: String,
+    token: String,
+    email: String,
+    label: String,
+) -> Result<(), String> {
+    use neverlight_mail_core::setup::FieldId;
+
+    let needs = ConfigNeedsInput::FullSetup;
+    let mut model = SetupModel::from_config_needs(&needs);
+
+    model.update(SetupInput::SetField(FieldId::JmapUrl, jmap_url));
+    model.update(SetupInput::SetField(FieldId::Username, username));
+    model.update(SetupInput::SetField(FieldId::Token, token));
+    model.update(SetupInput::SetField(FieldId::Email, email));
+    model.update(SetupInput::SetField(FieldId::Label, label));
+
+    if let Some(err) = model.validate() {
+        return Err(err);
+    }
+
+    match model.update(SetupInput::Submit) {
+        SetupTransition::Finished(SetupOutcome::Configured) => Ok(()),
+        SetupTransition::Finished(SetupOutcome::Cancelled) => Err("Setup cancelled".to_string()),
+        SetupTransition::Continue => Err(model.error.unwrap_or_else(|| "Setup failed".to_string())),
+    }
+}
+
+pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, String> {
+    let accounts = config::resolve_all_accounts().map_err(format_config_error)?;
+
+    let account = accounts
+        .into_iter()
+        .find(|a| a.id == account_id)
+        .ok_or_else(|| format!("Account '{}' not found", account_id))?;
+
+    let email_address = account.email_addresses.first().cloned().unwrap_or_default();
+    let (_session, client) = JmapSession::connect(&account).await?;
+
+    let identity_id = submit::get_identities(&client)
+        .await
+        .ok()
+        .and_then(|ids| ids.into_iter().next().map(|i| i.id));
+
+    let folders = mailbox::fetch_all(&client).await.unwrap_or_default();
+    let drafts_mailbox_id = mailbox::find_by_role(&folders, "drafts");
+    let sent_mailbox_id = mailbox::find_by_role(&folders, "sent");
+
+    Ok(FfiJmapSession {
+        client,
+        account_id,
+        cache: CacheHandle::open("neverlight-mail").ok(),
+        email_address,
+        identity_id,
+        drafts_mailbox_id,
+        sent_mailbox_id,
+    })
+}
+
+pub async fn ffi_load_cached_folders(account_id: String) -> Result<FfiFolderList, String> {
+    let cache =
+        CacheHandle::open("neverlight-mail").map_err(|e| format!("Cache not available: {e}"))?;
+    let folders = cache.load_folders(account_id).await?;
+    Ok(FfiFolderList::new(folders))
+}
