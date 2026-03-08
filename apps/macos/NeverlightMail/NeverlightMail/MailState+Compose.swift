@@ -1,4 +1,8 @@
 import Foundation
+#if os(iOS)
+import PhotosUI
+import SwiftUI
+#endif
 
 extension MailState {
     var senderAddress: String {
@@ -53,6 +57,40 @@ extension MailState {
     func removeComposeAttachment(_ attachment: ComposeAttachment) {
         composeAttachments.removeAll { $0.id == attachment.id }
     }
+
+    #if os(iOS)
+    func addComposeAttachment(photoItem: PhotosPickerItem) async {
+        guard let data = try? await photoItem.loadTransferable(type: Data.self) else { return }
+        let contentType = photoItem.supportedContentTypes.first
+        let mimeType: String
+        let ext: String
+        if let uti = contentType?.identifier {
+            switch uti {
+            case "public.png":
+                mimeType = "image/png"; ext = "png"
+            case "public.gif":
+                mimeType = "image/gif"; ext = "gif"
+            case "public.heic":
+                mimeType = "image/heic"; ext = "heic"
+            case "public.mpeg-4":
+                mimeType = "video/mp4"; ext = "mp4"
+            case "com.apple.quicktime-movie":
+                mimeType = "video/quicktime"; ext = "mov"
+            default:
+                mimeType = "image/jpeg"; ext = "jpg"
+            }
+        } else {
+            mimeType = "image/jpeg"; ext = "jpg"
+        }
+        let filename = "photo-\(UUID().uuidString.prefix(8)).\(ext)"
+        composeAttachments.append(ComposeAttachment(
+            id: UUID().uuidString,
+            filename: filename,
+            mimeType: mimeType,
+            data: data
+        ))
+    }
+    #endif
 
     func sendCompose() async {
         guard !accounts.isEmpty else {

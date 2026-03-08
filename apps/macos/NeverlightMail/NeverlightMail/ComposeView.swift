@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 struct ComposeView: View {
@@ -5,6 +6,7 @@ struct ComposeView: View {
     @FocusState private var focusedField: Field?
     #if os(iOS)
     @State private var showFilePicker = false
+    @State private var photoPickerItems: [PhotosPickerItem] = []
     #endif
 
     enum Field: Hashable {
@@ -74,6 +76,16 @@ struct ComposeView: View {
                     Label("Attach", systemImage: "paperclip")
                 }
 
+                #if os(iOS)
+                PhotosPicker(
+                    selection: $photoPickerItems,
+                    matching: .any(of: [.images, .videos]),
+                    photoLibrary: .shared()
+                ) {
+                    Label("Photos", systemImage: "photo")
+                }
+                #endif
+
                 Spacer()
 
                 if state.isSending {
@@ -108,6 +120,14 @@ struct ComposeView: View {
                     state.addComposeAttachment(url: url)
                     url.stopAccessingSecurityScopedResource()
                 }
+            }
+        }
+        .onChange(of: photoPickerItems) { _, items in
+            Task {
+                for item in items {
+                    await state.addComposeAttachment(photoItem: item)
+                }
+                photoPickerItems = []
             }
         }
         #endif

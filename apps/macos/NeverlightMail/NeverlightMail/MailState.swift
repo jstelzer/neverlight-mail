@@ -51,7 +51,7 @@ final class MailState {
     var tokenInput: String = ""
 
     // Setup form fields (JMAP)
-    var setupJmapUrl: String = ""
+    var setupJmapUrl: String = "https://api.fastmail.com/jmap/session"
     var setupUsername: String = ""
     var setupToken: String = ""
     var setupEmail: String = ""

@@ -8,7 +8,10 @@
       "Bash(git rm:*)",
       "Bash(cargo check:*)",
       "Bash(just build:*)",
-      "Bash(just xcode-build:*)"
+      "Bash(just xcode-build:*)",
+      "Bash(xcrun devicectl:*)",
+      "Bash(xcrun:*)",
+      "Bash(rm:*)"
     ]
   }
 }
