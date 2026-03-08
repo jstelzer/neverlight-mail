@@ -154,4 +154,4 @@ Every frontend is a thin UI shell. All mail logic, credential storage, MIME rend
 
 ## License
 
-GPL-3.0-or-later
+MIT OR Apache-2.0
