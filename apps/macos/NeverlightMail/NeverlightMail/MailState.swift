@@ -61,6 +61,10 @@ final class MailState {
     var oauthSessionRef: AnyObject?
     var oauthContextRef: AnyObject?
 
+    // Conversation state
+    var conversation: [ConversationEntry] = []
+    var activeConversationId: String?
+
     // Compose state
     var isComposing: Bool = false
     var composeTo: String = ""

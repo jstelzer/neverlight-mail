@@ -75,7 +75,9 @@ extension MailState {
                     timestamp: m.timestamp,
                     mailboxId: mailboxId,
                     accountId: accountId,
-                    threadId: m.thread_id?.toString()
+                    threadId: m.thread_id?.toString(),
+                    messageId: { let s = m.message_id.toString(); return s.isEmpty ? nil : s }(),
+                    inReplyTo: m.in_reply_to?.toString()
                 )
                 let dedupeKey = "\(accountId):\(emailId)"
                 if let existing = byKey[dedupeKey] {

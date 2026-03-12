@@ -127,6 +127,7 @@ mod ffi {
 
         async fn load_cached_folders(&self) -> Result<FfiFolderList, String>;
         async fn load_cached_messages(&self, mailbox_id: String) -> Result<FfiMessageList, String>;
+        async fn load_thread(&self, thread_id: String, mailbox_ids_csv: String) -> Result<FfiMessageList, String>;
 
         async fn search(
             &self,

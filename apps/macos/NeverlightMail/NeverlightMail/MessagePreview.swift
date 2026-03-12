@@ -3,87 +3,114 @@ import SwiftUI
 struct MessagePreview: View {
     let state: MailState
 
+    /// The message targeted by toolbar actions (active conversation entry or selected message)
+    private var activeMessage: MessageInfo? {
+        if !state.conversation.isEmpty,
+           let activeId = state.activeConversationId,
+           let entry = state.conversation.first(where: { $0.id == activeId }) {
+            return entry.message
+        }
+        return state.selectedMessage
+    }
+
     var body: some View {
-        if let message = state.selectedMessage {
-            VStack(spacing: 0) {
-                #if os(macOS)
-                HStack(spacing: 12) {
-                    Button {
-                        state.reply(to: message)
-                    } label: {
-                        Label("Reply", systemImage: "arrowshape.turn.up.left")
-                    }
+        if !state.conversation.isEmpty {
+            conversationView
+        } else if let message = state.selectedMessage {
+            singleMessageView(message)
+        } else {
+            ContentUnavailableView("Select a message to read", systemImage: "envelope.open", description: Text("Choose a message from the list"))
+        }
+    }
 
-                    Button {
-                        state.forward(message)
-                    } label: {
-                        Label("Forward", systemImage: "arrowshape.turn.up.right")
-                    }
+    // MARK: - Conversation View
 
-                    Spacer()
+    private var conversationView: some View {
+        VStack(spacing: 0) {
+            if let message = activeMessage {
+                messageToolbar(message)
+                Divider()
+            }
 
-                    Button {
-                        state.requestToggleRead(message)
-                    } label: {
-                        Label(
-                            message.isRead ? "Unread" : "Read",
-                            systemImage: message.isRead ? "envelope.badge" : "envelope.open"
-                        )
-                    }
-
-                    Button {
-                        state.requestToggleStar(message)
-                    } label: {
-                        Label(
-                            message.isStarred ? "Unstar" : "Star",
-                            systemImage: message.isStarred ? "star.slash" : "star.fill"
-                        )
-                    }
-
-                    Button(role: .destructive) {
-                        state.requestDeleteMessage(message)
-                    } label: {
-                        Label("Delete", systemImage: "trash")
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(state.conversation) { entry in
+                        conversationCard(entry)
+                            .onTapGesture {
+                                state.activeConversationId = entry.id
+                            }
                     }
                 }
-                .buttonStyle(.borderless)
-                .padding(.horizontal)
-                .padding(.vertical, 8)
+                .padding()
+            }
+        }
+        #if os(iOS)
+        .toolbar {
+            if let message = activeMessage {
+                ToolbarItemGroup(placement: .bottomBar) {
+                    messageToolbarButtons(message)
+                }
+            }
+        }
+        #endif
+    }
 
-                Divider()
-                #endif
+    private func conversationCard(_ entry: ConversationEntry) -> some View {
+        let isActive = state.activeConversationId == entry.id
+
+        return VStack(alignment: .leading, spacing: 8) {
+            messageHeader(entry.message)
+
+            if entry.loaded {
+                if let body = entry.body {
+                    if !body.markdown.isEmpty {
+                        Text(LocalizedStringKey(body.markdown))
+                            .font(.body)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        Text(body.plain)
+                            .font(.body)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    if !body.attachments.isEmpty {
+                        AttachmentsSection(attachments: body.attachments, state: state)
+                    }
+                } else {
+                    Text("Failed to load message body")
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                        .italic()
+                }
+            } else {
+                ProgressView("Loading...")
+                    .font(.caption)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(entry.isSent ? Color.accentColor.opacity(0.08) : Color.secondary.opacity(0.08))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(isActive ? Color.accentColor : Color.clear, lineWidth: 2)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+
+    // MARK: - Single Message View
+
+    private func singleMessageView(_ message: MessageInfo) -> some View {
+        VStack(spacing: 0) {
+            #if os(macOS)
+            messageToolbar(message)
+            Divider()
+            #endif
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(message.subject.isEmpty ? "(No Subject)" : message.subject)
-                        .font(.title2)
-                        .fontWeight(.semibold)
-                        .textSelection(.enabled)
-
-                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
-                        GridRow {
-                            Text("From")
-                                .foregroundStyle(.secondary)
-                                .fontWeight(.medium)
-                            Text(message.from)
-                                .textSelection(.enabled)
-                        }
-                        GridRow {
-                            Text("To")
-                                .foregroundStyle(.secondary)
-                                .fontWeight(.medium)
-                            Text(message.to)
-                                .textSelection(.enabled)
-                        }
-                        GridRow {
-                            Text("Date")
-                                .foregroundStyle(.secondary)
-                                .fontWeight(.medium)
-                            Text(message.date)
-                                .textSelection(.enabled)
-                        }
-                    }
-                    .font(.body)
+                    messageHeader(message)
 
                     if let body = state.messageBody {
                         Divider()
@@ -113,54 +140,103 @@ struct MessagePreview: View {
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            } // VStack
-            #if os(iOS)
-            .toolbar {
-                ToolbarItemGroup(placement: .bottomBar) {
-                    Button {
-                        state.reply(to: message)
-                    } label: {
-                        Label("Reply", systemImage: "arrowshape.turn.up.left")
-                    }
+        }
+        #if os(iOS)
+        .toolbar {
+            ToolbarItemGroup(placement: .bottomBar) {
+                messageToolbarButtons(message)
+            }
+        }
+        #endif
+    }
 
-                    Button {
-                        state.forward(message)
-                    } label: {
-                        Label("Forward", systemImage: "arrowshape.turn.up.right")
-                    }
+    // MARK: - Shared Components
 
-                    Spacer()
+    private func messageHeader(_ message: MessageInfo) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(message.subject.isEmpty ? "(No Subject)" : message.subject)
+                .font(.title2)
+                .fontWeight(.semibold)
+                .textSelection(.enabled)
 
-                    Button {
-                        state.requestToggleRead(message)
-                    } label: {
-                        Label(
-                            message.isRead ? "Unread" : "Read",
-                            systemImage: message.isRead ? "envelope.badge" : "envelope.open"
-                        )
-                    }
-
-                    Button {
-                        state.requestToggleStar(message)
-                    } label: {
-                        Label(
-                            message.isStarred ? "Unstar" : "Star",
-                            systemImage: message.isStarred ? "star.slash" : "star.fill"
-                        )
-                    }
-
-                    Spacer()
-
-                    Button(role: .destructive) {
-                        state.requestDeleteMessage(message)
-                    } label: {
-                        Label("Delete", systemImage: "trash")
-                    }
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
+                GridRow {
+                    Text("From")
+                        .foregroundStyle(.secondary)
+                        .fontWeight(.medium)
+                    Text(message.from)
+                        .textSelection(.enabled)
+                }
+                GridRow {
+                    Text("To")
+                        .foregroundStyle(.secondary)
+                        .fontWeight(.medium)
+                    Text(message.to)
+                        .textSelection(.enabled)
+                }
+                GridRow {
+                    Text("Date")
+                        .foregroundStyle(.secondary)
+                        .fontWeight(.medium)
+                    Text(message.date)
+                        .textSelection(.enabled)
                 }
             }
-            #endif
-        } else {
-            ContentUnavailableView("Select a message to read", systemImage: "envelope.open", description: Text("Choose a message from the list"))
+            .font(.body)
+        }
+    }
+
+    private func messageToolbar(_ message: MessageInfo) -> some View {
+        #if os(macOS)
+        HStack(spacing: 12) {
+            messageToolbarButtons(message)
+        }
+        .buttonStyle(.borderless)
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        #else
+        EmptyView()
+        #endif
+    }
+
+    @ViewBuilder
+    private func messageToolbarButtons(_ message: MessageInfo) -> some View {
+        Button {
+            state.reply(to: message)
+        } label: {
+            Label("Reply", systemImage: "arrowshape.turn.up.left")
+        }
+
+        Button {
+            state.forward(message)
+        } label: {
+            Label("Forward", systemImage: "arrowshape.turn.up.right")
+        }
+
+        Spacer()
+
+        Button {
+            state.requestToggleRead(message)
+        } label: {
+            Label(
+                message.isRead ? "Unread" : "Read",
+                systemImage: message.isRead ? "envelope.badge" : "envelope.open"
+            )
+        }
+
+        Button {
+            state.requestToggleStar(message)
+        } label: {
+            Label(
+                message.isStarred ? "Unstar" : "Star",
+                systemImage: message.isStarred ? "star.slash" : "star.fill"
+            )
+        }
+
+        Button(role: .destructive) {
+            state.requestDeleteMessage(message)
+        } label: {
+            Label("Delete", systemImage: "trash")
         }
     }
 }

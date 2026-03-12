@@ -37,7 +37,15 @@ extension MailStore {
                 }
 
                 let folderList = try await sess.fetch_folders()
-                foldersByAccount[account.id] = Self.convertFolders(folderList, accountId: account.id)
+                let liveFolders = Self.convertFolders(folderList, accountId: account.id)
+                foldersByAccount[account.id] = liveFolders
+
+                // Pre-cache Inbox + Sent so threaded views work on startup
+                let inboxFolder = liveFolders.first(where: { $0.role == "inbox" || $0.name.uppercased() == "INBOX" })
+                let sentFolder = liveFolders.first(where: { $0.role == "sent" || ["SENT", "SENT MAIL", "SENT ITEMS"].contains($0.name.uppercased()) })
+                for folder in [inboxFolder, sentFolder].compactMap({ $0 }) {
+                    _ = try? await sess.fetch_messages(folder.mailboxId)
+                }
             } catch {
                 errors.append("Failed to connect \(account.label): \(storeErrorMessage(error))")
             }

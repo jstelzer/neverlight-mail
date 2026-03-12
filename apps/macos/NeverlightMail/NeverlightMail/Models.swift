@@ -88,10 +88,20 @@ struct MessageInfo: Identifiable, Hashable, Codable, Transferable, Sendable {
     let mailboxId: String
     let accountId: String
     let threadId: String?
+    let messageId: String?
+    let inReplyTo: String?
 
     static var transferRepresentation: some TransferRepresentation {
         CodableRepresentation(contentType: .neverlightMessage)
     }
+}
+
+struct ConversationEntry: Identifiable, Sendable {
+    let id: String  // email_id
+    let message: MessageInfo
+    var body: MessageBody?
+    var isSent: Bool
+    var loaded: Bool
 }
 
 enum MailboxPhase: String, Sendable {

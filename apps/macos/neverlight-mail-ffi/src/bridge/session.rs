@@ -1,4 +1,4 @@
-use neverlight_mail_core::{email, mailbox, push, submit, FlagOp};
+use neverlight_mail_core::{email, mailbox, push, submit, sync, FlagOp};
 
 use super::types::{FfiBodyResult, FfiFolderList, FfiJmapSession, FfiMessageList, FfiOutgoingAttachments};
 
@@ -22,16 +22,16 @@ impl FfiJmapSession {
     }
 
     pub async fn fetch_folders(&self) -> Result<FfiFolderList, String> {
+        if let Some(cache) = &self.cache {
+            let folders = sync::sync_mailboxes(&self.client, cache, &self.account_id)
+                .await
+                .map_err(|e| e.to_string())?;
+            return Ok(FfiFolderList::new(folders));
+        }
+
         let folders = mailbox::fetch_all(&self.client)
             .await
             .map_err(|e| e.to_string())?;
-
-        if let Some(cache) = &self.cache {
-            let _ = cache
-                .save_folders(self.account_id.clone(), folders.clone())
-                .await;
-        }
-
         Ok(FfiFolderList::new(folders))
     }
 
@@ -56,17 +56,23 @@ impl FfiJmapSession {
     }
 
     pub async fn fetch_messages(&self, mailbox_id: String) -> Result<FfiMessageList, String> {
-        let (messages, _query_result) =
+        if let Some(cache) = &self.cache {
+            let messages = sync::sync_emails(
+                &self.client, cache, &self.account_id, &mailbox_id, 200,
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+            return Ok(FfiMessageList::new(messages));
+        }
+
+        // No cache — raw fetch with manual account_id stamp
+        let (mut messages, _) =
             email::query_and_get(&self.client, &mailbox_id, 200, 0)
                 .await
                 .map_err(|e| e.to_string())?;
-
-        if let Some(cache) = &self.cache {
-            let _ = cache
-                .save_messages(self.account_id.clone(), mailbox_id, messages.clone())
-                .await;
+        for m in &mut messages {
+            m.account_id = self.account_id.clone();
         }
-
         Ok(FfiMessageList::new(messages))
     }
 
@@ -77,6 +83,26 @@ impl FfiJmapSession {
             .ok_or_else(|| "Cache not available".to_string())?;
         let folders = cache.load_folders(self.account_id.clone()).await?;
         Ok(FfiFolderList::new(folders))
+    }
+
+    pub async fn load_thread(
+        &self,
+        thread_id: String,
+        mailbox_ids_csv: String,
+    ) -> Result<FfiMessageList, String> {
+        let cache = self
+            .cache
+            .as_ref()
+            .ok_or_else(|| "Cache not available".to_string())?;
+        let mailbox_ids: Vec<String> = mailbox_ids_csv
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        let messages = cache
+            .load_thread(self.account_id.clone(), thread_id, mailbox_ids)
+            .await?;
+        Ok(FfiMessageList::new(messages))
     }
 
     pub async fn load_cached_messages(&self, mailbox_id: String) -> Result<FfiMessageList, String> {
@@ -95,9 +121,12 @@ impl FfiJmapSession {
             text: Some(query),
             ..Default::default()
         };
-        let (results, _) = email::search(&self.client, &filter, 200)
+        let (mut results, _) = email::search(&self.client, &filter, 200)
             .await
             .map_err(|e| e.to_string())?;
+        for m in &mut results {
+            m.account_id = self.account_id.clone();
+        }
         Ok(FfiMessageList::new(results))
     }
 
@@ -116,14 +145,13 @@ impl FfiJmapSession {
         self.email_address.clone()
     }
 
-    // TODO: in_reply_to and references need SendRequest support in neverlight-mail-core
     pub async fn send_message(
         &self,
         to: String,
         subject: String,
         body: String,
-        _in_reply_to: Option<String>,
-        _references: Option<String>,
+        in_reply_to: Option<String>,
+        references: Option<String>,
     ) -> Result<(), String> {
         let setup = self.prepare_send(&to)?;
 
@@ -137,6 +165,8 @@ impl FfiJmapSession {
             html_body: None,
             drafts_mailbox_id: setup.drafts,
             sent_mailbox_id: setup.sent,
+            in_reply_to: in_reply_to.as_deref(),
+            references: references.as_deref(),
         };
 
         submit::send(&self.client, &req)
@@ -145,14 +175,13 @@ impl FfiJmapSession {
             .map_err(|e| e.to_string())
     }
 
-    // TODO: attachments and in_reply_to/references need SendRequest support in neverlight-mail-core
     pub async fn send_message_with_attachments(
         &self,
         to: String,
         subject: String,
         body: String,
-        _in_reply_to: Option<String>,
-        _references: Option<String>,
+        in_reply_to: Option<String>,
+        references: Option<String>,
         _attachments: &FfiOutgoingAttachments,
     ) -> Result<(), String> {
         let setup = self.prepare_send(&to)?;
@@ -167,6 +196,8 @@ impl FfiJmapSession {
             html_body: None,
             drafts_mailbox_id: setup.drafts,
             sent_mailbox_id: setup.sent,
+            in_reply_to: in_reply_to.as_deref(),
+            references: references.as_deref(),
         };
 
         submit::send(&self.client, &req)

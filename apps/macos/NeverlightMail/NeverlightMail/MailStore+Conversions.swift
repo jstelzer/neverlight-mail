@@ -83,7 +83,9 @@ extension MailStore {
                     timestamp: m.timestamp,
                     mailboxId: mailboxId,
                     accountId: accountId,
-                    threadId: m.thread_id?.toString()
+                    threadId: m.thread_id?.toString(),
+                    messageId: { let s = m.message_id.toString(); return s.isEmpty ? nil : s }(),
+                    inReplyTo: m.in_reply_to?.toString()
                 )
                 let dedupeKey = "\(accountId):\(emailId)"
                 if let existing = byKey[dedupeKey] {
@@ -99,6 +101,37 @@ extension MailStore {
             if lhs.timestamp != rhs.timestamp { return lhs.timestamp > rhs.timestamp }
             return lhs.emailId > rhs.emailId
         }
+    }
+
+    /// Convert messages preserving chronological (timestamp ASC) order for thread/conversation display.
+    nonisolated static func convertMessagesChronological(_ list: FfiMessageList) -> [MessageInfo] {
+        var result: [MessageInfo] = []
+        for i in 0..<list.message_count() {
+            if let m = list.message_at(i) {
+                let emailId = m.email_id.toString()
+                let mailboxId = m.mailbox_id.toString()
+                let accountId = m.account_id.toString()
+                result.append(MessageInfo(
+                    id: "\(accountId)-\(mailboxId)-\(emailId)",
+                    emailId: emailId,
+                    subject: m.subject.toString(),
+                    from: m.from.toString(),
+                    to: m.to.toString(),
+                    date: m.date.toString(),
+                    isRead: m.is_read,
+                    isStarred: m.is_starred,
+                    hasAttachments: m.has_attachments,
+                    threadDepth: m.thread_depth,
+                    timestamp: m.timestamp,
+                    mailboxId: mailboxId,
+                    accountId: accountId,
+                    threadId: m.thread_id?.toString(),
+                    messageId: { let s = m.message_id.toString(); return s.isEmpty ? nil : s }(),
+                    inReplyTo: m.in_reply_to?.toString()
+                ))
+            }
+        }
+        return result.sorted { $0.timestamp < $1.timestamp }
     }
 
     nonisolated static func convertBodyPayload(_ result: FfiBodyResult) -> MailStoreBodyPayload {

@@ -113,11 +113,62 @@ extension MailState {
         selectedMessage = message
         messageBody = nil
         isLoadingBody = true
+        conversation = []
+        activeConversationId = nil
 
         // Cancel any pending auto-read from the previous message
         autoReadTask?.cancel()
         autoReadTask = nil
 
+        // Try conversation loading if message has a thread_id
+        if let threadId = message.threadId {
+            let accountId = message.accountId
+            let mailboxIds = await store.inboxAndSentMailboxIds(accountId: accountId)
+            trace(op, "thread-check", [
+                "threadId": threadId,
+                "accountId": accountId,
+                "mailboxIds": mailboxIds.joined(separator: ","),
+                "mailboxCount": String(mailboxIds.count)
+            ])
+            if !mailboxIds.isEmpty {
+                let csv = mailboxIds.joined(separator: ",")
+                do {
+                    let threadMessages = try await store.loadThread(
+                        accountId: accountId,
+                        threadId: threadId,
+                        mailboxIdsCsv: csv
+                    )
+                    trace(op, "thread-loaded", ["count": String(threadMessages.count)])
+                    if threadMessages.count > 1 {
+                        guard await store.isCurrentMessageSelectionTicket(ticket),
+                              selectedMessage?.id == message.id else {
+                            trace(op, "discard-thread-stale")
+                            return
+                        }
+                        await loadConversation(
+                            threadMessages: threadMessages,
+                            activeEmailId: message.emailId,
+                            accountId: accountId,
+                            ticket: ticket,
+                            opId: op
+                        )
+                        scheduleAutoRead(message: message)
+                        return
+                    }
+                } catch {
+                    trace(op, "thread-load-failed", ["error": errorMessage(error)])
+                }
+            }
+        } else {
+            trace(op, "no-thread-id")
+        }
+
+        // Single-message path
+        await loadSingleBody(message: message, ticket: ticket, opId: op)
+        scheduleAutoRead(message: message)
+    }
+
+    private func loadSingleBody(message: MessageInfo, ticket: MailStoreMessageSelectionTicket, opId: String) async {
         do {
             let payload = try await store.fetchBody(
                 accountHint: selectedFolder?.accountId,
@@ -125,36 +176,89 @@ extension MailState {
             )
             guard await store.isCurrentMessageSelectionTicket(ticket),
                   selectedMessage?.id == message.id else {
-                trace(op, "discard-body-stale")
+                trace(opId, "discard-body-stale")
                 return
             }
             messageBody = Self.convertBody(payload)
         } catch {
             guard await store.isCurrentMessageSelectionTicket(ticket),
                   selectedMessage?.id == message.id else {
-                trace(op, "discard-error-stale")
+                trace(opId, "discard-error-stale")
                 return
             }
             if bodyErrorIndicatesStaleMessage(error) {
-                await reconcileStaleMessageAfterBodyFailure(message, opId: op)
+                await reconcileStaleMessageAfterBodyFailure(message, opId: opId)
             }
-            // Message likely stale (cached TOC vs live session) — clear selection
-            // silently so the next TOC reconciliation removes it from the list
             selectedMessage = nil
             messageBody = nil
             isLoadingBody = false
-            trace(op, "evicted-stale-message", ["error": errorMessage(error)])
+            trace(opId, "evicted-stale-message", ["error": errorMessage(error)])
             return
         }
         guard await store.isCurrentMessageSelectionTicket(ticket),
               selectedMessage?.id == message.id else {
-            trace(op, "discard-finalize-stale")
+            trace(opId, "discard-finalize-stale")
             return
         }
         isLoadingBody = false
-        trace(op, "body-applied")
+        trace(opId, "body-applied")
+    }
 
-        // Auto-mark as read after 5 seconds of viewing
+    private func loadConversation(
+        threadMessages: [MessageInfo],
+        activeEmailId: String,
+        accountId: String,
+        ticket: MailStoreMessageSelectionTicket,
+        opId: String
+    ) async {
+        let senderEmails = accounts
+            .filter { $0.id == accountId }
+            .map { $0.email.lowercased() }
+
+        conversation = threadMessages.map { msg in
+            ConversationEntry(
+                id: msg.emailId,
+                message: msg,
+                body: nil,
+                isSent: senderEmails.contains(where: { msg.from.lowercased().contains($0) }),
+                loaded: false
+            )
+        }
+        activeConversationId = activeEmailId
+        isLoadingBody = false
+        trace(opId, "conversation-started", ["count": String(threadMessages.count)])
+
+        // Load bodies progressively
+        await withTaskGroup(of: (String, MessageBody?)?.self) { group in
+            for entry in conversation {
+                let emailId = entry.id
+                group.addTask {
+                    guard let payload = try? await self.store.fetchBody(
+                        accountHint: accountId,
+                        emailId: emailId
+                    ) else {
+                        return (emailId, nil)
+                    }
+                    return (emailId, Self.convertBody(payload))
+                }
+            }
+            for await result in group {
+                guard let (emailId, body) = result else { continue }
+                guard await store.isCurrentMessageSelectionTicket(ticket),
+                      selectedMessage?.emailId != nil else {
+                    trace(opId, "discard-conversation-body-stale")
+                    return
+                }
+                if let idx = conversation.firstIndex(where: { $0.id == emailId }) {
+                    conversation[idx].body = body
+                    conversation[idx].loaded = true
+                }
+            }
+        }
+        trace(opId, "conversation-loaded")
+    }
+
+    private func scheduleAutoRead(message: MessageInfo) {
         if !message.isRead {
             autoReadTask = Task {
                 try? await Task.sleep(for: .seconds(5))

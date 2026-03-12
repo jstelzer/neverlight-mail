@@ -186,7 +186,9 @@ extension MailStore {
             timestamp: message.timestamp,
             mailboxId: message.mailboxId,
             accountId: message.accountId,
-            threadId: message.threadId
+            threadId: message.threadId,
+            messageId: message.messageId,
+            inReplyTo: message.inReplyTo
         )
         if let sourceAccountId {
             upsertMessageInMailbox(
@@ -230,7 +232,9 @@ extension MailStore {
             timestamp: message.timestamp,
             mailboxId: message.mailboxId,
             accountId: message.accountId,
-            threadId: message.threadId
+            threadId: message.threadId,
+            messageId: message.messageId,
+            inReplyTo: message.inReplyTo
         )
         if let sourceAccountId {
             upsertMessageInMailbox(
@@ -244,6 +248,26 @@ extension MailStore {
             mailboxId: message.mailboxId,
             updatedMessage: updated
         )
+    }
+
+    func loadThread(accountId: String, threadId: String, mailboxIdsCsv: String) async throws -> [MessageInfo] {
+        guard let session = sessions[accountId] else {
+            throw MailStoreError.noSession
+        }
+        let result = try await session.load_thread(threadId, mailboxIdsCsv)
+        return Self.convertMessagesChronological(result)
+    }
+
+    func inboxAndSentMailboxIds(accountId: String) -> [String] {
+        guard let folders = foldersByAccount[accountId] else { return [] }
+        var ids: [String] = []
+        if let inbox = folders.first(where: { $0.role == "inbox" || $0.name.uppercased() == "INBOX" }) {
+            ids.append(inbox.mailboxId)
+        }
+        if let sent = folders.first(where: { $0.role == "sent" || ["SENT", "SENT MAIL", "SENT ITEMS"].contains($0.name.uppercased()) }) {
+            ids.append(sent.mailboxId)
+        }
+        return ids
     }
 
     func search(query: String, accountHint: String?) async throws -> [MessageInfo] {

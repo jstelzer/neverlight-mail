@@ -31,7 +31,15 @@ extension MailState {
         resetCompose()
         composeTo = message.from
         composeSubject = message.subject.hasPrefix("Re: ") ? message.subject : "Re: \(message.subject)"
-        let bodyText = messageBody?.plain ?? ""
+        if let mid = message.messageId {
+            composeInReplyTo = mid
+            if let existing = message.inReplyTo {
+                composeReferences = "\(existing) \(mid)"
+            } else {
+                composeReferences = mid
+            }
+        }
+        let bodyText = bodyTextForMessage(message)
         let quoted = bodyText
             .components(separatedBy: "\n")
             .map { "> \($0)" }
@@ -43,9 +51,16 @@ extension MailState {
     func forward(_ message: MessageInfo) {
         resetCompose()
         composeSubject = message.subject.hasPrefix("Fwd: ") ? message.subject : "Fwd: \(message.subject)"
-        let bodyText = messageBody?.plain ?? ""
+        let bodyText = bodyTextForMessage(message)
         composeBody = "\n\n---------- Forwarded message ----------\nFrom: \(message.from)\nDate: \(message.date)\nSubject: \(message.subject)\nTo: \(message.to)\n\n\(bodyText)"
         isComposing = true
+    }
+
+    private func bodyTextForMessage(_ message: MessageInfo) -> String {
+        if let entry = conversation.first(where: { $0.id == message.emailId }) {
+            return entry.body?.plain ?? ""
+        }
+        return messageBody?.plain ?? ""
     }
 
     func addComposeAttachment(url: URL) {
