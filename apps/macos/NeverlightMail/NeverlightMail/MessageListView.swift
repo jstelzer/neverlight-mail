@@ -21,6 +21,33 @@ struct MessageListView: View {
                         .contextMenu {
                             MessageContextMenu(message: message, state: state)
                         }
+                        #if os(iOS)
+                        .swipeActions(edge: .leading) {
+                            Button {
+                                state.reply(to: message)
+                            } label: {
+                                Label("Reply", systemImage: "arrowshape.turn.up.left")
+                            }
+                            .tint(.blue)
+                        }
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) {
+                                state.requestDeleteMessage(message)
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
+
+                            Button {
+                                state.requestToggleRead(message)
+                            } label: {
+                                Label(
+                                    message.isRead ? "Unread" : "Read",
+                                    systemImage: message.isRead ? "envelope.badge" : "envelope.open"
+                                )
+                            }
+                            .tint(.gray)
+                        }
+                        #endif
                 }
                 .onChange(of: state.selectedMessage) { _, newMessage in
                     if let message = newMessage {

@@ -31,7 +31,12 @@ extension MailState {
         resetCompose()
         composeTo = message.from
         composeSubject = message.subject.hasPrefix("Re: ") ? message.subject : "Re: \(message.subject)"
-        composeBody = "\n\nOn \(message.date), \(message.from) wrote:\n> "
+        let bodyText = messageBody?.plain ?? ""
+        let quoted = bodyText
+            .components(separatedBy: "\n")
+            .map { "> \($0)" }
+            .joined(separator: "\n")
+        composeBody = "\n\nOn \(message.date), \(message.from) wrote:\n\(quoted)"
         isComposing = true
     }
 

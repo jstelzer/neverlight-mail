@@ -5,6 +5,54 @@ struct MessagePreview: View {
 
     var body: some View {
         if let message = state.selectedMessage {
+            VStack(spacing: 0) {
+                #if os(macOS)
+                HStack(spacing: 12) {
+                    Button {
+                        state.reply(to: message)
+                    } label: {
+                        Label("Reply", systemImage: "arrowshape.turn.up.left")
+                    }
+
+                    Button {
+                        state.forward(message)
+                    } label: {
+                        Label("Forward", systemImage: "arrowshape.turn.up.right")
+                    }
+
+                    Spacer()
+
+                    Button {
+                        state.requestToggleRead(message)
+                    } label: {
+                        Label(
+                            message.isRead ? "Unread" : "Read",
+                            systemImage: message.isRead ? "envelope.badge" : "envelope.open"
+                        )
+                    }
+
+                    Button {
+                        state.requestToggleStar(message)
+                    } label: {
+                        Label(
+                            message.isStarred ? "Unstar" : "Star",
+                            systemImage: message.isStarred ? "star.slash" : "star.fill"
+                        )
+                    }
+
+                    Button(role: .destructive) {
+                        state.requestDeleteMessage(message)
+                    } label: {
+                        Label("Delete", systemImage: "trash")
+                    }
+                }
+                .buttonStyle(.borderless)
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+
+                Divider()
+                #endif
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(message.subject.isEmpty ? "(No Subject)" : message.subject)
@@ -65,6 +113,7 @@ struct MessagePreview: View {
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            } // VStack
             #if os(iOS)
             .toolbar {
                 ToolbarItemGroup(placement: .bottomBar) {
