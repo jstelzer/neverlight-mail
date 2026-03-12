@@ -176,27 +176,21 @@ impl FfiJmapSession {
     }
 
     pub async fn wait_for_changes(&self) -> Result<bool, String> {
-        let config = push::EventSourceConfig::default();
-        let (tx, mut rx) = tokio::sync::oneshot::channel::<bool>();
-        let mut tx = Some(tx);
+        let config = push::EventSourceConfig {
+            close_after: 1,
+            ..Default::default()
+        };
 
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(300),
-            push::listen(&self.client, &config, |_change| {
-                if let Some(sender) = tx.take() {
-                    let _ = sender.send(true);
-                }
-            }),
+            push::listen(&self.client, &config, |_change| {}),
         )
         .await;
 
-        match rx.try_recv() {
-            Ok(true) => Ok(true),
-            _ => match result {
-                Ok(Ok(())) => Ok(false),
-                Ok(Err(e)) => Err(format!("Push error: {e}")),
-                Err(_timeout) => Ok(false),
-            },
+        match result {
+            Ok(Ok(())) => Ok(true),
+            Ok(Err(e)) => Err(format!("Push error: {e}")),
+            Err(_timeout) => Ok(false),
         }
     }
 

@@ -84,42 +84,7 @@ just build-ios-sim  # cross-compile aarch64-apple-ios-sim → copy → xcodegen
 
 Then open Xcode, select `NeverlightMail-iOS` scheme, build for device/simulator.
 
-## JMAP Migration — What Changes in the FFI
-
-The FFI bridge (`bridge.rs`) needs to be rewritten from IMAP/SMTP to JMAP. Key changes:
-
-### ID types: u64 → String
-
-| Old (IMAP) | New (JMAP) |
-|------------|------------|
-| `mailbox_hash: u64` | `mailbox_id: String` |
-| `envelope_hash: u64` | `email_id: String` |
-| `thread_id: Option<u64>` | `thread_id: Option<String>` |
-| `uid: u64` | (removed — JMAP has no UIDs) |
-
-### Session type: FfiImapSession → FfiJmapSession
-
-| Old | New |
-|-----|-----|
-| `Arc<ImapSession>` + `SmtpConfig` | `JmapClient` (Clone, no Arc needed) |
-| `ffi_imap_connect(server, port, user, pass, starttls)` | `ffi_jmap_connect(account_id)` via `JmapSession::connect(&config)` |
-| SMTP `send_email(&smtp_config, &email)` | JMAP `submit::send(&client, &SendRequest)` |
-| `ImapSession::watch()` stream | `push::listen(&client, &config, callback)` |
-| `ImapSession::fetch_folders()` | `mailbox::fetch_all(&client)` |
-| `ImapSession::fetch_messages(MailboxHash)` | `email::query_and_get(&client, &mailbox_id, limit, offset)` |
-| `ImapSession::fetch_body(EnvelopeHash)` | `email::get_body(&client, &email_id)` |
-| `ImapSession::set_flags(envelope, mailbox, ops)` | `email::set_flag(&client, &email_id, &FlagOp)` |
-| `ImapSession::move_messages(envelope, src, dest)` | `email::move_to(&client, &email_id, &src_mailbox, &dest_mailbox)` |
-
-### Setup: IMAP fields → JMAP fields
-
-| Old | New |
-|-----|-----|
-| Server, Port, STARTTLS, SMTP fields | JmapUrl, Username, Token, Email |
-| `FieldId::Server`, `FieldId::Port`, etc. | `FieldId::JmapUrl`, `FieldId::Token`, etc. |
-| `ffi_store_password`, `ffi_store_smtp_password` | `ffi_store_token` (single JMAP app password) |
-
-### Core API Surface (what the FFI calls)
+## Core API Surface (what the FFI calls)
 
 ```rust
 // Session
@@ -135,32 +100,19 @@ email::get_body(&client, &email_id) -> Result<(String, String, Vec<AttachmentDat
 email::set_flag(&client, &email_id, &FlagOp) -> Result<()>
 email::move_to(&client, &email_id, &from_mailbox, &to_mailbox) -> Result<()>
 
-// Sending (replaces SMTP)
+// Sending
 submit::get_identities(&client) -> Result<Vec<Identity>>
 submit::send(&client, &SendRequest) -> Result<String>
 
-// Push (replaces IMAP IDLE)
+// Push (JMAP EventSource SSE)
 push::listen(&client, &EventSourceConfig, on_change_callback) -> Result<()>
 
 // Config
 config::resolve_all_accounts() -> Result<Vec<AccountConfig>, ConfigNeedsInput>
 ```
 
-### FlagOp changes
-
-| Old (melib) | New (JMAP) |
-|-------------|------------|
-| `FlagOp::Set(Flag::SEEN)` | `FlagOp::SetSeen(true)` |
-| `FlagOp::UnSet(Flag::SEEN)` | `FlagOp::SetSeen(false)` |
-| `FlagOp::Set(Flag::FLAGGED)` | `FlagOp::SetFlagged(true)` |
-
-### Cache calls use string IDs
-
-| Old | New |
-|-----|-----|
-| `cache.save_messages(account_id, mailbox_hash, msgs)` | `cache.save_messages(account_id, mailbox_id, msgs)` |
-| `cache.load_messages(account_id, mailbox_hash, 200, 0)` | `cache.load_messages(account_id, mailbox_id, 200, 0)` |
-| `cache.save_body(account_id, envelope_hash, ...)` | `cache.save_body(account_id, email_id, ...)` |
+All IDs are strings (JMAP spec). `FlagOp` variants: `SetSeen(bool)`, `SetFlagged(bool)`.
+Cache calls use the same string IDs: `save_messages(account_id, mailbox_id, msgs)`, `save_body(account_id, email_id, ...)`.
 
 ## Key Design Decisions
 
@@ -189,7 +141,7 @@ config::resolve_all_accounts() -> Result<Vec<AccountConfig>, ConfigNeedsInput>
 - **Folder eviction safety rule:** if selected folder cannot be resolved in canonical folder set, clear `selectedFolder`/message viewport immediately and surface error phase.
 - **Folder revalidation trigger rule:** selected-folder canonical revalidation runs after any folder snapshot refresh (including mutation/flag aftermath), not only explicit mailbox selection.
 - **Action routing rule:** message actions resolve account context from `message.mailboxId`, not from potentially stale UI selection state.
-- **Delete/move rule:** JMAP moves are atomic (`Email/set` with mailboxIds patch) — no postcondition verification needed (unlike IMAP MOVE).
+- **Delete/move rule:** JMAP moves are atomic (`Email/set` with mailboxIds patch) — no postcondition verification needed.
 - **iOS external-change convergence:** run targeted inbox reconcile on scene `.active` and after push change signals before/with broader refresh.
 - **Error surfacing on iOS:** delete/move failures are durable alerts with retry, not transient status-only messages.
 - **Intent lane rule:** SwiftUI dispatches mailbox/lifecycle/setup/compose actions via `request*` entrypoints on `MailState`; view code should not spawn ad-hoc async tasks for these operations.

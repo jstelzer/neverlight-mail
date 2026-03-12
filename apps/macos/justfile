@@ -278,8 +278,3 @@ deploy-ios: build-ios
     xcrun devicectl device install app --device "$DEVICE_ID" "$APP_PATH"
     echo "✓ Deployed to device"
 
-# Re-pin imap-codec/imap-types after cargo update
-repin:
-    cd {{ffi_dir}} && cargo update -p imap-codec --precise 2.0.0-alpha.4
-    cd {{ffi_dir}} && cargo update -p imap-types --precise 2.0.0-alpha.4
-    @echo "✓ Pinned imap-codec + imap-types to 2.0.0-alpha.4"

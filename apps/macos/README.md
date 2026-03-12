@@ -17,17 +17,18 @@ macOS + iOS SwiftUI frontend for [neverlight-mail-core](../neverlight-mail-core)
 - **Keyboard shortcuts** — Cmd+N compose, Cmd+R refresh, delete, archive, read/star toggles
 - **Transparent caching** — offline-first with cache fallback, background refresh
 - **Auto-mark read** — marks messages read after 5 seconds of viewing
-- **Auto-reconnect** — re-establishes stale IMAP sessions transparently
+- **Auto-reconnect** — re-establishes stale JMAP sessions transparently
 - **Account setup** — built-in setup form on first launch, credentials stored in keychain
 - **iOS support** — same codebase, sideloadable to iPhone/iPad, pull-to-refresh, bottom toolbar
-- **Background refresh** — periodic foreground polling + iOS BGAppRefreshTask
+- **Push notifications** — JMAP EventSource SSE for realtime change detection, polling fallback
+- **Background refresh** — iOS BGAppRefreshTask for background new-mail checks
 - **New mail notifications** — local notifications on unread count increase, badge updates
 - **CI** — GitHub Actions builds both macOS and iOS on every push
 
 ## Architecture
 
 ```
-neverlight-mail-core    (crates.io — IMAP, SMTP, MIME, cache, keyring)
+neverlight-mail-core    (crates.io — JMAP, MIME, cache, keyring)
         │
    swift-bridge         (crates.io — Rust↔Swift codegen, no C middleman)
         │
@@ -36,7 +37,7 @@ neverlight-mail-ffi     (this repo — bridge crate, staticlib + generated bindi
 NeverlightMail          (this repo — SwiftUI app, macOS + iOS targets)
 ```
 
-**Rust owns:** IMAP/SMTP, MIME parsing, HTML sanitization, SQLite cache, credential storage, search, account setup.
+**Rust owns:** JMAP, MIME parsing, HTML sanitization, SQLite cache, credential storage, search, account setup.
 **Swift owns:** UI rendering, platform integration, drag-and-drop, platform look-and-feel.
 
 The core engine and bridge tooling are published crates. This repo is fully self-contained — no sibling checkouts needed.
@@ -86,7 +87,7 @@ Then in Xcode:
 4. Build & Run (Cmd+R)
 5. First launch on device: Settings > General > VPN & Device Management > trust the dev certificate
 
-On first app launch you'll get the account setup form — fill in IMAP/SMTP details, credentials go straight to the iOS Keychain.
+On first app launch you'll get the account setup form — fill in JMAP details, credentials go straight to the iOS Keychain.
 
 **Build for simulator instead:**
 
@@ -122,7 +123,7 @@ A paid Apple Developer account ($99/yr) gives 1-year profiles if the weekly cycl
 | `just check`        | Fast `cargo check` (no linking)                                   |
 | `just clean`        | Clean Rust + Xcode artifacts                                      |
 | `just clean-cache`  | Delete the SQLite mail cache                                      |
-| `just repin`        | Re-pin imap-codec/imap-types after cargo update                   |
+
 
 ## FFI Bridge
 
@@ -130,12 +131,13 @@ The bridge exposes these operations to Swift:
 
 | Category    | Functions                                                             |
 |-------------|-----------------------------------------------------------------------|
-| **Setup**   | `ffi_setup_submit`, `ffi_store_password`, `ffi_store_smtp_password`   |
+| **Setup**   | `ffi_setup_submit`, `ffi_store_token`                                 |
 | **Connect** | `ffi_resolve_accounts`, `ffi_connect_account`                         |
 | **Read**    | `fetch_folders`, `fetch_messages`, `fetch_body`, `search`             |
 | **Cache**   | `load_cached_folders`, `load_cached_messages`                         |
 | **Mutate**  | `move_message`, `set_flag`                                            |
 | **Send**    | `send_message`, `send_message_with_attachments`                       |
+| **Push**    | `wait_for_changes` (JMAP EventSource SSE)                             |
 
 All async, all `Result<T, String>` → Swift `async throws`.
 

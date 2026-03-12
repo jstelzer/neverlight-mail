@@ -3,7 +3,7 @@
 ## Done
 
 - [x] FFI bridge crate with swift-bridge
-- [x] Account resolution + IMAP connect
+- [x] Account resolution + JMAP connect
 - [x] 3-pane layout (NavigationSplitView)
 - [x] Folder list with priority sort + unread badges
 - [x] Message list with read/star indicators, thread indent
@@ -28,7 +28,7 @@
 - [x] `icon` won't clobber existing `Contents.json`
 - [x] `just dev` fast dev loop (debug build → launch)
 
-- [x] Compose / send email (bridge `send_message` via lettre SMTP)
+- [x] Compose / send email (bridge `send_message` via JMAP EmailSubmission)
 - [x] Compose sheet with From/To/Subject/Body
 - [x] Reply action (context menu + Cmd+Shift+R)
 
@@ -53,7 +53,7 @@
 - [x] Justfile iOS recipes (`build-ios`, `build-ios-sim`)
 - [x] Universal app icon (iOS 17+ single 1024x1024)
 - [x] Account setup flow via `ffi_setup_submit` (drives core SetupModel)
-- [x] Password prompt via `ffi_store_password` / `ffi_store_smtp_password`
+- [x] Token prompt via `ffi_store_token`
 - [x] SetupView.swift — full account setup form (works on both platforms)
 - [x] RustString error rendering fix (`errorMessage()` helper)
 - [x] Pull-to-refresh on iOS (`.refreshable` on message list)
