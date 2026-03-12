@@ -1,4 +1,20 @@
+import AuthenticationServices
 import SwiftUI
+
+#if os(macOS)
+private class OAuthPresentationContext: NSObject, ASWebAuthenticationPresentationContextProviding {
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        NSApplication.shared.keyWindow ?? ASPresentationAnchor()
+    }
+}
+#else
+private class OAuthPresentationContext: NSObject, ASWebAuthenticationPresentationContextProviding {
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene
+        return scene?.windows.first { $0.isKeyWindow } ?? ASPresentationAnchor()
+    }
+}
+#endif
 
 extension MailState {
     func connect(opId: String? = nil) async {
@@ -144,5 +160,96 @@ extension MailState {
         needsToken = false
         tokenInput = ""
         await connect()
+    }
+
+    func submitOAuthSetup() async {
+        let redirectUri = "com.neverlight.mail://callback"
+        isOAuthInProgress = true
+        status = "Discovering OAuth server..."
+        defer { isOAuthInProgress = false }
+
+        do {
+            let oauthStart = try await ffi_oauth_start(setupJmapUrl, redirectUri)
+
+            let authUrlString = oauthStart.auth_url.toString()
+            guard let authURL = URL(string: authUrlString) else {
+                status = "Invalid authorization URL"
+                return
+            }
+
+            let callbackURL: URL = try await withCheckedThrowingContinuation { continuation in
+                let session = ASWebAuthenticationSession(
+                    url: authURL,
+                    callbackURLScheme: "com.neverlight.mail"
+                ) { url, error in
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else if let url {
+                        continuation.resume(returning: url)
+                    } else {
+                        continuation.resume(
+                            throwing: NSError(
+                                domain: "com.neverlight.mail.oauth",
+                                code: -1,
+                                userInfo: [NSLocalizedDescriptionKey: "No callback received"]
+                            )
+                        )
+                    }
+                }
+                session.prefersEphemeralWebBrowserSession = false
+                let context = OAuthPresentationContext()
+                session.presentationContextProvider = context
+                // Hold references so they survive until callback
+                self.oauthSessionRef = session
+                self.oauthContextRef = context
+                session.start()
+            }
+            oauthSessionRef = nil
+            oauthContextRef = nil
+
+            guard let components = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false),
+                  let code = components.queryItems?.first(where: { $0.name == "code" })?.value,
+                  let state = components.queryItems?.first(where: { $0.name == "state" })?.value
+            else {
+                status = "Invalid callback — missing code or state"
+                return
+            }
+
+            guard state == oauthStart.state.toString() else {
+                status = "OAuth state mismatch — possible CSRF attack"
+                return
+            }
+
+            status = "Exchanging authorization code..."
+            let tokens = try await ffi_oauth_exchange(
+                oauthStart.token_endpoint.toString(),
+                oauthStart.client_id.toString(),
+                code,
+                redirectUri,
+                oauthStart.pkce_verifier.toString()
+            )
+
+            status = "Saving account..."
+            try ffi_oauth_save_account(
+                setupJmapUrl,
+                setupUsername,
+                setupEmail,
+                setupLabel,
+                oauthStart.issuer.toString(),
+                oauthStart.client_id.toString(),
+                oauthStart.resource.toString(),
+                oauthStart.token_endpoint.toString(),
+                tokens.refresh_token.toString()
+            )
+
+            needsSetup = false
+            await connect()
+        } catch let error as ASWebAuthenticationSessionError
+            where error.code == .canceledLogin
+        {
+            status = "OAuth sign-in cancelled"
+        } catch {
+            status = "OAuth failed: \(errorMessage(error))"
+        }
     }
 }

@@ -8,7 +8,7 @@ license = "MIT OR Apache-2.0"
 crate-type = ["staticlib"]
 
 [dependencies]
-neverlight-mail-core = "0.1.0"
+neverlight-mail-core = { path = "../../neverlight-mail-core" }
 swift-bridge = { version = "0.1.59", features = ["async"] }
 tokio = { version = "1", features = ["time", "sync"] }
 

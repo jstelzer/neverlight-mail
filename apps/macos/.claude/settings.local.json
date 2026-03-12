@@ -11,7 +11,8 @@
       "Bash(just xcode-build:*)",
       "Bash(xcrun devicectl:*)",
       "Bash(xcrun:*)",
-      "Bash(rm:*)"
+      "Bash(rm:*)",
+      "Bash(cd /Users/mental/projects/neverlight-forge-env/neverlight-mail-macos && just build-debug 2>&1 | tail -40)"
     ]
   }
 }

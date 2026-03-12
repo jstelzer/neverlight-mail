@@ -56,6 +56,10 @@ final class MailState {
     var setupToken: String = ""
     var setupEmail: String = ""
     var setupLabel: String = ""
+    var setupUseOAuth: Bool = false
+    var isOAuthInProgress: Bool = false
+    var oauthSessionRef: AnyObject?
+    var oauthContextRef: AnyObject?
 
     // Compose state
     var isComposing: Bool = false
@@ -262,6 +266,14 @@ final class MailState {
         Task {
             await store.scheduleLatestLifecycleIntent(.submitSetup) {
                 await self.submitSetup()
+            }
+        }
+    }
+
+    func requestOAuthSetup() {
+        Task {
+            await store.scheduleLatestLifecycleIntent(.oauthSetup) {
+                await self.submitOAuthSetup()
             }
         }
     }

@@ -1,8 +1,10 @@
 mod connect;
+mod oauth;
 mod session;
 mod types;
 
 pub use connect::*;
+pub use oauth::*;
 pub use types::*;
 
 #[swift_bridge::bridge]
@@ -55,6 +57,23 @@ mod ffi {
         email: String,
     }
 
+    #[swift_bridge(swift_repr = "struct")]
+    struct FfiOAuthStartResult {
+        auth_url: String,
+        state: String,
+        client_id: String,
+        token_endpoint: String,
+        issuer: String,
+        resource: String,
+        pkce_verifier: String,
+    }
+
+    #[swift_bridge(swift_repr = "struct")]
+    struct FfiTokenResult {
+        access_token: String,
+        refresh_token: String,
+    }
+
     extern "Rust" {
         type FfiJmapSession;
 
@@ -69,6 +88,31 @@ mod ffi {
         ) -> Result<(), String>;
         async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, String>;
         async fn ffi_load_cached_folders(account_id: String) -> Result<FfiFolderList, String>;
+
+        async fn ffi_oauth_start(
+            jmap_url: String,
+            redirect_uri: String,
+        ) -> Result<FfiOAuthStartResult, String>;
+
+        async fn ffi_oauth_exchange(
+            token_endpoint: String,
+            client_id: String,
+            code: String,
+            redirect_uri: String,
+            pkce_verifier: String,
+        ) -> Result<FfiTokenResult, String>;
+
+        fn ffi_oauth_save_account(
+            jmap_url: String,
+            username: String,
+            email: String,
+            label: String,
+            issuer: String,
+            client_id: String,
+            resource: String,
+            token_endpoint: String,
+            refresh_token: String,
+        ) -> Result<(), String>;
 
         async fn fetch_folders(&self) -> Result<FfiFolderList, String>;
         async fn fetch_messages(

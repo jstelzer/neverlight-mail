@@ -125,6 +125,7 @@ xcode-build: build
         -scheme NeverlightMail \
         -configuration Release \
         -destination 'platform=macOS,arch=arm64' \
+        -allowProvisioningUpdates \
         build 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\."
 
 # Headless Xcode build (debug, ad-hoc signed)
@@ -135,6 +136,7 @@ xcode-build-debug: build-debug
         -scheme NeverlightMail \
         -configuration Debug \
         -destination 'platform=macOS,arch=arm64' \
+        -allowProvisioningUpdates \
         build 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\."
 
 # Headless iOS simulator Xcode build (debug, no signing)
