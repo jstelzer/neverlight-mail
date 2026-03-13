@@ -4,8 +4,11 @@ extension FfiJmapSession: @unchecked Sendable {}
 extension FfiFolderList: @unchecked Sendable {}
 extension FfiMessageList: @unchecked Sendable {}
 extension FfiBodyResult: @unchecked Sendable {}
+extension FfiBackfillProgressList: @unchecked Sendable {}
 
 // Transparent structs containing RustString (a class) need explicit Sendable
 // so they can cross async boundaries in generated swift-bridge wrappers.
 extension FfiOAuthStartResult: @unchecked Sendable {}
 extension FfiTokenResult: @unchecked Sendable {}
+extension FfiBackfillBatchResult: @unchecked Sendable {}
+extension FfiBackfillProgress: @unchecked Sendable {}

@@ -119,6 +119,10 @@ final class MailState {
     var diagnosticsAttachmentShareReady: String = "n/a"
     var diagnosticsAttachmentShareError: String = "-"
     var diagnosticsReconnectCount: Int = 0
+    var diagnosticsBackfillActive: Int = 0
+    var diagnosticsBackfillPaused: Bool = false
+    var backfillProgress: [String: (position: UInt32, total: UInt32)] = [:]
+    var backfillTasks: [String: Task<Void, Never>] = [:]
     var diagnosticsLastRefreshAt: Date?
     var diagnosticsLastSyncAt: Date?
     var diagnosticsSendAttempts: Int = 0
@@ -304,6 +308,93 @@ final class MailState {
                 await self.refreshDiagnosticsSnapshot()
             }
         }
+    }
+
+    // MARK: - Backfill
+
+    var backfillStatus: String?
+    var backfillTotalFetched: UInt32 = 0
+
+    func startBackfillForAllAccounts() {
+        for account in accounts {
+            startBackfill(accountId: account.id)
+        }
+    }
+
+    func startBackfill(accountId: String) {
+        backfillTasks[accountId]?.cancel()
+        let opId = beginOperation("backfill", ["accountId": accountId])
+        backfillTasks[accountId] = Task { [weak self] in
+            guard let self else { return }
+            await self.store.startBackfill(accountId: accountId) { [weak self] event in
+                guard let self else { return }
+                self.handleBackfillEvent(event, opId: opId)
+            }
+            self.backfillTasks.removeValue(forKey: accountId)
+            self.diagnosticsBackfillActive = await self.store.backfillTaskCount()
+        }
+        diagnosticsBackfillActive = backfillTasks.count
+    }
+
+    func handleBackfillEvent(_ event: MailStore.BackfillEvent, opId: String) {
+        switch event.kind {
+        case let .started(mailboxCount):
+            trace(opId, "started", ["mailboxes": String(mailboxCount)])
+            backfillStatus = "Syncing history — \(mailboxCount) folders"
+        case let .batch(mailboxId, fetched, position, total, completed):
+            let folderName = folderName(for: mailboxId) ?? mailboxId
+            if completed {
+                backfillProgress.removeValue(forKey: mailboxId)
+                trace(opId, "folder-done", ["folder": folderName, "total": String(total)])
+            } else {
+                backfillProgress[mailboxId] = (position: position, total: total)
+                backfillTotalFetched += fetched
+                backfillStatus = "Syncing \(folderName) — \(position)/\(total)"
+            }
+        case let .roundComplete(remaining, totalFetched):
+            trace(opId, "round", ["remaining": String(remaining), "fetched": String(totalFetched)])
+            if remaining == 0 {
+                backfillStatus = nil
+            } else {
+                backfillStatus = "Syncing history — \(remaining) folders remaining"
+            }
+        case let .error(mailboxId, message):
+            let folderName = self.folderName(for: mailboxId) ?? mailboxId
+            trace(opId, "error", ["folder": folderName, "error": message])
+        case .finished:
+            trace(opId, "finished", ["totalFetched": String(backfillTotalFetched)])
+            backfillStatus = nil
+            backfillTotalFetched = 0
+            diagnosticsBackfillActive = backfillTasks.count
+        case .paused:
+            trace(opId, "paused")
+            diagnosticsBackfillPaused = true
+        case .resumed:
+            trace(opId, "resumed")
+            diagnosticsBackfillPaused = false
+        }
+    }
+
+    func cancelAllBackfill() {
+        for task in backfillTasks.values {
+            task.cancel()
+        }
+        backfillTasks.removeAll()
+        Task { await store.cancelBackfillTasks() }
+        backfillProgress = [:]
+        backfillStatus = nil
+        backfillTotalFetched = 0
+        diagnosticsBackfillActive = 0
+        diagnosticsBackfillPaused = false
+    }
+
+    private func folderName(for mailboxId: String) -> String? {
+        for folders in foldersByAccount.values {
+            if let folder = folders.first(where: { $0.mailboxId == mailboxId }) {
+                return folder.name
+            }
+        }
+        return nil
     }
 
     func requestDeleteMessage(_ message: MessageInfo) {

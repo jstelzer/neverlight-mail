@@ -66,6 +66,7 @@ extension MailState {
             diagnosticsIdleAvailable = true
             await refreshDiagnosticsSnapshot()
             startIdleWatch()
+            startBackfillForAllAccounts()
             #if os(iOS)
             Self.scheduleBackgroundRefresh()
             #endif
@@ -108,6 +109,7 @@ extension MailState {
             if refreshTimer == nil {
                 startIdleWatch()
             }
+            startBackfillForAllAccounts()
             await reconcileFocusedFoldersOnIOS(reason: "scene-active", opId: beginOperation("focused-reconcile-active"))
             if !isSearching {
                 requestRefresh()
@@ -116,6 +118,7 @@ extension MailState {
         case .inactive:
             diagnosticsScenePhase = "inactive"
             trace(beginOperation("lifecycle"), "inactive")
+            cancelAllBackfill()
             stopBackgroundRefresh()
             await cancelInFlightOperations()
             autoReadTask?.cancel()
@@ -123,6 +126,7 @@ extension MailState {
         case .background:
             diagnosticsScenePhase = "background"
             trace(beginOperation("lifecycle"), "background")
+            cancelAllBackfill()
             stopBackgroundRefresh()
             await cancelInFlightOperations()
             autoReadTask?.cancel()

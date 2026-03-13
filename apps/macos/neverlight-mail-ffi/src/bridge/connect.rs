@@ -77,6 +77,7 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, S
         .ok_or_else(|| format!("Account '{}' not found", account_id))?;
 
     let email_address = account.email_addresses.first().cloned().unwrap_or_default();
+    let max_messages_per_mailbox = account.max_messages_per_mailbox;
     let (_session, client) = JmapSession::connect(&account).await?;
 
     let identity_id = submit::get_identities(&client)
@@ -98,6 +99,7 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, S
         identity_id,
         drafts_mailbox_id,
         sent_mailbox_id,
+        max_messages_per_mailbox,
     })
 }
 

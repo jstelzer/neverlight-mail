@@ -29,12 +29,16 @@ actor MailStore {
     private var searchIntentTask: Task<Void, Never>?
     private var refreshIntentTask: Task<Void, Never>?
     private var lifecycleIntentTasks: [MailStoreLifecycleIntent: Task<Void, Never>] = [:]
+    var backfillTasks: [String: Task<Void, Never>] = [:]
+    var backfillPaused: Bool = false
+    var backfillProgress: [String: (position: UInt32, total: UInt32)] = [:]
 
     // MARK: - Clear
 
     func clearAll() {
         cancelLifecycleIntentTasks()
         cancelMailboxIntentTasks()
+        cancelBackfillTasks()
         sessions.removeAll()
         accounts = []
         foldersByAccount = [:]
@@ -52,6 +56,8 @@ actor MailStore {
         refreshCompletionCount = 0
         mutationLane = LaneState()
         flagLane = LaneState()
+        backfillProgress = [:]
+        backfillPaused = false
     }
 
     // MARK: - Lane Scheduling
@@ -307,6 +313,118 @@ actor MailStore {
         refreshCompletionCount &+= 1
     }
 #endif
+
+    // MARK: - Backfill
+
+    struct BackfillEvent: Sendable {
+        enum Kind: Sendable {
+            case started(mailboxCount: Int)
+            case batch(mailboxId: String, fetched: UInt32, position: UInt32, total: UInt32, completed: Bool)
+            case roundComplete(remaining: Int, totalFetched: UInt32)
+            case error(mailboxId: String, message: String)
+            case finished
+            case paused
+            case resumed
+        }
+        let accountId: String
+        let kind: Kind
+    }
+
+    func startBackfill(accountId: String, onEvent: @escaping @MainActor @Sendable (BackfillEvent) async -> Void) {
+        backfillTasks[accountId]?.cancel()
+        backfillTasks[accountId] = Task {
+            guard let session = sessions[accountId] else { return }
+            let allMailboxIds = (foldersByAccount[accountId] ?? []).map(\.mailboxId)
+            guard !allMailboxIds.isEmpty else { return }
+
+            await onEvent(BackfillEvent(accountId: accountId, kind: .started(mailboxCount: allMailboxIds.count)))
+
+            // Track which folders are done so we don't re-query them
+            var completedMailboxes: Set<String> = []
+
+            while !Task.isCancelled {
+                if backfillPaused {
+                    await onEvent(BackfillEvent(accountId: accountId, kind: .paused))
+                    while backfillPaused, !Task.isCancelled {
+                        try? await Task.sleep(for: .milliseconds(500))
+                    }
+                    guard !Task.isCancelled else { break }
+                    await onEvent(BackfillEvent(accountId: accountId, kind: .resumed))
+                }
+
+                // Work list: all folders that aren't done yet
+                let workList = allMailboxIds.filter { !completedMailboxes.contains($0) }
+                if workList.isEmpty { break }
+
+                var roundFetched: UInt32 = 0
+                var anyIncomplete = false
+
+                for mailboxId in workList {
+                    guard !Task.isCancelled, !backfillPaused else { break }
+                    do {
+                        let result = try await session.backfill_batch(mailboxId)
+                        let mid = result.mailbox_id.toString()
+                        let position = result.position
+                        let total = result.total
+                        let fetched = result.fetched
+                        roundFetched += fetched
+
+                        await onEvent(BackfillEvent(accountId: accountId, kind: .batch(
+                            mailboxId: mid, fetched: fetched, position: position, total: total, completed: result.completed
+                        )))
+
+                        if result.completed {
+                            completedMailboxes.insert(mid)
+                            backfillProgress.removeValue(forKey: mid)
+                        } else {
+                            backfillProgress[mid] = (position: position, total: total)
+                            anyIncomplete = true
+                        }
+                    } catch {
+                        let msg = storeErrorMessage(error)
+                        await onEvent(BackfillEvent(accountId: accountId, kind: .error(mailboxId: mailboxId, message: msg)))
+                        // Mark as completed to avoid retrying broken folders forever
+                        completedMailboxes.insert(mailboxId)
+                    }
+                }
+
+                let remaining = allMailboxIds.count - completedMailboxes.count
+                await onEvent(BackfillEvent(accountId: accountId, kind: .roundComplete(remaining: remaining, totalFetched: roundFetched)))
+
+                if !anyIncomplete { break }
+                try? await Task.sleep(for: .seconds(2))
+            }
+
+            backfillProgress = [:]
+            await onEvent(BackfillEvent(accountId: accountId, kind: .finished))
+            backfillTasks.removeValue(forKey: accountId)
+        }
+    }
+
+    func pauseBackfill() {
+        backfillPaused = true
+    }
+
+    func resumeBackfill() {
+        backfillPaused = false
+    }
+
+    func cancelBackfillTasks() {
+        for task in backfillTasks.values {
+            task.cancel()
+        }
+        backfillTasks.removeAll()
+        backfillProgress = [:]
+        backfillPaused = false
+    }
+
+    func isBackfillRunning() -> Bool {
+        !backfillTasks.isEmpty
+    }
+
+    func backfillTaskCount() -> Int {
+        backfillTasks.count
+    }
 
     // MARK: - Private Helpers
 

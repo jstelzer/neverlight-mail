@@ -1,4 +1,5 @@
-use neverlight_mail_core::models::{AttachmentData, Folder, MessageSummary};
+use neverlight_mail_core::models::{AttachmentData, BackfillProgress, Folder, MessageSummary};
+use neverlight_mail_core::backfill::BackfillBatchResult;
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::store::CacheHandle;
 
@@ -12,6 +13,7 @@ pub struct FfiJmapSession {
     pub(crate) identity_id: Option<String>,
     pub(crate) drafts_mailbox_id: Option<String>,
     pub(crate) sent_mailbox_id: Option<String>,
+    pub(crate) max_messages_per_mailbox: Option<u32>,
 }
 
 pub struct FfiFolderList {
@@ -148,12 +150,45 @@ pub fn to_ffi_summary(m: &MessageSummary) -> ffi::FfiMessageSummary {
         is_starred: m.is_starred,
         has_attachments: m.has_attachments,
         thread_id: m.thread_id.clone(),
-        mailbox_id: m.mailbox_id.clone(),
+        mailbox_id: m.context_mailbox_id.clone(),
         timestamp: m.timestamp,
         message_id: m.message_id.clone(),
         in_reply_to: m.in_reply_to.clone(),
         reply_to: m.reply_to.clone(),
         thread_depth: m.thread_depth,
+    }
+}
+
+pub struct FfiBackfillProgressList {
+    items: Vec<BackfillProgress>,
+}
+
+impl FfiBackfillProgressList {
+    pub fn new(items: Vec<BackfillProgress>) -> Self {
+        Self { items }
+    }
+
+    pub fn progress_count(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn progress_at(&self, index: usize) -> Option<ffi::FfiBackfillProgress> {
+        self.items.get(index).map(|p| ffi::FfiBackfillProgress {
+            mailbox_id: p.mailbox_id.clone(),
+            position: p.position,
+            total: p.total,
+            completed: p.completed,
+        })
+    }
+}
+
+pub fn to_ffi_backfill_result(r: &BackfillBatchResult) -> ffi::FfiBackfillBatchResult {
+    ffi::FfiBackfillBatchResult {
+        mailbox_id: r.mailbox_id.clone(),
+        fetched: r.fetched,
+        position: r.position,
+        total: r.total,
+        completed: r.completed,
     }
 }
 

@@ -1008,19 +1008,17 @@ dependencies = [
 name = "neverlight-mail-core"
 version = "0.1.0"
 dependencies = [
- "base64",
  "dirs",
  "html-safe-md",
  "keyring",
  "log",
  "mail-parser",
+ "neverlight-mail-oauth",
  "open",
- "rand 0.9.2",
  "reqwest",
  "rusqlite",
  "serde",
  "serde_json",
- "sha2",
  "thiserror 2.0.18",
  "tokio",
  "uuid",
@@ -1031,8 +1029,25 @@ name = "neverlight-mail-ffi"
 version = "0.0.1"
 dependencies = [
  "neverlight-mail-core",
+ "neverlight-mail-oauth",
  "swift-bridge",
  "swift-bridge-build",
+ "tokio",
+]
+
+[[package]]
+name = "neverlight-mail-oauth"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "log",
+ "open",
+ "rand 0.9.2",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.18",
  "tokio",
 ]
 

@@ -2,7 +2,7 @@ use neverlight_mail_core::config::{
     new_account_id, AccountCapabilities, AuthBackend, FileAccountConfig, MultiAccountFileConfig,
 };
 use neverlight_mail_core::keyring;
-use neverlight_mail_core::oauth::{exchange_code, OAuthFlow};
+use neverlight_mail_oauth::{exchange_code, AppInfo, OAuthFlow};
 
 use super::ffi;
 
@@ -10,9 +10,20 @@ pub async fn ffi_oauth_start(
     jmap_url: String,
     redirect_uri: String,
 ) -> Result<ffi::FfiOAuthStartResult, String> {
-    let flow = OAuthFlow::discover_and_register(&jmap_url, &redirect_uri)
-        .await
-        .map_err(|e| e.to_string())?;
+    let app_info = AppInfo {
+        client_name: "Neverlight Mail".to_string(),
+        client_uri: "https://neverlight.dev".to_string(),
+        software_id: "neverlight-mail".to_string(),
+        software_version: "0.1.0".to_string(),
+        redirect_uri: redirect_uri.clone(),
+    };
+    let flow = OAuthFlow::discover_and_register(
+        &jmap_url,
+        &app_info,
+        "urn:ietf:params:jmap:mail urn:ietf:params:jmap:submission",
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     let auth_url = flow.authorization_url();
 
@@ -92,6 +103,7 @@ pub fn ffi_oauth_save_account(
         },
         email_addresses,
         capabilities: AccountCapabilities::default(),
+        max_messages_per_mailbox: None,
     };
 
     let mut multi = MultiAccountFileConfig::load()

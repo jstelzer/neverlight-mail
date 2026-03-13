@@ -8,15 +8,22 @@ struct SidebarView: View {
             ForEach(state.accounts) { account in
                 Section {
                     ForEach(state.foldersByAccount[account.id] ?? []) { folder in
-                        Label(folder.name, systemImage: iconForFolder(folder.name))
-                            .badge(folder.unreadCount > 0 ? Int(folder.unreadCount) : 0)
-                            .tag(folder)
-                            .dropDestination(for: MessageInfo.self) { messages, _ in
-                                guard let message = messages.first else { return false }
-                                guard message.mailboxId != folder.mailboxId else { return false }
-                                state.requestMoveMessage(message, to: folder)
-                                return true
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label(folder.name, systemImage: iconForFolder(folder.name))
+                                .badge(folder.unreadCount > 0 ? Int(folder.unreadCount) : 0)
+                            if let progress = state.backfillProgress[folder.mailboxId] {
+                                Text("syncing \(progress.position)/\(progress.total)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
                             }
+                        }
+                        .tag(folder)
+                        .dropDestination(for: MessageInfo.self) { messages, _ in
+                            guard let message = messages.first else { return false }
+                            guard message.mailboxId != folder.mailboxId else { return false }
+                            state.requestMoveMessage(message, to: folder)
+                            return true
+                        }
                     }
                 } header: {
                     Text(account.label)
@@ -52,6 +59,25 @@ struct StatusBar: View {
     @Bindable var state: MailState
 
     var body: some View {
+        VStack(spacing: 0) {
+            if let backfillStatus = state.backfillStatus {
+                BackfillProgressBar(status: backfillStatus, progress: state.backfillProgress)
+            }
+            mainStatusRow
+        }
+        .background(.bar)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if !state.isConnecting {
+                state.requestRefresh()
+            }
+        }
+        .popover(isPresented: $state.showDiagnosticsPanel, arrowEdge: .top) {
+            DiagnosticsPanel(state: state)
+        }
+    }
+
+    private var mainStatusRow: some View {
         HStack(spacing: 6) {
             Circle()
                 .fill(statusColor)
@@ -99,16 +125,6 @@ struct StatusBar: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.bar)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if !state.isConnecting {
-                state.requestRefresh()
-            }
-        }
-        .popover(isPresented: $state.showDiagnosticsPanel, arrowEdge: .top) {
-            DiagnosticsPanel(state: state)
-        }
     }
 
     private var isError: Bool {
@@ -137,6 +153,32 @@ struct StatusBar: View {
         case "Warn": return .orange
         default: return .green
         }
+    }
+}
+
+struct BackfillProgressBar: View {
+    let status: String
+    let progress: [String: (position: UInt32, total: UInt32)]
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ProgressView()
+                .controlSize(.mini)
+            Text(status)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer()
+            if !progress.isEmpty {
+                Text("\(progress.count) active")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.bar.opacity(0.5))
     }
 }
 
@@ -172,6 +214,9 @@ struct DiagnosticsPanel: View {
                 if let lastSync = state.diagnosticsLastSyncAt {
                     row("Last Sync At", Self.shortTimestamp(lastSync))
                 }
+                row("Backfill Active", "\(state.diagnosticsBackfillActive)")
+                row("Backfill Paused", state.diagnosticsBackfillPaused ? "true" : "false")
+                row("Backfill Progress", "\(state.backfillProgress.count) entries")
                 row("Idle Available", state.diagnosticsIdleAvailable ? "true" : "false")
                 row("Idle Running", state.diagnosticsIdleWatcherRunning ? "true" : "false")
                 row("TOC Drift", "\(state.diagnosticsTocDriftCount)")

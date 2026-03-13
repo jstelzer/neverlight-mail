@@ -1,6 +1,9 @@
-use neverlight_mail_core::{email, mailbox, push, submit, sync, FlagOp};
+use neverlight_mail_core::{backfill, email, mailbox, push, submit, sync, FlagOp};
 
-use super::types::{FfiBodyResult, FfiFolderList, FfiJmapSession, FfiMessageList, FfiOutgoingAttachments};
+use super::types::{
+    to_ffi_backfill_result, FfiBackfillProgressList, FfiBodyResult, FfiFolderList,
+    FfiJmapSession, FfiMessageList, FfiOutgoingAttachments,
+};
 
 struct SendSetup<'a> {
     identity_id: &'a str,
@@ -239,5 +242,48 @@ impl FfiJmapSession {
         email::set_flag(&self.client, &email_id, &op)
             .await
             .map_err(|e| e.to_string())
+    }
+
+    pub async fn backfill_batch(
+        &self,
+        mailbox_id: String,
+    ) -> Result<super::ffi::FfiBackfillBatchResult, String> {
+        let cache = self
+            .cache
+            .as_ref()
+            .ok_or_else(|| "Cache not available".to_string())?;
+        let result = backfill::backfill_batch(
+            &self.client,
+            cache,
+            &self.account_id,
+            &mailbox_id,
+            50,
+            self.max_messages_per_mailbox,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        Ok(to_ffi_backfill_result(&result))
+    }
+
+    pub async fn list_backfill_incomplete(&self) -> Result<FfiBackfillProgressList, String> {
+        let cache = self
+            .cache
+            .as_ref()
+            .ok_or_else(|| "Cache not available".to_string())?;
+        let all = cache
+            .list_backfill_progress(self.account_id.clone())
+            .await?;
+        let incomplete: Vec<_> = all.into_iter().filter(|p| !p.completed).collect();
+        Ok(FfiBackfillProgressList::new(incomplete))
+    }
+
+    pub async fn reset_backfill(&self, mailbox_id: String) -> Result<(), String> {
+        let cache = self
+            .cache
+            .as_ref()
+            .ok_or_else(|| "Cache not available".to_string())?;
+        cache
+            .reset_backfill_progress(self.account_id.clone(), mailbox_id)
+            .await
     }
 }

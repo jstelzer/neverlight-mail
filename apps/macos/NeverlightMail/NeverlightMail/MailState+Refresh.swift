@@ -27,7 +27,12 @@ extension MailState {
         mailboxPhase = .refreshing
         let startedAt = (await store.refreshLaneSnapshot()).lastStartedAt
 
+        await store.pauseBackfill()
+        diagnosticsBackfillPaused = true
+
         func finalizeRefresh(runQueuedRefreshAfterFinalize: Bool) async {
+            await store.resumeBackfill()
+            diagnosticsBackfillPaused = false
             await projectRefreshLaneDiagnostics()
             diagnosticsLastRefreshDurationMs = Int(Date().timeIntervalSince(startedAt) * 1000)
             mailboxPhase = status.hasPrefix("Error") ? .error : .idle
@@ -89,6 +94,7 @@ extension MailState {
     }
 
     func reconnect() async {
+        cancelAllBackfill()
         stopBackgroundRefresh()
         await cancelInFlightOperations()
         idleAvailable = true
