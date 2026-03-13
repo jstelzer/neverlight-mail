@@ -61,6 +61,16 @@ final class MailState {
     var oauthSessionRef: AnyObject?
     var oauthContextRef: AnyObject?
 
+    // OAuth re-auth state
+    var needsOAuthReauth: Bool = false
+    var reauthAccountId: String = ""
+    var reauthUsername: String = ""
+    var reauthJmapUrl: String = ""
+    var reauthIssuer: String = ""
+    var reauthClientId: String = ""
+    var reauthResource: String = ""
+    var reauthTokenEndpoint: String = ""
+
     // Conversation state
     var conversation: [ConversationEntry] = []
     var activeConversationId: String?
@@ -290,6 +300,14 @@ final class MailState {
         Task {
             await store.scheduleLatestLifecycleIntent(.submitToken) {
                 await self.submitToken()
+            }
+        }
+    }
+
+    func requestOAuthReauth() {
+        Task {
+            await store.scheduleLatestLifecycleIntent(.oauthReauth) {
+                await self.submitOAuthReauth()
             }
         }
     }

@@ -2,9 +2,29 @@ use neverlight_mail_core::config::{
     new_account_id, AccountCapabilities, AuthBackend, FileAccountConfig, MultiAccountFileConfig,
 };
 use neverlight_mail_core::keyring;
-use neverlight_mail_oauth::{exchange_code, AppInfo, OAuthFlow};
+use neverlight_mail_oauth::{
+    discover_oauth_metadata, exchange_code, generate_code_verifier, pkce_challenge_s256, AppInfo,
+    OAuthFlow,
+};
 
 use super::ffi;
+
+fn pct_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 3);
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            _ => {
+                out.push('%');
+                out.push(char::from(b"0123456789ABCDEF"[(b >> 4) as usize]));
+                out.push(char::from(b"0123456789ABCDEF"[(b & 0x0F) as usize]));
+            }
+        }
+    }
+    out
+}
 
 pub async fn ffi_oauth_start(
     jmap_url: String,
@@ -123,4 +143,54 @@ pub fn ffi_oauth_save_account(
 
     multi.accounts.push(fac);
     multi.save()
+}
+
+pub async fn ffi_oauth_reauth_start(
+    jmap_url: String,
+    client_id: String,
+    resource: String,
+    redirect_uri: String,
+) -> Result<ffi::FfiOAuthStartResult, String> {
+    let metadata = discover_oauth_metadata(&jmap_url)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let state: String = {
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
+        let mut hasher = DefaultHasher::new();
+        std::time::SystemTime::now().hash(&mut hasher);
+        format!("{:x}", hasher.finish())
+    };
+
+    let pkce_verifier = generate_code_verifier();
+    let pkce_challenge = pkce_challenge_s256(&pkce_verifier);
+
+    let auth_url = format!(
+        "{}?response_type=code&client_id={}&redirect_uri={}&state={}&code_challenge={}&code_challenge_method=S256&scope={}&resource={}",
+        metadata.authorization_endpoint,
+        pct_encode(&client_id),
+        pct_encode(&redirect_uri),
+        pct_encode(&state),
+        pct_encode(&pkce_challenge),
+        pct_encode("urn:ietf:params:jmap:mail urn:ietf:params:jmap:submission"),
+        pct_encode(&resource),
+    );
+
+    Ok(ffi::FfiOAuthStartResult {
+        auth_url,
+        state,
+        client_id,
+        token_endpoint: metadata.token_endpoint,
+        issuer: metadata.issuer,
+        resource,
+        pkce_verifier,
+    })
+}
+
+pub fn ffi_oauth_reauth_account(
+    account_id: String,
+    refresh_token: String,
+) -> Result<(), String> {
+    keyring::set_oauth_refresh(&account_id, &refresh_token)
 }

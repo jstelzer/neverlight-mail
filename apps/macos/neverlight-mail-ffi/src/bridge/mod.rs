@@ -131,6 +131,18 @@ mod ffi {
             refresh_token: String,
         ) -> Result<(), String>;
 
+        async fn ffi_oauth_reauth_start(
+            jmap_url: String,
+            client_id: String,
+            resource: String,
+            redirect_uri: String,
+        ) -> Result<FfiOAuthStartResult, String>;
+
+        fn ffi_oauth_reauth_account(
+            account_id: String,
+            refresh_token: String,
+        ) -> Result<(), String>;
+
         async fn fetch_folders(&self) -> Result<FfiFolderList, String>;
         async fn fetch_messages(
             &self,

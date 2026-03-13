@@ -37,6 +37,16 @@ struct ContentView: View {
         } message: {
             Text("Enter token for \(state.tokenPromptUsername) at \(state.tokenPromptJmapUrl)")
         }
+        .alert("Re-Authorization Required", isPresented: $state.needsOAuthReauth) {
+            Button("Sign In Again") {
+                state.requestOAuthReauth()
+            }
+            Button("Cancel", role: .cancel) {
+                state.needsOAuthReauth = false
+            }
+        } message: {
+            Text("OAuth session expired for \(state.reauthUsername). Sign in again to reconnect.")
+        }
         #if os(iOS)
         .alert(state.actionErrorTitle, isPresented: $state.showActionError) {
             if state.hasRetryableActionError {

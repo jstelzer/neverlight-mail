@@ -1,6 +1,8 @@
-use neverlight_mail_core::config::{self, ConfigNeedsInput};
+use neverlight_mail_core::config::{self, AuthMethod, ConfigNeedsInput};
 use neverlight_mail_core::session::JmapSession;
-use neverlight_mail_core::setup::{SetupInput, SetupModel, SetupOutcome, SetupTransition};
+use neverlight_mail_core::setup::{
+    is_oauth_reauth_error, SetupInput, SetupModel, SetupOutcome, SetupTransition,
+};
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::{keyring, mailbox, submit};
 
@@ -16,6 +18,40 @@ fn format_config_error(e: ConfigNeedsInput) -> String {
             jmap_url,
             ..
         } => format!("TOKEN_NEEDED:{}:{}:{}", account_id, username, jmap_url),
+        ConfigNeedsInput::OAuthReauth {
+            account_id,
+            username,
+            jmap_url,
+            ..
+        } => {
+            // Look up OAuth metadata from config file for re-auth
+            let (issuer, client_id, resource, token_endpoint) =
+                lookup_oauth_metadata(&account_id).unwrap_or_default();
+            format!(
+                "OAUTH_REAUTH:{}:{}:{}:{}:{}:{}:{}",
+                account_id, username, jmap_url, issuer, client_id, resource, token_endpoint,
+            )
+        }
+    }
+}
+
+fn lookup_oauth_metadata(account_id: &str) -> Option<(String, String, String, String)> {
+    let multi = config::MultiAccountFileConfig::load().ok()??;
+    let fac = multi.accounts.iter().find(|a| a.id == account_id)?;
+    match &fac.auth {
+        config::AuthBackend::OAuth {
+            issuer,
+            client_id,
+            resource,
+            token_endpoint,
+            ..
+        } => Some((
+            issuer.clone(),
+            client_id.clone(),
+            resource.clone(),
+            token_endpoint.clone(),
+        )),
+        _ => None,
     }
 }
 
@@ -78,7 +114,32 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, S
 
     let email_address = account.email_addresses.first().cloned().unwrap_or_default();
     let max_messages_per_mailbox = account.max_messages_per_mailbox;
-    let (_session, client) = JmapSession::connect(&account).await?;
+    let (_session, client) = match JmapSession::connect(&account).await {
+        Ok(pair) => pair,
+        Err(e) if is_oauth_reauth_error(&e) => {
+            if let AuthMethod::OAuth {
+                issuer,
+                client_id,
+                resource,
+                token_endpoint,
+                ..
+            } = &account.auth
+            {
+                return Err(format!(
+                    "OAUTH_REAUTH:{}:{}:{}:{}:{}:{}:{}",
+                    account.id,
+                    account.username,
+                    account.jmap_url,
+                    issuer,
+                    client_id,
+                    resource,
+                    token_endpoint,
+                ));
+            }
+            return Err(e);
+        }
+        Err(e) => return Err(e),
+    };
 
     let identity_id = submit::get_identities(&client)
         .await
