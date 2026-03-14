@@ -75,9 +75,12 @@ pub async fn ffi_oauth_exchange(
     .await
     .map_err(|e| e.to_string())?;
 
+    let refresh_token = token_set.refresh_token
+        .ok_or_else(|| "OAuth server did not return a refresh token".to_string())?;
+
     Ok(ffi::FfiTokenResult {
         access_token: token_set.access_token,
-        refresh_token: token_set.refresh_token,
+        refresh_token,
     })
 }
 
