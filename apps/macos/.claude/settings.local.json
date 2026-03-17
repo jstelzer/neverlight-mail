@@ -26,7 +26,8 @@
       "Bash(cd /Users/mental/projects/neverlight-forge-env/neverlight-mail-core && cargo test 2>&1)",
       "Bash(find /Users/mental/projects/neverlight-forge-env/neverlight-mail-macos -name \"*.swift\" -exec grep -l \"FfiOAuthStartResult\\\\|FfiTokenResult\\\\|FfiAccountInfo\" {} \\\\; 2>/dev/null | head -5)",
       "Read(//Users/mental/projects/neverlight-forge-env/neverlight-mail-core/src/**)",
-      "Read(//Users/mental/projects/neverlight-mail-core/**)"
+      "Read(//Users/mental/projects/neverlight-mail-core/**)",
+      "Bash(just all:*)"
     ]
   }
 }
