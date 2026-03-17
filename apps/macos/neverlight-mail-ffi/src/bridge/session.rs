@@ -212,6 +212,7 @@ impl FfiJmapSession {
     pub async fn wait_for_changes(&self) -> Result<bool, String> {
         let config = push::EventSourceConfig {
             close_after: 1,
+            ping: 60,
             ..Default::default()
         };
 

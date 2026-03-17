@@ -13,14 +13,27 @@ class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     ) {
         completionHandler([.banner, .sound, .badge])
     }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        #if os(macOS)
+        NSApp.activate(ignoringOtherApps: true)
+        #endif
+        completionHandler()
+    }
 }
 
 @main
 struct NeverlightMailApp: App {
-    private let notificationDelegate = NotificationDelegate()
+    // Static so the weak reference from UNUserNotificationCenter survives
+    // App struct re-creation by SwiftUI.
+    private static let notificationDelegate = NotificationDelegate()
 
     init() {
-        UNUserNotificationCenter.current().delegate = notificationDelegate
+        UNUserNotificationCenter.current().delegate = Self.notificationDelegate
 
         #if os(iOS)
         BGTaskScheduler.shared.register(

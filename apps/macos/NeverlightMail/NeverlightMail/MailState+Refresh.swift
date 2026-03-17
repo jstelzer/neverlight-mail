@@ -193,7 +193,6 @@ extension MailState {
                     guard !Task.isCancelled else { break }
                     if let changedAccountId {
                         trace(idleOp, "changed", ["accountId": changedAccountId])
-                        _ = await store.reconnectAccount(changedAccountId)
                         await reconcileFocusedFoldersOnIOS(reason: "idle-change", preferredAccountId: changedAccountId, opId: idleOp)
                         await enqueueRefresh(force: true)
                     } else {
