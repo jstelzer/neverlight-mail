@@ -27,7 +27,8 @@
       "Bash(find /Users/mental/projects/neverlight-forge-env/neverlight-mail-macos -name \"*.swift\" -exec grep -l \"FfiOAuthStartResult\\\\|FfiTokenResult\\\\|FfiAccountInfo\" {} \\\\; 2>/dev/null | head -5)",
       "Read(//Users/mental/projects/neverlight-forge-env/neverlight-mail-core/src/**)",
       "Read(//Users/mental/projects/neverlight-mail-core/**)",
-      "Bash(just all:*)"
+      "Bash(just all:*)",
+      "Bash(ls:*)"
     ]
   }
 }

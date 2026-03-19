@@ -77,7 +77,7 @@ pub async fn ffi_oauth_exchange(
 
     Ok(ffi::FfiTokenResult {
         access_token: token_set.access_token,
-        refresh_token: token_set.refresh_token,
+        refresh_token: token_set.refresh_token.expect("Unable to get token"),
     })
 }
 
@@ -126,12 +126,13 @@ pub fn ffi_oauth_save_account(
         max_messages_per_mailbox: None,
     };
 
-    let mut multi = MultiAccountFileConfig::load()
-        .ok()
-        .flatten()
-        .unwrap_or(MultiAccountFileConfig {
-            accounts: Vec::new(),
-        });
+    let mut multi =
+        MultiAccountFileConfig::load()
+            .ok()
+            .flatten()
+            .unwrap_or(MultiAccountFileConfig {
+                accounts: Vec::new(),
+            });
 
     if multi
         .accounts
@@ -188,9 +189,6 @@ pub async fn ffi_oauth_reauth_start(
     })
 }
 
-pub fn ffi_oauth_reauth_account(
-    account_id: String,
-    refresh_token: String,
-) -> Result<(), String> {
+pub fn ffi_oauth_reauth_account(account_id: String, refresh_token: String) -> Result<(), String> {
     keyring::set_oauth_refresh(&account_id, &refresh_token)
 }
