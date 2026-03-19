@@ -1,4 +1,4 @@
-use neverlight_mail_core::{backfill, email, mailbox, push, submit, sync, FlagOp};
+use neverlight_mail_core::{backfill, email, mailbox, submit, sync, FlagOp};
 
 use super::types::{
     to_ffi_backfill_result, FfiBackfillProgressList, FfiBodyResult, FfiFolderList,
@@ -209,23 +209,12 @@ impl FfiJmapSession {
             .map_err(|e| e.to_string())
     }
 
-    pub async fn wait_for_changes(&self) -> Result<bool, String> {
-        let config = push::EventSourceConfig {
-            close_after: 1,
-            ping: 60,
-            ..Default::default()
-        };
-
-        let result = tokio::time::timeout(
-            std::time::Duration::from_secs(300),
-            push::listen(&self.client, &config, |_change| {}),
-        )
-        .await;
-
-        match result {
-            Ok(Ok(())) => Ok(true),
-            Ok(Err(e)) => Err(format!("Push error: {e}")),
-            Err(_timeout) => Ok(false),
+    pub async fn wait_for_changes(&self) -> Result<String, String> {
+        let mut rx = self.push_rx.lock().await;
+        match tokio::time::timeout(std::time::Duration::from_secs(300), rx.recv()).await {
+            Ok(Some(types)) => Ok(types),
+            Ok(None) => Err("Push listener stopped".into()),
+            Err(_timeout) => Ok(String::new()),
         }
     }
 

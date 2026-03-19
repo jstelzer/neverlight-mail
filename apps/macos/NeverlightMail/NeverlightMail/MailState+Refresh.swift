@@ -20,7 +20,7 @@ extension MailState {
         }
     }
 
-    func refresh(opId: String? = nil) async {
+    func refresh(opId: String? = nil, changedTypes: String? = nil) async {
         let op = opId ?? beginOperation("refresh")
         let ticket = await store.beginOperationTicket()
         await projectRefreshLaneDiagnostics(opId: op)
@@ -41,8 +41,14 @@ extension MailState {
             }
         }
 
+        // Skip folder sync when push tells us only emails changed.
+        // Mailbox/changes is a separate round trip we can avoid in the common case.
+        let skipFolderSync = changedTypes.map { !$0.contains("Mailbox") } ?? false
+
         await store.snapshotUnreadBaseline()
-        foldersByAccount = await store.fetchFoldersForAllAccountsWithReconnect()
+        if !skipFolderSync {
+            foldersByAccount = await store.fetchFoldersForAllAccountsWithReconnect()
+        }
         guard await store.isCurrentOperationTicket(ticket) else {
             let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(startedAt: startedAt)
             await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)
@@ -189,12 +195,12 @@ extension MailState {
 
                 do {
                     let idleOp = beginOperation("idle-wait")
-                    let changedAccountId = try await store.waitForChanges()
+                    let change = try await store.waitForChanges()
                     guard !Task.isCancelled else { break }
-                    if let changedAccountId {
-                        trace(idleOp, "changed", ["accountId": changedAccountId])
-                        await reconcileFocusedFoldersOnIOS(reason: "idle-change", preferredAccountId: changedAccountId, opId: idleOp)
-                        await enqueueRefresh(force: true)
+                    if let change {
+                        trace(idleOp, "changed", ["accountId": change.accountId, "types": change.changedTypes])
+                        await reconcileFocusedFoldersOnIOS(reason: "idle-change", preferredAccountId: change.accountId, opId: idleOp)
+                        await enqueueRefresh(force: true, changedTypes: change.changedTypes)
                     } else {
                         trace(idleOp, "timeout-no-change")
                     }

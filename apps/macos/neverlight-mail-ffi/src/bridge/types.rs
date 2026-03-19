@@ -14,6 +14,9 @@ pub struct FfiJmapSession {
     pub(crate) drafts_mailbox_id: Option<String>,
     pub(crate) sent_mailbox_id: Option<String>,
     pub(crate) max_messages_per_mailbox: Option<u32>,
+    /// Receiver for SSE state-change events from the persistent listener.
+    /// Each message is a comma-separated list of changed JMAP types (e.g. "Email,Mailbox").
+    pub(crate) push_rx: tokio::sync::Mutex<tokio::sync::mpsc::Receiver<String>>,
 }
 
 pub struct FfiFolderList {

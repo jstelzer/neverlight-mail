@@ -152,6 +152,49 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, S
     let drafts_mailbox_id = mailbox::find_by_role(&folders, "drafts");
     let sent_mailbox_id = mailbox::find_by_role(&folders, "sent");
 
+    let (push_tx, push_rx) = tokio::sync::mpsc::channel::<String>(16);
+
+    // Spawn persistent SSE listener. It reconnects on error with backoff.
+    // If the server doesn't support push, the task exits and wait_for_changes
+    // returns an error, which makes Swift fall back to polling.
+    {
+        let push_client = client.clone();
+        tokio::spawn(async move {
+            use neverlight_mail_core::push;
+            let config = push::EventSourceConfig {
+                close_after: 0, // persistent — never auto-close
+                ping: 60,
+                ..Default::default()
+            };
+            let mut backoff_secs = 1u64;
+            loop {
+                let tx = push_tx.clone();
+                let result = push::listen(&push_client, &config, move |change| {
+                    let types: Vec<String> = change.changed.keys().cloned().collect();
+                    let _ = tx.try_send(types.join(","));
+                })
+                .await;
+
+                // If the receiver is dropped (session gone), stop.
+                if push_tx.is_closed() {
+                    break;
+                }
+
+                match result {
+                    Ok(()) => {
+                        // Stream ended cleanly (server closed). Reconnect immediately.
+                        backoff_secs = 1;
+                    }
+                    Err(e) => {
+                        eprintln!("SSE listener error, reconnecting in {backoff_secs}s: {e}");
+                        tokio::time::sleep(std::time::Duration::from_secs(backoff_secs)).await;
+                        backoff_secs = (backoff_secs * 2).min(60);
+                    }
+                }
+            }
+        });
+    }
+
     Ok(FfiJmapSession {
         client,
         account_id,
@@ -161,6 +204,7 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, S
         drafts_mailbox_id,
         sent_mailbox_id,
         max_messages_per_mailbox,
+        push_rx: tokio::sync::Mutex::new(push_rx),
     })
 }
 

@@ -197,7 +197,7 @@ mod ffi {
         ) -> Result<(), String>;
 
         fn sender_address(&self) -> String;
-        async fn wait_for_changes(&self) -> Result<bool, String>;
+        async fn wait_for_changes(&self) -> Result<String, String>;
 
         async fn backfill_batch(&self, mailbox_id: String) -> Result<FfiBackfillBatchResult, String>;
         async fn list_backfill_incomplete(&self) -> Result<FfiBackfillProgressList, String>;

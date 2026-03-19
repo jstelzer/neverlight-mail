@@ -244,7 +244,7 @@ final class MailState {
     }
 
     @discardableResult
-    func enqueueRefresh(force: Bool) async -> RefreshRequestDecision {
+    func enqueueRefresh(force: Bool, changedTypes: String? = nil) async -> RefreshRequestDecision {
         let opId = beginOperation("refresh")
         let decision = await store.requestRefreshDecision(force: force, now: Date())
         await projectRefreshLaneDiagnostics(opId: opId)
@@ -258,8 +258,9 @@ final class MailState {
         case .startNow:
             break
         }
+        let types = changedTypes
         await store.scheduleLatestRefreshIntent {
-            await self.refresh(opId: opId)
+            await self.refresh(opId: opId, changedTypes: types)
         }
         return decision
     }

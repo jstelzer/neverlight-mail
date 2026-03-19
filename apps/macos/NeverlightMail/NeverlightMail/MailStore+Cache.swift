@@ -85,25 +85,26 @@ extension MailStore {
         return foldersByAccount
     }
 
-    func waitForChanges() async throws -> String? {
+    func waitForChanges() async throws -> (accountId: String, changedTypes: String)? {
         let snapshot = sessions
         guard !snapshot.isEmpty else { return nil }
-        return try await withThrowingTaskGroup(of: String?.self) { group in
+        return try await withThrowingTaskGroup(of: (String, String)?.self) { group in
             for (accountId, session) in snapshot {
                 group.addTask {
-                    let changed = try await session.wait_for_changes()
-                    return changed ? accountId : nil
+                    let changedTypes = try await session.wait_for_changes().toString()
+                    if changedTypes.isEmpty { return nil }
+                    return (accountId, changedTypes)
                 }
             }
-            var changed: String?
-            while let result = try await group.next() {
-                if let accountId = result {
-                    changed = accountId
+            var result: (String, String)?
+            while let next = try await group.next() {
+                if let pair = next {
+                    result = pair
                     group.cancelAll()
                     break
                 }
             }
-            return changed
+            return result
         }
     }
 
