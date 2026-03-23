@@ -24,6 +24,16 @@ impl FfiJmapSession {
         Ok(SendSetup { identity_id, drafts, sent, to_addrs })
     }
 
+    /// Remove a message from cache when the server says it no longer exists.
+    /// Silently no-ops if cache is unavailable.
+    async fn evict_gone_message(&self, email_id: &str) {
+        if let Some(cache) = &self.cache {
+            let _ = cache
+                .remove_message(self.account_id.clone(), email_id.to_string())
+                .await;
+        }
+    }
+
     pub async fn fetch_folders(&self) -> Result<FfiFolderList, String> {
         if let Some(cache) = &self.cache {
             let folders = sync::sync_mailboxes(&self.client, cache, &self.account_id)
@@ -139,9 +149,13 @@ impl FfiJmapSession {
         source_mailbox_id: String,
         dest_mailbox_id: String,
     ) -> Result<(), String> {
-        email::move_to(&self.client, &email_id, &source_mailbox_id, &dest_mailbox_id)
-            .await
-            .map_err(|e| e.to_string())
+        match email::move_to(&self.client, &email_id, &source_mailbox_id, &dest_mailbox_id).await {
+            Err(neverlight_mail_core::client::JmapError::NotFound(_)) => {
+                self.evict_gone_message(&email_id).await;
+                Ok(())
+            }
+            other => other.map_err(|e| e.to_string()),
+        }
     }
 
     pub fn sender_address(&self) -> String {
@@ -170,6 +184,7 @@ impl FfiJmapSession {
             sent_mailbox_id: setup.sent,
             in_reply_to: in_reply_to.as_deref(),
             references: references.as_deref(),
+            attachments: &[],
         };
 
         submit::send(&self.client, &req)
@@ -185,9 +200,13 @@ impl FfiJmapSession {
         body: String,
         in_reply_to: Option<String>,
         references: Option<String>,
-        _attachments: &FfiOutgoingAttachments,
+        attachments: &FfiOutgoingAttachments,
     ) -> Result<(), String> {
         let setup = self.prepare_send(&to)?;
+
+        let uploaded = submit::upload_attachments(&self.client, &attachments.items)
+            .await
+            .map_err(|e| e.to_string())?;
 
         let req = submit::SendRequest {
             identity_id: setup.identity_id,
@@ -201,6 +220,7 @@ impl FfiJmapSession {
             sent_mailbox_id: setup.sent,
             in_reply_to: in_reply_to.as_deref(),
             references: references.as_deref(),
+            attachments: &uploaded,
         };
 
         submit::send(&self.client, &req)
@@ -229,9 +249,13 @@ impl FfiJmapSession {
             "flagged" => FlagOp::SetFlagged(value),
             _ => return Err(format!("Unknown flag: {}", flag)),
         };
-        email::set_flag(&self.client, &email_id, &op)
-            .await
-            .map_err(|e| e.to_string())
+        match email::set_flag(&self.client, &email_id, &op).await {
+            Err(neverlight_mail_core::client::JmapError::NotFound(_)) => {
+                self.evict_gone_message(&email_id).await;
+                Ok(())
+            }
+            other => other.map_err(|e| e.to_string()),
+        }
     }
 
     pub async fn backfill_batch(
