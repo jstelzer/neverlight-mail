@@ -965,11 +965,3 @@ dependencies = [
  "quote",
  "syn",
 ]
-
-[[patch.unused]]
-name = "neverlight-mail-core"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "neverlight-mail-oauth"
-version = "0.1.0"
