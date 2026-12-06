@@ -128,10 +128,11 @@ fn run_oauth_flow(
     eprintln!("A browser window will open for authorization.");
     eprintln!();
 
-    // Run async OAuth flow in a one-shot runtime
-    let rt = tokio::runtime::Runtime::new()?;
+    // We're called from inside #[tokio::main], so a nested Runtime would panic.
+    // Hand this worker thread's tasks off and drive the flow on the existing runtime.
+    let handle = tokio::runtime::Handle::current();
     let jmap_url_owned = jmap_url.to_string();
-    let (flow, _access_token, refresh_token) = rt.block_on(async move {
+    let (flow, _access_token, refresh_token) = tokio::task::block_in_place(|| handle.block_on(async move {
         let redirect = neverlight_mail_oauth::LocalServerRedirect::bind("Neverlight Mail TUI").await
             .map_err(|e| anyhow::anyhow!("{e}"))?;
 
@@ -167,7 +168,7 @@ fn run_oauth_flow(
         eprintln!("Authorization successful!");
 
         anyhow::Ok((flow, token_set.access_token, refresh_token))
-    })?;
+    }))?;
 
     // Save account config
     let username = model.username.trim().to_string();
