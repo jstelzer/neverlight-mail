@@ -71,16 +71,20 @@ final class RobustnessHelpersTests: XCTestCase {
             path: "INBOX",
             unreadCount: 1,
             totalCount: 10,
-            mailboxHash: 42,
-            accountId: "a1"
+            mailboxId: "42",
+            accountId: "a1",
+            role: nil,
+            sortOrder: 0
         )
         let canonical = FolderInfo(
             name: "Inbox",
             path: "INBOX",
             unreadCount: 0,
             totalCount: 9,
-            mailboxHash: 42,
-            accountId: "a1"
+            mailboxId: "42",
+            accountId: "a1",
+            role: nil,
+            sortOrder: 0
         )
         let foldersByAccount = ["a1": [canonical]]
         let resolved = FolderSelectionResolver.resolve(selected, foldersByAccount: foldersByAccount)
@@ -97,50 +101,54 @@ final class RobustnessHelpersTests: XCTestCase {
             path: "INBOX",
             unreadCount: 1,
             totalCount: 10,
-            mailboxHash: 42,
-            accountId: "a1"
+            mailboxId: "42",
+            accountId: "a1",
+            role: nil,
+            sortOrder: 0
         )
         let updatedCounts = FolderInfo(
             name: "Inbox",
             path: "INBOX",
             unreadCount: 6,
             totalCount: 12,
-            mailboxHash: 42,
-            accountId: "a1"
+            mailboxId: "42",
+            accountId: "a1",
+            role: nil,
+            sortOrder: 0
         )
         XCTAssertEqual(original, updatedCounts)
         XCTAssertEqual(Set([original, updatedCounts]).count, 1)
     }
 
     func testTocReconcilerDetectsDriftAndStableSets() {
-        let a = sampleMessage(id: "a", envelopeHash: 1, mailboxHash: 100)
-        let b = sampleMessage(id: "b", envelopeHash: 2, mailboxHash: 100)
-        let c = sampleMessage(id: "c", envelopeHash: 3, mailboxHash: 100)
+        let a = sampleMessage(id: "a", emailId: "1", mailboxId: "100")
+        let b = sampleMessage(id: "b", emailId: "2", mailboxId: "100")
+        let c = sampleMessage(id: "c", emailId: "3", mailboxId: "100")
 
         XCTAssertFalse(TocReconciler.didDrift(cached: [a, b], live: [b, a]))
         XCTAssertTrue(TocReconciler.didDrift(cached: [a, b], live: [a, c]))
     }
 
     func testTocReconcilerSelectionEvictsWhenMissing() {
-        let a = sampleMessage(id: "a", envelopeHash: 1, mailboxHash: 100)
-        let b = sampleMessage(id: "b", envelopeHash: 2, mailboxHash: 100)
+        let a = sampleMessage(id: "a", emailId: "1", mailboxId: "100")
+        let b = sampleMessage(id: "b", emailId: "2", mailboxId: "100")
 
         XCTAssertEqual(TocReconciler.resolvedSelection(currentSelectedId: "a", toc: [a, b]), "a")
         XCTAssertNil(TocReconciler.resolvedSelection(currentSelectedId: "z", toc: [a, b]))
         XCTAssertNil(TocReconciler.resolvedSelection(currentSelectedId: nil, toc: [a, b]))
     }
 
-    func testMessagePostconditionEvaluatorDetectsStillPresentByIdAndHashes() {
-        let target = sampleMessage(id: "target", envelopeHash: 11, mailboxHash: 222)
-        let sameHashesDifferentId = sampleMessage(id: "other", envelopeHash: 11, mailboxHash: 222)
-        let unrelated = sampleMessage(id: "u", envelopeHash: 99, mailboxHash: 333)
+    func testMessagePostconditionEvaluatorDetectsStillPresentByIdOrEmailAndMailbox() {
+        let target = sampleMessage(id: "target", emailId: "11", mailboxId: "222")
+        let sameEmailDifferentId = sampleMessage(id: "other", emailId: "11", mailboxId: "222")
+        let unrelated = sampleMessage(id: "u", emailId: "99", mailboxId: "333")
 
         XCTAssertEqual(
             MessagePostconditionEvaluator.evaluate(message: target, sourceTOC: [target, unrelated]),
             .stillPresent
         )
         XCTAssertEqual(
-            MessagePostconditionEvaluator.evaluate(message: target, sourceTOC: [sameHashesDifferentId, unrelated]),
+            MessagePostconditionEvaluator.evaluate(message: target, sourceTOC: [sameEmailDifferentId, unrelated]),
             .stillPresent
         )
         XCTAssertEqual(
@@ -155,24 +163,30 @@ final class RobustnessHelpersTests: XCTestCase {
             path: "INBOX",
             unreadCount: 0,
             totalCount: 1,
-            mailboxHash: 10,
-            accountId: "a1"
+            mailboxId: "10",
+            accountId: "a1",
+            role: nil,
+            sortOrder: 0
         )
         let sameInbox = FolderInfo(
             name: "Inbox",
             path: "INBOX",
             unreadCount: 3,
             totalCount: 3,
-            mailboxHash: 10,
-            accountId: "a1"
+            mailboxId: "10",
+            accountId: "a1",
+            role: nil,
+            sortOrder: 0
         )
         let otherInbox = FolderInfo(
             name: "INBOX",
             path: "INBOX",
             unreadCount: 0,
             totalCount: 2,
-            mailboxHash: 20,
-            accountId: "a2"
+            mailboxId: "20",
+            accountId: "a2",
+            role: nil,
+            sortOrder: 0
         )
 
         XCTAssertEqual(FocusedReconcilePlanner.plan(selected: nil, inbox: nil).count, 0)
@@ -223,10 +237,10 @@ final class RobustnessHelpersTests: XCTestCase {
         XCTAssertEqual(cleared.message, "")
     }
 
-    private func sampleMessage(id: String, envelopeHash: UInt64, mailboxHash: UInt64) -> MessageInfo {
+    private func sampleMessage(id: String, emailId: String, mailboxId: String) -> MessageInfo {
         MessageInfo(
             id: id,
-            uid: envelopeHash,
+            emailId: emailId,
             subject: "s-\(id)",
             from: "from@example.com",
             to: "to@example.com",
@@ -236,8 +250,11 @@ final class RobustnessHelpersTests: XCTestCase {
             hasAttachments: false,
             threadDepth: 0,
             timestamp: 0,
-            envelopeHash: envelopeHash,
-            mailboxHash: mailboxHash
+            mailboxId: mailboxId,
+            accountId: "a1",
+            threadId: nil,
+            messageId: nil,
+            inReplyTo: nil
         )
     }
 }

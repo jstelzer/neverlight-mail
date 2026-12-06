@@ -67,12 +67,14 @@ final class MailStateBehaviorTests: XCTestCase {
             path: "INBOX",
             unreadCount: 1,
             totalCount: 1,
-            mailboxHash: 42,
-            accountId: "account-1"
+            mailboxId: "42",
+            accountId: "account-1",
+            role: nil,
+            sortOrder: 0
         )
         let message = MessageInfo(
-            id: "42-100-1",
-            uid: 1,
+            id: "account-1-42-100",
+            emailId: "100",
             subject: "subject",
             from: "from@example.com",
             to: "to@example.com",
@@ -82,8 +84,11 @@ final class MailStateBehaviorTests: XCTestCase {
             hasAttachments: false,
             threadDepth: 0,
             timestamp: 1,
-            envelopeHash: 100,
-            mailboxHash: 42
+            mailboxId: "42",
+            accountId: "account-1",
+            threadId: nil,
+            messageId: nil,
+            inReplyTo: nil
         )
         state.selectedFolder = staleFolder
         state.selectedMessage = message
@@ -107,12 +112,14 @@ final class MailStateBehaviorTests: XCTestCase {
             path: "INBOX",
             unreadCount: 2,
             totalCount: 2,
-            mailboxHash: 7,
-            accountId: "account-x"
+            mailboxId: "7",
+            accountId: "account-x",
+            role: nil,
+            sortOrder: 0
         )
         let message = MessageInfo(
-            id: "7-10-1",
-            uid: 1,
+            id: "account-x-7-10",
+            emailId: "10",
             subject: "subject",
             from: "from@example.com",
             to: "to@example.com",
@@ -122,8 +129,11 @@ final class MailStateBehaviorTests: XCTestCase {
             hasAttachments: false,
             threadDepth: 0,
             timestamp: 1,
-            envelopeHash: 10,
-            mailboxHash: 7
+            mailboxId: "7",
+            accountId: "account-x",
+            threadId: nil,
+            messageId: nil,
+            inReplyTo: nil
         )
         state.selectedFolder = staleFolder
         state.selectedMessage = message
