@@ -26,13 +26,18 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
-        with:
-          components: clippy, rustfmt
-          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+      # Toolchain from rust-toolchain.toml; iOS targets are added here so Linux
+      # hosts don't download them.
+      - name: Install Rust toolchain + iOS targets
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          rustc --version
 
-      - name: Install tools
-        run: brew install just xcodegen ripgrep
+      # Pinned tools from mise.toml / mise.lock (checksummed).
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.12.3
 
       - uses: Swatinem/rust-cache@49a0bdc70d2e1b713ca9e2869b211fcce03d3c1c # v2
 

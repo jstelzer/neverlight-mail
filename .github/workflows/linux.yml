@@ -37,11 +37,14 @@ jobs:
             libxkbcommon-dev \
             pkg-config
 
-      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
-        with:
-          components: clippy, rustfmt
+      # Toolchain, components and profile come from rust-toolchain.toml.
+      - name: Install Rust toolchain
+        run: rustup toolchain install && rustc --version
 
-      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+      # Pinned tools from mise.toml / mise.lock (checksummed).
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.12.3
 
       - uses: Swatinem/rust-cache@49a0bdc70d2e1b713ca9e2869b211fcce03d3c1c # v2
 

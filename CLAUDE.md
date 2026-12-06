@@ -44,6 +44,21 @@ Dependency flow: `html-safe-md`, `oauth` -> `core` -> the three frontends
 - **Conventions:** `docs/code-conventions.md` (warnings are errors, enums over
   boolean flags, `let-else`, no `#[allow(...)]` without discussion).
 
+## Toolchain
+
+- **Rust:** `rust-toolchain.toml` pins the exact version (with clippy and
+  rustfmt); rustup applies it to every cargo invocation. Bump it deliberately,
+  because a new stable can bring clippy lints that fail `-D warnings`. iOS
+  targets aren't listed (Linux doesn't need them); add them with
+  `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`.
+- **Tools:** `mise.toml` + `mise.lock` pin `just`, plus (macOS only)
+  `xcodegen`, `ripgrep` (the macOS justfile pipes xcodebuild through `rg`) and
+  `jq`. Run `mise install`. Bump with `mise lock --platform
+  linux-x64,macos-arm64` after editing `mise.toml`.
+- **Machine-specific:** `mise.local.toml` (gitignored), e.g. `[env]
+  DEVELOPER_DIR = "/Applications/Xcode-beta.app/Contents/Developer"` when the
+  active developer dir is the Command Line Tools.
+
 ## Build & Check
 
 ```sh
@@ -65,6 +80,9 @@ just tui run
 
 Both workflows run `just all`, the same entry point you use locally:
 everything the host can build and test.
+
+Both jobs install Rust with `rustup toolchain install` (from
+`rust-toolchain.toml`) and tools with `jdx/mise-action` (from `mise.lock`).
 
 - `.github/workflows/linux.yml` (ubuntu-24.04): the Rust workspace (fmt,
   clippy `-D warnings`, tests). Apple targets are reported as skipped.

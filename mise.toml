@@ -1,0 +1,17 @@
+# Dev tools, pinned. Rust itself is pinned by rust-toolchain.toml (rustup).
+# Versions + checksums are locked in mise.lock; CI installs from it via jdx/mise-action.
+#
+# Machine-specific settings (e.g. DEVELOPER_DIR for a non-default Xcode) go in
+# mise.local.toml, which is gitignored.
+
+[settings]
+lockfile = true
+
+[tools]
+just = "1.59.0"
+
+# apps/macos: xcodegen generates the Xcode project; the justfile filters
+# xcodebuild output through rg; deploy-ios uses jq.
+xcodegen = { version = "2.49.0", os = ["macos"] }
+ripgrep  = { version = "16.0.0", os = ["macos"] }
+jq       = { version = "1.8.2",  os = ["macos"] }

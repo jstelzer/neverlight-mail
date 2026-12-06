@@ -3,3 +3,4 @@
 .envrc
 # Local Claude Code permissions; per machine, not project state
 .claude/settings.local.json
+mise.local.toml

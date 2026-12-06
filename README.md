@@ -28,10 +28,13 @@ None of them are published to crates.io.
 
 ## Building
 
-Requires stable Rust and [just](https://github.com/casey/just). The macOS app
-also needs Xcode and [xcodegen](https://github.com/yonaskolb/XcodeGen).
+Requires [rustup](https://rustup.rs) and [mise](https://mise.jdx.dev). The
+Rust toolchain is pinned in `rust-toolchain.toml`; `just`, and on macOS
+`xcodegen`, `ripgrep` and `jq`, are pinned in `mise.toml` / `mise.lock`. The
+macOS app also needs Xcode.
 
 ```sh
+mise install          # pinned dev tools (rustup picks up the toolchain on first cargo run)
 just check            # fmt, clippy (warnings are errors), tests
 just cosmic run       # COSMIC client (Linux; see apps/cosmic for system packages)
 just tui run          # terminal client

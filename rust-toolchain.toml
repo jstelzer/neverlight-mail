@@ -1,0 +1,10 @@
+# Pinned Rust toolchain for the whole workspace. rustup reads this for every
+# cargo invocation (shell, rust-analyzer, CI). Bump deliberately: a new stable
+# can bring clippy lints that fail `-D warnings`.
+#
+# iOS targets are not listed so Linux hosts don't download them; apple.yml and
+# `just apple-preflight` handle aarch64-apple-ios{,-sim}.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

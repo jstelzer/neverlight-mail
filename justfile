@@ -68,7 +68,7 @@ apple-preflight:
     set -euo pipefail
     if ! xcodebuild -version >/dev/null 2>&1; then
         echo "xcodebuild needs full Xcode, but the active developer dir is: $(xcode-select -p)" >&2
-        echo "Fix: export DEVELOPER_DIR=/Applications/<Xcode>.app/Contents/Developer (or sudo xcode-select -s ...)" >&2
+        echo "Fix: set DEVELOPER_DIR=/Applications/<Xcode>.app/Contents/Developer in mise.local.toml [env] (or sudo xcode-select -s ...)" >&2
         exit 1
     fi
     missing=$(comm -23 <(printf '%s\n' aarch64-apple-ios aarch64-apple-ios-sim) <(rustup target list --installed | sort))
@@ -78,6 +78,6 @@ apple-preflight:
         exit 1
     fi
     for tool in xcodegen rg; do
-        command -v "$tool" >/dev/null || { echo "Missing tool: $tool" >&2; exit 1; }
+        command -v "$tool" >/dev/null || { echo "Missing tool: $tool (run: mise install)" >&2; exit 1; }
     done
     echo "Xcode: $(xcodebuild -version | head -1)"
