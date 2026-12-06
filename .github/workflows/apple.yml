@@ -38,7 +38,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
 
       - name: Install tools
-        run: brew install just xcodegen
+        run: brew install just xcodegen ripgrep
 
       - name: Build Rust FFI (release)
         run: just bridge
@@ -75,7 +75,7 @@ jobs:
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
 
       - name: Install tools
-        run: brew install just xcodegen
+        run: brew install just xcodegen ripgrep
 
       - name: Build Rust FFI for iOS simulator
         run: just bridge-ios-sim
