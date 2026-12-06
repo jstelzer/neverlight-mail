@@ -139,6 +139,7 @@ impl App {
                 sent_mailbox_id: &sent_id,
                 in_reply_to: None,
                 references: None,
+                attachments: &[],
             };
 
             let result = neverlight_mail_core::submit::send(&client, &req)

@@ -156,19 +156,19 @@ impl App {
                     self.status = format!("Account: {}", self.active().config.label);
                 }
             }
-            KeyCode::Char('h') | KeyCode::Left => {
-                if self.focus == Focus::Body && self.image_protos.len() > 1 && self.image_index > 0
-                {
-                    self.image_index -= 1;
-                }
-            }
-            KeyCode::Char('l') | KeyCode::Right => {
+            KeyCode::Char('h') | KeyCode::Left
                 if self.focus == Focus::Body
                     && self.image_protos.len() > 1
-                    && self.image_index + 1 < self.image_protos.len()
-                {
-                    self.image_index += 1;
-                }
+                    && self.image_index > 0 =>
+            {
+                self.image_index -= 1;
+            }
+            KeyCode::Char('l') | KeyCode::Right
+                if self.focus == Focus::Body
+                    && self.image_protos.len() > 1
+                    && self.image_index + 1 < self.image_protos.len() =>
+            {
+                self.image_index += 1;
             }
             _ => {}
         }

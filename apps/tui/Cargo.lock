@@ -1170,15 +1170,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
-name = "html-safe-md"
-version = "0.0.2"
-dependencies = [
- "ammonia",
- "html2md",
- "html2text",
-]
-
-[[package]]
 name = "html2md"
 version = "0.2.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2017,10 +2008,10 @@ name = "neverlight-mail-core"
 version = "0.1.0"
 dependencies = [
  "dirs",
- "html-safe-md",
  "keyring",
  "log",
  "mail-parser",
+ "neverlight-mail-html-safe-md",
  "neverlight-mail-oauth",
  "open",
  "reqwest",
@@ -2030,6 +2021,15 @@ dependencies = [
  "thiserror 2.0.18",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "neverlight-mail-html-safe-md"
+version = "0.1.0"
+dependencies = [
+ "ammonia",
+ "html2md",
+ "html2text",
 ]
 
 [[package]]
@@ -4667,3 +4667,11 @@ checksum = "410e9ecef634c709e3831c2cfdb8d9c32164fae1c67496d5b68fff728eec37fe"
 dependencies = [
  "zune-core 0.5.1",
 ]
+
+[[patch.unused]]
+name = "neverlight-mail-core"
+version = "0.1.0"
+
+[[patch.unused]]
+name = "neverlight-mail-html-safe-md"
+version = "0.1.0"

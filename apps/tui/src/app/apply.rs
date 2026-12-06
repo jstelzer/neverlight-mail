@@ -167,7 +167,7 @@ impl App {
             Ok(mut msgs) => {
                 let account_id = self.accounts[account_idx].config.id.clone();
                 self.fill_missing_account_ids(&mut msgs, &account_id);
-                msgs.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+                msgs.sort_by_key(|m| std::cmp::Reverse(m.timestamp));
                 let name = &self.active().folders[folder_idx].name;
                 self.status = format!("{name} — {} messages", msgs.len());
                 self.phase = Phase::Idle;
@@ -250,7 +250,7 @@ impl App {
             if !msgs.is_empty() {
                 let account_id = self.accounts[account_idx].config.id.clone();
                 self.fill_missing_account_ids(&mut msgs, &account_id);
-                msgs.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+                msgs.sort_by_key(|m| std::cmp::Reverse(m.timestamp));
                 let name = &self.active().folders[folder_idx].name;
                 self.status = format!("{name} — {} cached, syncing…", msgs.len());
                 self.messages = msgs;
@@ -442,7 +442,7 @@ impl App {
         }
         match result {
             Ok(mut msgs) => {
-                msgs.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+                msgs.sort_by_key(|m| std::cmp::Reverse(m.timestamp));
                 self.phase = Phase::Idle;
                 self.status = format!("Search: {} results", msgs.len());
                 self.messages = msgs;
