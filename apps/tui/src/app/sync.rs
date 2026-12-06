@@ -45,8 +45,7 @@ impl App {
                 // Build work list: incomplete + never-started mailboxes
                 let has_progress: std::collections::HashSet<String> =
                     incomplete.iter().map(|p| p.mailbox_id.clone()).collect();
-                let mut work: Vec<String> =
-                    incomplete.into_iter().map(|p| p.mailbox_id).collect();
+                let mut work: Vec<String> = incomplete.into_iter().map(|p| p.mailbox_id).collect();
 
                 for mid in &folder_mailbox_ids {
                     if !has_progress.contains(mid) {
@@ -62,9 +61,7 @@ impl App {
                 }
 
                 if work.is_empty() {
-                    let _ = tx.send(BgResult::BackfillComplete {
-                        account_idx,
-                    });
+                    let _ = tx.send(BgResult::BackfillComplete { account_idx });
                     return;
                 }
 
@@ -94,11 +91,7 @@ impl App {
                             });
                         }
                         Err(e) => {
-                            log::warn!(
-                                "backfill: batch failed for mailbox {}: {}",
-                                mailbox_id,
-                                e
-                            );
+                            log::warn!("backfill: batch failed for mailbox {}: {}", mailbox_id, e);
                         }
                     }
 
@@ -191,7 +184,11 @@ impl App {
         let jmap_mailbox_id = mailbox_id.clone();
         let jmap_handle = tokio::spawn(async move {
             let result = neverlight_mail_core::sync::sync_emails(
-                &client, &cache, &account_id, &jmap_mailbox_id, 200,
+                &client,
+                &cache,
+                &account_id,
+                &jmap_mailbox_id,
+                200,
             )
             .await
             .map_err(|e| e.to_string());
@@ -213,7 +210,10 @@ impl App {
         let msg = match self.messages.get(self.selected_message).cloned() {
             Some(msg) => msg,
             None => {
-                log::warn!("spawn_load_body: selected_message {} out of bounds", self.selected_message);
+                log::warn!(
+                    "spawn_load_body: selected_message {} out of bounds",
+                    self.selected_message
+                );
                 return;
             }
         };
@@ -233,7 +233,10 @@ impl App {
         let client = match self.accounts[account_idx].client.clone() {
             Some(c) => c,
             None => {
-                log::warn!("spawn_load_body: no client for account {} (reconnecting?)", account_id);
+                log::warn!(
+                    "spawn_load_body: no client for account {} (reconnecting?)",
+                    account_id
+                );
                 self.status = "No connection — waiting for reconnect…".into();
                 return;
             }

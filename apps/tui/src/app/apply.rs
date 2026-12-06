@@ -2,7 +2,10 @@
 
 use std::sync::atomic::Ordering;
 
-use super::{body_error_indicates_stale_message, error_indicates_dead_session, App, BgResult, Focus, Lane, Phase};
+use super::{
+    body_error_indicates_stale_message, error_indicates_dead_session, App, BgResult, Focus, Lane,
+    Phase,
+};
 
 impl App {
     /// Apply a background result to app state.
@@ -27,7 +30,9 @@ impl App {
                 folder_idx,
                 mailbox_id,
                 result,
-            } => self.apply_cached_messages(account_idx, lane_epoch, folder_idx, mailbox_id, result),
+            } => {
+                self.apply_cached_messages(account_idx, lane_epoch, folder_idx, mailbox_id, result)
+            }
             BgResult::Body {
                 account_id,
                 lane_epoch,
@@ -42,7 +47,14 @@ impl App {
                 was_read,
                 was_starred,
                 result,
-            } => self.apply_flag_op(account_id, lane_epoch, email_id, was_read, was_starred, result),
+            } => self.apply_flag_op(
+                account_id,
+                lane_epoch,
+                email_id,
+                was_read,
+                was_starred,
+                result,
+            ),
             BgResult::MoveOp {
                 account_id,
                 lane_epoch,
@@ -50,10 +62,9 @@ impl App {
                 message,
                 result,
             } => self.apply_move_op(account_id, lane_epoch, destination_name, message, result),
-            BgResult::SearchResults {
-                lane_epoch,
-                result,
-            } => self.apply_search_results(lane_epoch, result),
+            BgResult::SearchResults { lane_epoch, result } => {
+                self.apply_search_results(lane_epoch, result)
+            }
             BgResult::SendResult(result) => self.apply_send_result(result),
             BgResult::PushStateChanged {
                 account_idx,
@@ -91,8 +102,7 @@ impl App {
         result: Result<Vec<neverlight_mail_core::models::Folder>, String>,
     ) {
         if account_idx != self.active_account || lane_epoch != self.lane_epoch(Lane::Folder) {
-            self.diagnostics.toc_drift_count =
-                self.diagnostics.toc_drift_count.saturating_add(1);
+            self.diagnostics.toc_drift_count = self.diagnostics.toc_drift_count.saturating_add(1);
             log::debug!(
                 "stale-drop lane=folder active_account={} event_account={} expected_epoch={} got_epoch={} drift_count={}",
                 self.active_account,
@@ -143,13 +153,11 @@ impl App {
         result: Result<Vec<neverlight_mail_core::models::MessageSummary>, String>,
     ) {
         if account_idx != self.active_account || lane_epoch != self.lane_epoch(Lane::Folder) {
-            self.diagnostics.toc_drift_count =
-                self.diagnostics.toc_drift_count.saturating_add(1);
+            self.diagnostics.toc_drift_count = self.diagnostics.toc_drift_count.saturating_add(1);
             return;
         }
         if folder_idx != self.selected_folder {
-            self.diagnostics.toc_drift_count =
-                self.diagnostics.toc_drift_count.saturating_add(1);
+            self.diagnostics.toc_drift_count = self.diagnostics.toc_drift_count.saturating_add(1);
             return;
         }
         if self
@@ -159,8 +167,7 @@ impl App {
             .map(|f| f.mailbox_id.as_str())
             != Some(mailbox_id.as_str())
         {
-            self.diagnostics.toc_drift_count =
-                self.diagnostics.toc_drift_count.saturating_add(1);
+            self.diagnostics.toc_drift_count = self.diagnostics.toc_drift_count.saturating_add(1);
             return;
         }
         match result {
@@ -223,13 +230,11 @@ impl App {
         result: Result<Vec<neverlight_mail_core::models::MessageSummary>, String>,
     ) {
         if account_idx != self.active_account || lane_epoch != self.lane_epoch(Lane::Folder) {
-            self.diagnostics.toc_drift_count =
-                self.diagnostics.toc_drift_count.saturating_add(1);
+            self.diagnostics.toc_drift_count = self.diagnostics.toc_drift_count.saturating_add(1);
             return;
         }
         if folder_idx != self.selected_folder {
-            self.diagnostics.toc_drift_count =
-                self.diagnostics.toc_drift_count.saturating_add(1);
+            self.diagnostics.toc_drift_count = self.diagnostics.toc_drift_count.saturating_add(1);
             return;
         }
         if self
@@ -239,8 +244,7 @@ impl App {
             .map(|f| f.mailbox_id.as_str())
             != Some(mailbox_id.as_str())
         {
-            self.diagnostics.toc_drift_count =
-                self.diagnostics.toc_drift_count.saturating_add(1);
+            self.diagnostics.toc_drift_count = self.diagnostics.toc_drift_count.saturating_add(1);
             return;
         }
         if !self.messages.is_empty() {
@@ -274,8 +278,7 @@ impl App {
             || self.selected_message_identity()
                 != Some((account_id.as_str(), mailbox_id.as_str(), email_id.as_str()))
         {
-            self.diagnostics.toc_drift_count =
-                self.diagnostics.toc_drift_count.saturating_add(1);
+            self.diagnostics.toc_drift_count = self.diagnostics.toc_drift_count.saturating_add(1);
             return;
         }
         match result {
@@ -294,19 +297,16 @@ impl App {
                         if att.is_image() {
                             if let Ok(img) = image::load_from_memory(&att.data) {
                                 let proto = picker.new_resize_protocol(img);
-                                self.image_protos.push(ratatui_image::thread::ThreadProtocol::new(
-                                    self.img_resize_tx.clone(),
-                                    Some(proto),
-                                ));
+                                self.image_protos
+                                    .push(ratatui_image::thread::ThreadProtocol::new(
+                                        self.img_resize_tx.clone(),
+                                        Some(proto),
+                                    ));
                             }
                         }
                     }
                 }
-                if let Some(msg) = self
-                    .messages
-                    .iter()
-                    .find(|m| m.email_id == email_id)
-                {
+                if let Some(msg) = self.messages.iter().find(|m| m.email_id == email_id) {
                     self.status = msg.subject.clone();
                 }
             }
@@ -314,17 +314,13 @@ impl App {
                 // Stale message: cached TOC has it but server doesn't.
                 // Evict from the list and trigger a refresh to reconcile.
                 if body_error_indicates_stale_message(&e) {
-                    log::warn!(
-                        "Evicting stale message {} (body error: {e})",
-                        email_id,
-                    );
+                    log::warn!("Evicting stale message {} (body error: {e})", email_id,);
                     if let Some(pos) = self.messages.iter().position(|m| {
                         Self::message_identity(m)
                             == (account_id.as_str(), mailbox_id.as_str(), email_id.as_str())
                     }) {
                         self.messages.remove(pos);
-                        if self.selected_message >= self.messages.len()
-                            && !self.messages.is_empty()
+                        if self.selected_message >= self.messages.len() && !self.messages.is_empty()
                         {
                             self.selected_message = self.messages.len() - 1;
                         }
@@ -335,8 +331,7 @@ impl App {
                     let evict_account_id = account_id.clone();
                     let evict_email_id = email_id.clone();
                     tokio::spawn(async move {
-                        if let Err(e) =
-                            cache.remove_message(evict_account_id, evict_email_id).await
+                        if let Err(e) = cache.remove_message(evict_account_id, evict_email_id).await
                         {
                             log::warn!("Failed to evict stale message from cache: {e}");
                         }
@@ -380,17 +375,17 @@ impl App {
         }
         if let Err(e) = result {
             self.phase = Phase::Error;
-            if let Some(msg) = self.messages.iter_mut().find(|m| {
-                m.account_id == account_id && m.email_id == email_id
-            }) {
+            if let Some(msg) = self
+                .messages
+                .iter_mut()
+                .find(|m| m.account_id == account_id && m.email_id == email_id)
+            {
                 msg.is_read = was_read;
                 msg.is_starred = was_starred;
             }
             self.status = format!("Flag error: {e}");
             if let Some(account_idx) = self.account_idx_by_id(&account_id) {
-                if self.accounts[account_idx].client.is_none()
-                    || error_indicates_dead_session(&e)
-                {
+                if self.accounts[account_idx].client.is_none() || error_indicates_dead_session(&e) {
                     self.drop_client_and_reconnect(account_idx, "flag-failed");
                 }
             }
@@ -529,12 +524,19 @@ impl App {
         let tx = self.bg_tx.clone();
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-            let _ = tx.send(BgResult::PushRetry { account_idx: account_idx_copy });
+            let _ = tx.send(BgResult::PushRetry {
+                account_idx: account_idx_copy,
+            });
         });
     }
 
     fn apply_push_retry(&mut self, account_idx: usize) {
-        if self.accounts.get(account_idx).and_then(|a| a.client.as_ref()).is_some() {
+        if self
+            .accounts
+            .get(account_idx)
+            .and_then(|a| a.client.as_ref())
+            .is_some()
+        {
             log::info!("Re-spawning push watcher for account {}", account_idx);
             self.spawn_watcher_for(account_idx);
         }

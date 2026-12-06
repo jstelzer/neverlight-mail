@@ -78,12 +78,10 @@ fn body_widget<'a>(
     selectable: bool,
 ) -> Element<'a, Message> {
     if selectable {
-        widget::container(
-            widget::text_editor(editor).on_action(Message::PreviewBodyAction),
-        )
-        .padding(16)
-        .width(Length::Fill)
-        .into()
+        widget::container(widget::text_editor(editor).on_action(Message::PreviewBodyAction))
+            .padding(16)
+            .width(Length::Fill)
+            .into()
     } else {
         let md = markdown::view(
             markdown_items,
@@ -133,14 +131,12 @@ fn conversation_view<'a>(
                 if selectable {
                     if let Some(editor) = conversation_editors.get(entry_idx) {
                         card_col = card_col.push(
-                            widget::container(
-                                widget::text_editor(editor).on_action(move |action| {
-                                    Message::ConversationBodyAction {
-                                        index: entry_idx,
-                                        action,
-                                    }
-                                }),
-                            )
+                            widget::container(widget::text_editor(editor).on_action(
+                                move |action| Message::ConversationBodyAction {
+                                    index: entry_idx,
+                                    action,
+                                },
+                            ))
                             .padding([8, 0])
                             .width(Length::Fill),
                         );
@@ -149,16 +145,11 @@ fn conversation_view<'a>(
                     let md = markdown::view(
                         &entry.markdown_items,
                         markdown::Settings::default(),
-                        markdown::Style::from_palette(
-                            cosmic::iced::Theme::Dark.palette(),
-                        ),
+                        markdown::Style::from_palette(cosmic::iced::Theme::Dark.palette()),
                     )
                     .map(Message::LinkClicked);
-                    card_col = card_col.push(
-                        widget::container(md)
-                            .padding([8, 0])
-                            .width(Length::Fill),
-                    );
+                    card_col =
+                        card_col.push(widget::container(md).padding([8, 0]).width(Length::Fill));
                 }
             }
 
@@ -170,13 +161,10 @@ fn conversation_view<'a>(
                 ));
             }
         } else {
-            card_col = card_col.push(
-                widget::text::body("Loading...")
-                    .font(cosmic::iced::Font {
-                        style: cosmic::iced::font::Style::Italic,
-                        ..Default::default()
-                    }),
-            );
+            card_col = card_col.push(widget::text::body("Loading...").font(cosmic::iced::Font {
+                style: cosmic::iced::font::Style::Italic,
+                ..Default::default()
+            }));
         }
 
         let container_class = if entry.is_sent {
@@ -213,8 +201,8 @@ fn conversation_view<'a>(
         };
 
         let email_id = entry.email_id.clone();
-        let clickable = widget::mouse_area(card_with_border)
-            .on_press(Message::SetActiveConversation(email_id));
+        let clickable =
+            widget::mouse_area(card_with_border).on_press(Message::SetActiveConversation(email_id));
 
         col = col.push(
             widget::container(clickable)
@@ -240,7 +228,11 @@ fn toolbar<'a>(index: usize, msg: &MessageSummary, selectable: bool) -> Element<
     } else {
         "Mark read"
     };
-    let select_label = if selectable { "Rich text" } else { "Select text" };
+    let select_label = if selectable {
+        "Rich text"
+    } else {
+        "Select text"
+    };
 
     let toolbar = widget::row()
         .spacing(8)
@@ -250,9 +242,7 @@ fn toolbar<'a>(index: usize, msg: &MessageSummary, selectable: bool) -> Element<
         .push(widget::button::text(read_label).on_press(Message::ToggleRead(index)))
         .push(widget::button::text("Archive").on_press(Message::Archive(index)))
         .push(widget::button::text("Copy").on_press(Message::CopyBody))
-        .push(
-            widget::button::text(select_label).on_press(Message::ToggleSelectableView),
-        )
+        .push(widget::button::text(select_label).on_press(Message::ToggleSelectableView))
         .push(widget::button::destructive("Trash").on_press(Message::Delete(index)));
 
     widget::container(toolbar)
@@ -329,8 +319,7 @@ fn attachments_section<'a>(
             .spacing(8)
             .align_y(cosmic::iced::Alignment::Center)
             .push(
-                widget::text::body(format!("{} ({})", att.filename, size_str))
-                    .width(Length::Fill),
+                widget::text::body(format!("{} ({})", att.filename, size_str)).width(Length::Fill),
             )
             .push(widget::button::suggested("Save").on_press(save_msg));
 

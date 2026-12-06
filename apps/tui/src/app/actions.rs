@@ -158,10 +158,8 @@ impl App {
         }
 
         // Find target mailbox by role
-        let dest_mailbox_id = neverlight_mail_core::mailbox::find_by_role(
-            &self.active().folders,
-            target_role,
-        );
+        let dest_mailbox_id =
+            neverlight_mail_core::mailbox::find_by_role(&self.active().folders, target_role);
         let dest_mailbox_id = match dest_mailbox_id {
             Some(id) => id,
             None => {

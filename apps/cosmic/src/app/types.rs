@@ -94,7 +94,10 @@ impl SearchPhase {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RefreshPhase {
     Idle,
-    InFlight { pending: bool, timeout_reported: bool },
+    InFlight {
+        pending: bool,
+        timeout_reported: bool,
+    },
 }
 
 impl RefreshPhase {
@@ -119,13 +122,22 @@ impl RefreshPhase {
     }
 
     pub fn mark_timeout_reported(&mut self) {
-        if let Self::InFlight { timeout_reported, .. } = self {
+        if let Self::InFlight {
+            timeout_reported, ..
+        } = self
+        {
             *timeout_reported = true;
         }
     }
 
     pub fn is_timeout_reported(self) -> bool {
-        matches!(self, Self::InFlight { timeout_reported: true, .. })
+        matches!(
+            self,
+            Self::InFlight {
+                timeout_reported: true,
+                ..
+            }
+        )
     }
 }
 
@@ -242,8 +254,7 @@ impl AccountState {
     pub fn rebuild_folder_map(&mut self) {
         self.folder_map.clear();
         for f in &self.folders {
-            self.folder_map
-                .insert(f.path.clone(), f.mailbox_id.clone());
+            self.folder_map.insert(f.path.clone(), f.mailbox_id.clone());
         }
     }
 }
@@ -405,7 +416,10 @@ pub enum Message {
     CopyBody,
     ToggleSelectableView,
     PreviewBodyAction(text_editor::Action),
-    ConversationBodyAction { index: usize, action: text_editor::Action },
+    ConversationBodyAction {
+        index: usize,
+        action: text_editor::Action,
+    },
 
     SaveAttachment(usize),
     SaveAttachmentComplete(Result<String, String>),
@@ -423,7 +437,10 @@ pub enum Message {
         result: Result<(String, String, Vec<AttachmentData>), String>,
     },
     SetActiveConversation(String),
-    SaveConversationAttachment { email_id: String, index: usize },
+    SaveConversationAttachment {
+        email_id: String,
+        index: usize,
+    },
 
     // Cache-first messages
     CachedFoldersLoaded {

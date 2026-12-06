@@ -42,10 +42,7 @@ fn connect_account(config: AccountConfig, account_id: String) -> Task<Message> {
         if let Err(ref e) = result {
             log::error!("[{}] JMAP connect failed: {}", label, e);
         }
-        Message::AccountConnected {
-            account_id,
-            result,
-        }
+        Message::AccountConnected { account_id, result }
     })
 }
 
@@ -221,7 +218,9 @@ impl cosmic::Application for AppModel {
                 let status = match needs {
                     ConfigNeedsInput::FullSetup => "Setup required — enter your account details",
                     ConfigNeedsInput::TokenOnly { .. } => "API token required",
-                    ConfigNeedsInput::OAuthReauth { .. } => "Authorization expired — re-authorize to reconnect",
+                    ConfigNeedsInput::OAuthReauth { .. } => {
+                        "Authorization expired — re-authorize to reconnect"
+                    }
                 };
                 app.setup_model = Some(SetupModel::from_config_needs(needs));
                 app.status_message = status.into();
@@ -304,59 +303,59 @@ impl cosmic::Application for AppModel {
                         return None;
                     }
                     match event {
-                        Event::Keyboard(keyboard::Event::KeyPressed {
-                            key, modifiers, ..
-                        }) => match key {
-                            keyboard::Key::Named(keyboard::key::Named::ArrowDown) => {
-                                Some(Message::SelectionDown)
+                        Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
+                            match key {
+                                keyboard::Key::Named(keyboard::key::Named::ArrowDown) => {
+                                    Some(Message::SelectionDown)
+                                }
+                                keyboard::Key::Named(keyboard::key::Named::ArrowUp) => {
+                                    Some(Message::SelectionUp)
+                                }
+                                keyboard::Key::Named(keyboard::key::Named::Enter) => {
+                                    Some(Message::ActivateSelection)
+                                }
+                                keyboard::Key::Character(ref c)
+                                    if c.as_str() == "/" && !modifiers.control() =>
+                                {
+                                    Some(Message::SearchActivate)
+                                }
+                                keyboard::Key::Character(ref c)
+                                    if c.as_str() == "j" && !modifiers.control() =>
+                                {
+                                    Some(Message::SelectionDown)
+                                }
+                                keyboard::Key::Character(ref c)
+                                    if c.as_str() == "k" && !modifiers.control() =>
+                                {
+                                    Some(Message::SelectionUp)
+                                }
+                                keyboard::Key::Character(ref c) if c.as_str() == " " => {
+                                    Some(Message::ToggleThreadCollapse)
+                                }
+                                keyboard::Key::Character(ref c)
+                                    if c.as_str() == "c" && !modifiers.control() =>
+                                {
+                                    Some(Message::ComposeNew)
+                                }
+                                keyboard::Key::Character(ref c)
+                                    if c.as_str() == "r" && !modifiers.control() =>
+                                {
+                                    Some(Message::ComposeReply)
+                                }
+                                keyboard::Key::Character(ref c)
+                                    if c.as_str() == "f" && !modifiers.control() =>
+                                {
+                                    Some(Message::ComposeForward)
+                                }
+                                keyboard::Key::Named(keyboard::key::Named::Escape) => {
+                                    Some(Message::SearchClear)
+                                }
+                                keyboard::Key::Named(keyboard::key::Named::F5) => {
+                                    Some(Message::Refresh)
+                                }
+                                _ => None,
                             }
-                            keyboard::Key::Named(keyboard::key::Named::ArrowUp) => {
-                                Some(Message::SelectionUp)
-                            }
-                            keyboard::Key::Named(keyboard::key::Named::Enter) => {
-                                Some(Message::ActivateSelection)
-                            }
-                            keyboard::Key::Character(ref c)
-                                if c.as_str() == "/" && !modifiers.control() =>
-                            {
-                                Some(Message::SearchActivate)
-                            }
-                            keyboard::Key::Character(ref c)
-                                if c.as_str() == "j" && !modifiers.control() =>
-                            {
-                                Some(Message::SelectionDown)
-                            }
-                            keyboard::Key::Character(ref c)
-                                if c.as_str() == "k" && !modifiers.control() =>
-                            {
-                                Some(Message::SelectionUp)
-                            }
-                            keyboard::Key::Character(ref c) if c.as_str() == " " => {
-                                Some(Message::ToggleThreadCollapse)
-                            }
-                            keyboard::Key::Character(ref c)
-                                if c.as_str() == "c" && !modifiers.control() =>
-                            {
-                                Some(Message::ComposeNew)
-                            }
-                            keyboard::Key::Character(ref c)
-                                if c.as_str() == "r" && !modifiers.control() =>
-                            {
-                                Some(Message::ComposeReply)
-                            }
-                            keyboard::Key::Character(ref c)
-                                if c.as_str() == "f" && !modifiers.control() =>
-                            {
-                                Some(Message::ComposeForward)
-                            }
-                            keyboard::Key::Named(keyboard::key::Named::Escape) => {
-                                Some(Message::SearchClear)
-                            }
-                            keyboard::Key::Named(keyboard::key::Named::F5) => {
-                                Some(Message::Refresh)
-                            }
-                            _ => None,
-                        },
+                        }
                         _ => None,
                     }
                 },
@@ -448,8 +447,8 @@ impl cosmic::Application for AppModel {
                         refresh_in_flight: self.refresh_phase.is_in_flight(),
                     },
                 ),
-                PaneKind::MessageList => crate::ui::message_list::view(
-                    crate::ui::message_list::MessageListState {
+                PaneKind::MessageList => {
+                    crate::ui::message_list::view(crate::ui::message_list::MessageListState {
                         messages: &self.messages,
                         visible_indices: &self.visible_indices,
                         selected: self.selected_message,
@@ -458,8 +457,8 @@ impl cosmic::Application for AppModel {
                         thread_sizes: &self.thread_sizes,
                         search_active: self.search_phase.is_active(),
                         search_query: &self.search_query,
-                    },
-                ),
+                    })
+                }
                 PaneKind::MessageView => {
                     let selected_msg = self
                         .selected_message
@@ -595,8 +594,7 @@ impl cosmic::Application for AppModel {
             | Message::FolderDragEnter(_)
             | Message::FolderDragLeave
             | Message::FlagOpComplete { .. }
-            | Message::MoveOpComplete { .. }
-            => self.handle_actions(message),
+            | Message::MoveOpComplete { .. } => self.handle_actions(message),
 
             // Keyboard navigation
             Message::SelectionUp
@@ -612,9 +610,9 @@ impl cosmic::Application for AppModel {
             | Message::SearchClear => self.handle_search(message),
 
             // EventSource push events
-            Message::PushStateChanged(_)
-            | Message::PushError(_, _)
-            | Message::PushEnded(_) => self.handle_watch(message),
+            Message::PushStateChanged(_) | Message::PushError(_, _) | Message::PushEnded(_) => {
+                self.handle_watch(message)
+            }
 
             // Backfill progress
             Message::BackfillProgress { .. }
@@ -646,7 +644,8 @@ impl AppModel {
         self.refresh_phase = RefreshPhase::Idle;
         self.refresh_started_at = None;
         for acct in &self.accounts {
-            acct.backfill_pause.store(false, std::sync::atomic::Ordering::Relaxed);
+            acct.backfill_pause
+                .store(false, std::sync::atomic::Ordering::Relaxed);
         }
     }
 

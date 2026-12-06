@@ -7,11 +7,11 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 
 use neverlight_mail_core::config::{
-    AuthBackend, ConfigNeedsInput, FileAccountConfig, MultiAccountFileConfig,
-    AccountCapabilities, new_account_id,
+    new_account_id, AccountCapabilities, AuthBackend, ConfigNeedsInput, FileAccountConfig,
+    MultiAccountFileConfig,
 };
-use neverlight_mail_oauth::{AppInfo, OAuthRedirectHandler};
 use neverlight_mail_core::setup::{FieldId, SetupInput, SetupModel, SetupTransition};
+use neverlight_mail_oauth::{AppInfo, OAuthRedirectHandler};
 
 pub use neverlight_mail_core::setup::SetupOutcome as SetupResult;
 
@@ -66,8 +66,8 @@ fn run_form(
 
         if let Event::Key(key) = event::read()? {
             // Ctrl+O or Enter in reauth mode: start OAuth flow
-            let trigger_oauth =
-                (key.code == KeyCode::Char('o') && key.modifiers.contains(KeyModifiers::CONTROL))
+            let trigger_oauth = (key.code == KeyCode::Char('o')
+                && key.modifiers.contains(KeyModifiers::CONTROL))
                 || (key.code == KeyCode::Enter && model.is_reauth());
 
             if trigger_oauth {
@@ -132,43 +132,50 @@ fn run_oauth_flow(
     // Hand this worker thread's tasks off and drive the flow on the existing runtime.
     let handle = tokio::runtime::Handle::current();
     let jmap_url_owned = jmap_url.to_string();
-    let (flow, _access_token, refresh_token) = tokio::task::block_in_place(|| handle.block_on(async move {
-        let redirect = neverlight_mail_oauth::LocalServerRedirect::bind("Neverlight Mail TUI").await
-            .map_err(|e| anyhow::anyhow!("{e}"))?;
+    let (flow, _access_token, refresh_token) = tokio::task::block_in_place(|| {
+        handle.block_on(async move {
+            let redirect = neverlight_mail_oauth::LocalServerRedirect::bind("Neverlight Mail TUI")
+                .await
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
 
-        let redirect_uri = redirect.redirect_uri();
-        eprintln!("Listening for redirect on {redirect_uri}");
+            let redirect_uri = redirect.redirect_uri();
+            eprintln!("Listening for redirect on {redirect_uri}");
 
-        let app_info = AppInfo {
-            client_name: "Neverlight Mail TUI".into(),
-            client_uri: "https://github.com/jstelzer/neverlight-mail-tui".into(),
-            software_id: "neverlight-mail-tui".into(),
-            software_version: env!("CARGO_PKG_VERSION").into(),
-            redirect_uri: redirect_uri.clone(),
-        };
+            let app_info = AppInfo {
+                client_name: "Neverlight Mail TUI".into(),
+                client_uri: "https://github.com/jstelzer/neverlight-mail-tui".into(),
+                software_id: "neverlight-mail-tui".into(),
+                software_version: env!("CARGO_PKG_VERSION").into(),
+                redirect_uri: redirect_uri.clone(),
+            };
 
-        let flow = neverlight_mail_oauth::OAuthFlow::discover_and_register(
-            &jmap_url_owned,
-            &app_info,
-            "urn:ietf:params:oauth:scope:mail",
-        )
-        .await
-        .map_err(|e| anyhow::anyhow!("Discovery failed: {e}"))?;
+            let flow = neverlight_mail_oauth::OAuthFlow::discover_and_register(
+                &jmap_url_owned,
+                &app_info,
+                "urn:ietf:params:oauth:scope:mail",
+            )
+            .await
+            .map_err(|e| anyhow::anyhow!("Discovery failed: {e}"))?;
 
-        eprintln!("Opening browser for authorization...");
-        redirect.open_browser(&flow.authorization_url())
-            .map_err(|e| anyhow::anyhow!("{e}"))?;
+            eprintln!("Opening browser for authorization...");
+            redirect
+                .open_browser(&flow.authorization_url())
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
 
-        eprintln!("Waiting for authorization (complete the flow in your browser)...");
-        let token_set = flow.authorize(&redirect).await
-            .map_err(|e| anyhow::anyhow!("Authorization failed: {e}"))?;
-        let refresh_token = token_set.refresh_token
-            .ok_or_else(|| anyhow::anyhow!("OAuth server did not return a refresh token"))?;
+            eprintln!("Waiting for authorization (complete the flow in your browser)...");
+            let token_set = flow
+                .authorize(&redirect)
+                .await
+                .map_err(|e| anyhow::anyhow!("Authorization failed: {e}"))?;
+            let refresh_token = token_set
+                .refresh_token
+                .ok_or_else(|| anyhow::anyhow!("OAuth server did not return a refresh token"))?;
 
-        eprintln!("Authorization successful!");
+            eprintln!("Authorization successful!");
 
-        anyhow::Ok((flow, token_set.access_token, refresh_token))
-    }))?;
+            anyhow::Ok((flow, token_set.access_token, refresh_token))
+        })
+    })?;
 
     // Save account config
     let username = model.username.trim().to_string();
@@ -177,12 +184,14 @@ fn run_oauth_flow(
     } else {
         model.label.trim().to_string()
     };
-    let email_addresses: Vec<String> = model.email
+    let email_addresses: Vec<String> = model
+        .email
         .split(',')
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .collect();
-    let account_id = model.account_id()
+    let account_id = model
+        .account_id()
         .map(|id| id.to_string())
         .unwrap_or_else(new_account_id);
 
@@ -196,10 +205,13 @@ fn run_oauth_flow(
             }
         };
 
-    let mut multi = MultiAccountFileConfig::load()
-        .ok()
-        .flatten()
-        .unwrap_or(MultiAccountFileConfig { accounts: Vec::new() });
+    let mut multi =
+        MultiAccountFileConfig::load()
+            .ok()
+            .flatten()
+            .unwrap_or(MultiAccountFileConfig {
+                accounts: Vec::new(),
+            });
 
     // Preserve existing config fields (capabilities, email addresses, etc.) for reauth
     let existing = multi.accounts.iter().find(|a| a.id == account_id);
@@ -207,7 +219,11 @@ fn run_oauth_flow(
         (
             ex.capabilities.clone(),
             ex.max_messages_per_mailbox,
-            if email_addresses.is_empty() { ex.email_addresses.clone() } else { email_addresses },
+            if email_addresses.is_empty() {
+                ex.email_addresses.clone()
+            } else {
+                email_addresses
+            },
         )
     } else {
         (AccountCapabilities::default(), None, email_addresses)
@@ -235,7 +251,9 @@ fn run_oauth_flow(
     } else {
         multi.accounts.push(fac);
     }
-    multi.save().map_err(|e| anyhow::anyhow!("Failed to save config: {e}"))?;
+    multi
+        .save()
+        .map_err(|e| anyhow::anyhow!("Failed to save config: {e}"))?;
 
     eprintln!("Account configured. Starting mail client...");
     Ok(())
@@ -255,8 +273,12 @@ fn render(frame: &mut Frame, model: &SetupModel, oauth_status: Option<&str>) {
     );
     let is_reauth = model.is_reauth();
     let dialog_w = 60u16.min(area.width.saturating_sub(4));
-    let dialog_h = if is_token_only || is_reauth { 12u16 } else { 22u16 }
-        .min(area.height.saturating_sub(2));
+    let dialog_h = if is_token_only || is_reauth {
+        12u16
+    } else {
+        22u16
+    }
+    .min(area.height.saturating_sub(2));
     let x = (area.width.saturating_sub(dialog_w)) / 2;
     let y = (area.height.saturating_sub(dialog_h)) / 2;
     let dialog = Rect::new(x, y, dialog_w, dialog_h);

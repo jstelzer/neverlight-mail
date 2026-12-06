@@ -6,8 +6,8 @@ use neverlight_mail_core::models::Folder;
 use neverlight_mail_core::store::DEFAULT_PAGE_SIZE;
 use std::time::Instant;
 
-use super::{AppModel, ConnectionState, Message, Phase, RefreshPhase};
 use super::sync::{mark_refresh_account_complete, refresh_has_timed_out, REFRESH_STUCK_TIMEOUT};
+use super::{AppModel, ConnectionState, Message, Phase, RefreshPhase};
 
 impl AppModel {
     pub(super) fn handle_cached_folders_ok(
@@ -15,7 +15,11 @@ impl AppModel {
         account_id: String,
         folders: Vec<Folder>,
     ) -> Task<Message> {
-        log::debug!("handle_cached_folders_ok: account={} folders={}", account_id, folders.len());
+        log::debug!(
+            "handle_cached_folders_ok: account={} folders={}",
+            account_id,
+            folders.len()
+        );
         if folders.is_empty() {
             log::debug!("handle_cached_folders_ok: no cached folders, skipping");
             return Task::none();
@@ -30,13 +34,16 @@ impl AppModel {
         if self.active_account.is_some() {
             return Task::none();
         }
-        let Some(fi) = self.accounts[idx].folders.iter().position(|f| f.path == "INBOX") else {
+        let Some(fi) = self.accounts[idx]
+            .folders
+            .iter()
+            .position(|f| f.path == "INBOX")
+        else {
             return Task::none();
         };
         self.active_account = Some(idx);
         self.selected_folder = Some(fi);
-        self.selected_mailbox_id =
-            Some(self.accounts[idx].folders[fi].mailbox_id.clone());
+        self.selected_mailbox_id = Some(self.accounts[idx].folders[fi].mailbox_id.clone());
         self.selected_folder_evicted = false;
         let mailbox_id = self.accounts[idx].folders[fi].mailbox_id.clone();
         let Some(cache) = &self.cache else {
@@ -54,12 +61,7 @@ impl AppModel {
         self.folder_abort = Some(abort_handle);
         cosmic::task::future(async move {
             match Abortable::new(
-                cache.load_messages(
-                    aid.clone(),
-                    mailbox_id.clone(),
-                    DEFAULT_PAGE_SIZE,
-                    0,
-                ),
+                cache.load_messages(aid.clone(), mailbox_id.clone(), DEFAULT_PAGE_SIZE, 0),
                 abort_reg,
             )
             .await
@@ -83,7 +85,10 @@ impl AppModel {
     ) -> Task<Message> {
         log::info!("handle_account_connected_ok: account={}", account_id);
         let Some(idx) = self.account_index(&account_id) else {
-            log::warn!("handle_account_connected_ok: account {} not found in accounts list", account_id);
+            log::warn!(
+                "handle_account_connected_ok: account {} not found in accounts list",
+                account_id
+            );
             return Task::none();
         };
         self.accounts[idx].client = Some(client.clone());
@@ -93,13 +98,17 @@ impl AppModel {
         }
         self.accounts[idx].reconnect_attempts = 0;
         self.accounts[idx].last_error = None;
-        self.notified_messages.retain(|m| m.account_id != account_id);
+        self.notified_messages
+            .retain(|m| m.account_id != account_id);
         self.clear_error_surface();
 
         let had_cached_folders = !self.accounts[idx].folders.is_empty();
 
         if !had_cached_folders {
-            self.status_message = format!("{}: Connected. Loading folders...", self.accounts[idx].config.label);
+            self.status_message = format!(
+                "{}: Connected. Loading folders...",
+                self.accounts[idx].config.label
+            );
         } else {
             self.status_message = format!(
                 "{}: {} folders (syncing...)",
@@ -150,7 +159,8 @@ impl AppModel {
         };
         self.accounts[idx].conn_state = ConnectionState::Error(e.clone());
         self.accounts[idx].last_error = Some(e.clone());
-        self.accounts[idx].reconnect_attempts = self.accounts[idx].reconnect_attempts.saturating_add(1);
+        self.accounts[idx].reconnect_attempts =
+            self.accounts[idx].reconnect_attempts.saturating_add(1);
         log::error!(
             "JMAP connection failed for '{}' (attempt {}): {}",
             self.accounts[idx].config.label,
@@ -209,7 +219,12 @@ impl AppModel {
         epoch: u64,
         folders: Vec<Folder>,
     ) -> Task<Message> {
-        log::debug!("handle_sync_folders_ok: account={} epoch={} folders={}", account_id, epoch, folders.len());
+        log::debug!(
+            "handle_sync_folders_ok: account={} epoch={} folders={}",
+            account_id,
+            epoch,
+            folders.len()
+        );
         if epoch != self.refresh_epoch {
             self.stale_apply_drop_count = self.stale_apply_drop_count.saturating_add(1);
             return Task::none();
@@ -250,19 +265,25 @@ impl AppModel {
 
         // Auto-select INBOX if this is the active account and no folder selected
         if self.active_account == Some(idx) && self.selected_folder.is_none() {
-            if let Some(fi) = self.accounts[idx].folders.iter().position(|f| f.path == "INBOX") {
+            if let Some(fi) = self.accounts[idx]
+                .folders
+                .iter()
+                .position(|f| f.path == "INBOX")
+            {
                 self.selected_folder = Some(fi);
-                self.selected_mailbox_id =
-                    Some(self.accounts[idx].folders[fi].mailbox_id.clone());
+                self.selected_mailbox_id = Some(self.accounts[idx].folders[fi].mailbox_id.clone());
                 self.selected_folder_evicted = false;
             }
         }
         if self.active_account.is_none() {
             self.active_account = Some(idx);
-            if let Some(fi) = self.accounts[idx].folders.iter().position(|f| f.path == "INBOX") {
+            if let Some(fi) = self.accounts[idx]
+                .folders
+                .iter()
+                .position(|f| f.path == "INBOX")
+            {
                 self.selected_folder = Some(fi);
-                self.selected_mailbox_id =
-                    Some(self.accounts[idx].folders[fi].mailbox_id.clone());
+                self.selected_mailbox_id = Some(self.accounts[idx].folders[fi].mailbox_id.clone());
                 self.selected_folder_evicted = false;
             }
         }
@@ -297,13 +318,20 @@ impl AppModel {
                     async {
                         if let Some(ref cache) = cache {
                             neverlight_mail_core::sync::sync_emails(
-                                &client, cache, &aid_for_cache, &mid, DEFAULT_PAGE_SIZE,
+                                &client,
+                                cache,
+                                &aid_for_cache,
+                                &mid,
+                                DEFAULT_PAGE_SIZE,
                             )
                             .await
                             .map_err(|e| e.to_string())
                         } else {
                             neverlight_mail_core::email::query_and_get(
-                                &client, &mid, DEFAULT_PAGE_SIZE, 0,
+                                &client,
+                                &mid,
+                                DEFAULT_PAGE_SIZE,
+                                0,
                             )
                             .await
                             .map(|(msgs, _)| msgs)
@@ -366,7 +394,8 @@ impl AppModel {
         let sent_id = neverlight_mail_core::mailbox::find_by_role(&acct.folders, "sent")?;
 
         // Skip if this is already the selected folder (it'll be synced normally)
-        let selected_mailbox = self.selected_folder
+        let selected_mailbox = self
+            .selected_folder
             .and_then(|fi| acct.folders.get(fi))
             .map(|f| f.mailbox_id.as_str());
         if selected_mailbox == Some(&sent_id) {
@@ -374,11 +403,20 @@ impl AppModel {
         }
 
         let aid = account_id.to_string();
-        log::debug!("Background sync: pre-caching Sent folder for {}", acct.config.label);
+        log::debug!(
+            "Background sync: pre-caching Sent folder for {}",
+            acct.config.label
+        );
         Some(cosmic::task::future(async move {
             if let Err(e) = neverlight_mail_core::sync::sync_emails(
-                &client, &cache, &aid, &sent_id, DEFAULT_PAGE_SIZE,
-            ).await {
+                &client,
+                &cache,
+                &aid,
+                &sent_id,
+                DEFAULT_PAGE_SIZE,
+            )
+            .await
+            {
                 log::warn!("Background Sent sync failed: {}", e);
             }
             Message::Noop
@@ -391,7 +429,12 @@ impl AppModel {
         epoch: u64,
         e: String,
     ) -> Task<Message> {
-        log::error!("handle_sync_folders_err: account={} epoch={} error={}", account_id, epoch, e);
+        log::error!(
+            "handle_sync_folders_err: account={} epoch={} error={}",
+            account_id,
+            epoch,
+            e
+        );
         if epoch != self.refresh_epoch {
             self.stale_apply_drop_count = self.stale_apply_drop_count.saturating_add(1);
             return Task::none();
@@ -401,7 +444,8 @@ impl AppModel {
             self.accounts[idx].conn_state = ConnectionState::Error(e.clone());
             self.accounts[idx].last_error = Some(e.clone());
             self.accounts[idx].client = None;
-            self.accounts[idx].reconnect_attempts = self.accounts[idx].reconnect_attempts.saturating_add(1);
+            self.accounts[idx].reconnect_attempts =
+                self.accounts[idx].reconnect_attempts.saturating_add(1);
             let label = &self.accounts[idx].config.label;
             if self.accounts[idx].folders.is_empty() {
                 self.status_message = format!("{}: Failed to load folders: {}", label, e);
@@ -413,7 +457,11 @@ impl AppModel {
                     e
                 );
             }
-            log::error!("Folder sync failed for '{}': {} — dropping client", label, e);
+            log::error!(
+                "Folder sync failed for '{}': {} — dropping client",
+                label,
+                e
+            );
             self.set_status_error(self.status_message.clone());
 
             let delay = self.accounts[idx].reconnect_backoff();
@@ -458,13 +506,12 @@ impl AppModel {
             .and_then(|i| self.accounts.get(i))
             .map(|a| a.config.id.as_str())
             != Some(account_id.as_str())
-            || self.selected_folder
-                .and_then(|fi| {
-                    self.active_account
-                        .and_then(|ai| self.accounts.get(ai))
-                        .and_then(|a| a.folders.get(fi))
-                        .map(|f| f.mailbox_id.as_str())
-                }) != Some(mailbox_id.as_str())
+            || self.selected_folder.and_then(|fi| {
+                self.active_account
+                    .and_then(|ai| self.accounts.get(ai))
+                    .and_then(|a| a.folders.get(fi))
+                    .map(|f| f.mailbox_id.as_str())
+            }) != Some(mailbox_id.as_str())
         {
             self.stale_apply_drop_count = self.stale_apply_drop_count.saturating_add(1);
             return Task::none();
@@ -505,12 +552,7 @@ impl AppModel {
             self.folder_abort = Some(abort_handle);
             tasks.push(cosmic::task::future(async move {
                 match Abortable::new(
-                    cache.load_messages(
-                        aid.clone(),
-                        mailbox_id.clone(),
-                        DEFAULT_PAGE_SIZE,
-                        0,
-                    ),
+                    cache.load_messages(aid.clone(), mailbox_id.clone(), DEFAULT_PAGE_SIZE, 0),
                     abort_reg,
                 )
                 .await
@@ -538,8 +580,7 @@ impl AppModel {
         }
 
         if tasks.is_empty() {
-            self.status_message =
-                format!("{} messages (synced)", self.messages.len());
+            self.status_message = format!("{} messages (synced)", self.messages.len());
         }
 
         if tasks.is_empty() {
@@ -569,7 +610,11 @@ impl AppModel {
             acct.client = None;
             acct.reconnect_attempts = acct.reconnect_attempts.saturating_add(1);
             let label = &acct.config.label;
-            log::error!("Message sync failed for '{}': {} — dropping client", label, e);
+            log::error!(
+                "Message sync failed for '{}': {} — dropping client",
+                label,
+                e
+            );
 
             let delay = acct.reconnect_backoff();
             let aid = account_id.to_string();
@@ -641,12 +686,7 @@ impl AppModel {
             self.folder_abort = Some(abort_handle);
             tasks.push(cosmic::task::future(async move {
                 match Abortable::new(
-                    cache.load_messages(
-                        aid2.clone(),
-                        mid.clone(),
-                        DEFAULT_PAGE_SIZE,
-                        0,
-                    ),
+                    cache.load_messages(aid2.clone(), mid.clone(), DEFAULT_PAGE_SIZE, 0),
                     abort_reg,
                 )
                 .await
@@ -680,13 +720,20 @@ impl AppModel {
                     async {
                         if let Some(ref cache) = cache {
                             neverlight_mail_core::sync::sync_emails(
-                                &client, cache, &aid_for_cache, &mid, DEFAULT_PAGE_SIZE,
+                                &client,
+                                cache,
+                                &aid_for_cache,
+                                &mid,
+                                DEFAULT_PAGE_SIZE,
                             )
                             .await
                             .map_err(|e| e.to_string())
                         } else {
                             neverlight_mail_core::email::query_and_get(
-                                &client, &mid, DEFAULT_PAGE_SIZE, 0,
+                                &client,
+                                &mid,
+                                DEFAULT_PAGE_SIZE,
+                                0,
                             )
                             .await
                             .map(|(msgs, _)| msgs)
@@ -752,12 +799,7 @@ impl AppModel {
         self.folder_abort = Some(abort_handle);
         cosmic::task::future(async move {
             match Abortable::new(
-                cache.load_messages(
-                    aid.clone(),
-                    mid.clone(),
-                    DEFAULT_PAGE_SIZE,
-                    offset,
-                ),
+                cache.load_messages(aid.clone(), mid.clone(), DEFAULT_PAGE_SIZE, offset),
                 abort_reg,
             )
             .await
@@ -776,14 +818,20 @@ impl AppModel {
 
     pub(super) fn handle_refresh(&mut self) -> Task<Message> {
         if self.refresh_phase.is_in_flight() {
-            if refresh_has_timed_out(self.refresh_started_at, self.refresh_phase.is_timeout_reported()) {
+            if refresh_has_timed_out(
+                self.refresh_started_at,
+                self.refresh_phase.is_timeout_reported(),
+            ) {
                 self.refresh_phase.mark_timeout_reported();
                 self.refresh_timeout_count = self.refresh_timeout_count.saturating_add(1);
                 self.refresh_stuck_count = self.refresh_stuck_count.saturating_add(1);
                 self.finish_refresh();
                 self.refresh_accounts_outstanding.clear();
                 self.refresh_epoch = self.refresh_epoch.saturating_add(1);
-                log::warn!("Refresh stuck ({}s timeout), force-clearing and restarting", REFRESH_STUCK_TIMEOUT.as_secs());
+                log::warn!(
+                    "Refresh stuck ({}s timeout), force-clearing and restarting",
+                    REFRESH_STUCK_TIMEOUT.as_secs()
+                );
             } else {
                 self.refresh_phase.set_pending();
                 self.status_message = "Refresh queued...".into();
@@ -821,9 +869,13 @@ impl AppModel {
         if !tasks.is_empty() {
             // Pause backfill during head sync to avoid contention
             for acct in &self.accounts {
-                acct.backfill_pause.store(true, std::sync::atomic::Ordering::Relaxed);
+                acct.backfill_pause
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
             }
-            self.refresh_phase = RefreshPhase::InFlight { pending: false, timeout_reported: false };
+            self.refresh_phase = RefreshPhase::InFlight {
+                pending: false,
+                timeout_reported: false,
+            };
             self.refresh_started_at = Some(Instant::now());
             self.phase = Phase::Refreshing;
             self.clear_error_surface();
@@ -840,7 +892,10 @@ impl AppModel {
             return Task::none();
         };
         let acct = &mut self.accounts[idx];
-        if matches!(acct.conn_state, ConnectionState::Connecting | ConnectionState::Syncing) {
+        if matches!(
+            acct.conn_state,
+            ConnectionState::Connecting | ConnectionState::Syncing
+        ) {
             return Task::none();
         }
         if acct.client.is_some() && matches!(acct.conn_state, ConnectionState::Connected) {

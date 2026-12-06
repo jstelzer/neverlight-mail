@@ -65,7 +65,11 @@ fn render_folders(frame: &mut Frame, app: &App, area: Rect) {
             };
             // Show backfill progress inline
             if let Some(&(position, total)) = acct.backfill_progress.get(&f.mailbox_id) {
-                label.push_str(&format!(" \u{25CC} {}/{}", format_count(position), format_count(total)));
+                label.push_str(&format!(
+                    " \u{25CC} {}/{}",
+                    format_count(position),
+                    format_count(total)
+                ));
             }
             ListItem::new(label)
         })

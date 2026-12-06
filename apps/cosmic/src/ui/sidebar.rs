@@ -174,16 +174,19 @@ pub fn view<'a>(
                         if let Some(&(position, total)) =
                             acct.backfill_progress.get(&folder.mailbox_id)
                         {
-                            let progress_label =
-                                format!("    \u{25CC} syncing {}/{}", format_count(position), format_count(total));
+                            let progress_label = format!(
+                                "    \u{25CC} syncing {}/{}",
+                                format_count(position),
+                                format_count(total)
+                            );
                             folder_col = folder_col.push(widget::text::caption(progress_label));
                         } else if acct.backfill_active && acct.client.is_some() {
                             let trigger_aid = acct.config.id.clone();
                             let trigger_mid = folder.mailbox_id.clone();
                             folder_col = folder_col.push(
-                                widget::button::custom(
-                                    widget::text::caption("    \u{21BB} Sync full history"),
-                                )
+                                widget::button::custom(widget::text::caption(
+                                    "    \u{21BB} Sync full history",
+                                ))
                                 .on_press(Message::BackfillTrigger {
                                     account_id: trigger_aid,
                                     mailbox_id: trigger_mid,
@@ -313,9 +316,7 @@ fn diagnostics_view<'a>(state: DiagnosticsState<'a>) -> Element<'a, Message> {
         Phase::Error => "error",
     };
 
-    let mut col = widget::column()
-        .spacing(2)
-        .push(header);
+    let mut col = widget::column().spacing(2).push(header);
 
     // -- Connection state per account --
     for acct in state.accounts {
@@ -339,8 +340,14 @@ fn diagnostics_view<'a>(state: DiagnosticsState<'a>) -> Element<'a, Message> {
     } else {
         ago_label(state.last_refresh_at)
     };
-    col = col.push(widget::text::caption(format!("Last refresh: {}", refresh_status)));
-    col = col.push(widget::text::caption(format!("Last sync: {}", ago_label(state.last_sync_at))));
+    col = col.push(widget::text::caption(format!(
+        "Last refresh: {}",
+        refresh_status
+    )));
+    col = col.push(widget::text::caption(format!(
+        "Last sync: {}",
+        ago_label(state.last_sync_at)
+    )));
 
     // -- Phase and counters --
     col = col.push(widget::text::caption(format!("Phase: {}", phase_label)));
@@ -353,7 +360,10 @@ fn diagnostics_view<'a>(state: DiagnosticsState<'a>) -> Element<'a, Message> {
         )));
     }
     if state.toc_drift_count > 0 {
-        col = col.push(widget::text::caption(format!("TOC drift: {}", state.toc_drift_count)));
+        col = col.push(widget::text::caption(format!(
+            "TOC drift: {}",
+            state.toc_drift_count
+        )));
     }
     if state.postcondition_failure_count > 0 {
         col = col.push(widget::text::caption(format!(

@@ -1,7 +1,7 @@
 //! PKCE S256 (RFC 7636).
 
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rand::Rng;
 use sha2::{Digest, Sha256};
 
@@ -31,7 +31,10 @@ mod tests {
     fn verifier_is_128_chars() {
         let v = generate_code_verifier();
         assert_eq!(v.len(), 128);
-        assert!(v.chars().all(|c| c.is_ascii_alphanumeric() || "-._~".contains(c)));
+        assert!(
+            v.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-._~".contains(c))
+        );
     }
 
     #[test]

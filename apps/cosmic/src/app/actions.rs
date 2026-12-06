@@ -168,14 +168,10 @@ impl AppModel {
                         self.phase = Phase::Error;
 
                         // Revert optimistic UI to exact pre-op flags.
-                        if let Some(msg) = self
-                            .messages
-                            .iter_mut()
-                            .find(|m| {
-                                m.email_id == message.email_id
-                                    && m.context_mailbox_id == message.mailbox_id
-                            })
-                        {
+                        if let Some(msg) = self.messages.iter_mut().find(|m| {
+                            m.email_id == message.email_id
+                                && m.context_mailbox_id == message.mailbox_id
+                        }) {
                             let (is_read, is_starred) = store::flags_from_u8(prev_flags);
                             msg.is_read = is_read;
                             msg.is_starred = is_starred;
@@ -186,8 +182,7 @@ impl AppModel {
                             let account_id = message.account_id.clone();
                             let email_id = message.email_id.clone();
                             tasks.push(cosmic::task::future(async move {
-                                if let Err(e) =
-                                    cache.revert_pending_op(account_id, email_id).await
+                                if let Err(e) = cache.revert_pending_op(account_id, email_id).await
                                 {
                                     log::warn!("Failed to revert pending op: {}", e);
                                 }
@@ -201,10 +196,7 @@ impl AppModel {
                                 || error_indicates_dead_session(&e)
                             {
                                 tasks.push(
-                                    self.drop_session_and_schedule_reconnect(
-                                        idx,
-                                        "flag-failed",
-                                    ),
+                                    self.drop_session_and_schedule_reconnect(idx, "flag-failed"),
                                 );
                             }
                         }
@@ -306,10 +298,9 @@ impl AppModel {
                             if self.accounts[idx].client.is_none()
                                 || error_indicates_dead_session(&e)
                             {
-                                tasks.push(self.drop_session_and_schedule_reconnect(
-                                    idx,
-                                    "move-failed",
-                                ));
+                                tasks.push(
+                                    self.drop_session_and_schedule_reconnect(idx, "move-failed"),
+                                );
                             }
                         }
                         tasks.push(self.try_run_next_move_intent_for(&source.account_id));
@@ -348,14 +339,9 @@ impl AppModel {
 
     fn run_flag_intent(&mut self, intent: PendingFlagIntent) -> Task<Message> {
         let message_id = intent.message.clone();
-        let Some(index) = self
-            .messages
-            .iter()
-            .position(|m| {
-                m.email_id == message_id.email_id
-                    && m.context_mailbox_id == message_id.mailbox_id
-            })
-        else {
+        let Some(index) = self.messages.iter().position(|m| {
+            m.email_id == message_id.email_id && m.context_mailbox_id == message_id.mailbox_id
+        }) else {
             return self.try_run_next_flag_intent_for(&message_id.account_id);
         };
 
@@ -433,12 +419,8 @@ impl AppModel {
             let message_for_completion = message_id.clone();
             let email_id = message_for_completion.email_id.clone();
             tasks.push(cosmic::task::future(async move {
-                let result = neverlight_mail_core::email::set_flag(
-                    &client,
-                    &email_id,
-                    &flag_op,
-                )
-                .await;
+                let result =
+                    neverlight_mail_core::email::set_flag(&client, &email_id, &flag_op).await;
                 Message::FlagOpComplete {
                     message: message_for_completion,
                     epoch,
@@ -484,10 +466,7 @@ impl AppModel {
             );
             return self.try_run_next_move_intent_for(&source_account_id);
         }
-        if self
-            .client_for_account(&intent.source.account_id)
-            .is_none()
-        {
+        if self.client_for_account(&intent.source.account_id).is_none() {
             log::debug!(
                 "Move skipped (offline): email_id={} account={}",
                 intent.message.email_id,
@@ -532,7 +511,11 @@ impl AppModel {
 
     fn trash_intent_for_index(&mut self, index: usize) -> Option<PendingMoveIntent> {
         let Some(msg) = self.messages.get(index) else {
-            log::debug!("trash_intent: index {} out of range (len={})", index, self.messages.len());
+            log::debug!(
+                "trash_intent: index {} out of range (len={})",
+                index,
+                self.messages.len()
+            );
             return None;
         };
         let account_id = msg.account_id.clone();
@@ -545,8 +528,7 @@ impl AppModel {
             log::debug!("trash_intent: account not found for {}", account_id);
             return None;
         };
-        let Some(trash_id) =
-            neverlight_mail_core::mailbox::find_by_role(&acct.folders, "trash")
+        let Some(trash_id) = neverlight_mail_core::mailbox::find_by_role(&acct.folders, "trash")
         else {
             log::debug!("trash_intent: no trash folder for account {}", account_id);
             self.status_message = "Trash folder not found".into();
@@ -704,6 +686,4 @@ impl AppModel {
             cosmic::task::batch(tasks)
         }
     }
-
 }
-

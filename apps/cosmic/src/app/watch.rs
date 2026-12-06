@@ -29,9 +29,7 @@ pub(super) fn push_watch_stream(
                 let _ = output.send(Message::PushEnded(account_id.clone())).await;
             }
             Err(e) => {
-                let _ = output
-                    .send(Message::PushError(account_id.clone(), e))
-                    .await;
+                let _ = output.send(Message::PushError(account_id.clone(), e)).await;
             }
         }
     })

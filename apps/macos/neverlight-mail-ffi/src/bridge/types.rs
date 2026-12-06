@@ -1,6 +1,6 @@
-use neverlight_mail_core::models::{AttachmentData, BackfillProgress, Folder, MessageSummary};
 use neverlight_mail_core::backfill::BackfillBatchResult;
 use neverlight_mail_core::client::JmapClient;
+use neverlight_mail_core::models::{AttachmentData, BackfillProgress, Folder, MessageSummary};
 use neverlight_mail_core::store::CacheHandle;
 
 use super::ffi;
@@ -87,7 +87,11 @@ pub struct FfiBodyResult {
 
 impl FfiBodyResult {
     pub fn new(markdown: String, plain: String, attachments: Vec<AttachmentData>) -> Self {
-        Self { markdown, plain, attachments }
+        Self {
+            markdown,
+            plain,
+            attachments,
+        }
     }
 
     pub fn body_markdown(&self) -> &str {

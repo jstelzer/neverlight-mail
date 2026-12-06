@@ -3,11 +3,11 @@ use cosmic::widget;
 use cosmic::Element;
 
 use neverlight_mail_core::config::{
-    AccountCapabilities, AccountConfig, AuthBackend, AuthMethod, FileAccountConfig,
-    MultiAccountFileConfig, new_account_id, DEFAULT_JMAP_SESSION_URL,
+    new_account_id, AccountCapabilities, AccountConfig, AuthBackend, AuthMethod, FileAccountConfig,
+    MultiAccountFileConfig, DEFAULT_JMAP_SESSION_URL,
 };
-use neverlight_mail_oauth::{AppInfo, OAuthRedirectHandler};
 use neverlight_mail_core::setup::{self, FieldId, SetupInput, SetupRequest};
+use neverlight_mail_oauth::{AppInfo, OAuthRedirectHandler};
 
 use super::{AccountState, AppModel, ConnectionState, Message, OAuthSetupPhase, OAuthTokenResult};
 
@@ -39,22 +39,27 @@ impl AppModel {
     pub(super) fn handle_setup(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::SetupLabelChanged(v) => {
-                self.setup_mut().update(SetupInput::SetField(FieldId::Label, v));
+                self.setup_mut()
+                    .update(SetupInput::SetField(FieldId::Label, v));
             }
             Message::SetupJmapUrlChanged(v) => {
-                self.setup_mut().update(SetupInput::SetField(FieldId::JmapUrl, v));
+                self.setup_mut()
+                    .update(SetupInput::SetField(FieldId::JmapUrl, v));
             }
             Message::SetupUsernameChanged(v) => {
-                self.setup_mut().update(SetupInput::SetField(FieldId::Username, v));
+                self.setup_mut()
+                    .update(SetupInput::SetField(FieldId::Username, v));
             }
             Message::SetupTokenChanged(v) => {
-                self.setup_mut().update(SetupInput::SetField(FieldId::Token, v));
+                self.setup_mut()
+                    .update(SetupInput::SetField(FieldId::Token, v));
             }
             Message::SetupPasswordVisibilityToggled => {
                 self.setup_password_visible = !self.setup_password_visible;
             }
             Message::SetupEmailAddressesChanged(v) => {
-                self.setup_mut().update(SetupInput::SetField(FieldId::Email, v));
+                self.setup_mut()
+                    .update(SetupInput::SetField(FieldId::Email, v));
             }
 
             Message::SetupSubmit => {
@@ -87,10 +92,7 @@ impl AppModel {
     }
 
     fn handle_setup_submit(&mut self) -> Task<Message> {
-        let is_token_only = matches!(
-            self.setup().request,
-            SetupRequest::TokenOnly { .. }
-        );
+        let is_token_only = matches!(self.setup().request, SetupRequest::TokenOnly { .. });
 
         if is_token_only {
             if self.setup().token.is_empty() {
@@ -111,7 +113,9 @@ impl AppModel {
             self.setup().label.trim().to_string()
         };
 
-        let email_addresses: Vec<String> = self.setup().email
+        let email_addresses: Vec<String> = self
+            .setup()
+            .email
             .split(',')
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
@@ -130,7 +134,12 @@ impl AppModel {
             MultiAccountFileConfig::load()
                 .ok()
                 .flatten()
-                .and_then(|m| m.accounts.iter().find(|a| a.id == account_id).map(|a| a.auth.clone()))
+                .and_then(|m| {
+                    m.accounts
+                        .iter()
+                        .find(|a| a.id == account_id)
+                        .map(|a| a.auth.clone())
+                })
                 .unwrap_or_else(|| setup::store_token(&username, &jmap_url, &token))
         };
 
@@ -145,10 +154,13 @@ impl AppModel {
             max_messages_per_mailbox: None,
         };
 
-        let mut multi = MultiAccountFileConfig::load()
-            .ok()
-            .flatten()
-            .unwrap_or(MultiAccountFileConfig { accounts: Vec::new() });
+        let mut multi =
+            MultiAccountFileConfig::load()
+                .ok()
+                .flatten()
+                .unwrap_or(MultiAccountFileConfig {
+                    accounts: Vec::new(),
+                });
 
         if let Some(pos) = multi.accounts.iter().position(|a| a.id == account_id) {
             multi.accounts[pos] = fac;
@@ -191,9 +203,9 @@ impl AppModel {
         cosmic::task::future(async move {
             let result: Result<OAuthTokenResult, String> = async {
                 // Bind redirect listener first (OS-assigned port)
-                let redirect =
-                    neverlight_mail_oauth::LocalServerRedirect::bind("Neverlight Mail").await
-                        .map_err(|e| e.to_string())?;
+                let redirect = neverlight_mail_oauth::LocalServerRedirect::bind("Neverlight Mail")
+                    .await
+                    .map_err(|e| e.to_string())?;
 
                 let app_info = AppInfo {
                     client_name: "Neverlight Mail".into(),
@@ -214,7 +226,8 @@ impl AppModel {
 
                 // Open browser and wait for authorization
                 let token_set = flow.authorize(&redirect).await.map_err(|e| e.to_string())?;
-                let refresh_token = token_set.refresh_token
+                let refresh_token = token_set
+                    .refresh_token
                     .ok_or_else(|| "OAuth server did not return a refresh token".to_string())?;
 
                 Ok(OAuthTokenResult {
@@ -257,7 +270,9 @@ impl AppModel {
         } else {
             self.setup().label.trim().to_string()
         };
-        let email_addresses: Vec<String> = self.setup().email
+        let email_addresses: Vec<String> = self
+            .setup()
+            .email
             .split(',')
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
@@ -271,30 +286,43 @@ impl AppModel {
         };
 
         // Store refresh token in keyring
-        let refresh_token_plaintext =
-            match neverlight_mail_core::keyring::set_oauth_refresh(&account_id, &tokens.refresh_token) {
-                Ok(()) => None,
-                Err(e) => {
-                    log::warn!("Keyring unavailable for OAuth ({}), using plaintext", e);
-                    Some(tokens.refresh_token.clone())
-                }
-            };
+        let refresh_token_plaintext = match neverlight_mail_core::keyring::set_oauth_refresh(
+            &account_id,
+            &tokens.refresh_token,
+        ) {
+            Ok(()) => None,
+            Err(e) => {
+                log::warn!("Keyring unavailable for OAuth ({}), using plaintext", e);
+                Some(tokens.refresh_token.clone())
+            }
+        };
 
         // For reauth, preserve existing config fields (capabilities, emails, etc.)
-        let mut multi = MultiAccountFileConfig::load()
-            .ok()
-            .flatten()
-            .unwrap_or(MultiAccountFileConfig { accounts: Vec::new() });
+        let mut multi =
+            MultiAccountFileConfig::load()
+                .ok()
+                .flatten()
+                .unwrap_or(MultiAccountFileConfig {
+                    accounts: Vec::new(),
+                });
 
         let existing = multi.accounts.iter().find(|a| a.id == account_id);
         let (caps, max_msgs, emails_resolved) = if let Some(ex) = existing {
             (
                 ex.capabilities.clone(),
                 ex.max_messages_per_mailbox,
-                if email_addresses.is_empty() { ex.email_addresses.clone() } else { email_addresses.clone() },
+                if email_addresses.is_empty() {
+                    ex.email_addresses.clone()
+                } else {
+                    email_addresses.clone()
+                },
             )
         } else {
-            (AccountCapabilities::default(), None, email_addresses.clone())
+            (
+                AccountCapabilities::default(),
+                None,
+                email_addresses.clone(),
+            )
         };
 
         let fac = FileAccountConfig {
@@ -369,15 +397,9 @@ impl AppModel {
 
         if is_reauth {
             // Reauth: show read-only account info + prominent OAuth button
-            controls = controls.push(
-                widget::text::body(format!("Account: {}", model.label)),
-            );
-            controls = controls.push(
-                widget::text::body(format!("Server: {}", model.jmap_url)),
-            );
-            controls = controls.push(
-                widget::text::body(format!("Username: {}", model.username)),
-            );
+            controls = controls.push(widget::text::body(format!("Account: {}", model.label)));
+            controls = controls.push(widget::text::body(format!("Server: {}", model.jmap_url)));
+            controls = controls.push(widget::text::body(format!("Username: {}", model.username)));
             controls = controls.push(widget::text::caption(
                 "Your authorization has expired. Sign in again to reconnect.",
             ));
@@ -424,9 +446,9 @@ impl AppModel {
             controls = controls.push(oauth_btn);
 
             // Divider text
-            controls = controls.push(
-                widget::text::caption("— or enter an app password manually —"),
-            );
+            controls = controls.push(widget::text::caption(
+                "— or enter an app password manually —",
+            ));
         }
 
         if !is_reauth {
@@ -457,23 +479,17 @@ impl AppModel {
             }
         }
 
-        let error_text = self
-            .oauth_error
-            .as_deref()
-            .or(model.error.as_deref());
+        let error_text = self.oauth_error.as_deref().or(model.error.as_deref());
 
-        let mut dialog = widget::dialog()
-            .title(title)
-            .control(controls);
+        let mut dialog = widget::dialog().title(title).control(controls);
 
         if !is_reauth {
             dialog = dialog.primary_action(
                 widget::button::suggested("Connect").on_press(Message::SetupSubmit),
             );
         }
-        dialog = dialog.secondary_action(
-            widget::button::standard("Cancel").on_press(Message::SetupCancel),
-        );
+        dialog = dialog
+            .secondary_action(widget::button::standard("Cancel").on_press(Message::SetupCancel));
 
         if let Some(err) = error_text {
             dialog = dialog.body(err);

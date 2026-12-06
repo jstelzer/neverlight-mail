@@ -441,5 +441,4 @@ impl App {
         app.spawn_watchers();
         Ok(app)
     }
-
 }

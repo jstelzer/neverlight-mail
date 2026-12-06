@@ -52,11 +52,7 @@ async fn send_token_request(
         .timeout(std::time::Duration::from_secs(30))
         .build()?;
 
-    let resp = http
-        .post(token_endpoint)
-        .form(params)
-        .send()
-        .await?;
+    let resp = http.post(token_endpoint).form(params).send().await?;
 
     if !resp.status().is_success() {
         let status = resp.status();
@@ -64,9 +60,10 @@ async fn send_token_request(
         return Err(OAuthError::Exchange(format!("HTTP {status}: {body}")));
     }
 
-    let body: serde_json::Value = resp.json().await.map_err(|e| {
-        OAuthError::Exchange(format!("Failed to parse token response: {e}"))
-    })?;
+    let body: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| OAuthError::Exchange(format!("Failed to parse token response: {e}")))?;
 
     let access_token = body
         .get("access_token")

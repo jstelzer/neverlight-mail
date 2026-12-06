@@ -95,7 +95,8 @@ mod ffi {
         type FfiJmapSession;
 
         fn ffi_resolve_accounts() -> Result<FfiAccountList, String>;
-        fn ffi_store_token(username: String, jmap_url: String, token: String) -> Result<(), String>;
+        fn ffi_store_token(username: String, jmap_url: String, token: String)
+            -> Result<(), String>;
         fn ffi_setup_submit(
             jmap_url: String,
             username: String,
@@ -144,24 +145,19 @@ mod ffi {
         ) -> Result<(), String>;
 
         async fn fetch_folders(&self) -> Result<FfiFolderList, String>;
-        async fn fetch_messages(
-            &self,
-            mailbox_id: String,
-        ) -> Result<FfiMessageList, String>;
+        async fn fetch_messages(&self, mailbox_id: String) -> Result<FfiMessageList, String>;
 
-        async fn fetch_body(
-            &self,
-            email_id: String,
-        ) -> Result<FfiBodyResult, String>;
+        async fn fetch_body(&self, email_id: String) -> Result<FfiBodyResult, String>;
 
         async fn load_cached_folders(&self) -> Result<FfiFolderList, String>;
         async fn load_cached_messages(&self, mailbox_id: String) -> Result<FfiMessageList, String>;
-        async fn load_thread(&self, thread_id: String, mailbox_ids_csv: String) -> Result<FfiMessageList, String>;
-
-        async fn search(
+        async fn load_thread(
             &self,
-            query: String,
+            thread_id: String,
+            mailbox_ids_csv: String,
         ) -> Result<FfiMessageList, String>;
+
+        async fn search(&self, query: String) -> Result<FfiMessageList, String>;
 
         async fn move_message(
             &self,
@@ -170,12 +166,8 @@ mod ffi {
             dest_mailbox_id: String,
         ) -> Result<(), String>;
 
-        async fn set_flag(
-            &self,
-            email_id: String,
-            flag: String,
-            value: bool,
-        ) -> Result<(), String>;
+        async fn set_flag(&self, email_id: String, flag: String, value: bool)
+            -> Result<(), String>;
 
         async fn send_message(
             &self,
@@ -199,7 +191,10 @@ mod ffi {
         fn sender_address(&self) -> String;
         async fn wait_for_changes(&self) -> Result<String, String>;
 
-        async fn backfill_batch(&self, mailbox_id: String) -> Result<FfiBackfillBatchResult, String>;
+        async fn backfill_batch(
+            &self,
+            mailbox_id: String,
+        ) -> Result<FfiBackfillBatchResult, String>;
         async fn list_backfill_incomplete(&self) -> Result<FfiBackfillProgressList, String>;
         async fn reset_backfill(&self, mailbox_id: String) -> Result<(), String>;
     }

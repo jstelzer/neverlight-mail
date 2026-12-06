@@ -65,9 +65,7 @@ pub(super) fn backfill_stream(
 
             if work.is_empty() {
                 // All mailboxes completed
-                let _ = output
-                    .send(Message::BackfillComplete(aid.clone()))
-                    .await;
+                let _ = output.send(Message::BackfillComplete(aid.clone())).await;
                 return;
             }
 
@@ -100,11 +98,7 @@ pub(super) fn backfill_stream(
                             .await;
                     }
                     Err(e) => {
-                        log::warn!(
-                            "backfill: batch failed for mailbox {}: {}",
-                            mailbox_id,
-                            e
-                        );
+                        log::warn!("backfill: batch failed for mailbox {}: {}", mailbox_id, e);
                     }
                 }
 

@@ -104,7 +104,11 @@ mod tests {
     #[test]
     fn thread_expanded_shows_all() {
         // Root + 2 children in thread "T42"
-        let messages = vec![msg(Some("T42"), 0), msg(Some("T42"), 1), msg(Some("T42"), 1)];
+        let messages = vec![
+            msg(Some("T42"), 0),
+            msg(Some("T42"), 1),
+            msg(Some("T42"), 1),
+        ];
         let (sizes, visible) = compute_visible(&messages, &HashSet::new());
         assert_eq!(visible, vec![0, 1, 2]);
         assert_eq!(sizes["T42"], 3);
@@ -112,7 +116,11 @@ mod tests {
 
     #[test]
     fn thread_collapsed_hides_children() {
-        let messages = vec![msg(Some("T42"), 0), msg(Some("T42"), 1), msg(Some("T42"), 1)];
+        let messages = vec![
+            msg(Some("T42"), 0),
+            msg(Some("T42"), 1),
+            msg(Some("T42"), 1),
+        ];
         let collapsed = HashSet::from(["T42".to_string()]);
         let (_sizes, visible) = compute_visible(&messages, &collapsed);
         // Only root is visible

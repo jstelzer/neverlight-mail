@@ -60,15 +60,9 @@ impl TryFrom<(Vec<u8>, String)> for DraggedMessage {
     fn try_from((bytes, _mime): (Vec<u8>, String)) -> Result<Self, Self::Error> {
         let s = String::from_utf8(bytes).map_err(|e| e.to_string())?;
         let mut parts = s.splitn(3, '\n');
-        let source_account_id = parts
-            .next()
-            .ok_or("missing source_account_id")?
-            .to_string();
+        let source_account_id = parts.next().ok_or("missing source_account_id")?.to_string();
         let email_id = parts.next().ok_or("missing email_id")?.to_string();
-        let source_mailbox_id = parts
-            .next()
-            .ok_or("missing source_mailbox_id")?
-            .to_string();
+        let source_mailbox_id = parts.next().ok_or("missing source_mailbox_id")?.to_string();
         Ok(DraggedMessage {
             source_account_id,
             email_id,

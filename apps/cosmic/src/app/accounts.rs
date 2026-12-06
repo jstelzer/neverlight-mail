@@ -12,9 +12,9 @@ fn revalidated_selected_folder_index(
     selected_folder_index: Option<usize>,
     folders: &[Folder],
 ) -> (Option<usize>, Option<String>, bool) {
-    let canonical_id = selected_mailbox_id
-        .map(|s| s.to_string())
-        .or_else(|| selected_folder_index.and_then(|idx| folders.get(idx).map(|f| f.mailbox_id.clone())));
+    let canonical_id = selected_mailbox_id.map(|s| s.to_string()).or_else(|| {
+        selected_folder_index.and_then(|idx| folders.get(idx).map(|f| f.mailbox_id.clone()))
+    });
     let Some(ref id) = canonical_id else {
         return (selected_folder_index, None, false);
     };
@@ -97,7 +97,9 @@ impl AppModel {
         }
 
         // Clean up keyring token
-        if let Err(e) = neverlight_mail_core::keyring::delete_password(&removed_username, &removed_jmap_url) {
+        if let Err(e) =
+            neverlight_mail_core::keyring::delete_password(&removed_username, &removed_jmap_url)
+        {
             log::warn!("Failed to delete token from keyring: {}", e);
         }
 
@@ -169,11 +171,8 @@ impl AppModel {
             self.selected_folder_evicted = false;
             return;
         };
-        let (folder_idx, mailbox_id, evicted) = revalidated_selected_folder_index(
-            Some(id),
-            self.selected_folder,
-            &active.folders,
-        );
+        let (folder_idx, mailbox_id, evicted) =
+            revalidated_selected_folder_index(Some(id), self.selected_folder, &active.folders);
         self.selected_folder = folder_idx;
         self.selected_mailbox_id = mailbox_id;
         self.selected_folder_evicted = evicted;
@@ -268,7 +267,11 @@ impl AppModel {
     /// Refresh the cached compose labels (account labels + from addresses)
     /// so dialog() can borrow them with &self lifetime.
     pub(super) fn refresh_compose_cache(&mut self) {
-        self.compose_account_labels = self.accounts.iter().map(|a| a.config.label.clone()).collect();
+        self.compose_account_labels = self
+            .accounts
+            .iter()
+            .map(|a| a.config.label.clone())
+            .collect();
         self.compose_cached_from = self
             .accounts
             .get(self.compose_account)
@@ -280,7 +283,8 @@ impl AppModel {
     pub(super) fn handle_account_management(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::AccountAdd => {
-                self.setup_model = Some(SetupModel::from_config_needs(&ConfigNeedsInput::FullSetup));
+                self.setup_model =
+                    Some(SetupModel::from_config_needs(&ConfigNeedsInput::FullSetup));
                 self.setup_password_visible = false;
             }
             Message::RequestDeleteAccount(ref id) => {
@@ -323,7 +327,9 @@ impl AppModel {
 
     /// Save the current account list to the multi-account config file.
     pub(super) fn save_multi_account_config(&self) -> Result<(), String> {
-        use neverlight_mail_core::config::{AuthBackend, FileAccountConfig, MultiAccountFileConfig};
+        use neverlight_mail_core::config::{
+            AuthBackend, FileAccountConfig, MultiAccountFileConfig,
+        };
 
         let accounts: Vec<FileAccountConfig> = self
             .accounts

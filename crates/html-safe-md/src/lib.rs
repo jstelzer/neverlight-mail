@@ -45,13 +45,34 @@ const MAX_URL_LEN: usize = 200;
 /// Text content inside stripped tags is preserved — only the tags are removed.
 const ALLOWED_TAGS: &[&str] = &[
     // Block content
-    "p", "br", "hr", "blockquote", "pre",
+    "p",
+    "br",
+    "hr",
+    "blockquote",
+    "pre",
     // Headings
-    "h1", "h2", "h3", "h4", "h5", "h6",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
     // Inline formatting
-    "b", "strong", "i", "em", "code", "s", "del", "u", "small", "sub", "sup",
+    "b",
+    "strong",
+    "i",
+    "em",
+    "code",
+    "s",
+    "del",
+    "u",
+    "small",
+    "sub",
+    "sup",
     // Lists
-    "ul", "ol", "li",
+    "ul",
+    "ol",
+    "li",
     // Links (ammonia sanitizes href — no javascript: URIs)
     "a",
 ];
@@ -345,7 +366,8 @@ mod tests {
 
     #[test]
     fn html_only_sanitizes() {
-        let html = r#"<style>evil</style><p>Good <strong>content</strong></p><img src="tracker.gif">"#;
+        let html =
+            r#"<style>evil</style><p>Good <strong>content</strong></p><img src="tracker.gif">"#;
         let result = render_email(None, Some(html));
         assert!(result.contains("Good"));
         assert!(result.contains("**content**") || result.contains("__content__"));

@@ -42,7 +42,11 @@ impl LocalServerRedirect {
             .port();
 
         log::info!("OAuth redirect listener bound to 127.0.0.1:{port}");
-        Ok(Self { listener, port, app_name: app_name.to_string() })
+        Ok(Self {
+            listener,
+            port,
+            app_name: app_name.to_string(),
+        })
     }
 }
 
@@ -98,11 +102,9 @@ impl OAuthRedirectHandler for LocalServerRedirect {
                              </body></html>",
                             html_escape(&self.app_name),
                         );
-                        let _ = tokio::io::AsyncWriteExt::write_all(
-                            &mut stream,
-                            response.as_bytes(),
-                        )
-                        .await;
+                        let _ =
+                            tokio::io::AsyncWriteExt::write_all(&mut stream, response.as_bytes())
+                                .await;
                         let _ = tokio::io::AsyncWriteExt::shutdown(&mut stream).await;
 
                         return Ok((code, state));
@@ -110,11 +112,9 @@ impl OAuthRedirectHandler for LocalServerRedirect {
                     Err(_) => {
                         // Send 404 for non-callback requests and keep listening
                         let response = "HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n";
-                        let _ = tokio::io::AsyncWriteExt::write_all(
-                            &mut stream,
-                            response.as_bytes(),
-                        )
-                        .await;
+                        let _ =
+                            tokio::io::AsyncWriteExt::write_all(&mut stream, response.as_bytes())
+                                .await;
                         let _ = tokio::io::AsyncWriteExt::shutdown(&mut stream).await;
                         log::debug!("OAuth redirect: non-callback request, waiting for next");
                         continue;
@@ -123,7 +123,9 @@ impl OAuthRedirectHandler for LocalServerRedirect {
             }
         })
         .await
-        .map_err(|_| OAuthError::Redirect("Timed out waiting for browser authorization (120s)".into()))?
+        .map_err(|_| {
+            OAuthError::Redirect("Timed out waiting for browser authorization (120s)".into())
+        })?
     }
 }
 
@@ -187,7 +189,8 @@ fn url_decode(s: &str) -> String {
             result.push(b);
         }
     }
-    String::from_utf8(result).unwrap_or_else(|e| String::from_utf8_lossy(&e.into_bytes()).into_owned())
+    String::from_utf8(result)
+        .unwrap_or_else(|e| String::from_utf8_lossy(&e.into_bytes()).into_owned())
 }
 
 fn hex_val(b: u8) -> Option<u8> {

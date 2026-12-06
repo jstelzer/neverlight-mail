@@ -108,7 +108,9 @@ impl App {
             let identities = neverlight_mail_core::submit::get_identities(&client)
                 .await
                 .unwrap_or_default();
-            let Some(identity) = neverlight_mail_core::submit::find_identity_for_address(&identities, &from) else {
+            let Some(identity) =
+                neverlight_mail_core::submit::find_identity_for_address(&identities, &from)
+            else {
                 let _ = tx.send(BgResult::SendResult(Err("No sender identity found".into())));
                 return;
             };
@@ -118,11 +120,13 @@ impl App {
             let folders = neverlight_mail_core::mailbox::fetch_all(&client)
                 .await
                 .unwrap_or_default();
-            let Some(drafts_id) = neverlight_mail_core::mailbox::find_by_role(&folders, "drafts") else {
+            let Some(drafts_id) = neverlight_mail_core::mailbox::find_by_role(&folders, "drafts")
+            else {
                 let _ = tx.send(BgResult::SendResult(Err("Drafts folder not found".into())));
                 return;
             };
-            let Some(sent_id) = neverlight_mail_core::mailbox::find_by_role(&folders, "sent") else {
+            let Some(sent_id) = neverlight_mail_core::mailbox::find_by_role(&folders, "sent")
+            else {
                 let _ = tx.send(BgResult::SendResult(Err("Sent folder not found".into())));
                 return;
             };

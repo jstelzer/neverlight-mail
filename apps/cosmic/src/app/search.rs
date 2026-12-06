@@ -17,7 +17,10 @@ impl AppModel {
     pub(super) fn handle_search(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::SearchActivate => {
-                if self.setup_model.is_some() || self.compose_phase.is_open() || self.search_phase.is_focused() {
+                if self.setup_model.is_some()
+                    || self.compose_phase.is_open()
+                    || self.search_phase.is_focused()
+                {
                     return Task::none();
                 }
                 self.search_phase = SearchPhase::InputFocused;
@@ -45,7 +48,9 @@ impl AppModel {
                     let (abort_handle, abort_reg) = AbortHandle::new_pair();
                     self.search_abort = Some(abort_handle);
                     return cosmic::task::future(async move {
-                        match Abortable::new(cache.search(account_id, query.clone()), abort_reg).await {
+                        match Abortable::new(cache.search(account_id, query.clone()), abort_reg)
+                            .await
+                        {
                             Ok(result) => Message::SearchResultsLoaded {
                                 query,
                                 epoch,

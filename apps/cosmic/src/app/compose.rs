@@ -33,13 +33,9 @@ fn mime_from_ext(path: &std::path::Path) -> &'static str {
         Some("json") => "application/json",
         Some("xml") => "application/xml",
         Some("doc") => "application/msword",
-        Some("docx") => {
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        }
+        Some("docx") => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         Some("xls") => "application/vnd.ms-excel",
-        Some("xlsx") => {
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        }
+        Some("xlsx") => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         Some("odt") => "application/vnd.oasis.opendocument.text",
         Some("ods") => "application/vnd.oasis.opendocument.spreadsheet",
         Some("mp3") => "audio/mpeg",
@@ -76,9 +72,8 @@ impl AppModel {
                 }
                 let (msg, body_text) = if !self.conversation.is_empty() {
                     let active_id = self.active_conversation_id.as_ref();
-                    let entry = active_id.and_then(|id| {
-                        self.conversation.iter().find(|e| &e.email_id == id)
-                    });
+                    let entry = active_id
+                        .and_then(|id| self.conversation.iter().find(|e| &e.email_id == id));
                     let Some(entry) = entry else {
                         return Task::none();
                     };
@@ -107,8 +102,7 @@ impl AppModel {
                 };
 
                 let quoted = quote_body(&body_text, &msg.from, &msg.date);
-                self.compose_body =
-                    text_editor::Content::with_text(&format!("\n\n{quoted}"));
+                self.compose_body = text_editor::Content::with_text(&format!("\n\n{quoted}"));
 
                 self.compose_in_reply_to = Some(msg.message_id.clone());
                 self.compose_references = Some(build_references(
@@ -127,9 +121,8 @@ impl AppModel {
                 }
                 let (msg, body_text, fwd_attachments) = if !self.conversation.is_empty() {
                     let active_id = self.active_conversation_id.as_ref();
-                    let entry = active_id.and_then(|id| {
-                        self.conversation.iter().find(|e| &e.email_id == id)
-                    });
+                    let entry = active_id
+                        .and_then(|id| self.conversation.iter().find(|e| &e.email_id == id));
                     let Some(entry) = entry else {
                         return Task::none();
                     };
@@ -165,14 +158,8 @@ impl AppModel {
                     format!("Fwd: {subj}")
                 };
 
-                let fwd = forward_body(
-                    &body_text,
-                    &msg.from,
-                    &msg.date,
-                    &msg.subject,
-                );
-                self.compose_body =
-                    text_editor::Content::with_text(&format!("\n\n{fwd}"));
+                let fwd = forward_body(&body_text, &msg.from, &msg.date, &msg.subject);
+                self.compose_body = text_editor::Content::with_text(&format!("\n\n{fwd}"));
 
                 self.compose_in_reply_to = None;
                 self.compose_references = None;
@@ -274,9 +261,7 @@ impl AppModel {
                 });
             }
             Message::ComposeFileTransferResolved(Ok(paths)) => {
-                return cosmic::task::future(async move {
-                    read_paths_as_attachments(paths).await
-                });
+                return cosmic::task::future(async move { read_paths_as_attachments(paths).await });
             }
             Message::ComposeFileTransferResolved(Err(e)) => {
                 self.compose_error = Some(e);
@@ -287,9 +272,7 @@ impl AppModel {
                 if paths.is_empty() {
                     return Task::none();
                 }
-                return cosmic::task::future(async move {
-                    read_paths_as_attachments(paths).await
-                });
+                return cosmic::task::future(async move { read_paths_as_attachments(paths).await });
             }
 
             Message::ComposeSend => {
@@ -320,21 +303,15 @@ impl AppModel {
                     .cloned()
                     .unwrap_or_else(|| from_addrs.first().cloned().unwrap_or_default());
                 if from_addr.is_empty() {
-                    self.compose_error = Some(
-                        "No email address configured. Re-run setup to add one.".into(),
-                    );
+                    self.compose_error =
+                        Some("No email address configured. Re-run setup to add one.".into());
                     return Task::none();
                 }
 
                 // Find drafts and sent mailbox IDs for the batched create+submit
-                let drafts_id = neverlight_mail_core::mailbox::find_by_role(
-                    &acct.folders,
-                    "drafts",
-                );
-                let sent_id = neverlight_mail_core::mailbox::find_by_role(
-                    &acct.folders,
-                    "sent",
-                );
+                let drafts_id =
+                    neverlight_mail_core::mailbox::find_by_role(&acct.folders, "drafts");
+                let sent_id = neverlight_mail_core::mailbox::find_by_role(&acct.folders, "sent");
 
                 let Some(drafts_mailbox_id) = drafts_id else {
                     self.compose_error = Some("Drafts folder not found".into());
@@ -372,10 +349,9 @@ impl AppModel {
                         }
                     };
 
-                    let Some(identity) = submit::find_identity_for_address(&identities, &from_addr) else {
-                        return Message::SendComplete(Err(
-                            "No sender identity found".into()
-                        ));
+                    let Some(identity) = submit::find_identity_for_address(&identities, &from_addr)
+                    else {
+                        return Message::SendComplete(Err("No sender identity found".into()));
                     };
 
                     // Upload attachments to blob store before building the draft
@@ -409,9 +385,7 @@ impl AppModel {
 
                     match submit::send(&client, &req).await {
                         Ok(_email_id) => Message::SendComplete(Ok(())),
-                        Err(e) => {
-                            Message::SendComplete(Err(format!("Send failed: {e}")))
-                        }
+                        Err(e) => Message::SendComplete(Err(format!("Send failed: {e}"))),
                     }
                 });
             }
@@ -574,10 +548,7 @@ mod tests {
             mime_from_ext(std::path::Path::new("photo.JPEG")),
             "image/jpeg"
         );
-        assert_eq!(
-            mime_from_ext(std::path::Path::new("doc.txt")),
-            "text/plain"
-        );
+        assert_eq!(mime_from_ext(std::path::Path::new("doc.txt")), "text/plain");
         assert_eq!(
             mime_from_ext(std::path::Path::new("unknown.xyz")),
             "application/octet-stream"

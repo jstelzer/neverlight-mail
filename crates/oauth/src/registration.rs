@@ -35,9 +35,7 @@ pub async fn register_client(
     if !resp.status().is_success() {
         let status = resp.status();
         let body = resp.text().await.unwrap_or_default();
-        return Err(OAuthError::Registration(format!(
-            "HTTP {status}: {body}"
-        )));
+        return Err(OAuthError::Registration(format!("HTTP {status}: {body}")));
     }
 
     let body: serde_json::Value = resp.json().await.map_err(|e| {

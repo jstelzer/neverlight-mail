@@ -1,8 +1,8 @@
 use neverlight_mail_core::{backfill, email, mailbox, submit, sync, FlagOp};
 
 use super::types::{
-    to_ffi_backfill_result, FfiBackfillProgressList, FfiBodyResult, FfiFolderList,
-    FfiJmapSession, FfiMessageList, FfiOutgoingAttachments,
+    to_ffi_backfill_result, FfiBackfillProgressList, FfiBodyResult, FfiFolderList, FfiJmapSession,
+    FfiMessageList, FfiOutgoingAttachments,
 };
 
 struct SendSetup<'a> {
@@ -21,7 +21,12 @@ impl FfiJmapSession {
         let drafts = self.drafts_mailbox_id.as_deref().unwrap_or("");
         let sent = self.sent_mailbox_id.as_deref().unwrap_or("");
         let to_addrs = to.split(',').map(|s| s.trim().to_string()).collect();
-        Ok(SendSetup { identity_id, drafts, sent, to_addrs })
+        Ok(SendSetup {
+            identity_id,
+            drafts,
+            sent,
+            to_addrs,
+        })
     }
 
     /// Remove a message from cache when the server says it no longer exists.
@@ -70,19 +75,17 @@ impl FfiJmapSession {
 
     pub async fn fetch_messages(&self, mailbox_id: String) -> Result<FfiMessageList, String> {
         if let Some(cache) = &self.cache {
-            let messages = sync::sync_emails(
-                &self.client, cache, &self.account_id, &mailbox_id, 200,
-            )
-            .await
-            .map_err(|e| e.to_string())?;
+            let messages =
+                sync::sync_emails(&self.client, cache, &self.account_id, &mailbox_id, 200)
+                    .await
+                    .map_err(|e| e.to_string())?;
             return Ok(FfiMessageList::new(messages));
         }
 
         // No cache — raw fetch with manual account_id stamp
-        let (mut messages, _) =
-            email::query_and_get(&self.client, &mailbox_id, 200, 0)
-                .await
-                .map_err(|e| e.to_string())?;
+        let (mut messages, _) = email::query_and_get(&self.client, &mailbox_id, 200, 0)
+            .await
+            .map_err(|e| e.to_string())?;
         for m in &mut messages {
             m.account_id = self.account_id.clone();
         }
@@ -149,7 +152,14 @@ impl FfiJmapSession {
         source_mailbox_id: String,
         dest_mailbox_id: String,
     ) -> Result<(), String> {
-        match email::move_to(&self.client, &email_id, &source_mailbox_id, &dest_mailbox_id).await {
+        match email::move_to(
+            &self.client,
+            &email_id,
+            &source_mailbox_id,
+            &dest_mailbox_id,
+        )
+        .await
+        {
             Err(neverlight_mail_core::client::JmapError::NotFound(_)) => {
                 self.evict_gone_message(&email_id).await;
                 Ok(())

@@ -49,7 +49,10 @@ pub(super) fn refresh_has_timed_out(
 impl AppModel {
     pub(super) fn handle_sync(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::CachedFoldersLoaded { account_id, result: Ok(folders) } => {
+            Message::CachedFoldersLoaded {
+                account_id,
+                result: Ok(folders),
+            } => {
                 return self.handle_cached_folders_ok(account_id, folders);
             }
             Message::CachedFoldersLoaded { result: Err(e), .. } => {
@@ -94,9 +97,9 @@ impl AppModel {
                 self.has_more_messages = count as u32 == DEFAULT_PAGE_SIZE;
                 self.folder_abort = None;
 
-                let prev_email_id = self.selected_message.and_then(|i| {
-                    self.messages.get(i).map(|m| m.email_id.clone())
-                });
+                let prev_email_id = self
+                    .selected_message
+                    .and_then(|i| self.messages.get(i).map(|m| m.email_id.clone()));
 
                 if self.messages_offset == 0 {
                     self.messages = messages;
@@ -106,10 +109,8 @@ impl AppModel {
 
                 if self.messages_offset == 0 {
                     if let Some(ref eid) = prev_email_id {
-                        self.selected_message = self
-                            .messages
-                            .iter()
-                            .position(|m| m.email_id == *eid);
+                        self.selected_message =
+                            self.messages.iter().position(|m| m.email_id == *eid);
                     }
                 }
 
@@ -120,12 +121,15 @@ impl AppModel {
                 }
 
                 if !self.messages.is_empty() {
-                    self.status_message =
-                        format!("{} messages", self.messages.len());
+                    self.status_message = format!("{} messages", self.messages.len());
                 }
                 self.phase = Phase::Idle;
             }
-            Message::CachedMessagesLoaded { epoch, result: Err(e), .. } => {
+            Message::CachedMessagesLoaded {
+                epoch,
+                result: Err(e),
+                ..
+            } => {
                 if epoch != self.folder_epoch {
                     self.stale_apply_drop_count = self.stale_apply_drop_count.saturating_add(1);
                     return Task::none();
@@ -134,10 +138,16 @@ impl AppModel {
                 log::warn!("Failed to load cached messages: {}", e);
             }
 
-            Message::AccountConnected { account_id, result: Ok(client) } => {
+            Message::AccountConnected {
+                account_id,
+                result: Ok(client),
+            } => {
                 return self.handle_account_connected_ok(account_id, client);
             }
-            Message::AccountConnected { account_id, result: Err(e) } => {
+            Message::AccountConnected {
+                account_id,
+                result: Err(e),
+            } => {
                 return self.handle_account_connected_err(account_id, e);
             }
 
@@ -164,7 +174,12 @@ impl AppModel {
             } => {
                 return self.handle_sync_messages_ok(account_id, mailbox_id.clone(), epoch);
             }
-            Message::SyncMessagesComplete { ref account_id, epoch, result: Err(ref e), .. } => {
+            Message::SyncMessagesComplete {
+                ref account_id,
+                epoch,
+                result: Err(ref e),
+                ..
+            } => {
                 return self.handle_sync_messages_err(account_id, epoch, e);
             }
 
@@ -206,7 +221,12 @@ mod tests {
         mailbox_id: Option<&'a str>,
         offset: u32,
     ) -> CachedMessagesContext<'a> {
-        CachedMessagesContext { epoch, account_id, mailbox_id, offset }
+        CachedMessagesContext {
+            epoch,
+            account_id,
+            mailbox_id,
+            offset,
+        }
     }
 
     #[test]
@@ -239,14 +259,19 @@ mod tests {
 
     #[test]
     fn refresh_is_queued_when_in_flight() {
-        assert!(RefreshPhase::InFlight { pending: false, timeout_reported: false }.is_in_flight());
+        assert!(RefreshPhase::InFlight {
+            pending: false,
+            timeout_reported: false
+        }
+        .is_in_flight());
         assert!(!RefreshPhase::Idle.is_in_flight());
     }
 
     #[test]
     fn refresh_completion_drains_outstanding_accounts() {
-        let mut outstanding: HashSet<String> =
-            ["acct-a".to_string(), "acct-b".to_string()].into_iter().collect();
+        let mut outstanding: HashSet<String> = ["acct-a".to_string(), "acct-b".to_string()]
+            .into_iter()
+            .collect();
         assert!(!mark_refresh_account_complete(&mut outstanding, "acct-a"));
         assert_eq!(outstanding.len(), 1);
         assert!(mark_refresh_account_complete(&mut outstanding, "acct-b"));

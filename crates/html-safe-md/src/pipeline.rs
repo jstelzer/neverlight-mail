@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 
-use crate::{Config, ALLOWED_TAGS, MAX_URL_LEN};
+use crate::{ALLOWED_TAGS, Config, MAX_URL_LEN};
 
 /// Inject `<br>` after block-level closing tags that ammonia will strip.
 ///
@@ -23,8 +23,18 @@ pub(crate) fn prep_block_breaks(html: &str) -> String {
             let tag = after[..end].trim().to_ascii_lowercase();
             let is_block = matches!(
                 tag.as_str(),
-                "td" | "th" | "div" | "tr" | "table" | "section" | "article" | "footer"
-                    | "header" | "nav" | "aside" | "main" | "center"
+                "td" | "th"
+                    | "div"
+                    | "tr"
+                    | "table"
+                    | "section"
+                    | "article"
+                    | "footer"
+                    | "header"
+                    | "nav"
+                    | "aside"
+                    | "main"
+                    | "center"
             );
             out.push_str(&rest[pos..pos + 2 + end + 1]);
             if is_block {

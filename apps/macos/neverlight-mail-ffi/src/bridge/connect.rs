@@ -141,12 +141,9 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, S
         Err(e) => return Err(e),
     };
 
-    let identity_id = submit::get_identities(&client)
-        .await
-        .ok()
-        .and_then(|ids| {
-            submit::find_identity_for_address(&ids, &email_address).map(|id| id.id.clone())
-        });
+    let identity_id = submit::get_identities(&client).await.ok().and_then(|ids| {
+        submit::find_identity_for_address(&ids, &email_address).map(|id| id.id.clone())
+    });
 
     let folders = mailbox::fetch_all(&client).await.unwrap_or_default();
     let drafts_mailbox_id = mailbox::find_by_role(&folders, "drafts");

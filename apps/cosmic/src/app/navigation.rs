@@ -82,12 +82,10 @@ impl AppModel {
                                     self.collapsed_threads.insert(tid.clone());
                                     if msg.thread_depth > 0 {
                                         let tid_match = tid.clone();
-                                        if let Some(root_idx) =
-                                            self.messages.iter().position(|m| {
-                                                m.thread_id.as_deref() == Some(&tid_match)
-                                                    && m.thread_depth == 0
-                                            })
-                                        {
+                                        if let Some(root_idx) = self.messages.iter().position(|m| {
+                                            m.thread_id.as_deref() == Some(&tid_match)
+                                                && m.thread_depth == 0
+                                        }) {
                                             self.selected_message = Some(root_idx);
                                         }
                                     }

@@ -74,7 +74,10 @@ impl OAuthFlow {
 
         log::debug!("OAuth: waiting for browser redirect...");
         let (code, state) = handler.wait_for_redirect().await?;
-        log::debug!("OAuth: received code ({} chars), verifying state", code.len());
+        log::debug!(
+            "OAuth: received code ({} chars), verifying state",
+            code.len()
+        );
 
         if state != self.state {
             log::error!("OAuth: state mismatch");
