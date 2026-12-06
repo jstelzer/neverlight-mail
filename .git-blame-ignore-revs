@@ -1,0 +1,3 @@
+# Formatting-only commits (git config blame.ignoreRevsFile .git-blame-ignore-revs)
+# cargo fmt --all after the monorepo merge
+bd5f9f788dad416ee29c011c748aef2baf90591d
