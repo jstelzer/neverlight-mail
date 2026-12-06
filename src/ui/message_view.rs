@@ -121,7 +121,7 @@ fn conversation_view<'a>(
             let has_content = if selectable {
                 conversation_editors
                     .get(entry_idx)
-                    .map_or(false, |e| !e.text().trim().is_empty())
+                    .is_some_and(|e| !e.text().trim().is_empty())
             } else {
                 !entry.markdown_items.is_empty()
             };
