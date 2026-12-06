@@ -1,0 +1,128 @@
+import Foundation
+
+func storeErrorMessage(_ error: any Error) -> String {
+    if let rs = error as? RustString {
+        return rs.toString()
+    }
+    return error.localizedDescription
+}
+
+enum MailStoreError: LocalizedError, Sendable {
+    case noSession
+    case accountSessionMissing(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .noSession:
+            return "No active mail session"
+        case let .accountSessionMissing(accountId):
+            return "No active mail session for account \(accountId)"
+        }
+    }
+}
+
+struct MailStoreConnectResult: Sendable {
+    let accounts: [AccountInfo]
+    let foldersByAccount: [String: [FolderInfo]]
+    let selectedFolder: FolderInfo?
+    let errors: [String]
+}
+
+struct MailStoreAttachmentPayload: Sendable {
+    let id: Int
+    let filename: String
+    let mimeType: String
+    let dataSize: UInt64
+    let isImage: Bool
+    let data: Data
+}
+
+struct MailStoreBodyPayload: Sendable {
+    let markdown: String
+    let plain: String
+    let attachments: [MailStoreAttachmentPayload]
+}
+
+struct MailStoreUnreadDelta: Sendable {
+    let totalNew: UInt32
+    let inboxNew: UInt32
+    let totalInboxUnread: Int
+}
+
+struct MailStoreRefreshLaneSnapshot: Sendable {
+    let isRefreshing: Bool
+    let refreshPending: Bool
+    let lastStartedAt: Date
+    let completionCount: UInt64
+}
+
+struct MailboxTocSnapshot: Sendable {
+    let accountId: String
+    let mailboxId: String
+    let messages: [MessageInfo]
+}
+
+struct MailStoreFolderSelectionTicket: Sendable {
+    let laneGeneration: UInt64
+    let operationGeneration: UInt64
+}
+
+struct MailStoreMessageSelectionTicket: Sendable {
+    let laneGeneration: UInt64
+    let operationGeneration: UInt64
+}
+
+struct MailStoreSearchTicket: Sendable {
+    let laneGeneration: UInt64
+    let operationGeneration: UInt64
+}
+
+struct MailStoreOperationTicket: Sendable {
+    let generation: UInt64
+}
+
+enum MailStoreLifecycleIntent: Sendable {
+    case scenePhase
+    case reconnect
+    case submitSetup
+    case oauthSetup
+    case oauthReauth
+    case submitToken
+    case sendCompose
+    case refreshDiagnostics
+}
+
+enum MailStoreMutationAction: String, Sendable {
+    case move
+    case delete
+}
+
+enum MailStoreMutationPostcondition: Sendable {
+    case skippedNoSourceAccount
+    case removed
+    case stillPresent
+    case checkFailed
+}
+
+struct MailStoreMutationResult: Sendable {
+    let action: MailStoreMutationAction
+    let sourceAccountId: String?
+    let sourceMailboxId: String
+    let destinationAccountId: String?
+    let destinationMailboxId: String?
+    let destinationFolderName: String?
+    let postcondition: MailStoreMutationPostcondition
+}
+
+struct MailStoreFlagMutationResult: Sendable {
+    let sourceAccountId: String?
+    let mailboxId: String
+    let updatedMessage: MessageInfo
+}
+
+struct MailStoreOptimisticDeleteContext: Sendable {
+    let sourceAccountId: String?
+    let sourceMailboxId: String
+    let message: MessageInfo
+    let unreadAdjusted: Bool
+}

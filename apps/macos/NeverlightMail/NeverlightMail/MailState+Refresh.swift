@@ -1,0 +1,221 @@
+import Foundation
+
+extension MailState {
+    /// Show a transient status message that reverts to connected status after 3 seconds
+    func setTransientStatus(_ message: String) {
+        status = message
+        let expected = message
+        statusTask?.cancel()
+        statusTask = Task {
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            // Only revert if nothing else has changed the status
+            if status == expected {
+                if selectedFolder != nil {
+                    status = "Connected — \(messages.count) messages"
+                } else {
+                    status = "Connected — \(accounts.count) account\(accounts.count == 1 ? "" : "s")"
+                }
+            }
+        }
+    }
+
+    func refresh(opId: String? = nil, changedTypes: String? = nil) async {
+        let op = opId ?? beginOperation("refresh")
+        let ticket = await store.beginOperationTicket()
+        await projectRefreshLaneDiagnostics(opId: op)
+        mailboxPhase = .refreshing
+        let startedAt = (await store.refreshLaneSnapshot()).lastStartedAt
+
+        await store.pauseBackfill()
+        diagnosticsBackfillPaused = true
+
+        func finalizeRefresh(runQueuedRefreshAfterFinalize: Bool) async {
+            await store.resumeBackfill()
+            diagnosticsBackfillPaused = false
+            await projectRefreshLaneDiagnostics()
+            diagnosticsLastRefreshDurationMs = Int(Date().timeIntervalSince(startedAt) * 1000)
+            mailboxPhase = status.hasPrefix("Error") ? .error : .idle
+            if runQueuedRefreshAfterFinalize {
+                _ = await enqueueRefresh(force: true)
+            }
+        }
+
+        // Skip folder sync when push tells us only emails changed.
+        // Mailbox/changes is a separate round trip we can avoid in the common case.
+        let skipFolderSync = changedTypes.map { !$0.contains("Mailbox") } ?? false
+
+        await store.snapshotUnreadBaseline()
+        if !skipFolderSync {
+            foldersByAccount = await store.fetchFoldersForAllAccountsWithReconnect()
+        }
+        guard await store.isCurrentOperationTicket(ticket) else {
+            let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(startedAt: startedAt)
+            await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)
+            trace(op, "discard-stale-operation")
+            return
+        }
+        if selectedFolder != nil {
+            guard enforceSelectedFolderCanonicalOrEvict(source: "refresh", opId: op),
+                  let canonicalFolder = selectedFolder else {
+                let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(startedAt: startedAt)
+                await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)
+                return
+            }
+            await selectFolder(
+                canonicalFolder,
+                preserveSelection: true,
+                preferCachedProjection: false,
+                opId: op
+            )
+        }
+        if await store.sessionCount() == 0 {
+            if !status.hasPrefix("Failed") && !status.hasPrefix("Error") {
+                status = "Error: No active mail session"
+            }
+            let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(startedAt: startedAt)
+            await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)
+            trace(op, "no-sessions-fast-fail")
+            return
+        }
+        guard await store.isCurrentOperationTicket(ticket) else {
+            let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(startedAt: startedAt)
+            await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)
+            trace(op, "discard-stale-operation")
+            return
+        }
+        await reconcileSelectedFolderIfUnreadLeadsTOC(opId: op)
+        guard await store.isCurrentOperationTicket(ticket) else {
+            let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(startedAt: startedAt)
+            await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)
+            trace(op, "discard-stale-operation")
+            return
+        }
+        await checkAndNotifyNewMail()
+        updateApplicationBadge()
+        diagnosticsLastRefreshAt = Date()
+        let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(startedAt: startedAt)
+        await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)
+        trace(op, "completed", ["durationMs": String(diagnosticsLastRefreshDurationMs)])
+    }
+
+    func reconnect() async {
+        cancelAllBackfill()
+        stopBackgroundRefresh()
+        await cancelInFlightOperations()
+        idleAvailable = true
+        diagnosticsIdleAvailable = true
+        await store.clearAll()
+        diagnosticsSessionCount = 0
+        apply(snapshot: MailboxSnapshot(
+            accounts: [],
+            foldersByAccount: [:],
+            messages: [],
+            selectedFolder: nil,
+            selectedMessage: nil,
+            phase: .loading,
+            status: "Reconnecting..."
+        ))
+        messageBody = nil
+        await connect()
+    }
+
+    func scheduleReconnect(accountId: String) {
+        reconnectTasks[accountId]?.cancel()
+        reconnectTasks[accountId] = Task { [weak self] in
+            guard let self else { return }
+            let delay = await store.reconnectBackoff(accountId)
+            let opId = beginOperation("auto-reconnect", ["accountId": accountId, "delaySeconds": String(Int(delay))])
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            let success = await store.reconnectAccount(accountId)
+            if success {
+                diagnosticsReconnectCount += 1
+                diagnosticsSessionCount = await store.sessionCount()
+                trace(opId, "reconnected")
+                reconnectTasks.removeValue(forKey: accountId)
+                await enqueueRefresh(force: true)
+            } else {
+                let attempts = await store.reconnectAttempts[accountId] ?? 0
+                trace(opId, "failed", ["attempt": String(attempts)])
+                scheduleReconnect(accountId: accountId)
+            }
+        }
+    }
+
+    func cancelReconnectTasks() {
+        for task in reconnectTasks.values {
+            task.cancel()
+        }
+        reconnectTasks.removeAll()
+    }
+
+    func dropSessionAndScheduleReconnect(_ accountId: String, reason: String) async {
+        let label = await store.dropSession(accountId)
+        diagnosticsSessionCount = await store.sessionCount()
+        let opId = beginOperation("session-drop", ["accountId": accountId, "reason": reason])
+        trace(opId, "dropped", ["label": label ?? accountId])
+        scheduleReconnect(accountId: accountId)
+    }
+
+    func pollingFallbackInterval() -> Double {
+        if selectedFolder?.name.uppercased() == "INBOX" {
+            return pollingFallbackInboxIntervalSeconds
+        }
+        return pollingFallbackIntervalSeconds
+    }
+
+    func startIdleWatch() {
+        refreshTimer?.cancel()
+        diagnosticsIdleWatcherRunning = true
+        refreshTimer = Task {
+            var fallbackPollTicks = 0
+            while !Task.isCancelled {
+                guard idleAvailable else {
+                    // Fallback polling when EventSource push is not supported.
+                    try? await Task.sleep(for: .seconds(pollingFallbackInterval()))
+                    guard !Task.isCancelled else { break }
+                    fallbackPollTicks += 1
+                    if fallbackPollTicks >= pollingIdleReprobeTicks {
+                        fallbackPollTicks = 0
+                        idleAvailable = true
+                        diagnosticsIdleAvailable = true
+                        let reprobeOp = beginOperation("idle-reprobe")
+                        trace(reprobeOp, "scheduled")
+                    }
+                    await enqueueRefresh(force: true)
+                    continue
+                }
+                fallbackPollTicks = 0
+
+                guard await store.sessionCount() > 0 else {
+                    try? await Task.sleep(for: .seconds(10))
+                    continue
+                }
+
+                do {
+                    let idleOp = beginOperation("idle-wait")
+                    let change = try await store.waitForChanges()
+                    guard !Task.isCancelled else { break }
+                    if let change {
+                        trace(idleOp, "changed", ["accountId": change.accountId, "types": change.changedTypes])
+                        await reconcileFocusedFoldersOnIOS(reason: "idle-change", preferredAccountId: change.accountId, opId: idleOp)
+                        await enqueueRefresh(force: true, changedTypes: change.changedTypes)
+                    } else {
+                        trace(idleOp, "timeout-no-change")
+                    }
+                } catch {
+                    // EventSource push not supported or connection error — fall back to polling
+                    idleAvailable = false
+                    diagnosticsIdleAvailable = false
+                }
+            }
+        }
+    }
+
+    func stopBackgroundRefresh() {
+        refreshTimer?.cancel()
+        refreshTimer = nil
+        diagnosticsIdleWatcherRunning = false
+    }
+}

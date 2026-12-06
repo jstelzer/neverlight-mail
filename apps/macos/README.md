@@ -1,0 +1,196 @@
+# neverlight-mail-macos
+
+macOS + iOS SwiftUI frontend for [neverlight-mail-core](../neverlight-mail-core). Native Apple UI powered by the shared Rust mail engine.
+
+## Features
+
+- **3-pane layout** — sidebar / message list / preview (NavigationSplitView)
+- **Multi-account** — concurrent connect, sidebar sections per account
+- **Compose & send** — new message, reply, forward with attachment support
+- **Folder management** — sorted sidebar with unread badges, folder icons
+- **Message browsing** — newest-first, read/star indicators, thread indentation
+- **Message body** — markdown rendering with full MIME parsing
+- **Inline attachments** — image previews, save-to-disk for all types
+- **Full-text search** — SQLite FTS5 across subject, sender, body
+- **Drag and drop** — drag messages onto folders to move
+- **Context menu** — right-click for delete, move, read/star toggle, reply, forward
+- **Keyboard shortcuts** — Cmd+N compose, Cmd+R refresh, delete, archive, read/star toggles
+- **Transparent caching** — offline-first with cache fallback, background refresh
+- **Auto-mark read** — marks messages read after 5 seconds of viewing
+- **Auto-reconnect** — re-establishes stale JMAP sessions transparently
+- **Account setup** — built-in setup form on first launch, credentials stored in keychain
+- **iOS support** — same codebase, sideloadable to iPhone/iPad, pull-to-refresh, bottom toolbar
+- **Push notifications** — JMAP EventSource SSE for realtime change detection, polling fallback
+- **Background refresh** — iOS BGAppRefreshTask for background new-mail checks
+- **New mail notifications** — local notifications on unread count increase, badge updates
+- **CI** — GitHub Actions builds both macOS and iOS on every push
+
+## Architecture
+
+```
+neverlight-mail-core    (crates.io — JMAP, MIME, cache, keyring)
+        │
+   swift-bridge         (crates.io — Rust↔Swift codegen, no C middleman)
+        │
+neverlight-mail-ffi     (this repo — bridge crate, staticlib + generated bindings)
+        │
+NeverlightMail          (this repo — SwiftUI app, macOS + iOS targets)
+```
+
+**Rust owns:** JMAP, MIME parsing, HTML sanitization, SQLite cache, credential storage, search, account setup.
+**Swift owns:** UI rendering, platform integration, drag-and-drop, platform look-and-feel.
+
+The core engine and bridge tooling are published crates. This repo is fully self-contained — no sibling checkouts needed.
+
+## Building
+
+Requires: Rust toolchain, [just](https://github.com/casey/just), [xcodegen](https://github.com/yonaskolb/XcodeGen), Xcode 15+.
+
+### macOS
+
+```bash
+# Full prep: build Rust FFI → copy bindings → generate Xcode project
+just build
+
+# Generate app icon from source image
+just icon
+
+# Then open in Xcode and Build & Run
+open NeverlightMail/NeverlightMail.xcodeproj
+
+# Or headless build (ad-hoc signed)
+just xcode-build
+```
+
+### iOS
+
+The Rust bridge is built from the command line; deployment goes through Xcode.
+
+**First-time setup:**
+
+```bash
+# Install cross-compilation targets (once)
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+```
+
+**Build and deploy to device:**
+
+```bash
+# Cross-compile the Rust static library + copy bindings + regenerate Xcode project
+just build-ios
+```
+
+Then in Xcode:
+1. Open `NeverlightMail/NeverlightMail.xcodeproj`
+2. Select the **NeverlightMail-iOS** scheme (dropdown, top left)
+3. Select your connected iPhone as the destination
+4. Build & Run (Cmd+R)
+5. First launch on device: Settings > General > VPN & Device Management > trust the dev certificate
+
+On first app launch you'll get the account setup form — fill in JMAP details, credentials go straight to the iOS Keychain.
+
+**Build for simulator instead:**
+
+```bash
+just build-ios-sim
+```
+
+Then select a simulator destination in Xcode and Build & Run.
+
+**Re-signing after 7 days (free Apple ID):**
+
+Free developer profiles expire after 7 days. When the app stops launching on your phone:
+
+1. Connect the phone
+2. `just build-ios` (only needed if Rust code changed — otherwise skip)
+3. Build & Run from Xcode — it generates a fresh 7-day profile automatically
+4. No need to re-enter account credentials; the Keychain and config persist across re-signs
+
+A paid Apple Developer account ($99/yr) gives 1-year profiles if the weekly cycle gets old.
+
+### Just Recipes
+
+| Recipe              | What                                                              |
+|---------------------|-------------------------------------------------------------------|
+| `just build`        | Rust FFI (release) → copy lib + bindings → xcodegen (default)     |
+| `just build-debug`  | Same but debug Rust build                                         |
+| `just dev`          | Debug build → xcodegen → launch app                               |
+| `just build-ios`    | Cross-compile for iOS device → copy → xcodegen                    |
+| `just build-ios-sim`| Cross-compile for iOS simulator → copy → xcodegen                 |
+| `just icon`         | Generate app icon asset catalog from `images/neverlight-mail.png` |
+| `just xcode-build`  | Headless `xcodebuild` (release)                                   |
+| `just all`          | Full pipeline: build + icon + xcode-build                         |
+| `just check`        | Fast `cargo check` (no linking)                                   |
+| `just clean`        | Clean Rust + Xcode artifacts                                      |
+| `just clean-cache`  | Delete the SQLite mail cache                                      |
+
+
+## FFI Bridge
+
+The bridge exposes these operations to Swift:
+
+| Category    | Functions                                                             |
+|-------------|-----------------------------------------------------------------------|
+| **Setup**   | `ffi_setup_submit`, `ffi_store_token`                                 |
+| **Connect** | `ffi_resolve_accounts`, `ffi_connect_account`                         |
+| **Read**    | `fetch_folders`, `fetch_messages`, `fetch_body`, `search`             |
+| **Cache**   | `load_cached_folders`, `load_cached_messages`                         |
+| **Mutate**  | `move_message`, `set_flag`                                            |
+| **Send**    | `send_message`, `send_message_with_attachments`                       |
+| **Push**    | `wait_for_changes` (JMAP EventSource SSE)                             |
+
+All async, all `Result<T, String>` → Swift `async throws`.
+
+## Multi-Platform
+
+One Rust engine, four interfaces:
+
+```
+neverlight-mail-core (crates.io)
+├── neverlight-mail         COSMIC desktop (Linux)
+├── neverlight-mail-tui     ratatui terminal client
+└── neverlight-mail-macos   SwiftUI macOS + iOS (this repo)
+```
+
+Every frontend is a thin UI shell. All mail logic, credential storage, MIME rendering, caching, and search live in the shared Rust core.
+## On AI-Assisted Development
+
+This library was built by a human and a rotating cast of LLMs — primarily
+Claude (Anthropic), affectionately referred to as the Chaos Goblins.
+
+Here's what that actually means in practice:
+
+**The human** ([@jstelzer](https://github.com/jstelzer)) drives architecture,
+reads the RFCs, makes design calls, and owns every line that ships. He decided
+this crate should exist, what it should and shouldn't do, and how the layers
+fit together across four repositories and three platforms. He cold-emailed the
+spec's co-author to make sure he was reading it right. None of that is
+automatable.
+
+**The goblins** accelerate. We draft implementations from spec descriptions,
+catch type mismatches across crate boundaries, propagate breaking changes
+through consumer code, and occasionally get told "this isn't rocket surgery"
+when we overcomplicate things. Fair.
+
+What we *don't* do: make design decisions, choose dependencies, decide what
+gets published, or write code the human hasn't reviewed and understood. Every
+commit is his. We're the pair programmer that doesn't need coffee but also
+doesn't remember yesterday's session.
+
+**Why say this out loud?**
+
+Because "AI-generated code" has become a scare phrase, and "I used AI" has
+become a boast, and neither is honest about what the work actually looks like.
+The work looks like this: a person who knows what they're building, working
+with a tool that's fast at the mechanical parts. The architecture is human. The
+velocity is collaborative. The license is open so you can judge the output on
+its own merits.
+
+If you're evaluating this code: read it. It either implements the spec
+correctly or it doesn't. How it got typed is the least interesting question
+you could ask.
+
+
+## License
+
+MIT OR Apache-2.0

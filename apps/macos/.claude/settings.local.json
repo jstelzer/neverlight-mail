@@ -1,0 +1,34 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(xcodebuild:*)",
+      "WebSearch",
+      "Bash(cargo build:*)",
+      "Bash(grep:*)",
+      "Bash(git rm:*)",
+      "Bash(cargo check:*)",
+      "Bash(just build:*)",
+      "Bash(just xcode-build:*)",
+      "Bash(xcrun devicectl:*)",
+      "Bash(xcrun:*)",
+      "Bash(rm:*)",
+      "Bash(cd /Users/mental/projects/neverlight-forge-env/neverlight-mail-macos && just build-debug 2>&1 | tail -40)",
+      "Bash(cd /Users/mental/projects/neverlight-forge-env/neverlight-mail-macos && just build-debug 2>&1 | tail -15)",
+      "Bash(just build-debug:*)",
+      "Bash(cd /Users/mental/projects/neverlight-forge-env/neverlight-mail-macos && just build-ios-sim 2>&1 | tail -15)",
+      "Bash(find /Users/mental/projects/neverlight-forge-env/neverlight-mail-core/src -name \"*.rs\" -type f 2>/dev/null | sort)",
+      "Bash(find /Users/mental/projects/neverlight-forge-env/neverlight-mail-macos -name \"*.rs\" -o -name \"*.swift\" 2>/dev/null | grep -i ffi | head -20)",
+      "Bash(find /Users/mental/projects/neverlight-forge-env/neverlight-mail-macos/neverlight-mail-ffi/src -name \"*.rs\" 2>/dev/null | sort)",
+      "Bash(cd /Users/mental/projects/neverlight-forge-env/neverlight-mail-core && cargo test 2>&1 | tail -20)",
+      "Bash(cd /Users/mental/projects/neverlight-forge-env/neverlight-mail-core && cargo test -- store 2>&1 | tail -20)",
+      "Bash(cd /Users/mental/projects/neverlight-forge-env/neverlight-mail-core && cargo test -- store 2>&1 | tail -15)",
+      "Bash(cd /Users/mental/projects/neverlight-forge-env/neverlight-mail-core && cargo test 2>&1 | tail -10)",
+      "Bash(cd /Users/mental/projects/neverlight-forge-env/neverlight-mail-core && cargo test 2>&1)",
+      "Bash(find /Users/mental/projects/neverlight-forge-env/neverlight-mail-macos -name \"*.swift\" -exec grep -l \"FfiOAuthStartResult\\\\|FfiTokenResult\\\\|FfiAccountInfo\" {} \\\\; 2>/dev/null | head -5)",
+      "Read(//Users/mental/projects/neverlight-forge-env/neverlight-mail-core/src/**)",
+      "Read(//Users/mental/projects/neverlight-mail-core/**)",
+      "Bash(just all:*)",
+      "Bash(ls:*)"
+    ]
+  }
+}

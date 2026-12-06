@@ -1,0 +1,155 @@
+import XCTest
+@testable import NeverlightMail
+
+@MainActor
+final class MailStateBehaviorTests: XCTestCase {
+    func testRequestRefreshAndWaitReturnsWhenThrottled() async {
+        let state = MailState()
+        await state._debugSetRefreshState(
+            isRefreshing: false,
+            refreshPending: false,
+            lastStartedAt: Date()
+        )
+
+        let start = Date()
+        await state.requestRefreshAndWait(force: false)
+        let elapsed = Date().timeIntervalSince(start)
+
+        XCTAssertLessThan(elapsed, 0.2)
+    }
+
+    func testRequestRefreshAndWaitQueuedNeedsTwoCompletions() async {
+        let state = MailState()
+        await state._debugSetRefreshState(
+            isRefreshing: true,
+            refreshPending: false,
+            lastStartedAt: .distantPast
+        )
+        let completion = CompletionFlag()
+
+        Task {
+            await state.requestRefreshAndWait(force: false)
+            await completion.markDone()
+        }
+
+        try? await Task.sleep(for: .milliseconds(80))
+        let doneAfterStart = await completion.isDone()
+        XCTAssertFalse(doneAfterStart)
+
+        await state._debugIncrementRefreshCompletion()
+        try? await Task.sleep(for: .milliseconds(80))
+        let doneAfterOneCompletion = await completion.isDone()
+        XCTAssertFalse(doneAfterOneCompletion)
+
+        await state._debugIncrementRefreshCompletion()
+        try? await Task.sleep(for: .milliseconds(80))
+        let doneAfterTwoCompletions = await completion.isDone()
+        XCTAssertTrue(doneAfterTwoCompletions)
+    }
+
+    func testRefreshWatchdogStuckAndClear() async {
+        let state = MailState()
+        state._debugSetRefreshWatchdogThreshold(seconds: 0.05)
+        await state._debugTriggerRefreshWatchdog(opId: "refresh-watchdog-test")
+
+        // Wait for watchdog to fire + force-clear + recovery refresh to complete
+        try? await Task.sleep(for: .milliseconds(200))
+        // Stuck was detected (count incremented) and auto-cleared by recovery refresh
+        XCTAssertEqual(state.diagnosticsRefreshStuckCount, 1)
+        XCTAssertFalse(state.diagnosticsRefreshStuck, "Stuck auto-clears after force-clear recovery refresh")
+        XCTAssertFalse(state.diagnosticsIsRefreshing)
+    }
+
+    func testRefreshEvictsSelectedFolderWhenCanonicalFolderMissing() async {
+        let state = MailState()
+        let staleFolder = FolderInfo(
+            name: "Inbox",
+            path: "INBOX",
+            unreadCount: 1,
+            totalCount: 1,
+            mailboxHash: 42,
+            accountId: "account-1"
+        )
+        let message = MessageInfo(
+            id: "42-100-1",
+            uid: 1,
+            subject: "subject",
+            from: "from@example.com",
+            to: "to@example.com",
+            date: "2026-03-04",
+            isRead: false,
+            isStarred: false,
+            hasAttachments: false,
+            threadDepth: 0,
+            timestamp: 1,
+            envelopeHash: 100,
+            mailboxHash: 42
+        )
+        state.selectedFolder = staleFolder
+        state.selectedMessage = message
+        state.messages = [message]
+        state.messageBody = MessageBody(markdown: "m", plain: "p", attachments: [])
+
+        await state.refresh(opId: "refresh-missing-folder-test")
+
+        XCTAssertNil(state.selectedFolder)
+        XCTAssertNil(state.selectedMessage)
+        XCTAssertNil(state.messageBody)
+        XCTAssertTrue(state.messages.isEmpty)
+        XCTAssertEqual(state.mailboxPhase, .error)
+        XCTAssertEqual(state.status, "Error: Selected folder no longer exists on server")
+    }
+
+    func testCanonicalFolderEnforcementEvictsStaleSelectionAndViewport() async {
+        let state = MailState()
+        let staleFolder = FolderInfo(
+            name: "Inbox",
+            path: "INBOX",
+            unreadCount: 2,
+            totalCount: 2,
+            mailboxHash: 7,
+            accountId: "account-x"
+        )
+        let message = MessageInfo(
+            id: "7-10-1",
+            uid: 1,
+            subject: "subject",
+            from: "from@example.com",
+            to: "to@example.com",
+            date: "2026-03-04",
+            isRead: false,
+            isStarred: false,
+            hasAttachments: false,
+            threadDepth: 0,
+            timestamp: 1,
+            envelopeHash: 10,
+            mailboxHash: 7
+        )
+        state.selectedFolder = staleFolder
+        state.selectedMessage = message
+        state.messages = [message]
+        state.messageBody = MessageBody(markdown: "m", plain: "p", attachments: [])
+
+        let retained = state._debugEnforceSelectedFolderCanonicalOrEvict(source: "test", opId: "evict-test")
+
+        XCTAssertFalse(retained)
+        XCTAssertNil(state.selectedFolder)
+        XCTAssertNil(state.selectedMessage)
+        XCTAssertNil(state.messageBody)
+        XCTAssertTrue(state.messages.isEmpty)
+        XCTAssertEqual(state.mailboxPhase, .error)
+        XCTAssertEqual(state.status, "Error: Selected folder no longer exists on server")
+    }
+}
+
+private actor CompletionFlag {
+    private var done = false
+
+    func markDone() {
+        done = true
+    }
+
+    func isDone() -> Bool {
+        done
+    }
+}

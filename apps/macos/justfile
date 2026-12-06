@@ -1,0 +1,280 @@
+# neverlight-mail-macos build automation
+
+ffi_dir         := "neverlight-mail-ffi"
+xcode_dir       := "NeverlightMail"
+bridge_dest     := xcode_dir / "BridgeImport"
+bridge_dest_ios := xcode_dir / "BridgeImport-iOS"
+icon_source     := "images/neverlight-mail.png"
+iconset_dir     := xcode_dir / "NeverlightMail/Assets.xcassets/AppIcon.appiconset"
+lib_name        := "libneverlight_mail_ffi.a"
+
+# Default: full prep (bridge + bindings + xcodegen)
+default: build
+
+# Build everything: Rust FFI (release) → copy lib + bindings → generate Xcode project
+build: bridge copy-lib copy-bindings xcodegen
+    @echo "✓ Ready — open NeverlightMail.xcodeproj and Build & Run"
+
+# Build everything (debug): Rust FFI (debug) → copy lib + bindings → generate Xcode project
+build-debug: bridge-debug copy-lib-debug copy-bindings xcodegen
+    @echo "✓ Ready (debug) — open NeverlightMail.xcodeproj and Build & Run"
+
+# Fast dev loop: debug build → copy → xcodegen → launch
+dev: bridge-debug copy-lib-debug copy-bindings xcodegen open-debug
+
+# Build the Rust FFI static library (release) + generate Swift bindings
+bridge:
+    cd {{ffi_dir}} && cargo build --release
+
+# Build the Rust FFI static library (debug) + generate Swift bindings
+bridge-debug:
+    cd {{ffi_dir}} && cargo build
+
+# Copy the release static library into BridgeImport
+copy-lib:
+    mkdir -p {{bridge_dest}}
+    cp {{ffi_dir}}/target/release/{{lib_name}} {{bridge_dest}}/
+
+# Copy the debug static library into BridgeImport
+copy-lib-debug:
+    mkdir -p {{bridge_dest}}
+    cp {{ffi_dir}}/target/debug/{{lib_name}} {{bridge_dest}}/
+
+# Copy generated Swift bindings into the Xcode project
+copy-bindings:
+    mkdir -p {{bridge_dest}}
+    cp {{ffi_dir}}/generated/neverlight-mail-ffi/neverlight-mail-ffi.swift {{bridge_dest}}/
+    cp {{ffi_dir}}/generated/SwiftBridgeCore.swift {{bridge_dest}}/
+
+# Regenerate the Xcode project from project.yml
+xcodegen:
+    cd {{xcode_dir}} && xcodegen generate
+
+# --- iOS ---
+
+# Build Rust FFI for iOS device (release, aarch64)    
+bridge-ios:
+    cd {{ffi_dir}} && cargo build --release --target aarch64-apple-ios
+
+# Build Rust FFI for iOS simulator (release, aarch64-sim)
+bridge-ios-sim:
+    cd {{ffi_dir}} && cargo build --release --target aarch64-apple-ios-sim
+
+# Copy the iOS device static library into BridgeImport-iOS
+copy-lib-ios:
+    mkdir -p {{bridge_dest_ios}}
+    cp {{ffi_dir}}/target/aarch64-apple-ios/release/{{lib_name}} {{bridge_dest_ios}}/
+
+# Copy the iOS simulator static library into BridgeImport-iOS
+copy-lib-ios-sim:
+    mkdir -p {{bridge_dest_ios}}
+    cp {{ffi_dir}}/target/aarch64-apple-ios-sim/release/{{lib_name}} {{bridge_dest_ios}}/
+
+# Copy generated Swift bindings into BridgeImport-iOS
+copy-bindings-ios:
+    mkdir -p {{bridge_dest_ios}}
+    cp {{ffi_dir}}/generated/neverlight-mail-ffi/neverlight-mail-ffi.swift {{bridge_dest_ios}}/
+    cp {{ffi_dir}}/generated/SwiftBridgeCore.swift {{bridge_dest_ios}}/
+
+# Full iOS pipeline (device): cross-compile → copy lib + bindings → xcodegen
+build-ios: bridge-ios copy-lib-ios copy-bindings-ios xcodegen
+    @echo "✓ iOS ready — open NeverlightMail.xcodeproj, select NeverlightMail-iOS scheme"
+
+# Full iOS pipeline (simulator): cross-compile → copy lib + bindings → xcodegen
+build-ios-sim: bridge-ios-sim copy-lib-ios-sim copy-bindings-ios xcodegen
+    @echo "✓ iOS (sim) ready — open NeverlightMail.xcodeproj, select NeverlightMail-iOS scheme"
+
+# Fast type-check (no linking)
+check:
+    cd {{ffi_dir}} && cargo check
+
+# Generate app icon from source PNG into asset catalog
+icon:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p "{{iconset_dir}}"
+    for size in 16 32 64 128 256 512 1024; do
+        sips -z $size $size "{{icon_source}}" --out "{{iconset_dir}}/icon_${size}x${size}.png" >/dev/null
+    done
+    if [ ! -f "{{iconset_dir}}/Contents.json" ]; then
+        cat > "{{iconset_dir}}/Contents.json" << 'ICON_JSON'
+    {
+      "images": [
+        { "filename": "icon_16x16.png",     "idiom": "mac", "scale": "1x", "size": "16x16" },
+        { "filename": "icon_32x32.png",     "idiom": "mac", "scale": "2x", "size": "16x16" },
+        { "filename": "icon_32x32.png",     "idiom": "mac", "scale": "1x", "size": "32x32" },
+        { "filename": "icon_64x64.png",     "idiom": "mac", "scale": "2x", "size": "32x32" },
+        { "filename": "icon_128x128.png",   "idiom": "mac", "scale": "1x", "size": "128x128" },
+        { "filename": "icon_256x256.png",   "idiom": "mac", "scale": "2x", "size": "128x128" },
+        { "filename": "icon_256x256.png",   "idiom": "mac", "scale": "1x", "size": "256x256" },
+        { "filename": "icon_512x512.png",   "idiom": "mac", "scale": "2x", "size": "256x256" },
+        { "filename": "icon_512x512.png",   "idiom": "mac", "scale": "1x", "size": "512x512" },
+        { "filename": "icon_1024x1024.png", "idiom": "mac", "scale": "2x", "size": "512x512" }
+      ],
+      "info": { "author": "xcode", "version": 1 }
+    }
+    ICON_JSON
+    fi
+    echo "✓ App icon generated"
+
+# Headless Xcode build (release, ad-hoc signed)
+xcode-build: build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail \
+        -configuration Release \
+        -destination 'platform=macOS,arch=arm64' \
+        -allowProvisioningUpdates \
+        build 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\."
+
+# Headless Xcode build (debug, ad-hoc signed)
+xcode-build-debug: build-debug
+    #!/usr/bin/env bash
+    set -euo pipefail
+    xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail \
+        -configuration Debug \
+        -destination 'platform=macOS,arch=arm64' \
+        -allowProvisioningUpdates \
+        build 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\."
+
+# Headless iOS simulator Xcode build (debug, no signing)
+xcode-build-ios-sim: build-ios-sim
+    #!/usr/bin/env bash
+    set -euo pipefail
+    xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail-iOS \
+        -configuration Debug \
+        -destination 'generic/platform=iOS Simulator' \
+        CODE_SIGNING_ALLOWED=NO \
+        build 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\.|appintentsnltrainingprocessor.*No AppShortcuts found - Skipping\\."
+
+# Headless iOS device Xcode build (debug, no signing)
+xcode-build-ios: build-ios
+    #!/usr/bin/env bash
+    set -euo pipefail
+    xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail-iOS \
+        -configuration Debug \
+        -destination 'generic/platform=iOS' \
+        CODE_SIGNING_ALLOWED=NO \
+        build 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\.|appintentsnltrainingprocessor.*No AppShortcuts found - Skipping\\."
+
+# Headless macOS unit tests (debug) with known AppIntents warning noise filtered
+xcode-test-debug: build-debug
+    #!/usr/bin/env bash
+    set -euo pipefail
+    xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail \
+        -destination 'platform=macOS,arch=arm64' \
+        -only-testing NeverlightMailTests \
+        test 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\.|appintentsnltrainingprocessor.*No AppShortcuts found - Skipping\\."
+
+# Headless macOS unit tests (debug + TSAN) with known AppIntents warning noise filtered
+xcode-test-tsan-debug: build-debug
+    #!/usr/bin/env bash
+    set -euo pipefail
+    xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail \
+        -destination 'platform=macOS,arch=arm64' \
+        -enableThreadSanitizer YES \
+        -only-testing NeverlightMailTests \
+        test 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\.|appintentsnltrainingprocessor.*No AppShortcuts found - Skipping\\."
+
+# Print path to the built .app bundle (release)
+build-dir:
+    @xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail \
+        -configuration Release \
+        -showBuildSettings 2>/dev/null \
+        | grep -m1 'BUILT_PRODUCTS_DIR' | awk '{print $3}'
+
+# Print path to the built .app bundle (debug)
+build-dir-debug:
+    @xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail \
+        -configuration Debug \
+        -showBuildSettings 2>/dev/null \
+        | grep -m1 'BUILT_PRODUCTS_DIR' | awk '{print $3}'
+
+open-build-dir:
+    @open "$( xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail \
+        -configuration Release \
+        -showBuildSettings 2>/dev/null \
+        | grep -m1 'BUILT_PRODUCTS_DIR' | awk '{print $3}' )/.."
+
+# Launch the built app (release)
+open: xcode-build
+    @open "$( xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail \
+        -configuration Release \
+        -showBuildSettings 2>/dev/null \
+        | grep -m1 'BUILT_PRODUCTS_DIR' | awk '{print $3}' )/NeverlightMail.app"
+
+# Launch the built app (debug)
+open-debug: xcode-build-debug
+    @open "$( xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail \
+        -configuration Debug \
+        -showBuildSettings 2>/dev/null \
+        | grep -m1 'BUILT_PRODUCTS_DIR' | awk '{print $3}' )/NeverlightMail.app"
+
+# Full pipeline: bridge + bindings + icon + xcodegen + Xcode build (release)
+all: build icon xcode-build
+    @echo "✓ Full build complete"
+
+# Full pipeline (debug)
+all-debug: build-debug icon xcode-build-debug
+    @echo "✓ Full debug build complete"
+
+# Clean Rust build artifacts
+clean-rust:
+    cd {{ffi_dir}} && cargo clean
+
+# Clean Xcode derived data for this project
+clean-xcode:
+    xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail \
+        clean 2>/dev/null || true
+
+# Clean everything
+clean: clean-rust clean-xcode
+    rm -rf neverlight-mail-ffi/generated neverlight-mail-ffi/target
+    @echo "✓ Cleaned"
+
+# Delete the mail cache (~/Library/Application Support/neverlight-mail/cache.db)
+clean-cache:
+    rm -f "$HOME/Library/Application Support/neverlight-mail/cache.db"
+    @echo "✓ Cache deleted"
+
+# Build + install iOS app on connected device (release, signed)
+deploy-ios: build-ios
+    #!/usr/bin/env bash
+    set -euo pipefail
+    echo "→ Building signed iOS app..."
+    xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail-iOS \
+        -configuration Release \
+        -destination 'generic/platform=iOS' \
+        -derivedDataPath /tmp/neverlight-ios-build \
+        build 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\.|appintentsnltrainingprocessor.*No AppShortcuts found - Skipping\\."
+    APP_PATH=$(find /tmp/neverlight-ios-build/Build/Products/Release-iphoneos -name "*.app" -maxdepth 1 | head -1)
+    if [ -z "$APP_PATH" ]; then
+        echo "✗ Could not find built .app bundle"
+        exit 1
+    fi
+    echo "→ Installing ${APP_PATH} to device..."
+    DEVJSON=$(mktemp)
+    xcrun devicectl list devices --json-output "$DEVJSON" 2>/dev/null
+    DEVICE_ID=$(jq -r '[.result.devices[] | select(.connectionProperties.transportType == "wired")] | first | .identifier // empty' "$DEVJSON")
+    rm -f "$DEVJSON"
+    if [ -z "$DEVICE_ID" ]; then
+        echo "✗ No connected iOS device found (connect via USB)"
+        exit 1
+    fi
+    echo "  device: ${DEVICE_ID}"
+    xcrun devicectl device install app --device "$DEVICE_ID" "$APP_PATH"
+    echo "✓ Deployed to device"
+

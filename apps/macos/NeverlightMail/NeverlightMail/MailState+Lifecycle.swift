@@ -1,0 +1,378 @@
+import AuthenticationServices
+import SwiftUI
+
+#if os(macOS)
+private class OAuthPresentationContext: NSObject, ASWebAuthenticationPresentationContextProviding {
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        NSApplication.shared.keyWindow ?? ASPresentationAnchor()
+    }
+}
+#else
+private class OAuthPresentationContext: NSObject, ASWebAuthenticationPresentationContextProviding {
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene
+        return scene?.windows.first { $0.isKeyWindow } ?? ASPresentationAnchor()
+    }
+}
+#endif
+
+extension MailState {
+    func connect(opId: String? = nil) async {
+        let op = opId ?? beginOperation("connect")
+        await cancelInFlightOperations()
+        isConnecting = true
+        mailboxPhase = .loading
+        defer { isConnecting = false }
+
+        status = "Resolving accounts..."
+        do {
+            let result = try await store.connectAll()
+            trace(op, "resolved-accounts", ["count": String(result.accounts.count)])
+            apply(snapshot: MailboxSnapshot(
+                accounts: result.accounts,
+                foldersByAccount: result.foldersByAccount,
+                messages: [],
+                selectedFolder: result.selectedFolder,
+                selectedMessage: nil,
+                phase: .idle,
+                status: status
+            ))
+            messageBody = nil
+
+            guard !accounts.isEmpty else {
+                updateApplicationBadge()
+                status = "No accounts configured"
+                mailboxPhase = .idle
+                trace(op, "no-accounts")
+                hasPerformedInitialConnect = true
+                return
+            }
+
+            let count = await store.sessionCount()
+            diagnosticsSessionCount = count
+            let totalFolders = foldersByAccount.values.reduce(0) { $0 + $1.count }
+            // Check per-account errors for OAuth re-auth sentinel
+            for error in result.errors {
+                if let range = error.range(of: "OAUTH_REAUTH:") {
+                    let sentinel = String(error[range.lowerBound...])
+                    if parseOAuthReauth(sentinel, opId: op) {
+                        break
+                    }
+                }
+            }
+
+            if let lastError = result.errors.last, !needsOAuthReauth {
+                status = lastError
+                mailboxPhase = .error
+                trace(op, "partial-failure", ["error": lastError])
+            } else if !needsOAuthReauth {
+                status = "Connected — \(count) account\(count == 1 ? "" : "s"), \(totalFolders) folders"
+                mailboxPhase = .idle
+                trace(op, "connected", ["sessions": String(count), "folders": String(totalFolders)])
+            }
+            await store.snapshotUnreadBaseline()
+            updateApplicationBadge()
+            await requestNotificationPermission()
+            diagnosticsIdleAvailable = true
+            await refreshDiagnosticsSnapshot()
+            startIdleWatch()
+            startBackfillForAllAccounts()
+            #if os(iOS)
+            Self.scheduleBackgroundRefresh()
+            #endif
+            hasPerformedInitialConnect = true
+        } catch {
+            let msg = errorMessage(error)
+            if msg == "SETUP_NEEDED" {
+                status = "Account setup required"
+                needsSetup = true
+                trace(op, "setup-needed")
+                return
+            }
+            if msg.hasPrefix("TOKEN_NEEDED:") {
+                let parts = msg.split(separator: ":").map(String.init)
+                if parts.count >= 4 {
+                    tokenPromptAccountId = parts[1]
+                    tokenPromptUsername = parts[2]
+                    tokenPromptJmapUrl = parts[3]
+                    status = "Token required for \(parts[2])"
+                    needsToken = true
+                    trace(op, "token-needed", ["accountId": parts[1], "username": parts[2]])
+                    return
+                }
+            }
+            if parseOAuthReauth(msg, opId: op) {
+                return
+            }
+            status = "Error: \(msg)"
+            mailboxPhase = .error
+            trace(op, "failed", ["error": msg])
+        }
+    }
+
+    func handleScenePhase(_ phase: ScenePhase) async {
+        switch phase {
+        case .active:
+            diagnosticsScenePhase = "active"
+            trace(beginOperation("lifecycle"), "active")
+            if !hasPerformedInitialConnect && !isConnecting {
+                await connect(opId: beginOperation("connect-on-active"))
+                return
+            }
+            if refreshTimer == nil {
+                startIdleWatch()
+            }
+            startBackfillForAllAccounts()
+            await reconcileFocusedFoldersOnIOS(reason: "scene-active", opId: beginOperation("focused-reconcile-active"))
+            if !isSearching {
+                requestRefresh()
+            }
+            await refreshDiagnosticsSnapshot()
+        case .inactive:
+            diagnosticsScenePhase = "inactive"
+            trace(beginOperation("lifecycle"), "inactive")
+            cancelAllBackfill()
+            stopBackgroundRefresh()
+            await cancelInFlightOperations()
+            autoReadTask?.cancel()
+            autoReadTask = nil
+        case .background:
+            diagnosticsScenePhase = "background"
+            trace(beginOperation("lifecycle"), "background")
+            cancelAllBackfill()
+            stopBackgroundRefresh()
+            await cancelInFlightOperations()
+            autoReadTask?.cancel()
+            autoReadTask = nil
+            #if os(iOS)
+            Self.scheduleBackgroundRefresh()
+            #endif
+        @unknown default:
+            break
+        }
+    }
+
+    func submitSetup() async {
+        do {
+            try ffi_setup_submit(
+                setupJmapUrl, setupUsername, setupToken,
+                setupEmail, setupLabel
+            )
+        } catch {
+            status = "Setup failed: \(errorMessage(error))"
+            return
+        }
+        needsSetup = false
+        await connect()
+    }
+
+    func submitToken() async {
+        guard !tokenInput.isEmpty else { return }
+        do {
+            try ffi_store_token(tokenPromptUsername, tokenPromptJmapUrl, tokenInput)
+        } catch {
+            status = "Failed to store token: \(errorMessage(error))"
+            return
+        }
+        needsToken = false
+        tokenInput = ""
+        await connect()
+    }
+
+    func submitOAuthSetup() async {
+        let redirectUri = "com.neverlight.mail://callback"
+        isOAuthInProgress = true
+        status = "Discovering OAuth server..."
+        defer { isOAuthInProgress = false }
+
+        do {
+            let oauthStart = try await ffi_oauth_start(setupJmapUrl, redirectUri)
+
+            let authUrlString = oauthStart.auth_url.toString()
+            guard let authURL = URL(string: authUrlString) else {
+                status = "Invalid authorization URL"
+                return
+            }
+
+            let callbackURL: URL = try await withCheckedThrowingContinuation { continuation in
+                let session = ASWebAuthenticationSession(
+                    url: authURL,
+                    callbackURLScheme: "com.neverlight.mail"
+                ) { url, error in
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else if let url {
+                        continuation.resume(returning: url)
+                    } else {
+                        continuation.resume(
+                            throwing: NSError(
+                                domain: "com.neverlight.mail.oauth",
+                                code: -1,
+                                userInfo: [NSLocalizedDescriptionKey: "No callback received"]
+                            )
+                        )
+                    }
+                }
+                session.prefersEphemeralWebBrowserSession = false
+                let context = OAuthPresentationContext()
+                session.presentationContextProvider = context
+                // Hold references so they survive until callback
+                self.oauthSessionRef = session
+                self.oauthContextRef = context
+                session.start()
+            }
+            oauthSessionRef = nil
+            oauthContextRef = nil
+
+            guard let components = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false),
+                  let code = components.queryItems?.first(where: { $0.name == "code" })?.value,
+                  let state = components.queryItems?.first(where: { $0.name == "state" })?.value
+            else {
+                status = "Invalid callback — missing code or state"
+                return
+            }
+
+            guard state == oauthStart.state.toString() else {
+                status = "OAuth state mismatch — possible CSRF attack"
+                return
+            }
+
+            status = "Exchanging authorization code..."
+            let tokens = try await ffi_oauth_exchange(
+                oauthStart.token_endpoint.toString(),
+                oauthStart.client_id.toString(),
+                code,
+                redirectUri,
+                oauthStart.pkce_verifier.toString()
+            )
+
+            status = "Saving account..."
+            try ffi_oauth_save_account(
+                setupJmapUrl,
+                setupUsername,
+                setupEmail,
+                setupLabel,
+                oauthStart.issuer.toString(),
+                oauthStart.client_id.toString(),
+                oauthStart.resource.toString(),
+                oauthStart.token_endpoint.toString(),
+                tokens.refresh_token.toString()
+            )
+
+            needsSetup = false
+            await connect()
+        } catch let error as ASWebAuthenticationSessionError
+            where error.code == .canceledLogin
+        {
+            status = "OAuth sign-in cancelled"
+        } catch {
+            status = "OAuth failed: \(errorMessage(error))"
+        }
+    }
+
+    @discardableResult
+    func parseOAuthReauth(_ msg: String, opId: String) -> Bool {
+        guard msg.hasPrefix("OAUTH_REAUTH:") else { return false }
+        let parts = msg.split(separator: ":").map(String.init)
+        guard parts.count >= 8 else { return false }
+        reauthAccountId = parts[1]
+        reauthUsername = parts[2]
+        reauthJmapUrl = parts[3]
+        reauthIssuer = parts[4]
+        reauthClientId = parts[5]
+        reauthResource = parts[6]
+        reauthTokenEndpoint = parts[7]
+        status = "Re-authorization needed for \(reauthUsername)"
+        needsOAuthReauth = true
+        trace(opId, "oauth-reauth-needed", ["accountId": reauthAccountId, "username": reauthUsername])
+        return true
+    }
+
+    func submitOAuthReauth() async {
+        let redirectUri = "com.neverlight.mail://callback"
+        isOAuthInProgress = true
+        status = "Discovering OAuth server..."
+        defer { isOAuthInProgress = false }
+
+        do {
+            let oauthStart = try await ffi_oauth_reauth_start(
+                reauthJmapUrl,
+                reauthClientId,
+                reauthResource,
+                redirectUri
+            )
+
+            let authUrlString = oauthStart.auth_url.toString()
+            guard let authURL = URL(string: authUrlString) else {
+                status = "Invalid authorization URL"
+                return
+            }
+
+            let callbackURL: URL = try await withCheckedThrowingContinuation { continuation in
+                let session = ASWebAuthenticationSession(
+                    url: authURL,
+                    callbackURLScheme: "com.neverlight.mail"
+                ) { url, error in
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else if let url {
+                        continuation.resume(returning: url)
+                    } else {
+                        continuation.resume(
+                            throwing: NSError(
+                                domain: "com.neverlight.mail.oauth",
+                                code: -1,
+                                userInfo: [NSLocalizedDescriptionKey: "No callback received"]
+                            )
+                        )
+                    }
+                }
+                session.prefersEphemeralWebBrowserSession = false
+                let context = OAuthPresentationContext()
+                session.presentationContextProvider = context
+                self.oauthSessionRef = session
+                self.oauthContextRef = context
+                session.start()
+            }
+            oauthSessionRef = nil
+            oauthContextRef = nil
+
+            guard let components = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false),
+                  let code = components.queryItems?.first(where: { $0.name == "code" })?.value,
+                  let state = components.queryItems?.first(where: { $0.name == "state" })?.value
+            else {
+                status = "Invalid callback — missing code or state"
+                return
+            }
+
+            guard state == oauthStart.state.toString() else {
+                status = "OAuth state mismatch — possible CSRF attack"
+                return
+            }
+
+            status = "Exchanging authorization code..."
+            let tokens = try await ffi_oauth_exchange(
+                oauthStart.token_endpoint.toString(),
+                oauthStart.client_id.toString(),
+                code,
+                redirectUri,
+                oauthStart.pkce_verifier.toString()
+            )
+
+            status = "Updating credentials..."
+            try ffi_oauth_reauth_account(
+                reauthAccountId,
+                tokens.refresh_token.toString()
+            )
+
+            needsOAuthReauth = false
+            await connect()
+        } catch let error as ASWebAuthenticationSessionError
+            where error.code == .canceledLogin
+        {
+            status = "OAuth re-authorization cancelled"
+        } catch {
+            status = "OAuth re-auth failed: \(errorMessage(error))"
+        }
+    }
+}

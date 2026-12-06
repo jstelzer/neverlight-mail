@@ -1,0 +1,212 @@
+import SwiftUI
+
+struct ContentView: View {
+    @State private var state = MailState()
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        NavigationSplitView {
+            SidebarView(state: state)
+        } content: {
+            MessageListView(state: state)
+        } detail: {
+            MessagePreview(state: state)
+        }
+        .sheet(isPresented: $state.isComposing) {
+            ComposeView(state: state)
+        }
+        .sheet(isPresented: $state.needsSetup) {
+            SetupView(state: state)
+        }
+        #if os(iOS)
+        .sheet(isPresented: $state.showShareSheet, onDismiss: {
+            state.clearPendingShareItems()
+        }) {
+            ShareSheet(items: state.pendingShareItems)
+        }
+        #endif
+        .alert("Token Required", isPresented: $state.needsToken) {
+            SecureField("Token / App Password", text: $state.tokenInput)
+            Button("Connect") {
+                state.requestSubmitToken()
+            }
+            Button("Cancel", role: .cancel) {
+                state.needsToken = false
+                state.tokenInput = ""
+            }
+        } message: {
+            Text("Enter token for \(state.tokenPromptUsername) at \(state.tokenPromptJmapUrl)")
+        }
+        .alert("Re-Authorization Required", isPresented: $state.needsOAuthReauth) {
+            Button("Sign In Again") {
+                state.requestOAuthReauth()
+            }
+            Button("Cancel", role: .cancel) {
+                state.needsOAuthReauth = false
+            }
+        } message: {
+            Text("OAuth session expired for \(state.reauthUsername). Sign in again to reconnect.")
+        }
+        #if os(iOS)
+        .alert(state.actionErrorTitle, isPresented: $state.showActionError) {
+            if state.hasRetryableActionError {
+                Button("Retry") {
+                    state.retryLastAction()
+                }
+            }
+            Button("Dismiss", role: .cancel) {
+                state.clearActionError()
+            }
+        } message: {
+            Text(state.actionErrorMessage)
+        }
+        #endif
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button {
+                    state.newCompose()
+                } label: {
+                    Label("Compose", systemImage: "square.and.pencil")
+                }
+                .help("New message")
+            }
+
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    state.requestRefresh()
+                } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                }
+                .help("Refresh folder")
+
+                Button {
+                    if let message = state.selectedMessage {
+                        state.requestDeleteMessage(message)
+                    }
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+                .help("Move to Trash")
+                .disabled(state.selectedMessage == nil)
+
+                Button {
+                    if let message = state.selectedMessage {
+                        state.requestToggleRead(message)
+                    }
+                } label: {
+                    Label(
+                        state.selectedMessage?.isRead == true ? "Mark Unread" : "Mark Read",
+                        systemImage: state.selectedMessage?.isRead == true ? "envelope.badge" : "envelope.open"
+                    )
+                }
+                .help(state.selectedMessage?.isRead == true ? "Mark as unread" : "Mark as read")
+                .disabled(state.selectedMessage == nil)
+
+                Button {
+                    if let message = state.selectedMessage {
+                        state.requestToggleStar(message)
+                    }
+                } label: {
+                    Label(
+                        state.selectedMessage?.isStarred == true ? "Unstar" : "Star",
+                        systemImage: state.selectedMessage?.isStarred == true ? "star.slash" : "star.fill"
+                    )
+                }
+                .help(state.selectedMessage?.isStarred == true ? "Remove star" : "Star message")
+                .disabled(state.selectedMessage == nil)
+            }
+        }
+        .task { await state.connect(opId: "initial-connect") }
+        .onChange(of: scenePhase) { _, newPhase in
+            state.requestScenePhase(newPhase)
+        }
+        #if os(macOS)
+        .focusedSceneValue(\.mailState, state)
+        #endif
+    }
+}
+
+// MARK: - Keyboard Shortcuts (Menu Bar)
+
+#if os(macOS)
+struct MailCommands: Commands {
+    @FocusedValue(\.mailState) var state
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Message") {
+                guard let state else { return }
+                state.newCompose()
+            }
+            .keyboardShortcut("n", modifiers: .command)
+
+            Button("Reply") {
+                guard let state, let message = state.selectedMessage else { return }
+                state.reply(to: message)
+            }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
+
+            Button("Forward") {
+                guard let state, let message = state.selectedMessage else { return }
+                state.forward(message)
+            }
+            .keyboardShortcut("f", modifiers: [.command, .shift])
+        }
+
+        CommandGroup(after: .toolbar) {
+            Section {
+                Button("Refresh") {
+                    guard let state else { return }
+                    state.requestRefresh()
+                }
+                .keyboardShortcut("r", modifiers: .command)
+            }
+        }
+
+        CommandGroup(after: .pasteboard) {
+            Section {
+                Button("Delete Message") {
+                    guard let state, let message = state.selectedMessage else { return }
+                    state.requestDeleteMessage(message)
+                }
+                .keyboardShortcut(.delete, modifiers: [])
+
+                Button("Archive Message") {
+                    guard let state, let message = state.selectedMessage else { return }
+                    if let archive = state.currentAccountFolders.first(where: {
+                        $0.name.uppercased() == "ARCHIVE"
+                    }) {
+                        state.requestMoveMessage(message, to: archive)
+                    }
+                }
+                .keyboardShortcut("e", modifiers: .command)
+
+                Button("Toggle Read") {
+                    guard let state, let message = state.selectedMessage else { return }
+                    state.requestToggleRead(message)
+                }
+                .keyboardShortcut("u", modifiers: .command)
+
+                Button("Toggle Star") {
+                    guard let state, let message = state.selectedMessage else { return }
+                    state.requestToggleStar(message)
+                }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+            }
+        }
+    }
+}
+
+// MARK: - FocusedValues
+
+struct MailStateFocusedKey: FocusedValueKey {
+    typealias Value = MailState
+}
+
+extension FocusedValues {
+    var mailState: MailState? {
+        get { self[MailStateFocusedKey.self] }
+        set { self[MailStateFocusedKey.self] = newValue }
+    }
+}
+#endif

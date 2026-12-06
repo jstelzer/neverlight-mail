@@ -1,0 +1,65 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  macos:
+    name: macOS
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install tools
+        run: brew install just xcodegen
+
+      - name: Build Rust FFI (release)
+        run: just bridge
+
+      - name: Copy lib + bindings
+        run: just copy-lib copy-bindings
+
+      - name: Generate Xcode project
+        run: just xcodegen
+
+      - name: Build macOS app
+        run: just xcode-build
+
+      - name: Run macOS unit tests
+        run: |
+          set -euo pipefail
+          xcodebuild -project NeverlightMail/NeverlightMail.xcodeproj \
+            -scheme NeverlightMail \
+            -destination 'platform=macOS,arch=arm64' \
+            -only-testing NeverlightMailTests \
+            test 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\."
+
+  ios:
+    name: iOS
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+
+      - name: Install tools
+        run: brew install just xcodegen
+
+      - name: Build Rust FFI for iOS simulator
+        run: just bridge-ios-sim
+
+      - name: Copy lib + bindings (iOS)
+        run: just copy-lib-ios-sim copy-bindings-ios
+
+      - name: Generate Xcode project
+        run: just xcodegen
+
+      - name: Build iOS app (simulator)
+        run: just xcode-build-ios-sim

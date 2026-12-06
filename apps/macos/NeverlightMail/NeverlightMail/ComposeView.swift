@@ -1,0 +1,191 @@
+import PhotosUI
+import SwiftUI
+
+struct ComposeView: View {
+    @Bindable var state: MailState
+    @FocusState private var focusedField: Field?
+    #if os(iOS)
+    @State private var showFilePicker = false
+    @State private var photoPickerItems: [PhotosPickerItem] = []
+    #endif
+
+    enum Field: Hashable {
+        case to, subject, body
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Header fields
+            VStack(spacing: 8) {
+                HStack {
+                    Text("From:")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 60, alignment: .trailing)
+                    Text(state.senderAddress)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+
+                HStack {
+                    Text("To:")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 60, alignment: .trailing)
+                    TextField("Recipients", text: $state.composeTo)
+                        .textFieldStyle(.plain)
+                        .focused($focusedField, equals: .to)
+                }
+
+                HStack {
+                    Text("Subject:")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 60, alignment: .trailing)
+                    TextField("Subject", text: $state.composeSubject)
+                        .textFieldStyle(.plain)
+                        .focused($focusedField, equals: .subject)
+                }
+            }
+            .padding()
+
+            Divider()
+
+            // Body
+            TextEditor(text: $state.composeBody)
+                .font(.body)
+                .focused($focusedField, equals: .body)
+                .scrollContentBackground(.hidden)
+                .padding(8)
+
+            // Attachments
+            if !state.composeAttachments.isEmpty {
+                Divider()
+                ComposeAttachmentsBar(state: state)
+            }
+
+            Divider()
+
+            // Toolbar
+            HStack {
+                Button("Cancel") {
+                    state.isComposing = false
+                }
+                .keyboardShortcut(.cancelAction)
+
+                Button {
+                    pickFiles()
+                } label: {
+                    Label("Attach", systemImage: "paperclip")
+                }
+
+                #if os(iOS)
+                PhotosPicker(
+                    selection: $photoPickerItems,
+                    matching: .any(of: [.images, .videos]),
+                    photoLibrary: .shared()
+                ) {
+                    Label("Photos", systemImage: "photo")
+                }
+                #endif
+
+                Spacer()
+
+                if state.isSending {
+                    ProgressView()
+                        .controlSize(.small)
+                        .padding(.trailing, 4)
+                }
+
+                Button("Send") {
+                    state.requestSendCompose()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(state.composeTo.isEmpty || state.isSending)
+            }
+            .padding()
+        }
+        #if os(macOS)
+        .frame(minWidth: 500, minHeight: 400)
+        #endif
+        .onAppear {
+            focusedField = state.composeTo.isEmpty ? .to : .body
+        }
+        #if os(iOS)
+        .fileImporter(
+            isPresented: $showFilePicker,
+            allowedContentTypes: [.data],
+            allowsMultipleSelection: true
+        ) { result in
+            if case .success(let urls) = result {
+                for url in urls {
+                    guard url.startAccessingSecurityScopedResource() else { continue }
+                    state.addComposeAttachment(url: url)
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+        }
+        .onChange(of: photoPickerItems) { _, items in
+            Task {
+                for item in items {
+                    await state.addComposeAttachment(photoItem: item)
+                }
+                photoPickerItems = []
+            }
+        }
+        #endif
+    }
+
+    private func pickFiles() {
+        #if os(macOS)
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls {
+            state.addComposeAttachment(url: url)
+        }
+        #else
+        showFilePicker = true
+        #endif
+    }
+}
+
+struct ComposeAttachmentsBar: View {
+    let state: MailState
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(state.composeAttachments) { att in
+                    HStack(spacing: 4) {
+                        Image(systemName: "doc")
+                            .foregroundStyle(.secondary)
+                        Text(att.filename)
+                            .lineLimit(1)
+                            .font(.caption)
+                        Text(humanSize(att.data.count))
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                        Button {
+                            state.removeComposeAttachment(att)
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(.quaternary.opacity(0.5))
+                    .clipShape(Capsule())
+                }
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 6)
+        }
+    }
+
+    private func humanSize(_ bytes: Int) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        return formatter.string(fromByteCount: Int64(bytes))
+    }
+}

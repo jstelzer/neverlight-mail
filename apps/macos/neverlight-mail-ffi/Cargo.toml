@@ -1,0 +1,17 @@
+[package]
+name = "neverlight-mail-ffi"
+version = "0.0.1"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+neverlight-mail-core = { path = "../../neverlight-mail-core" }
+neverlight-mail-oauth = { path = "../../neverlight-mail-oauth" }
+swift-bridge = { version = "0.1.59", features = ["async"] }
+tokio = { version = "1", features = ["time", "sync"] }
+
+[build-dependencies]
+swift-bridge-build = "0.1.59"
