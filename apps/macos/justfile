@@ -9,6 +9,9 @@ bridge_dest_ios := xcode_dir / "BridgeImport-iOS"
 icon_source     := "images/neverlight-mail.png"
 iconset_dir     := xcode_dir / "NeverlightMail/Assets.xcassets/AppIcon.appiconset"
 lib_name        := "libneverlight_mail_ffi.a"
+# Extra xcodebuild signing settings for the macOS recipes. Empty locally (sign
+# with your team). CI has no Apple account: XCODE_SIGNING="CODE_SIGNING_ALLOWED=NO"
+xcode_signing   := env("XCODE_SIGNING", "")
 
 # Default: full prep (bridge + bindings + xcodegen)
 default: build
@@ -128,6 +131,7 @@ xcode-build: build
         -configuration Release \
         -destination 'platform=macOS,arch=arm64' \
         -allowProvisioningUpdates \
+        {{xcode_signing}} \
         build 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\."
 
 # Headless Xcode build (debug, ad-hoc signed)
@@ -139,6 +143,7 @@ xcode-build-debug: build-debug
         -configuration Debug \
         -destination 'platform=macOS,arch=arm64' \
         -allowProvisioningUpdates \
+        {{xcode_signing}} \
         build 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\."
 
 # Headless iOS simulator Xcode build (debug, no signing)
@@ -171,6 +176,7 @@ xcode-test-debug: build-debug
         -scheme NeverlightMail \
         -destination 'platform=macOS,arch=arm64' \
         -only-testing NeverlightMailTests \
+        {{xcode_signing}} \
         test 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\.|appintentsnltrainingprocessor.*No AppShortcuts found - Skipping\\."
 
 # Headless macOS unit tests (debug + TSAN) with known AppIntents warning noise filtered
@@ -182,6 +188,7 @@ xcode-test-tsan-debug: build-debug
         -destination 'platform=macOS,arch=arm64' \
         -enableThreadSanitizer YES \
         -only-testing NeverlightMailTests \
+        {{xcode_signing}} \
         test 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\.|appintentsnltrainingprocessor.*No AppShortcuts found - Skipping\\."
 
 # Print path to the built .app bundle (release)

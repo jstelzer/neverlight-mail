@@ -21,6 +21,12 @@ on:
 permissions:
   contents: read
 
+env:
+  # Pin Xcode explicitly; the image default moves.
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+  # No Apple account on hosted runners: build and test unsigned.
+  XCODE_SIGNING: CODE_SIGNING_ALLOWED=NO
+
 defaults:
   run:
     working-directory: apps/macos
@@ -28,7 +34,7 @@ defaults:
 jobs:
   macos:
     name: macOS
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -40,30 +46,15 @@ jobs:
       - name: Install tools
         run: brew install just xcodegen ripgrep
 
-      - name: Build Rust FFI (release)
-        run: just bridge
-
-      - name: Copy lib + bindings
-        run: just copy-lib copy-bindings
-
-      - name: Generate Xcode project
-        run: just xcodegen
-
-      - name: Build macOS app
+      - name: Build macOS app (release, unsigned)
         run: just xcode-build
 
-      - name: Run macOS unit tests
-        run: |
-          set -euo pipefail
-          xcodebuild -project NeverlightMail/NeverlightMail.xcodeproj \
-            -scheme NeverlightMail \
-            -destination 'platform=macOS,arch=arm64' \
-            -only-testing NeverlightMailTests \
-            test 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\."
+      - name: Run macOS unit tests (debug, unsigned)
+        run: just xcode-test-debug
 
   ios:
     name: iOS
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -76,15 +67,6 @@ jobs:
 
       - name: Install tools
         run: brew install just xcodegen ripgrep
-
-      - name: Build Rust FFI for iOS simulator
-        run: just bridge-ios-sim
-
-      - name: Copy lib + bindings (iOS)
-        run: just copy-lib-ios-sim copy-bindings-ios
-
-      - name: Generate Xcode project
-        run: just xcodegen
 
       - name: Build iOS app (simulator)
         run: just xcode-build-ios-sim

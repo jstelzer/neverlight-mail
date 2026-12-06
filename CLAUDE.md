@@ -65,8 +65,12 @@ just tui run
 - `.github/workflows/linux.yml`: build/test/clippy for the workspace,
   excluding `neverlight-mail-ffi`. Runs on every push/PR.
 - `.github/workflows/apple.yml`: macOS app build + unit tests and iOS
-  simulator build. Runs only when `crates/**`, `apps/macos/**` or the
-  manifests change.
+  simulator build, on the `xcode-27` runner with Xcode pinned through
+  `DEVELOPER_DIR`. Runs only when `crates/**`, `apps/macos/**` or the
+  manifests change. Hosted runners have no Apple account, so CI sets
+  `XCODE_SIGNING=CODE_SIGNING_ALLOWED=NO` (read by `apps/macos/justfile`).
+  Run the same thing locally with
+  `XCODE_SIGNING=CODE_SIGNING_ALLOWED=NO just mac xcode-test-debug`.
 
 ## History
 
