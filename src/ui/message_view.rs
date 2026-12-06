@@ -14,10 +14,13 @@ pub fn view<'a>(
     selected: Option<(usize, &'a MessageSummary)>,
     attachments: &[AttachmentData],
     image_handles: &[Option<image::Handle>],
-    conversation: &'a [ConversationEntry],
-    conversation_editors: &'a [text_editor::Content],
-    active_email_id: Option<&'a str>,
+    conversation_state: (
+        &'a [ConversationEntry],
+        &'a [text_editor::Content],
+        Option<&'a str>,
+    ),
 ) -> Element<'a, Message> {
+    let (conversation, conversation_editors, active_email_id) = conversation_state;
     if !conversation.is_empty() {
         return conversation_view(
             conversation,
