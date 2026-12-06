@@ -12,7 +12,7 @@ Target provider: Fastmail.
 
 ## Read First
 
-- `docs/code-conventions.md` — Code style, state modeling, error handling. **Follow this.**
+- `docs/code-conventions.md` (repo root) — Code style, state modeling, error handling. **Follow this.**
 - `docs/plan.md` — Phased build plan with status. What's done, what's next.
 - `docs/cache.md` — Cache layer design: tables, dual-truth flags, sync interaction, invariants, test coverage.
 
@@ -22,11 +22,10 @@ https://doc.rust-lang.org/book/
 ## Crate Structure
 
 ```
-neverlight-mail-core/
+crates/core/
 ├── Cargo.toml
 ├── CLAUDE.md               — This file
 ├── docs/
-│   ├── code-conventions.md — Code style and patterns
 │   ├── plan.md             — Phased build plan with status
 │   └── cache.md            — Cache layer design and invariants
 ├── src/
@@ -118,7 +117,7 @@ Tests include:
 ## What to Avoid
 
 - Adding any GUI dependency (cosmic, iced, winit, wgpu)
-- Nested `if let` trees — see `docs/code-conventions.md`
+- Nested `if let` trees — see `docs/code-conventions.md` (repo root)
 - Boolean flags to represent states — use enums with context
 - Making `CacheHandle` or store internals public beyond `mod.rs` re-exports
 - Protocol abstraction layers — this is JMAP-only, keep it direct

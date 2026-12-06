@@ -4,16 +4,16 @@
 
 ## What This Is
 
-Terminal email client built on [neverlight-mail-core](../neverlight-mail-core) using [ratatui](https://ratatui.rs/) + crossterm. Feature-complete for daily email use — read, write, search, multi-account.
+Terminal email client built on [neverlight-mail-core](../../crates/core) using [ratatui](https://ratatui.rs/) + crossterm. Feature-complete for daily email use — read, write, search, multi-account.
 
-Shares the same JMAP email engine as [neverlight-mail](../neverlight-mail) (COSMIC desktop client). Same config files, same credential resolution, same JMAP client.
+Shares the same JMAP email engine as [neverlight-mail](../cosmic) (COSMIC desktop client). Same config files, same credential resolution, same JMAP client.
 
 **This is a JMAP-only client.** No IMAP, no SMTP, no melib. Sending uses JMAP `EmailSubmission/set`, not SMTP. Push uses JMAP EventSource SSE, not IMAP IDLE.
 
 ## Read First
 
-- `docs/code-conventions.md` — Code style, state modeling, error handling. **You must follow this.** Shared with neverlight-mail-core: enums over boolean flags, `let-else` over nested `if let`, no `#[allow(...)]` without discussion, warnings are errors.
-- `neverlight-mail-core/CLAUDE.md` — Engine architecture, JMAP design rationale.
+- `docs/code-conventions.md` (repo root) — Code style, state modeling, error handling. **You must follow this.** Shared across the workspace: enums over boolean flags, `let-else` over nested `if let`, no `#[allow(...)]` without discussion, warnings are errors.
+- `crates/core/CLAUDE.md` — Engine architecture, JMAP design rationale.
 
 ## Structure
 

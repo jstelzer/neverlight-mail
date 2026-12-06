@@ -1,12 +1,11 @@
 [package]
 name = "neverlight-mail-core"
+publish = false
 version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 description = "JMAP-native headless email engine"
-repository = "https://github.com/jstelzer/neverlight-mail-core"
-homepage = "https://github.com/jstelzer/neverlight-mail-core"
-documentation = "https://docs.rs/neverlight-mail-core"
+repository = "https://github.com/jstelzer/neverlight-mail"
 
 [dependencies]
 # JMAP HTTP transport
@@ -16,7 +15,7 @@ reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-feature
 mail-parser = "0.9"
 
 # HTML rendering (privacy-safe sanitization)
-neverlight-mail-html-safe-md = { version = "0.1.0", path = "../neverlight-mail-html-safe-md", package = "neverlight-mail-html-safe-md" }
+neverlight-mail-html-safe-md.workspace = true
 
 # Local cache
 rusqlite = { version = "0.37", features = ["bundled"] }
@@ -41,7 +40,7 @@ open = "5"
 uuid = { version = "1", features = ["v4"] }
 
 # OAuth
-neverlight-mail-oauth = { path = "../neverlight-mail-oauth" }
+neverlight-mail-oauth.workspace = true
 
 # Logging
 log = "0.4"

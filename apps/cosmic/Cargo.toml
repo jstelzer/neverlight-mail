@@ -1,5 +1,7 @@
 [package]
 name = "neverlight-mail"
+publish = false
+repository = "https://github.com/jstelzer/neverlight-mail"
 version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
@@ -7,8 +9,8 @@ description = "A COSMIC desktop email client"
 
 [dependencies]
 # Core email engine (JMAP-native)
-neverlight-mail-core = { path = "../neverlight-mail-core" }
-neverlight-mail-oauth = { path = "../neverlight-mail-oauth" }
+neverlight-mail-core.workspace = true
+neverlight-mail-oauth.workspace = true
 
 # COSMIC UI framework
 libcosmic = { git = "https://github.com/pop-os/libcosmic.git", features = [

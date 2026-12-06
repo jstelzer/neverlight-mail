@@ -2,7 +2,7 @@
 
 JMAP-native headless email engine for [Neverlight Mail](https://github.com/jstelzer/neverlight-mail). Implements RFC 8620 (JMAP Core) and RFC 8621 (JMAP Mail) directly — no IMAP, no SMTP, no melib.
 
-Zero GUI dependencies. Built on [reqwest](https://crates.io/crates/reqwest) for HTTP transport, [mail-parser](https://crates.io/crates/mail-parser) for RFC 5322 parsing, [rusqlite](https://crates.io/crates/rusqlite) for local caching, and [neverlight-mail-html-safe-md](../neverlight-mail-html-safe-md) for privacy-safe HTML rendering. OAuth 2.0 is provided by [neverlight-mail-oauth](https://github.com/jstelzer/neverlight-mail-oauth).
+Zero GUI dependencies. Built on [reqwest](https://crates.io/crates/reqwest) for HTTP transport, [mail-parser](https://crates.io/crates/mail-parser) for RFC 5322 parsing, [rusqlite](https://crates.io/crates/rusqlite) for local caching, and [neverlight-mail-html-safe-md](../html-safe-md) for privacy-safe HTML rendering. OAuth 2.0 is provided by [neverlight-mail-oauth](../oauth).
 
 ## Usage
 
@@ -78,9 +78,9 @@ Integration tests require `NEVERLIGHT_MAIL_JMAP_TOKEN` and `NEVERLIGHT_MAIL_USER
 
 ## Consumers
 
-- [neverlight-mail-macos](https://github.com/jstelzer/neverlight-mail-macos) — macOS + iOS native client
-- [neverlight-mail](https://github.com/jstelzer/neverlight-mail) — COSMIC desktop email client
-- [neverlight-mail-tui](https://github.com/jstelzer/neverlight-mail-tui) — ratatui terminal client
+- [apps/macos](../../apps/macos) — macOS + iOS native client
+- [apps/cosmic](../../apps/cosmic) — COSMIC desktop email client
+- [apps/tui](../../apps/tui) — ratatui terminal client
 
 ## On AI-Assisted Development
 

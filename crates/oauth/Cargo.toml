@@ -1,10 +1,11 @@
 [package]
 name = "neverlight-mail-oauth"
+publish = false
 version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 description = "OAuth 2.0 for public mail clients (draft-ietf-mailmaint-oauth-public)"
-repository = "https://github.com/jstelzer/neverlight-mail-oauth"
+repository = "https://github.com/jstelzer/neverlight-mail"
 
 [dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }

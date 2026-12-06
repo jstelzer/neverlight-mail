@@ -6,7 +6,7 @@
 
 Neverlight Mail is a COSMIC desktop email client built on:
 - **libcosmic** (git, HEAD) — COSMIC UI framework (iced fork)
-- **neverlight-mail-core** — JMAP-native headless email engine (RFC 8620/8621). See [neverlight-mail-core/CLAUDE.md](../neverlight-mail-core/CLAUDE.md) for engine internals.
+- **neverlight-mail-core** — JMAP-native headless email engine (RFC 8620/8621). See [crates/core/CLAUDE.md](../../crates/core/CLAUDE.md) for engine internals.
 
 Target provider: Fastmail. Should work with any RFC 8620/8621 compliant JMAP server.
 
@@ -14,8 +14,8 @@ Target provider: Fastmail. Should work with any RFC 8620/8621 compliant JMAP ser
 
 ## Read First
 
-- `docs/code-conventions.md` — Code style, state modeling, error handling. **You must follow this.** It is shared with neverlight-mail-core and defines how we write Rust in this project: enums over boolean flags, `let-else` over nested `if let`, match once at the boundary, warnings are errors, no dead code, no `#[allow(...)]` without discussion.
-- `neverlight-mail-core/CLAUDE.md` — Engine architecture, JMAP design rationale.
+- `docs/code-conventions.md` (repo root) — Code style, state modeling, error handling. **You must follow this.** It is shared across the workspace and defines how we write Rust in this project: enums over boolean flags, `let-else` over nested `if let`, match once at the boundary, warnings are errors, no dead code, no `#[allow(...)]` without discussion.
+- `crates/core/CLAUDE.md` — Engine architecture, JMAP design rationale.
 
 ## Source of Truth
 
@@ -26,39 +26,13 @@ Use this file for architecture and implementation context only.
 
 ## Architecture
 
-- **neverlight-mail-core** — Headless JMAP engine (zero COSMIC deps). Library crate.
-- **neverlight-mail** (root) — COSMIC desktop GUI. Binary crate, depends on neverlight-mail-core.
+- **neverlight-mail-core** (`crates/core`) — Headless JMAP engine (zero COSMIC deps). Library crate.
+- **neverlight-mail** (`apps/cosmic`) — COSMIC desktop GUI. Binary crate, depends on neverlight-mail-core.
 
 ```
-neverlight-mail/                    (workspace root)
-├── Cargo.toml                      (workspace + GUI binary package)
-├── Cargo.lock                      (shared lockfile)
-├── neverlight-mail-core/
-│   ├── Cargo.toml                  (lib: reqwest, mail-parser, rusqlite, keyring, ...)
-│   ├── src/
-│   │   ├── lib.rs                  (pub mod + type re-exports)
-│   │   ├── types.rs               — EmailId, MailboxId, Flags, FlagOp, SyncEvent
-│   │   ├── client.rs              — JmapClient: HTTP transport, request batching
-│   │   ├── session.rs             — JMAP session discovery, capability negotiation
-│   │   ├── config.rs              — Config resolution (env → file+keyring → setup dialog)
-│   │   ├── email.rs               — Email/query, Email/get, Email/set
-│   │   ├── mailbox.rs             — Mailbox/get, find_by_role
-│   │   ├── submit.rs              — EmailSubmission/set (replaces SMTP)
-│   │   ├── push.rs                — EventSource SSE (replaces IMAP IDLE)
-│   │   ├── parse.rs               — RFC 5322 body extraction via mail-parser
-│   │   ├── mime.rs                — render_body, render_body_markdown, open_link
-│   │   ├── keyring.rs             — OS keyring credential backend
-│   │   ├── models.rs              — Folder, MessageSummary, AttachmentData
-│   │   ├── setup.rs               — UI-agnostic setup state machine
-│   │   └── store/
-│   │       ├── mod.rs             — Re-exports (CacheHandle, flags_to_u8, DEFAULT_PAGE_SIZE)
-│   │       ├── schema.rs          — DDL + forward-only migrations + FTS5 setup
-│   │       ├── flags.rs           — Flag encode/decode (compact 2-bit encoding)
-│   │       ├── commands.rs        — CacheCmd enum (channel message types)
-│   │       ├── queries.rs         — All do_* SQL functions + shared row_to_summary
-│   │       └── handle.rs          — CacheHandle async facade + background thread
-│   └── tests/fixtures/             — Test email fixtures
-├── src/                            (GUI binary crate)
+apps/cosmic/                        (GUI binary crate; workspace root is ../../)
+├── Cargo.toml
+├── src/
 │   ├── main.rs                    — Entry point, env_logger init, cosmic::app::run
 │   ├── dnd_models.rs              — DraggedFiles, DraggedMessage (COSMIC DnD types)
 │   ├── app/
@@ -78,7 +52,6 @@ neverlight-mail/                    (workspace root)
 │       ├── message_list.rs        — Message header list + search bar
 │       ├── message_view.rs        — Message body preview pane
 │       └── compose_dialog.rs      — Compose/reply/forward dialog
-└── .github/workflows/ci.yml
 ```
 
 **Import conventions:** GUI code imports from `neverlight_mail_core::` (config, client, email, mailbox, models, store, etc.) and `crate::` (dnd_models, app, ui). Core re-exports key types (`EmailId`, `MailboxId`, `Flags`, `FlagOp`) so the GUI uses string-based IDs throughout.

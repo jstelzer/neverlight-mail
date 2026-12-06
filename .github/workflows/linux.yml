@@ -1,0 +1,54 @@
+name: Linux
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+
+jobs:
+  workspace:
+    name: Build, test, clippy (workspace)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libdbus-1-dev \
+            libexpat1-dev \
+            libfontconfig-dev \
+            libfreetype-dev \
+            libinput-dev \
+            libseat-dev \
+            libudev-dev \
+            libwayland-dev \
+            libxkbcommon-dev \
+            pkg-config
+
+      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@49a0bdc70d2e1b713ca9e2869b211fcce03d3c1c # v2
+
+      # The macOS FFI crate is built and tested by apple.yml.
+      - name: Build
+        run: cargo build --locked --workspace --exclude neverlight-mail-ffi
+
+      - name: Test
+        run: cargo test --locked --workspace --exclude neverlight-mail-ffi
+
+      - name: Clippy
+        run: cargo clippy --locked --workspace --exclude neverlight-mail-ffi --all-targets -- -D warnings

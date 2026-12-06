@@ -1,6 +1,6 @@
 # neverlight-mail-macos
 
-macOS + iOS SwiftUI frontend for [neverlight-mail-core](../neverlight-mail-core). Native Apple UI powered by the shared Rust mail engine.
+macOS + iOS SwiftUI frontend for [neverlight-mail-core](../../crates/core). Native Apple UI powered by the shared Rust mail engine.
 
 ## Features
 

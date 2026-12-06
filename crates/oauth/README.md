@@ -16,7 +16,7 @@ Zero GUI dependencies. Built on [reqwest](https://crates.io/crates/reqwest) for 
 
 ```toml
 [dependencies]
-neverlight-mail-oauth = { git = "https://github.com/jstelzer/neverlight-mail-oauth" }
+neverlight-mail-oauth.workspace = true   # member of the neverlight-mail workspace
 ```
 
 ## Re-exports
@@ -86,7 +86,7 @@ let next_refresh = refreshed.refresh_token.as_deref()
 
 ## Consumers
 
-- [neverlight-mail-core](https://github.com/jstelzer/neverlight-mail-core) — JMAP-native headless email engine
+- [neverlight-mail-core](../core) — JMAP-native headless email engine
 
 ## On AI-Assisted Development
 

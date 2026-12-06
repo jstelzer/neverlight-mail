@@ -1,19 +1,41 @@
-name: Build
+name: Apple
 
 on:
   push:
     branches: [main]
+    paths:
+      - crates/**
+      - apps/macos/**
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/apple.yml
   pull_request:
     branches: [main]
+    paths:
+      - crates/**
+      - apps/macos/**
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/apple.yml
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: apps/macos
 
 jobs:
   macos:
     name: macOS
     runs-on: macos-15
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
 
       - name: Install tools
         run: brew install just xcodegen
@@ -42,10 +64,13 @@ jobs:
   ios:
     name: iOS
     runs-on: macos-15
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
         with:
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
 

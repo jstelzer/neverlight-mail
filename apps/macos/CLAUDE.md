@@ -10,19 +10,17 @@ macOS + iOS SwiftUI frontend for the shared Rust mail engine (`neverlight-mail-c
 
 ## Read First
 
-- `docs/code-conventions.md` — Code style, state modeling, error handling. **You must follow this.** Shared with neverlight-mail-core: enums over boolean flags, `let-else` over nested `if let`, no `#[allow(...)]` without discussion, warnings are errors.
-- `neverlight-mail-core/CLAUDE.md` — Engine architecture, JMAP design rationale.
+- `docs/code-conventions.md` (repo root) — Code style, state modeling, error handling. **You must follow this.** Shared across the workspace; has a Swift section: enums over boolean flags, `let-else` over nested `if let`, no `#[allow(...)]` without discussion, warnings are errors.
+- `crates/core/CLAUDE.md` — Engine architecture, JMAP design rationale.
 
 ## Repo Layout
 
 ```
-neverlight-mail-macos/
+apps/macos/
 ├── README.md
 ├── TODO.md
 ├── CLAUDE.md                   ← this file
 ├── justfile                    ← build automation (macOS + iOS)
-├── docs/
-│   └── code-conventions.md     ← code style (shared with core)
 ├── images/
 │   └── neverlight-mail.png     ← 1024x1024 app icon source
 ├── neverlight-mail-ffi/        ← Rust→Swift bridge crate
@@ -54,12 +52,9 @@ neverlight-mail-macos/
     └── BridgeImport-iOS/         ← iOS static lib + bindings
 ```
 
-## Sibling Crates (path deps)
+## Workspace Crates
 
-| Path (relative to neverlight-mail-ffi/) | What |
-|------------------------------------------|------|
-| `../../neverlight-mail-core` | Headless JMAP mail engine |
-| `../../swift-bridge` | Local fork of swift-bridge |
+`neverlight-mail-ffi` is a member of the root Cargo workspace and depends on `neverlight-mail-core` and `neverlight-mail-oauth` (`crates/`) via `workspace = true`. Its build output lands in the workspace `target/` (`../../target` from here); the justfile's `target_dir` points there.
 
 ## Building
 

@@ -28,16 +28,16 @@ Built for users who prefer native, privacy-respecting desktop software over webm
 - **Keyboard driven** — vim-style navigation (j/k), action shortcuts, search with `/`
 - **OS keyring** — credentials stored in gnome-keyring/libsecret, setup dialog on first run
 - **Desktop notifications** — notify on new mail arrival
-- **OAuth 2.0** — via [neverlight-mail-oauth](https://github.com/jstelzer/neverlight-mail-oauth) for providers that require it
+- **OAuth 2.0** — via [neverlight-mail-oauth](../../crates/oauth) for providers that require it
 
 ## Stack
 
 | Layer       | Crate                                                                      | Role                                              |
 |-------------|----------------------------------------------------------------------------|---------------------------------------------------|
 | UI          | [libcosmic](https://github.com/pop-os/libcosmic)                           | COSMIC desktop toolkit (iced fork)                |
-| Mail engine | [neverlight-mail-core](../neverlight-mail-core)                            | JMAP client, MIME parsing, cache                  |
-| OAuth       | [neverlight-mail-oauth](https://github.com/jstelzer/neverlight-mail-oauth) | OAuth 2.0 (RFC draft-ietf-mailmaint-oauth-public) |
-| HTML render | [neverlight-mail-html-safe-md](../neverlight-mail-html-safe-md)                                            | Sanitize + convert HTML → markdown                |
+| Mail engine | [neverlight-mail-core](../../crates/core)                                  | JMAP client, MIME parsing, cache                  |
+| OAuth       | [neverlight-mail-oauth](../../crates/oauth)                                | OAuth 2.0 (RFC draft-ietf-mailmaint-oauth-public) |
+| HTML render | [neverlight-mail-html-safe-md](../../crates/html-safe-md)                                          | Sanitize + convert HTML → markdown                |
 | Sending     | JMAP `EmailSubmission/set`                                                 | Outbound mail via JMAP (no SMTP)                  |
 | Push        | JMAP EventSource (SSE)                                                     | Real-time notifications (no IMAP IDLE)            |
 | Cache       | [rusqlite](https://crates.io/crates/rusqlite)                              | Local SQLite message cache + FTS5                 |
@@ -48,7 +48,7 @@ Built for users who prefer native, privacy-respecting desktop software over webm
 ## Architecture
 
 ```
-neverlight-mail-core/               Headless JMAP engine (zero COSMIC deps)
+crates/core/                        Headless JMAP engine (zero COSMIC deps)
 ├── src/
 │   ├── client.rs                   JmapClient: HTTP transport, request batching
 │   ├── session.rs                  JMAP session discovery, capability negotiation
@@ -142,7 +142,7 @@ cargo build --release  # release (~44M)
 
 On first run, a setup dialog prompts for JMAP session URL, username, and token (app password). Credentials are stored in the OS keyring (gnome-keyring/libsecret) with a config file at `~/.config/neverlight-mail/config.json`.
 
-For providers that support OAuth 2.0, authentication is handled by [neverlight-mail-oauth](https://github.com/jstelzer/neverlight-mail-oauth), which implements the draft-ietf-mailmaint-oauth-public spec for native public clients.
+For providers that support OAuth 2.0, authentication is handled by [neverlight-mail-oauth](../../crates/oauth), which implements the draft-ietf-mailmaint-oauth-public spec for native public clients.
 
 Environment variables override everything (useful for development/testing):
 

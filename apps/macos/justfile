@@ -1,6 +1,8 @@
 # neverlight-mail-macos build automation
 
 ffi_dir         := "neverlight-mail-ffi"
+# Cargo workspace root build output (this crate is a member of the root workspace)
+target_dir      := "../../target"
 xcode_dir       := "NeverlightMail"
 bridge_dest     := xcode_dir / "BridgeImport"
 bridge_dest_ios := xcode_dir / "BridgeImport-iOS"
@@ -33,12 +35,12 @@ bridge-debug:
 # Copy the release static library into BridgeImport
 copy-lib:
     mkdir -p {{bridge_dest}}
-    cp {{ffi_dir}}/target/release/{{lib_name}} {{bridge_dest}}/
+    cp {{target_dir}}/release/{{lib_name}} {{bridge_dest}}/
 
 # Copy the debug static library into BridgeImport
 copy-lib-debug:
     mkdir -p {{bridge_dest}}
-    cp {{ffi_dir}}/target/debug/{{lib_name}} {{bridge_dest}}/
+    cp {{target_dir}}/debug/{{lib_name}} {{bridge_dest}}/
 
 # Copy generated Swift bindings into the Xcode project
 copy-bindings:
@@ -63,12 +65,12 @@ bridge-ios-sim:
 # Copy the iOS device static library into BridgeImport-iOS
 copy-lib-ios:
     mkdir -p {{bridge_dest_ios}}
-    cp {{ffi_dir}}/target/aarch64-apple-ios/release/{{lib_name}} {{bridge_dest_ios}}/
+    cp {{target_dir}}/aarch64-apple-ios/release/{{lib_name}} {{bridge_dest_ios}}/
 
 # Copy the iOS simulator static library into BridgeImport-iOS
 copy-lib-ios-sim:
     mkdir -p {{bridge_dest_ios}}
-    cp {{ffi_dir}}/target/aarch64-apple-ios-sim/release/{{lib_name}} {{bridge_dest_ios}}/
+    cp {{target_dir}}/aarch64-apple-ios-sim/release/{{lib_name}} {{bridge_dest_ios}}/
 
 # Copy generated Swift bindings into BridgeImport-iOS
 copy-bindings-ios:
@@ -231,7 +233,7 @@ all-debug: build-debug icon xcode-build-debug
 
 # Clean Rust build artifacts
 clean-rust:
-    cd {{ffi_dir}} && cargo clean
+    cargo clean -p neverlight-mail-ffi
 
 # Clean Xcode derived data for this project
 clean-xcode:
@@ -241,7 +243,7 @@ clean-xcode:
 
 # Clean everything
 clean: clean-rust clean-xcode
-    rm -rf neverlight-mail-ffi/generated neverlight-mail-ffi/target
+    rm -rf {{ffi_dir}}/generated
     @echo "✓ Cleaned"
 
 # Delete the mail cache (~/Library/Application Support/neverlight-mail/cache.db)

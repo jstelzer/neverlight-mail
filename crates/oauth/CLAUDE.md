@@ -12,18 +12,16 @@ Licensed MIT/Apache-2.0.
 
 ## Read First
 
-- `docs/code-conventions.md` — Code style, state modeling, error handling. **Follow this.**
+- `docs/code-conventions.md` (repo root) — Code style, state modeling, error handling. **Follow this.**
 - The Rust Book: https://doc.rust-lang.org/book/
 
 ## Crate Structure
 
 ```
-neverlight-mail-oauth/
+crates/oauth/
 ├── Cargo.toml
 ├── CLAUDE.md              — This file
 ├── README.md              — Usage docs and examples
-├── docs/
-│   └── code-conventions.md
 └── src/
     ├── lib.rs             — Crate root, module declarations + re-exports
     ├── types.rs           — AppInfo, OAuthMetadata, TokenSet, OAuthError, ClientRegistration
@@ -84,5 +82,5 @@ Tests are unit tests only — PKCE vectors, URL parsing, redirect callback parsi
 - Adding any GUI dependency
 - Hardcoding scopes, app names, or provider-specific behavior
 - Adding config file or keyring logic — that belongs in consumers
-- Nested `if let` trees — see `docs/code-conventions.md`
+- Nested `if let` trees — see `docs/code-conventions.md` (repo root)
 - Boolean flags to represent states — use enums with context

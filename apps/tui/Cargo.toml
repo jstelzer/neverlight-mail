@@ -1,15 +1,16 @@
 [package]
 name = "neverlight-mail-tui"
+publish = false
 version = "0.0.1"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 description = "Terminal email client powered by neverlight-mail-core"
-repository = "https://github.com/jstelzer/neverlight-mail-tui"
+repository = "https://github.com/jstelzer/neverlight-mail"
 
 [dependencies]
 # Email engine
-neverlight-mail-core = { path = "../neverlight-mail-core" }
-neverlight-mail-oauth = { path = "../neverlight-mail-oauth" }
+neverlight-mail-core.workspace = true
+neverlight-mail-oauth.workspace = true
 
 # TUI framework
 ratatui = "0.30"
