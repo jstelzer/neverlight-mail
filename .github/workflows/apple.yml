@@ -3,59 +3,24 @@ name: Apple
 on:
   push:
     branches: [main]
-    paths:
-      - crates/**
-      - apps/macos/**
-      - Cargo.toml
-      - Cargo.lock
-      - .github/workflows/apple.yml
   pull_request:
     branches: [main]
-    paths:
-      - crates/**
-      - apps/macos/**
-      - Cargo.toml
-      - Cargo.lock
-      - .github/workflows/apple.yml
-
-permissions:
-  contents: read
 
 env:
+  CARGO_TERM_COLOR: always
   # Pin Xcode explicitly; the image default moves.
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
   # No Apple account on hosted runners: build and test unsigned.
   XCODE_SIGNING: CODE_SIGNING_ALLOWED=NO
 
-defaults:
-  run:
-    working-directory: apps/macos
+permissions:
+  contents: read
 
 jobs:
-  macos:
-    name: macOS
+  all:
+    name: just all (macOS)
     runs-on: xcode-27
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-
-      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
-
-      - name: Install tools
-        run: brew install just xcodegen ripgrep
-
-      - name: Build macOS app (release, unsigned)
-        run: just xcode-build
-
-      - name: Run macOS unit tests (debug, unsigned)
-        run: just xcode-test-debug
-
-  ios:
-    name: iOS
-    runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -63,10 +28,13 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
         with:
+          components: clippy, rustfmt
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
 
       - name: Install tools
         run: brew install just xcodegen ripgrep
 
-      - name: Build iOS app (simulator)
-        run: just xcode-build-ios-sim
+      - uses: Swatinem/rust-cache@49a0bdc70d2e1b713ca9e2869b211fcce03d3c1c # v2
+
+      # Rust workspace (cosmic + tui + crates on macOS), FFI, macOS app + tests, iOS sim + device.
+      - run: just all

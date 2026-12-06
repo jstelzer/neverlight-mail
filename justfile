@@ -7,7 +7,13 @@
 
 default: check
 
-# fmt check, clippy (warnings are errors), tests — what CI runs on Linux
+# Linux: the whole Rust workspace. macOS: that, plus the FFI crate, the macOS
+# app (release build + Swift tests) and iOS (simulator + device). Apple builds
+# are unsigned unless XCODE_SIGNING is set. CI runs exactly this on each runner.
+# Build and test every target this host can build (what CI runs)
+all: check apple
+
+# fmt check, clippy (warnings are errors), workspace tests
 check: fmt clippy test
 
 fmt:
@@ -38,3 +44,40 @@ tui *args:
 
 mac *args:
     just -f apps/macos/justfile {{args}}
+
+# Apple targets (macOS hosts only)
+[macos]
+apple: apple-preflight test-ffi
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export XCODE_SIGNING="${XCODE_SIGNING-CODE_SIGNING_ALLOWED=NO}"
+    for recipe in xcode-build xcode-test-debug xcode-build-ios-sim xcode-build-ios; do
+        echo "==> just mac $recipe"
+        just -f apps/macos/justfile "$recipe"
+    done
+    echo "✓ Apple targets: macOS app (release + tests), iOS simulator, iOS device"
+
+[linux]
+apple:
+    @echo "Skipping Apple targets (FFI, macOS app, iOS): not a macOS host"
+
+[private]
+[macos]
+apple-preflight:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if ! xcodebuild -version >/dev/null 2>&1; then
+        echo "xcodebuild needs full Xcode, but the active developer dir is: $(xcode-select -p)" >&2
+        echo "Fix: export DEVELOPER_DIR=/Applications/<Xcode>.app/Contents/Developer (or sudo xcode-select -s ...)" >&2
+        exit 1
+    fi
+    missing=$(comm -23 <(printf '%s\n' aarch64-apple-ios aarch64-apple-ios-sim) <(rustup target list --installed | sort))
+    if [ -n "$missing" ]; then
+        echo "Missing Rust targets: $missing" >&2
+        echo "Fix: rustup target add $missing" >&2
+        exit 1
+    fi
+    for tool in xcodegen rg; do
+        command -v "$tool" >/dev/null || { echo "Missing tool: $tool" >&2; exit 1; }
+    done
+    echo "Xcode: $(xcodebuild -version | head -1)"

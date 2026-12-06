@@ -13,8 +13,8 @@ permissions:
   contents: read
 
 jobs:
-  workspace:
-    name: Build, test, clippy (workspace)
+  all:
+    name: just all (Linux)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -39,16 +39,11 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
         with:
-          components: clippy
+          components: clippy, rustfmt
+
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
 
       - uses: Swatinem/rust-cache@49a0bdc70d2e1b713ca9e2869b211fcce03d3c1c # v2
 
-      # The macOS FFI crate is built and tested by apple.yml.
-      - name: Build
-        run: cargo build --locked --workspace --exclude neverlight-mail-ffi
-
-      - name: Test
-        run: cargo test --locked --workspace --exclude neverlight-mail-ffi
-
-      - name: Clippy
-        run: cargo clippy --locked --workspace --exclude neverlight-mail-ffi --all-targets -- -D warnings
+      # Same entry point as local: everything this host can build and test.
+      - run: just all

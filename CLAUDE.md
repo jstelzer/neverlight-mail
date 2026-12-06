@@ -47,7 +47,8 @@ Dependency flow: `html-safe-md`, `oauth` -> `core` -> the three frontends
 ## Build & Check
 
 ```sh
-just check          # fmt --check, clippy -D warnings, tests (workspace minus FFI); same as Linux CI
+just all            # everything this host can build + test (what CI runs)
+just check          # fmt --check, clippy -D warnings, workspace tests (minus FFI)
 just test-ffi       # FFI crate unit tests
 just mac build      # FFI release build -> copy .a + Swift bindings -> xcodegen
 just mac xcode-build-debug
@@ -62,15 +63,16 @@ just tui run
 
 ## CI
 
-- `.github/workflows/linux.yml`: build/test/clippy for the workspace,
-  excluding `neverlight-mail-ffi`. Runs on every push/PR.
-- `.github/workflows/apple.yml`: macOS app build + unit tests and iOS
-  simulator build, on the `xcode-27` runner with Xcode pinned through
-  `DEVELOPER_DIR`. Runs only when `crates/**`, `apps/macos/**` or the
-  manifests change. Hosted runners have no Apple account, so CI sets
-  `XCODE_SIGNING=CODE_SIGNING_ALLOWED=NO` (read by `apps/macos/justfile`).
-  Run the same thing locally with
-  `XCODE_SIGNING=CODE_SIGNING_ALLOWED=NO just mac xcode-test-debug`.
+Both workflows run `just all`, the same entry point you use locally:
+everything the host can build and test.
+
+- `.github/workflows/linux.yml` (ubuntu-24.04): the Rust workspace (fmt,
+  clippy `-D warnings`, tests). Apple targets are reported as skipped.
+- `.github/workflows/apple.yml` (`xcode-27` runner, Xcode pinned through
+  `DEVELOPER_DIR`): the Rust workspace built on macOS, plus FFI tests, the
+  macOS app (release build + Swift tests), and iOS simulator + device builds.
+  Hosted runners have no Apple account, so `XCODE_SIGNING=CODE_SIGNING_ALLOWED=NO`
+  (read by `apps/macos/justfile`); `just all` defaults to unsigned locally too.
 
 ## History
 
