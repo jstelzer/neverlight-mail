@@ -43,6 +43,11 @@ fn save_folders_in_tx(
     let server_ids: Vec<&str> = folders.iter().map(|f| f.mailbox_id.as_str()).collect();
     if server_ids.is_empty() {
         tx.execute(
+            "DELETE FROM mailbox_coverage WHERE account_id = ?1",
+            [account_id],
+        )
+        .map_err(|e| format!("Cache coverage cascade error: {e}"))?;
+        tx.execute(
             "DELETE FROM message_mailboxes WHERE account_id = ?1",
             [account_id],
         )
@@ -72,7 +77,12 @@ fn save_folders_in_tx(
         let param_refs: Vec<&dyn rusqlite::types::ToSql> =
             params.iter().map(|p| p.as_ref()).collect();
 
-        // Remove junction rows for stale mailboxes
+        // Remove coverage and junction rows for stale mailboxes
+        let sql = format!(
+            "DELETE FROM mailbox_coverage WHERE account_id = ?1 AND mailbox_id NOT IN ({placeholders})"
+        );
+        tx.execute(&sql, param_refs.as_slice())
+            .map_err(|e| format!("Cache coverage cascade error: {e}"))?;
         let sql = format!(
             "DELETE FROM message_mailboxes WHERE account_id = ?1 AND mailbox_id NOT IN ({placeholders})"
         );
@@ -242,6 +252,11 @@ fn remove_folders_in_tx(
 
     // Cascade: junction rows → orphaned messages/attachments → folders
     let sql = format!(
+        "DELETE FROM mailbox_coverage WHERE account_id = ?1 AND mailbox_id IN ({placeholders})"
+    );
+    tx.execute(&sql, param_refs.as_slice())
+        .map_err(|e| format!("Cache coverage cascade error: {e}"))?;
+    let sql = format!(
         "DELETE FROM message_mailboxes WHERE account_id = ?1 AND mailbox_id IN ({placeholders})"
     );
     tx.execute(&sql, param_refs.as_slice())
@@ -348,6 +363,11 @@ pub(super) fn do_remove_folders_by_id(
 
     // Remove junction rows for these mailboxes
     let sql = format!(
+        "DELETE FROM mailbox_coverage WHERE account_id = ?1 AND mailbox_id IN ({placeholders})"
+    );
+    tx.execute(&sql, param_refs.as_slice())
+        .map_err(|e| format!("Cache coverage cascade error: {e}"))?;
+    let sql = format!(
         "DELETE FROM message_mailboxes WHERE account_id = ?1 AND mailbox_id IN ({placeholders})"
     );
     tx.execute(&sql, param_refs.as_slice())
@@ -427,6 +447,11 @@ pub(super) fn do_remove_account(conn: &Connection, account_id: &str) -> Result<(
         .unchecked_transaction()
         .map_err(|e| format!("Cache tx error: {e}"))?;
 
+    tx.execute(
+        "DELETE FROM mailbox_coverage WHERE account_id = ?1",
+        [account_id],
+    )
+    .map_err(|e| format!("Cache coverage cleanup error: {e}"))?;
     tx.execute(
         "DELETE FROM message_mailboxes WHERE account_id = ?1",
         [account_id],
@@ -740,6 +765,36 @@ mod tests {
         let folders = do_load_folders(&conn, "a").expect("load folders");
         assert_eq!(folders.len(), 1);
         assert_eq!(folders[0].mailbox_id, "mb1");
+    }
+
+    #[test]
+    fn coverage_goes_with_its_mailbox_or_account() {
+        use crate::models::Coverage;
+        use crate::store::coverage_queries::do_get_coverage;
+
+        let conn = setup_conn();
+        for (account, mailbox) in [("a", "mb1"), ("a", "mb2"), ("a", "mb3"), ("b", "mb1")] {
+            conn.execute(
+                "INSERT INTO mailbox_coverage (account_id, mailbox_id, oldest_email_id, oldest_received_at, reached_end)
+                 VALUES (?1, ?2, NULL, NULL, 1)",
+                rusqlite::params![account, mailbox],
+            )
+            .expect("seed coverage");
+        }
+        let covered = |account: &str, mailbox: &str| {
+            do_get_coverage(&conn, account, mailbox).expect("coverage") != Coverage::Uncovered
+        };
+
+        // Deleted on the server (delta), then missing from a full folder save.
+        do_remove_folders_by_id(&conn, "a", &["mb2".to_string()]).expect("remove mb2");
+        do_save_folders(&conn, "a", &[sample_folder_named("mb1", "INBOX")]).expect("save");
+        assert!(covered("a", "mb1"));
+        assert!(!covered("a", "mb2"));
+        assert!(!covered("a", "mb3"));
+
+        do_remove_account(&conn, "a").expect("remove account");
+        assert!(!covered("a", "mb1"));
+        assert!(covered("b", "mb1"));
     }
 
     #[test]

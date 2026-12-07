@@ -119,7 +119,7 @@ Sending is pure JMAP — no SMTP. Draft creation + submission in a single batche
 | RFC 8621 §4.5 | Email/changes   |
 | RFC 8621 §2.5 | Mailbox/changes |
 
-For sync ↔ cache interaction details (full vs delta, prune, pending-op preservation), see [cache.md](cache.md#sync--cache-interaction).
+For sync ↔ cache interaction details (email and mailbox changes, coverage, pending-op preservation), see [cache.md](cache.md#sync--cache).
 
 ### 3b. State Storage
 
@@ -420,7 +420,10 @@ FFI takes today. Bodies still load lazily per message, as now.
    COSMIC's "Sync full history" button are removed (no progress chrome in
    the MVP). The TUI now pauses only the account it is refreshing, and a
    COSMIC account edit keeps its `history_sync`.
-5. Update `cache.md` (tables, sync interaction, invariants) to match.
+5. ~~Update `cache.md` (tables, sync interaction, invariants) to match.~~
+   Done: coverage, thread lists, conversations, history sync and the
+   invariants they keep are documented; removing a folder or account now
+   also removes its coverage rows.
 
 ### Tests required
 

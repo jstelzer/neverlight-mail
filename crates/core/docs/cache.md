@@ -2,240 +2,291 @@
 
 ## Purpose
 
-The cache is a SQLite database that stores a local replica of server state. It exists so the UI can render instantly from disk while sync happens in the background. It is **not** an offline mail store — it's a read-through cache with optimistic write-ahead for flag changes.
+The cache is a SQLite database holding a local replica of server state, so
+the UI renders from disk while sync runs in the background. It is **not** an
+offline mail store: it is a read-through cache with optimistic write-ahead
+for flag changes. For each mailbox it records how far down it is complete
+(coverage), so paging knows when to ask the server.
 
 ## Architecture
 
 ```
 ┌──────────────┐    CacheCmd (mpsc)    ┌─────────────────┐
 │  async code  │ ──────────────────►   │  background     │
-│  (tokio)     │                       │  thread          │
-│              │ ◄──────────────────   │  (rusqlite)      │
-│              │  Result (oneshot)     │                  │
+│  (tokio)     │                       │  thread         │
+│              │ ◄──────────────────   │  (rusqlite)     │
+│              │  Result (oneshot)     │                 │
 └──────────────┘                       └─────────────────┘
 ```
 
-`CacheHandle` is the only public type. It is `Clone + Send + Sync`. All SQLite access happens on a single dedicated thread — this avoids `rusqlite::Connection` Send/Sync issues entirely. Each command carries a `oneshot::Sender` for the reply.
+`CacheHandle` is the only public type. It is `Clone + Send + Sync`. All
+SQLite access happens on one dedicated thread, which sidesteps
+`rusqlite::Connection`'s Send/Sync limits. Each command carries a
+`oneshot::Sender` for its reply. The channel is unbounded: write volume is
+bounded by sync frequency and user actions.
 
-The channel is unbounded. This is fine because write volume is bounded by sync frequency and user interaction rate.
+The database opens with `journal_mode=WAL` and `busy_timeout=5000`.
 
 ## Tables
 
 ### `folders`
 
-Server-side mailbox metadata. Keyed by `(account_id, path)` with a unique constraint on `(account_id, mailbox_id)`.
-
-Upserted wholesale on every sync. Stale folders (no longer on the server) are deleted along with their messages and attachments.
+Mailbox metadata, keyed by `(account_id, path)` with a unique
+`(account_id, mailbox_id)`. A full folder save upserts every folder and
+removes the ones the server no longer has; a delta (`Mailbox/changes`)
+upserts created/updated folders and removes destroyed ones. Removing a
+folder removes its membership rows, its coverage, and any email left in no
+mailbox (with its attachments).
 
 ### `messages`
 
-Email summaries (no body). Keyed by `(account_id, email_id)`. Mailbox membership is tracked in the `message_mailboxes` junction table (see below), not as a column on this table. The legacy `mailbox_id` column is retained but unused by queries.
+Email summaries, keyed by `(account_id, email_id)`. Mailbox membership lives
+in `message_mailboxes`, not here. Two columns are legacy: `mailbox_id`
+(written as a mailbox the email is in, never read for membership) and
+`thread_depth` (conversations are flat; kept to avoid a table rebuild).
+
+**Body columns**: `body_rendered` (plain text) and `body_markdown` start NULL
+and are filled when a body is first fetched. `load_body` returns `None` for
+an email never opened; the caller fetches from the server and calls
+`save_body`. Re-saving a summary keeps a cached body.
 
 ### `message_mailboxes`
 
-Junction table for the many-to-many relationship between messages and mailboxes. Keyed by `(account_id, email_id, mailbox_id)`. Foreign key to `messages` with `ON DELETE CASCADE`. When loading messages for a folder view, the query JOINs through this table and sets `context_mailbox_id` to the folder being viewed. `GROUP_CONCAT` collects the full `mailbox_ids` list.
+Membership: `(account_id, email_id, mailbox_id)`, foreign key to `messages`
+with `ON DELETE CASCADE`. Every save of an email replaces its rows with the
+email's full `mailbox_ids`, so a move shows up as soon as the moved email is
+re-fetched (delta sync, a page, or a conversation load).
 
-**Body columns**: `body_rendered` (plain text) and `body_markdown` are nullable. They start as NULL and are populated lazily when the user opens a message. This means the cache-first read path (`load_body`) returns `None` for messages that haven't been viewed yet — the caller then fetches from the server and calls `save_body`.
+### `mailbox_coverage`
+
+How far down each mailbox the cache is complete, keyed by
+`(account_id, mailbox_id)`:
+
+| Column | Meaning |
+|---|---|
+| `oldest_email_id`, `oldest_received_at` | The coverage mark: the oldest email of the last page fetched. Both NULL only for a mailbox the server reported empty. |
+| `reached_end` | 1 when the server has nothing older than the mark. |
+
+No row means **uncovered**: the cache vouches for nothing in that mailbox,
+whatever rows it happens to hold.
 
 ### `attachments`
 
-Binary attachment data. Keyed by `(account_id, email_id, idx)`. Foreign key to `messages` with `ON DELETE CASCADE`. Populated alongside `body_rendered`/`body_markdown` when a message body is fetched.
+Attachment bytes, keyed by `(account_id, email_id, idx)`, foreign key to
+`messages` with `ON DELETE CASCADE`. Saved with the body.
 
 ### `sync_state`
 
-JMAP state tokens per `(account_id, resource)`. Resources are `"Mailbox"` for mailbox state or `"Email"` for account-global email state (RFC 8620 §5.2). These tokens drive delta sync — without them, the sync loop falls back to a full fetch.
-
-### `backfill_progress`
-
-Per-mailbox backfill tracking for background history walking. Keyed by `(account_id, mailbox_id)`. Stores `position` (next offset to fetch), `total` (server-reported count), `completed` flag, and `updated_at` timestamp. UPSERTed after each batch. Deleted on account removal or manual reset ("Sync full history").
+JMAP state tokens per `(account_id, resource)`: `"Mailbox"`, and `"Email"`
+(account-wide, RFC 8620 §5.2). Without an `Email` state there is nothing to
+catch up on: the first thread page fetched seeds it.
 
 ### `message_fts`
 
-FTS5 virtual table over `(subject, sender, body_rendered)`. Kept in sync via triggers on `messages` (insert/update/delete). Queried by `do_search` with an `account_id` filter for per-account full-text search.
+FTS5 over `(subject, sender, body_rendered)`, kept in step with `messages`
+by triggers. `do_search` filters by `account_id`.
+
+## Coverage
+
+**Invariant**: for a covered mailbox, the cache holds every thread that has
+an email in it received at or after `oldest_received_at`.
+
+How each path keeps it:
+
+- **Head page** (uncovered mailbox): fetch the newest page of threads
+  (`Email/query` with `collapseThreads`, then every email of those threads),
+  save it, and set the mark to the page's oldest email.
+- **Older page**: fetch with `before: mark + 1s`, save, and move the mark down
+  to the page's oldest email. It never moves up. The extra second re-fetches
+  the boundary second (an idempotent upsert), so a run of equal timestamps
+  split by a page isn't skipped. If a full page shares one second, the mark
+  can't move; the next fetch asks strictly before that second.
+- **Delta sync** keeps the covered range current: new mail lands above the
+  mark, moves and deletions apply inside it.
+- **Listing below the mark**: while the server has more (`reached_end = 0`),
+  `load_threads` lists nothing older than the mark, even rows the cache has
+  (an old email moved in from another mailbox). A later page then never has
+  to insert rows above ones already shown.
+- **`cannotCalculateChanges`**: `reset_coverage` drops every coverage row and
+  every membership row for the account, and the `Email` state. Messages and
+  bodies stay. Each mailbox re-fetches its head on its next page, which
+  rebuilds membership; emails still without membership are left out of
+  lists and conversations.
+
+Page saves (`save_thread_page`) are atomic: the emails, their membership in
+every mailbox they're in, the new coverage, and, only if none is stored, the
+`Email` state. An existing state is never replaced by a page's, which may be
+older; re-delivered changes are harmless upserts.
+
+## Thread lists
+
+`load_threads(account, mailbox, after, limit)` returns one row per thread
+(`ThreadSummary`), grouped by `thread_id` (an email without one is its own
+thread, keyed by `email_id`):
+
+- Sorted by the thread's newest email **in this mailbox** (`latest_ts`
+  DESC), ties by `thread_id` ASC.
+- **Keyset paging**: a page continues strictly after its cursor
+  `(latest_ts, thread_id)`. New mail at the head never shifts later pages,
+  and no thread splits across pages. A thread that gets new mail jumps above
+  the cursor; frontends dedupe by `thread_id` when applying a page.
+- **Aggregates**: `message_count`, `has_attachments` and `participants`
+  (distinct senders, newest first, capped) cover the whole conversation,
+  leaving out Trash and Junk unless the viewed mailbox is one of them.
+  `unread_count`, `is_starred` and `mailbox_emails` cover only the emails in
+  this mailbox.
+- **Page end** (`CachedPageEnd`): `More(cursor)` for a full page, `NeedsFetch`
+  when the cache ran short and the server may have more (uncovered, or
+  covered without `reached_end`), `End` otherwise. `threads::threads_page`
+  answers `NeedsFetch` by fetching the next page and reading again.
+
+`load_thread_row` returns one thread's row in a mailbox, keyed like a list
+row, or `None` when none of its cached emails is in the mailbox.
+
+## Conversations
+
+`load_conversation(account, thread, viewed_mailbox)` returns a thread's
+cached emails, oldest first, across mailboxes, without Trash and Junk unless
+the viewed mailbox is one of them. `save_conversation` saves a thread as the
+server reports it (`Thread/get` + `Email/get`) and removes cached emails of
+the thread the server no longer has.
 
 ## Dual-Truth Flag Model
 
-Flag changes need optimistic UI updates before the server confirms. The cache tracks this with three columns per message:
+Flag changes show before the server confirms them. Three columns per email:
 
 | Column | What it holds |
 |---|---|
-| `flags_server` | Last known server state (2-bit encoding: bit 0 = seen, bit 1 = flagged) |
-| `flags_local` | What the UI is currently showing |
-| `pending_op` | Non-NULL when a flag change is in flight (describes the operation) |
-
-### State machine
+| `flags_server` | Last known server state (bit 0 = seen, bit 1 = flagged) |
+| `flags_local` | What the UI shows |
+| `pending_op` | Non-NULL while a change is in flight; `pending_op_at` records when |
 
 ```
 ┌─────────────┐
 │ Idle        │  flags_server == flags_local, pending_op IS NULL
-│             │  UI reads from flags_server
 └─────┬───────┘
-      │ User toggles a flag
+      │ update_flags (optimistic)
       ▼
 ┌─────────────┐
 │ Pending     │  flags_local != flags_server, pending_op IS NOT NULL
-│             │  UI reads from flags_local (optimistic)
 └─────┬───┬───┘
-      │   │
-      │   │ Server rejects → revert_pending_op()
-      │   │   flags_local := flags_server, pending_op := NULL
-      │   └──────────────────────────────────────────────────► back to Idle
-      │
-      │ Server confirms → clear_pending_op(new_server_flags)
-      │   flags_server := new_flags, flags_local := new_flags, pending_op := NULL
-      └──────────────────────────────────────────────────────► back to Idle
+      │   │ Server rejects → revert_pending_op: flags_local := flags_server
+      │   └────────────────────────────────────────────► Idle
+      │ Server confirms → clear_pending_op(new flags): both := new flags
+      └────────────────────────────────────────────────► Idle
 ```
 
-### Sync-during-pending interaction
+A pending op older than 300 seconds is reverted at the start of each
+`sync_email_changes` (`expire_pending_ops`), so a crash mid-change doesn't
+leave a flag stuck.
 
-When `do_save_messages` upserts a message that has a pending_op:
-- Server-side metadata (subject, date, thread_id, etc.) is updated normally
-- `flags_server` is updated to the incoming server value
-- `flags_local`, `is_read`, `is_starred` are **preserved** (not overwritten)
+**Sync during a pending op**: saving an email with a pending op updates its
+server fields and `flags_server`, and keeps `flags_local`, `is_read`,
+`is_starred` and the op. A background sync never clobbers an optimistic
+change.
 
-This prevents a background sync from clobbering the user's optimistic flag toggle.
+**`is_read` / `is_starred`** duplicate the effective flags so queries need no
+bit arithmetic. Invariant: `is_read == (effective & 1 != 0)` and
+`is_starred == (effective & 2 != 0)`, where effective is `flags_local` while
+an op is pending, else `flags_server`.
 
-### The `is_read`/`is_starred` redundancy
+## Sync ↔ Cache
 
-The `is_read` and `is_starred` columns duplicate information derivable from `flags_server`/`flags_local`. They exist so the ORDER BY and WHERE clauses in queries don't need bit arithmetic. They are always kept in sync with the effective flags by `do_update_flags`, `do_clear_pending_op`, and `do_revert_pending_op`.
+### Email changes (`sync::sync_email_changes`)
 
-**Invariant**: `is_read == (effective_flags & 1 != 0)` and `is_starred == (effective_flags & 2 != 0)`, where effective_flags is `flags_local` if pending_op is set, else `flags_server`.
+Account-wide; no mailbox focus and no head fetch.
 
-## Sync ↔ Cache Interaction
+1. Expire old pending ops.
+2. No `Email` state: return `NotStarted` (the first page seeds it).
+3. `Email/changes` since the state. Created and updated IDs are re-fetched
+   with `Email/get`; emails in no mailbox are dropped.
+4. `delta_email_batch` atomically removes destroyed emails (with membership
+   and attachments), saves the fetched ones (replacing their membership),
+   and stores the new state. An interrupted run resumes from the last saved
+   batch.
+5. Loop while `hasMoreChanges` (at most 50 rounds).
+6. `cannotCalculateChanges`: `reset_coverage` (see Coverage), return `Reset`.
 
-### Full sync (no state token)
+A frontend refresh is `sync_email_changes`, then the first page.
 
-1. `Email/query` + `Email/get` fetches summaries for the mailbox
-2. `save_messages` upserts them (preserving pending ops)
-3. `prune_mailbox` deletes cached messages not in the server's response
-4. State token is saved for future delta syncs
+### Mailbox changes (`sync::sync_mailboxes`)
 
-### Delta sync (has state token)
+`Mailbox/changes` since the `Mailbox` state: created/updated folders are
+fetched by ID and upserted; destroyed ones are removed (with membership,
+coverage and orphaned emails). No state, or `cannotCalculateChanges`: a full
+`Mailbox/get` and a full folder save.
 
-1. `Email/changes` returns created/updated/destroyed IDs
-2. Destroyed → `remove_message` from cache
-3. Created + updated → `Email/get` by ID, then partition by `mailbox_ids`:
-   - Still in this mailbox → `save_messages` (updates junction table with full mailbox set)
-   - Moved to another mailbox → `save_messages` with new mailbox context (junction table updated, old association removed)
-4. State token is updated after each batch
-5. If `hasMoreChanges`, loop (capped at 50 iterations)
-6. Falls back to full sync on `cannotCalculateChanges`
+### History sync (`backfill`, opt-in)
 
-### Mailbox sync
-
-Uses delta sync: `Mailbox/changes` returns created/updated/destroyed IDs.
-- Created + updated → `Mailbox/get` with specific IDs, then `upsert_folders` (no pruning)
-- Destroyed → `remove_folders` cascades to messages and attachments
-- Falls back to full `Mailbox/get` on `cannotCalculateChanges`
-- No-op (just state update) when no changes detected
-
-### Backfill sync
-
-Background history walking fetches older messages in batches. Runs as a separate job from head sync.
-
-1. Read `backfill_progress` for the mailbox — default starting position is `page_size` (skip head page)
-2. `Email/query` + `Email/get` at `position` offset
-3. `save_messages` (additive only — **never prune**)
-4. Update `backfill_progress` with new position, total, and completed flag
-5. Mark completed when: fetched 0 messages, reached end, or hit `max_messages_per_mailbox` limit
-
-**Prune-skip rule**: Head sync skips `prune_mailbox` for any mailbox where backfill has started (`position > page_size`). This prevents head sync from nuking backfilled older messages. Delta sync handles deletions via the `destroyed` list, so correctness is preserved.
+Off unless the account's config sets `history_sync`. Each batch is an older
+page below the coverage mark, the same fetch `threads_page` makes, so moves
+and deletions between batches leave no gaps and there is no position state:
+coverage is the progress. A mailbox is done when coverage reaches its end,
+or when the cache holds `max_per_mailbox` of its emails
+(`count_mailbox_emails`). Mailboxes go Inbox, Sent, then the rest.
 
 ## Invariants
 
-These must hold at all times. Tests should prove each one.
-
-1. **Account isolation**: Operations on account A never affect account B. Every query and mutation includes `account_id` in its WHERE clause.
-
-2. **Pending-op preservation**: A background sync never overwrites `flags_local` or `is_read`/`is_starred` on a message with a pending_op.
-
-3. **Prune correctness**: After `prune_mailbox(account, mailbox, live_ids)`:
-   - Only junction rows for `(account, mailbox)` with email_ids not in `live_ids` are removed
-   - Messages that still have other mailbox associations are preserved
-   - Orphaned messages (no remaining associations) are cleaned up
-   - Messages in other mailboxes and accounts are untouched
-
-4. **Body cache independence**: `save_body` and `load_body` are keyed by `(account_id, email_id)`. Saving a body for account A's copy of email_id X does not populate account B's copy.
-
-5. **FTS consistency**: The FTS index stays in sync with the messages table via triggers. After insert, update, or delete on messages, the FTS index reflects the current state.
-
-6. **State token durability**: After a successful sync, the state token is persisted. A crash after sync but before state save means the next sync re-fetches the same delta (idempotent, not data-losing).
-
-7. **Folder cascade**: When `save_folders` removes a folder that no longer exists on the server, all messages and attachments in that folder are deleted.
-
-8. **Flag round-trip**: `flags_to_u8(is_read, is_starred)` → `flags_from_u8(u8)` is lossless. `flags_to_u8(false, false) == 0`, `flags_to_u8(true, false) == 1`, `flags_to_u8(false, true) == 2`, `flags_to_u8(true, true) == 3`.
-
-9. **Backfill additivity**: Backfill only calls `save_messages`, never `prune_mailbox`. It cannot delete data.
-
-10. **Backfill resumability**: Reads `position` from `backfill_progress` on restart and continues from that offset. No work is lost across process restarts.
-
-11. **Prune-skip**: Head sync skips `prune_mailbox` when backfill has started for that mailbox (`position > page_size`). Prevents head sync from wiping backfilled history.
+1. **Account isolation**: every query and mutation filters by `account_id`.
+   Removing an account removes all its rows, coverage included.
+2. **Coverage**: a covered mailbox holds every thread with an email in it at
+   or after the mark; the mark only moves down; nothing below it is listed
+   while the server has more.
+3. **Stable paging**: pages are keyset-ordered; every thread appears once
+   across pages, and inserts at the head don't shift later pages.
+4. **Membership**: an email's membership rows equal its last-saved
+   `mailbox_ids`. Moving every email of a thread out of a mailbox removes
+   the thread's row there.
+5. **Reset recovery**: after `reset_coverage` every mailbox is uncovered and
+   the `Email` state is gone; messages and bodies survive.
+6. **State seeding**: a page save sets the `Email` state only if none exists.
+7. **Atomic deltas**: a delta batch's removals, saves and state are one
+   transaction.
+8. **Pending-op preservation**: a sync never overwrites `flags_local`,
+   `is_read`/`is_starred` or the op on an email with a pending op.
+9. **Body independence**: bodies are keyed by `(account_id, email_id)` and
+   survive summary upserts.
+10. **FTS consistency**: the index follows inserts, updates and deletes.
+11. **Folder cascade**: removing a folder removes its membership and
+    coverage, and emails left in no mailbox with their attachments; emails
+    still in other mailboxes stay.
+12. **Flag round-trip**: `flags_to_u8` / `flags_from_u8` are lossless over
+    all four combinations.
 
 ## Known Simplifications
 
-1. **No attachment-only cache eviction**: Body and attachment data are stored forever once fetched. There's no LRU or size-based eviction. The database grows monotonically until messages are pruned by sync.
+1. **No body eviction**: bodies and attachments stay once fetched. The
+   database grows until emails are removed by sync.
+2. **New reply, old thread**: delta sync fetches the new email only, so a
+   reply to a thread whose older emails aren't cached shows a low count until
+   the conversation is opened (Phase 5, deferred).
+3. **Blunt reset**: `cannotCalculateChanges` drops all coverage and
+   membership for the account. Rare, and correct.
 
-## Resolved Simplifications
+## Test coverage
 
-These were previously known limitations, now fixed:
+| Invariant / behavior | Tests | File |
+|---|---|---|
+| Account isolation | `messages_bodies_flags_and_removal_are_isolated_per_account`, `folders_are_isolated_per_account`, `search_results_are_isolated_per_account`, `coverage_goes_with_its_mailbox_or_account` | `message_queries.rs`, `folder_queries.rs`, `search_queries.rs` |
+| Coverage marks | `mailbox_starts_uncovered`, `head_page_sets_coverage`, `empty_head_page_is_covered_and_complete`, `older_page_extends_coverage_downward`, `older_page_never_moves_coverage_up`, `older_page_on_uncovered_mailbox_is_rejected` | `coverage_queries.rs` |
+| Nothing listed below the mark | `nothing_below_coverage_mark_is_listed_while_server_has_more`, `uncovered_mailbox_needs_fetch_even_with_cached_rows`, `whole_mailbox_cached_lists_everything_and_ends`, `empty_covered_mailbox_ends` | `thread_queries.rs` |
+| Fetch requests | `uncovered_mailbox_fetches_head`, `covered_mailbox_fetches_below_its_mark`, `progress_after_a_fetch_keeps_the_new_mark`, `stalled_boundary_steps_past_its_second` | `threads.rs` |
+| Stable paging | `keyset_pages_cover_every_thread_once`, `new_mail_at_head_does_not_shift_next_page`, `equal_timestamps_order_by_thread_id_across_pages`, `threads_sort_by_newest_in_mailbox_email`, `reply_moves_thread_to_top` | `thread_queries.rs` |
+| Thread aggregates | `thread_is_one_row_with_conversation_aggregates`, `trash_and_junk_do_not_count_unless_viewed`, `participants_are_distinct_and_capped`, `thread_row_matches_its_list_row_and_is_none_outside_the_mailbox` | `thread_queries.rs` |
+| Membership | `page_save_records_membership_in_every_mailbox`, `message_in_multiple_mailboxes_loads_from_both`, `delta_sync_move_removes_junction_row`, `moving_every_email_out_removes_the_row` | `coverage_queries.rs`, `message_queries.rs`, `thread_queries.rs` |
+| Conversations | `conversation_is_oldest_first_and_spans_mailboxes`, `saving_conversation_removes_emails_the_server_dropped`, `empty_server_thread_clears_the_conversation` | `thread_queries.rs` |
+| Reset recovery | `reset_coverage_forgets_coverage_membership_and_state_but_keeps_messages` | `coverage_queries.rs` |
+| State seeding | `page_save_seeds_but_never_replaces_email_state` | `coverage_queries.rs` |
+| Atomic deltas | `delta_email_batch_removes_and_saves_atomically`, `delta_batch_saves_cross_mailbox_messages` | `message_queries.rs` |
+| Pending ops | `pending_op_preserved_during_sync_upsert`, `clear_pending_op_applies_server_flags`, `revert_pending_op_restores_server_flags`, `expire_pending_ops_reverts_old_ops`, `expire_pending_ops_preserves_fresh_ops`, `update_flags_sets_pending_op_at`, `clear_pending_op_clears_pending_op_at` | `message_queries.rs`, `flag_queries.rs` |
+| Body independence | `upsert_preserves_cached_body` | `message_queries.rs` |
+| FTS | `fts_triggers_work`, `fts_finds_updated_subject`, `fts_removes_deleted_message`, `search_prefix_matching` | `schema.rs`, `search_queries.rs` |
+| Folder cascade | `folder_removal_cascades_to_messages_and_attachments`, `remove_folders_by_id_cascades`, `remove_folders_by_id_does_not_affect_others`, `upsert_folders_does_not_delete_unmentioned`, `save_folders_updates_existing_mailbox_when_path_changes` | `message_queries.rs`, `folder_queries.rs` |
+| Folder order, state | `load_folders_sorts_inbox_first_then_by_sort_order_then_alpha`, `state_get_set_round_trip`, `email_state_migration_cleans_stale_keys` | `folder_queries.rs`, `schema.rs` |
+| Flag round-trip | `flag_encoding_round_trips_all_combinations` | `flag_queries.rs` |
+| History sync order | `inbox_and_sent_go_first_and_the_rest_keep_their_order`, `only_a_mailbox_covered_to_its_end_is_finished` | `backfill.rs` |
 
-- **~~Per-mailbox email state~~**: Email state is now account-global (`"Email"` key), matching RFC 8620 §5.2. A marker-table migration (`_email_state_v2`) cleans stale `Email:*` keys on upgrade.
-
-- **~~Search is cross-account~~**: `do_search` now takes `account_id` and filters results to the active account.
-
-- **~~Full mailbox refetch on delta~~**: `sync_mailboxes_delta` now fetches only created/updated mailboxes by ID and removes only destroyed ones, instead of re-fetching the entire list.
-
-- **~~Single mailbox per message~~**: Messages now track all mailbox memberships via the `message_mailboxes` junction table. A message in both Inbox and Archive appears correctly in both folder views. Pruning removes only the junction row, not the message itself, so it remains visible in other folders. Delta sync partitions by `mailbox_ids.contains()` instead of single-field comparison.
-
-- **~~No WAL mode~~**: Cache now opens with `journal_mode=WAL` and `busy_timeout=5000` for better concurrent read/write behavior.
-
-- **~~Ghost messages after cross-client delete~~**: `JmapError::NotFound` is now detected when flag/move/destroy operations target a server-deleted message. The FFI layer evicts the stale cached copy instead of leaving a ghost.
-
-## Test Coverage Required
-
-Each invariant above maps to tests. Here's what exists and what's missing.
-
-### Test coverage
-
-| Invariant                    | Test                                                            | File                  |
-|------------------------------|-----------------------------------------------------------------|-----------------------|
-| Account isolation            | `messages_bodies_flags_and_removal_are_isolated_per_account`    | `message_queries.rs`  |
-| Account isolation (folders)  | `folders_are_isolated_per_account`                              | `folder_queries.rs`   |
-| Prune correctness            | `prune_removes_stale_messages`                                  | `message_queries.rs`  |
-| Prune correctness            | `prune_with_empty_live_set_clears_mailbox`                      | `message_queries.rs`  |
-| Prune correctness            | `prune_does_not_affect_other_mailboxes`                         | `message_queries.rs`  |
-| Prune correctness            | `prune_does_not_affect_other_accounts`                          | `message_queries.rs`  |
-| Prune no-op                  | `prune_noop_when_all_messages_are_live`                         | `message_queries.rs`  |
-| Schema + FTS                 | `schema_creates_cleanly`, `fts_triggers_work`                   | `schema.rs`           |
-| Pending-op preservation      | `pending_op_preserved_during_sync_upsert`                       | `message_queries.rs`  |
-| Pending-op → clear           | `clear_pending_op_applies_server_flags`                         | `flag_queries.rs`     |
-| Pending-op → revert          | `revert_pending_op_restores_server_flags`                       | `flag_queries.rs`     |
-| Pending-op expiry            | `expire_pending_ops_reverts_old_ops`                            | `flag_queries.rs`     |
-| Pending-op expiry (fresh)    | `expire_pending_ops_preserves_fresh_ops`                        | `flag_queries.rs`     |
-| Flag round-trip              | `flag_encoding_round_trips_all_combinations`                    | `message_queries.rs`  |
-| Folder cascade               | `folder_removal_cascades_to_messages_and_attachments`           | `message_queries.rs`  |
-| FTS after update             | `fts_finds_updated_subject`                                     | `search_queries.rs`   |
-| FTS after delete             | `fts_removes_deleted_message`                                   | `search_queries.rs`   |
-| Upsert preserves body        | `upsert_preserves_cached_body`                                  | `message_queries.rs`  |
-| Thread loading (sort)        | `load_thread_returns_sorted_by_timestamp`                       | `search_queries.rs`   |
-| Thread loading (filter)      | `load_thread_filters_by_mailbox_ids`                            | `search_queries.rs`   |
-| Search prefix matching       | `search_prefix_matching`                                        | `search_queries.rs`   |
-| Search account isolation     | `search_results_are_isolated_per_account`                       | `search_queries.rs`   |
-| State get/set round-trip     | `state_get_set_round_trip`                                      | `folder_queries.rs`   |
-| Folder sort order            | `load_folders_sorts_inbox_first_then_by_sort_order_then_alpha`  | `folder_queries.rs`   |
-| Email state migration        | `email_state_migration_cleans_stale_keys`                       | `schema.rs`           |
-| Upsert no-prune              | `upsert_folders_does_not_delete_unmentioned`                    | `folder_queries.rs`   |
-| Folder remove cascade        | `remove_folders_by_id_cascades`                                 | `folder_queries.rs`   |
-| Folder remove isolation      | `remove_folders_by_id_does_not_affect_others`                   | `folder_queries.rs`   |
-| Multi-mailbox loading        | `message_in_multiple_mailboxes_loads_from_both`                 | `message_queries.rs`  |
-| Junction-aware prune         | `prune_removes_junction_row_not_message`                        | `message_queries.rs`  |
-| Delta move via junction      | `delta_sync_move_removes_junction_row`                          | `message_queries.rs`  |
-| Cross-mailbox delta          | `delta_batch_saves_cross_mailbox_messages`                      | `message_queries.rs`  |
-| Atomic save+state            | `save_messages_and_set_state_is_atomic`                         | `message_queries.rs`  |
-| Atomic delta batch           | `delta_email_batch_removes_and_saves_atomically`                | `message_queries.rs`  |
-| Backfill CRUD                | `backfill_progress_upsert_and_read`                             | `backfill_queries.rs` |
-| Backfill list filtering      | `list_backfill_returns_incomplete_only`                         | `backfill_queries.rs` |
-| Backfill reset               | `reset_backfill_deletes_row`                                    | `backfill_queries.rs` |
-| Backfill account isolation   | `backfill_progress_isolated_per_account`                        | `backfill_queries.rs` |
-| NotFound detection           | `check_set_errors_returns_not_found`                            | `email/flags.rs`      |
-| Config round-trip            | `config_round_trips_max_messages`                               | `config.rs`           |
+Against Fastmail (`tests/threads_paging.rs`, `just test-integration`):
+`pages_are_ordered_unique_and_match_the_server`,
+`conversation_matches_thread_get`, `email_changes_start_after_first_page`,
+`backfill_extends_coverage_until_its_cap`.
