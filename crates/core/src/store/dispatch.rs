@@ -191,8 +191,34 @@ pub(super) fn run_loop(conn: Connection, mut rx: mpsc::UnboundedReceiver<CacheCm
                     &page,
                 ));
             }
-            CacheCmd::ClearCoverage { account_id, reply } => {
-                let _ = reply.send(coverage_queries::do_clear_coverage(&conn, &account_id));
+            CacheCmd::ResetCoverage { account_id, reply } => {
+                let _ = reply.send(coverage_queries::do_reset_coverage(&conn, &account_id));
+            }
+            CacheCmd::LoadConversation {
+                account_id,
+                thread_id,
+                viewed_mailbox_id,
+                reply,
+            } => {
+                let _ = reply.send(thread_queries::do_load_conversation(
+                    &conn,
+                    &account_id,
+                    &thread_id,
+                    &viewed_mailbox_id,
+                ));
+            }
+            CacheCmd::SaveConversation {
+                account_id,
+                thread_id,
+                messages,
+                reply,
+            } => {
+                let _ = reply.send(thread_queries::do_save_conversation(
+                    &conn,
+                    &account_id,
+                    &thread_id,
+                    &messages,
+                ));
             }
             CacheCmd::LoadThread {
                 account_id,

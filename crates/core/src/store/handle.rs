@@ -31,7 +31,18 @@ impl CacheHandle {
         let db_file = db_path.join(format!("cache-{app_id}.db"));
         let conn =
             Connection::open(&db_file).map_err(|e| format!("Failed to open cache db: {e}"))?;
+        Self::start(conn)
+    }
 
+    /// Open an empty, throwaway cache that lives only as long as the handle.
+    /// For tests and for running without a persistent cache.
+    pub fn open_in_memory() -> Result<Self, String> {
+        let conn = Connection::open_in_memory()
+            .map_err(|e| format!("Failed to open in-memory cache: {e}"))?;
+        Self::start(conn)
+    }
+
+    fn start(conn: Connection) -> Result<Self, String> {
         conn.execute_batch(
             "PRAGMA foreign_keys = ON;\
              PRAGMA journal_mode = WAL;\
@@ -182,11 +193,51 @@ impl CacheHandle {
         rx.await.map_err(|_| "Cache unavailable".to_string())?
     }
 
-    /// Forget all coverage and mailbox membership for the account.
-    pub async fn clear_coverage(&self, account_id: String) -> Result<(), String> {
+    /// Forget all coverage, mailbox membership, and `Email` state for the
+    /// account (after `cannotCalculateChanges`).
+    pub async fn reset_coverage(&self, account_id: String) -> Result<(), String> {
         let (reply, rx) = oneshot::channel();
         self.tx
-            .send(CacheCmd::ClearCoverage { account_id, reply })
+            .send(CacheCmd::ResetCoverage { account_id, reply })
+            .map_err(|_| "Cache unavailable".to_string())?;
+        rx.await.map_err(|_| "Cache unavailable".to_string())?
+    }
+
+    /// A thread's cached emails for the conversation view, oldest first.
+    pub async fn load_conversation(
+        &self,
+        account_id: String,
+        thread_id: String,
+        viewed_mailbox_id: String,
+    ) -> Result<Vec<MessageSummary>, String> {
+        let (reply, rx) = oneshot::channel();
+        self.tx
+            .send(CacheCmd::LoadConversation {
+                account_id,
+                thread_id,
+                viewed_mailbox_id,
+                reply,
+            })
+            .map_err(|_| "Cache unavailable".to_string())?;
+        rx.await.map_err(|_| "Cache unavailable".to_string())?
+    }
+
+    /// Atomic: save a thread's emails as the server reported them and remove
+    /// cached emails of the thread the server no longer has.
+    pub async fn save_conversation(
+        &self,
+        account_id: String,
+        thread_id: String,
+        messages: Vec<MessageSummary>,
+    ) -> Result<(), String> {
+        let (reply, rx) = oneshot::channel();
+        self.tx
+            .send(CacheCmd::SaveConversation {
+                account_id,
+                thread_id,
+                messages,
+                reply,
+            })
             .map_err(|_| "Cache unavailable".to_string())?;
         rx.await.map_err(|_| "Cache unavailable".to_string())?
     }

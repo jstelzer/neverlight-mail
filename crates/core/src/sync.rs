@@ -454,6 +454,115 @@ async fn sync_emails_delta(
     Ok(messages)
 }
 
+/// Outcome of catching up on account-global `Email/changes`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EmailChanges {
+    /// No `Email` state yet: nothing to catch up on. The first thread page
+    /// fetched (`threads::threads_page`) seeds it.
+    NotStarted,
+    /// Changes applied (possibly none).
+    Applied { changed: usize, destroyed: usize },
+    /// The server couldn't calculate changes. All coverage, membership, and
+    /// the `Email` state were reset; every mailbox re-fetches its head on its
+    /// next page.
+    Reset,
+}
+
+/// Bring the cache up to date with every email change in the account.
+///
+/// Unlike `sync_emails`, this has no mailbox focus and never head-syncs:
+/// uncovered mailboxes are filled by `threads::threads_page`. Saves each
+/// batch with its state token atomically, so an interrupted run resumes.
+pub async fn sync_email_changes(
+    client: &JmapClient,
+    cache: &CacheHandle,
+    account_id: &str,
+) -> Result<EmailChanges, JmapError> {
+    cache
+        .expire_pending_ops(account_id.to_string(), 300)
+        .await
+        .map_err(cache_err)?;
+
+    let Some(mut since_state) = cache
+        .get_state(account_id.to_string(), "Email".to_string())
+        .await
+        .map_err(cache_err)?
+    else {
+        return Ok(EmailChanges::NotStarted);
+    };
+
+    let mut changed = 0;
+    let mut destroyed = 0;
+    for iteration in 0..50 {
+        let call = client.method(
+            "Email/changes",
+            serde_json::json!({ "sinceState": since_state }),
+            "ec0",
+        );
+        let resp = match client.call(vec![call]).await {
+            Err(JmapError::CannotCalculateChanges) => {
+                log::info!("Email cannotCalculateChanges for {account_id}: resetting coverage");
+                cache
+                    .reset_coverage(account_id.to_string())
+                    .await
+                    .map_err(cache_err)?;
+                return Ok(EmailChanges::Reset);
+            }
+            other => other?,
+        };
+        let mc = resp
+            .method_responses
+            .iter()
+            .find(|mc| mc.2 == "ec0")
+            .ok_or_else(|| JmapError::RequestError("Missing Email/changes response".into()))?;
+        let changes = parse_changes_response(&mc.1)?;
+
+        let fetch_ids: Vec<String> = changes
+            .created
+            .iter()
+            .chain(changes.updated.iter())
+            .cloned()
+            .collect();
+        // An empty fallback mailbox: each email keeps one of its own mailboxes
+        // as context.
+        let fetched = email::get_summaries(client, &fetch_ids, "").await?;
+        let fetched = crate::threads::stamp_and_keep_placed(fetched, account_id);
+        changed += fetched.len();
+        destroyed += changes.destroyed.len();
+
+        let mut groups: Vec<(String, Vec<MessageSummary>)> = Vec::new();
+        for m in fetched {
+            match groups
+                .iter_mut()
+                .find(|(mb, _)| *mb == m.context_mailbox_id)
+            {
+                Some((_, group)) => group.push(m),
+                None => groups.push((m.context_mailbox_id.clone(), vec![m])),
+            }
+        }
+
+        cache
+            .delta_email_batch(
+                account_id.to_string(),
+                changes.destroyed,
+                groups,
+                "Email".to_string(),
+                changes.new_state.0.clone(),
+            )
+            .await
+            .map_err(cache_err)?;
+
+        if !changes.has_more_changes {
+            return Ok(EmailChanges::Applied { changed, destroyed });
+        }
+        log::info!("Email/changes hasMoreChanges for {account_id} (iteration {iteration})");
+        since_state = changes.new_state.0;
+    }
+
+    log::warn!("Email/changes for {account_id}: still more after 50 batches; resuming next sync");
+    Ok(EmailChanges::Applied { changed, destroyed })
+}
+
 // ---------------------------------------------------------------------------
 // Parsing helpers
 // ---------------------------------------------------------------------------

@@ -14,6 +14,7 @@ pub mod setup;
 pub mod store;
 pub mod submit;
 pub mod sync;
+pub mod threads;
 pub mod types;
 
 // Re-export core types for consumers

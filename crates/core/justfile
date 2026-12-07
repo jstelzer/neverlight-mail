@@ -20,7 +20,7 @@ test:
 
 # Integration tests (requires NEVERLIGHT_MAIL_JMAP_TOKEN + NEVERLIGHT_MAIL_USER)
 test-integration:
-    cargo test --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity
+    cargo test --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging
 
 # All tests
 test-all:

@@ -38,7 +38,7 @@ test-ffi:
 
 # Core integration tests against a real JMAP server (needs NEVERLIGHT_MAIL_JMAP_TOKEN + NEVERLIGHT_MAIL_USER)
 test-integration:
-    cargo test -p neverlight-mail-core --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity
+    cargo test -p neverlight-mail-core --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging
 
 cosmic *args:
     just -f apps/cosmic/justfile {{args}}

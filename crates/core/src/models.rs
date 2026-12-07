@@ -152,6 +152,22 @@ pub struct FetchedThreadPage {
     pub email_state: Option<State>,
 }
 
+/// How a thread-list page from the engine ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PageEnd {
+    /// Continue from this cursor.
+    More(ThreadCursor),
+    /// The mailbox has no more threads.
+    End,
+}
+
+/// A page of a mailbox's thread list, filled from the server as needed.
+#[derive(Debug, Clone)]
+pub struct ThreadPage {
+    pub threads: Vec<ThreadSummary>,
+    pub end: PageEnd,
+}
+
 /// A page of threads read from the cache.
 #[derive(Debug, Clone)]
 pub struct CachedThreadPage {

@@ -163,6 +163,28 @@ pub(super) fn save_messages_in_tx(
     Ok(())
 }
 
+/// Save messages grouped by `context_mailbox_id`, so the legacy
+/// `messages.mailbox_id` column names a mailbox each email is actually in.
+/// Membership comes from each message's `mailbox_ids`.
+pub(super) fn save_by_context_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    account_id: &str,
+    messages: &[MessageSummary],
+) -> Result<(), String> {
+    let mut groups: std::collections::BTreeMap<&str, Vec<MessageSummary>> =
+        std::collections::BTreeMap::new();
+    for m in messages {
+        groups
+            .entry(m.context_mailbox_id.as_str())
+            .or_default()
+            .push(m.clone());
+    }
+    for (context_mailbox_id, group) in &groups {
+        save_messages_in_tx(tx, account_id, context_mailbox_id, group)?;
+    }
+    Ok(())
+}
+
 /// Set sync state within an existing transaction.
 pub(super) fn set_state_in_tx(
     tx: &rusqlite::Transaction<'_>,

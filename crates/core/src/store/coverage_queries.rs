@@ -3,14 +3,10 @@
 //! Coverage records how far down a mailbox the cache is complete. See
 //! `models::Coverage` for the invariant and `docs/plan.md` Phase 5b.
 
-use std::collections::BTreeMap;
-
 use rusqlite::{Connection, Transaction};
 
-use super::message_queries::save_messages_in_tx;
-use crate::models::{
-    Coverage, CoverageEnd, CoverageMark, FetchedThreadPage, MessageSummary, ThreadPageRequest,
-};
+use super::message_queries::save_by_context_in_tx;
+use crate::models::{Coverage, CoverageEnd, CoverageMark, FetchedThreadPage, ThreadPageRequest};
 
 pub(super) fn do_get_coverage(
     conn: &Connection,
@@ -120,18 +116,7 @@ pub(super) fn do_save_thread_page(
         .unchecked_transaction()
         .map_err(|e| format!("Cache tx error: {e}"))?;
 
-    // Group by context mailbox so the legacy `messages.mailbox_id` column
-    // names a mailbox each email is actually in.
-    let mut groups: BTreeMap<&str, Vec<MessageSummary>> = BTreeMap::new();
-    for m in &page.messages {
-        groups
-            .entry(m.context_mailbox_id.as_str())
-            .or_default()
-            .push(m.clone());
-    }
-    for (context_mailbox_id, messages) in &groups {
-        save_messages_in_tx(&tx, account_id, context_mailbox_id, messages)?;
-    }
+    save_by_context_in_tx(&tx, account_id, &page.messages)?;
 
     write_coverage_in_tx(&tx, account_id, mailbox_id, oldest.as_ref(), end)?;
 
@@ -148,12 +133,14 @@ pub(super) fn do_save_thread_page(
     Ok(())
 }
 
-/// Atomic: forget all coverage and mailbox membership for the account.
+/// Atomic: forget all coverage, mailbox membership, and the `Email` state for
+/// the account.
 ///
 /// Used when `Email/changes` can't be calculated: the cache can no longer
 /// vouch for any mailbox's contents. Message rows (and their bodies) stay;
-/// refetched pages rebuild membership.
-pub(super) fn do_clear_coverage(conn: &Connection, account_id: &str) -> Result<(), String> {
+/// refetched pages rebuild membership, and the next head page seeds a fresh
+/// `Email` state.
+pub(super) fn do_reset_coverage(conn: &Connection, account_id: &str) -> Result<(), String> {
     let tx = conn
         .unchecked_transaction()
         .map_err(|e| format!("Cache tx error: {e}"))?;
@@ -161,12 +148,17 @@ pub(super) fn do_clear_coverage(conn: &Connection, account_id: &str) -> Result<(
         "DELETE FROM mailbox_coverage WHERE account_id = ?1",
         [account_id],
     )
-    .map_err(|e| format!("clear_coverage error: {e}"))?;
+    .map_err(|e| format!("reset_coverage error: {e}"))?;
     tx.execute(
         "DELETE FROM message_mailboxes WHERE account_id = ?1",
         [account_id],
     )
-    .map_err(|e| format!("clear_coverage membership error: {e}"))?;
+    .map_err(|e| format!("reset_coverage membership error: {e}"))?;
+    tx.execute(
+        "DELETE FROM sync_state WHERE account_id = ?1 AND resource = 'Email'",
+        [account_id],
+    )
+    .map_err(|e| format!("reset_coverage state error: {e}"))?;
     tx.commit()
         .map_err(|e| format!("Cache commit error: {e}"))?;
     Ok(())
@@ -175,6 +167,7 @@ pub(super) fn do_clear_coverage(conn: &Connection, account_id: &str) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::MessageSummary;
     use crate::store::folder_queries::{do_get_state, do_set_state};
     use crate::store::test_support::{email, setup_conn, ACCOUNT};
     use crate::types::State;
@@ -354,7 +347,7 @@ mod tests {
     }
 
     #[test]
-    fn clear_coverage_forgets_coverage_and_membership_but_keeps_messages() {
+    fn reset_coverage_forgets_coverage_membership_and_state_but_keeps_messages() {
         let conn = setup_conn();
         let p = page(
             vec![email("e1", "t1", &["inbox"], 100)],
@@ -363,7 +356,8 @@ mod tests {
         );
         do_save_thread_page(&conn, ACCOUNT, "inbox", ThreadPageRequest::Head, &p).expect("save");
 
-        do_clear_coverage(&conn, ACCOUNT).expect("clear");
+        do_reset_coverage(&conn, ACCOUNT).expect("reset");
+        assert_eq!(do_get_state(&conn, ACCOUNT, "Email").expect("state"), None);
 
         assert_eq!(
             do_get_coverage(&conn, ACCOUNT, "inbox").expect("get"),

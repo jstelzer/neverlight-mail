@@ -16,7 +16,9 @@ use serde_json::Value;
 
 use super::query::{parse_email_list, parse_rfc3339_timestamp, SUMMARY_PROPERTIES};
 use crate::client::{JmapClient, JmapError, JmapResponse};
-use crate::models::{CoverageEnd, CoverageMark, FetchedThreadPage, ThreadPageRequest};
+use crate::models::{
+    CoverageEnd, CoverageMark, FetchedThreadPage, MessageSummary, ThreadPageRequest,
+};
 use crate::types::State;
 
 /// Fetch one page of threads in `mailbox_id`, newest first.
@@ -132,6 +134,38 @@ fn parse_thread_page(
         end,
         email_state,
     })
+}
+
+/// Fetch every email of one thread, in any mailbox (`Thread/get` ->
+/// `Email/get`, one request). An unknown thread yields no emails.
+///
+/// `viewed_mailbox_id` is the context for emails that are in it; others keep
+/// one of their own mailboxes. `account_id` is empty; the caller stamps it.
+pub async fn fetch_thread_emails(
+    client: &JmapClient,
+    thread_id: &str,
+    viewed_mailbox_id: &str,
+) -> Result<Vec<MessageSummary>, JmapError> {
+    let calls = vec![
+        client.method(
+            "Thread/get",
+            serde_json::json!({ "ids": [thread_id] }),
+            "t0",
+        ),
+        client.method(
+            "Email/get",
+            serde_json::json!({
+                "#ids": JmapClient::result_ref("t0", "Thread/get", "/list/*/emailIds"),
+                "properties": SUMMARY_PROPERTIES,
+            }),
+            "g0",
+        ),
+    ];
+    let resp = client.call(calls).await?;
+    parse_email_list(
+        response(&resp, "g0", "Email/get (thread emails)")?,
+        viewed_mailbox_id,
+    )
 }
 
 /// Format unix seconds as an RFC 3339 UTC date (`2026-01-15T10:30:00Z`).

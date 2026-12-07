@@ -386,7 +386,12 @@ FFI takes today. Bodies still load lazily per message, as now.
 1. ~~5a + 5b + 5c, with cache unit tests. No frontend change yet.~~ Done
    2026-12-06: `email/thread_page.rs`, `store/coverage_queries.rs`,
    `store/thread_queries.rs`. Not wired into sync yet.
-2. 5d + 5e, with integration tests against Fastmail.
+2. ~~5d + 5e, with integration tests against Fastmail.~~ Code done
+   2026-12-06: `threads.rs` (`threads_page`, `load_conversation`,
+   `cached_conversation`), `sync::sync_email_changes` (account-wide delta, no
+   head sync; `cannotCalculateChanges` → `reset_coverage`, which also drops the
+   `Email` state so the next head page re-seeds it), `tests/threads_paging.rs`.
+   The integration tests have not run yet (they need `.envrc`).
 3. 5g across FFI + COSMIC + TUI + macOS in one commit. Remove `thread_depth`.
 4. 5f: rebase backfill onto `before` paging, add the config flag, remove
    `backfill_progress`.
@@ -410,6 +415,9 @@ FFI takes today. Bodies still load lazily per message, as now.
 
 ### Deferred (after MVP)
 
+Delta sync fetching the whole thread for a newly created email, so a reply to
+a thread whose older emails aren't cached shows the right count before you open
+it. Opening the conversation fixes the count today.
 Reply tree / `thread_depth`, unthreaded mode per folder, backfill progress UI,
 materialized thread table, `Email/queryChanges`, prefetching bodies for the
 top N threads.

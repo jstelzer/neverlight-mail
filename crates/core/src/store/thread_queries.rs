@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::Connection;
 
 use super::coverage_queries::do_get_coverage;
-use super::message_queries::row_to_summary;
+use super::message_queries::{row_to_summary, save_by_context_in_tx};
 use crate::models::{
     CachedPageEnd, CachedThreadPage, Coverage, CoverageEnd, MessageSummary, ThreadCursor,
     ThreadSummary,
@@ -238,14 +238,7 @@ fn summarize_thread(
 
     let counted: Vec<&MessageSummary> = members
         .iter()
-        .filter(|m| {
-            m.has_membership
-                && (m.in_view
-                    || m.summary
-                        .mailbox_ids
-                        .iter()
-                        .any(|mb| !excluded.contains(mb)))
-        })
+        .filter(|m| counts_toward_conversation(m, excluded))
         .map(|m| &m.summary)
         .collect();
 
@@ -272,6 +265,87 @@ fn summarize_thread(
         has_attachments: counted.iter().any(|m| m.has_attachments),
         participants,
     })
+}
+
+/// Whether an email belongs in the conversation as shown from the viewed
+/// mailbox: it is in the view, or in some mailbox other than Trash/Junk.
+/// Emails with no known membership (cleared by a coverage reset) are left out.
+fn counts_toward_conversation(member: &ThreadMember, excluded: &HashSet<String>) -> bool {
+    member.has_membership
+        && (member.in_view
+            || member
+                .summary
+                .mailbox_ids
+                .iter()
+                .any(|mb| !excluded.contains(mb)))
+}
+
+/// A thread's cached emails for the conversation view, oldest first. Trash
+/// and Junk are left out unless the viewed mailbox is one of them.
+pub(super) fn do_load_conversation(
+    conn: &Connection,
+    account_id: &str,
+    thread_id: &str,
+    viewed_mailbox_id: &str,
+) -> Result<Vec<MessageSummary>, String> {
+    let members = load_members(
+        conn,
+        account_id,
+        viewed_mailbox_id,
+        &[thread_id.to_string()],
+    )?;
+    let excluded = excluded_mailboxes(conn, account_id, viewed_mailbox_id)?;
+    let mut messages: Vec<MessageSummary> = members
+        .into_iter()
+        .filter(|m| counts_toward_conversation(m, &excluded))
+        .map(|m| m.summary)
+        .collect();
+    messages.reverse();
+    Ok(messages)
+}
+
+/// Atomic: save a thread's emails as the server reported them, and remove
+/// cached emails of the thread the server no longer has.
+pub(super) fn do_save_conversation(
+    conn: &Connection,
+    account_id: &str,
+    thread_id: &str,
+    messages: &[MessageSummary],
+) -> Result<(), String> {
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|e| format!("Cache tx error: {e}"))?;
+
+    save_by_context_in_tx(&tx, account_id, messages)?;
+
+    let live: HashSet<&str> = messages.iter().map(|m| m.email_id.as_str()).collect();
+    let cached: Vec<String> = {
+        let mut stmt = tx
+            .prepare("SELECT email_id FROM messages WHERE account_id = ?1 AND thread_id = ?2")
+            .map_err(|e| format!("save_conversation prepare error: {e}"))?;
+        let rows = stmt
+            .query_map(rusqlite::params![account_id, thread_id], |row| {
+                row.get::<_, String>(0)
+            })
+            .map_err(|e| format!("save_conversation query error: {e}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("save_conversation row error: {e}"))?
+    };
+
+    for ghost in cached.iter().filter(|id| !live.contains(id.as_str())) {
+        for sql in [
+            "DELETE FROM attachments WHERE account_id = ?1 AND email_id = ?2",
+            "DELETE FROM message_mailboxes WHERE account_id = ?1 AND email_id = ?2",
+            "DELETE FROM messages WHERE account_id = ?1 AND email_id = ?2",
+        ] {
+            tx.execute(sql, rusqlite::params![account_id, ghost])
+                .map_err(|e| format!("save_conversation remove error: {e}"))?;
+        }
+    }
+
+    tx.commit()
+        .map_err(|e| format!("Cache commit error: {e}"))?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -643,5 +717,77 @@ mod tests {
             page.threads[0].participants,
             vec!["sender0", "sender4", "sender3", "sender2"]
         );
+    }
+
+    #[test]
+    fn conversation_is_oldest_first_and_spans_mailboxes() {
+        let conn = setup_conn();
+        save_head(
+            &conn,
+            "inbox",
+            vec![
+                email("e1", "t1", &["inbox"], 100),
+                email("e2", "t1", &["sent"], 200),
+                email("e3", "t1", &["inbox"], 300),
+                email("e4", "t1", &["trash"], 400),
+            ],
+            Some(("e1", 100)),
+            CoverageEnd::Reached,
+        );
+
+        let ids_of =
+            |v: Vec<MessageSummary>| -> Vec<String> { v.into_iter().map(|m| m.email_id).collect() };
+        let from_inbox = do_load_conversation(&conn, ACCOUNT, "t1", "inbox").expect("inbox");
+        assert_eq!(ids_of(from_inbox), vec!["e1", "e2", "e3"]);
+
+        let from_trash = do_load_conversation(&conn, ACCOUNT, "t1", "trash").expect("trash");
+        assert_eq!(ids_of(from_trash), vec!["e1", "e2", "e3", "e4"]);
+    }
+
+    #[test]
+    fn saving_conversation_removes_emails_the_server_dropped() {
+        let conn = setup_conn();
+        save_head(
+            &conn,
+            "inbox",
+            vec![
+                email("e1", "t1", &["inbox"], 100),
+                email("ghost", "t1", &["inbox"], 150),
+                email("x1", "t2", &["inbox"], 120),
+            ],
+            Some(("e1", 100)),
+            CoverageEnd::Reached,
+        );
+
+        let server = vec![
+            email("e1", "t1", &["inbox"], 100),
+            email("e2", "t1", &["sent"], 200),
+        ];
+        do_save_conversation(&conn, ACCOUNT, "t1", &server).expect("save");
+
+        let conversation = do_load_conversation(&conn, ACCOUNT, "t1", "inbox").expect("load");
+        let ids: Vec<&str> = conversation.iter().map(|m| m.email_id.as_str()).collect();
+        assert_eq!(ids, vec!["e1", "e2"]);
+
+        // Other threads are untouched.
+        let other = do_load_conversation(&conn, ACCOUNT, "t2", "inbox").expect("load t2");
+        assert_eq!(other.len(), 1);
+    }
+
+    #[test]
+    fn empty_server_thread_clears_the_conversation() {
+        let conn = setup_conn();
+        save_head(
+            &conn,
+            "inbox",
+            vec![email("e1", "t1", &["inbox"], 100)],
+            Some(("e1", 100)),
+            CoverageEnd::Reached,
+        );
+        do_save_conversation(&conn, ACCOUNT, "t1", &[]).expect("save");
+        assert!(do_load_conversation(&conn, ACCOUNT, "t1", "inbox")
+            .expect("load")
+            .is_empty());
+        assert!(load(&conn, "inbox", None, 50).threads.is_empty());
     }
 }

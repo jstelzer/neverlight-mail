@@ -95,8 +95,20 @@ pub(super) enum CacheCmd {
         page: FetchedThreadPage,
         reply: oneshot::Sender<Result<(), String>>,
     },
-    ClearCoverage {
+    ResetCoverage {
         account_id: String,
+        reply: oneshot::Sender<Result<(), String>>,
+    },
+    LoadConversation {
+        account_id: String,
+        thread_id: String,
+        viewed_mailbox_id: String,
+        reply: oneshot::Sender<Result<Vec<MessageSummary>, String>>,
+    },
+    SaveConversation {
+        account_id: String,
+        thread_id: String,
+        messages: Vec<MessageSummary>,
         reply: oneshot::Sender<Result<(), String>>,
     },
     LoadThread {
