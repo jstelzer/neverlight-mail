@@ -3,6 +3,7 @@
 mod common;
 
 use common::{connect_client, skip_if_no_env};
+use neverlight_mail_core::address::Recipient;
 use neverlight_mail_core::{mailbox, submit};
 
 #[tokio::test]
@@ -43,7 +44,7 @@ async fn send_test_email() {
     let req = submit::SendRequest {
         identity_id: &identity.id,
         from: &identity.email,
-        to: std::slice::from_ref(&user),
+        to: &[Recipient::new(user.clone())],
         cc: &[],
         subject: "[neverlight-mail-core test] Integration test email",
         text_body: "This is an automated test email from neverlight-mail-core integration tests.\n\nIf you see this, EmailSubmission/set is working.",
@@ -89,7 +90,7 @@ async fn send_to_external_address() {
         identity.name, identity.email, from_addr
     );
 
-    let to = vec!["jason.stelzer@gmail.com".to_string()];
+    let to = vec![Recipient::new("jason.stelzer@gmail.com")];
     let req = submit::SendRequest {
         identity_id: &identity.id,
         from: from_addr,

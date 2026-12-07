@@ -273,17 +273,23 @@ impl AppModel {
                     return Task::none();
                 };
 
+                let to = match neverlight_mail_core::address::parse_address_list(&self.compose_to) {
+                    Ok(to) if !to.is_empty() => to,
+                    Ok(_) => {
+                        self.compose_error = Some("No recipients".into());
+                        return Task::none();
+                    }
+                    Err(e) => {
+                        self.compose_error = Some(format!("To: {e}"));
+                        return Task::none();
+                    }
+                };
+
                 self.compose_phase = ComposePhase::Sending;
                 self.compose_error = None;
 
                 log::info!("JMAP send: to={}", self.compose_to);
 
-                let to: Vec<String> = self
-                    .compose_to
-                    .split(',')
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty())
-                    .collect();
                 let subject = self.compose_subject.clone();
                 let in_reply_to = self.compose_in_reply_to.clone();
                 let references = self.compose_references.clone();

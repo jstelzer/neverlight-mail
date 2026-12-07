@@ -1,3 +1,4 @@
+use neverlight_mail_core::address::{self, Recipient};
 use neverlight_mail_core::backfill::BackfillStep;
 use neverlight_mail_core::config::HistorySync;
 use neverlight_mail_core::models::{CachedPageEnd, PageEnd, ThreadCursor, ThreadSummary};
@@ -31,7 +32,7 @@ struct SendSetup<'a> {
     from: String,
     drafts: &'a str,
     sent: &'a str,
-    to_addrs: Vec<String>,
+    to_addrs: Vec<Recipient>,
 }
 
 impl FfiJmapSession {
@@ -53,7 +54,10 @@ impl FfiJmapSession {
             .clone();
         let drafts = self.drafts_mailbox_id.as_deref().unwrap_or("");
         let sent = self.sent_mailbox_id.as_deref().unwrap_or("");
-        let to_addrs = to.split(',').map(|s| s.trim().to_string()).collect();
+        let to_addrs = address::parse_address_list(to).map_err(|e| format!("To: {e}"))?;
+        if to_addrs.is_empty() {
+            return Err("No recipients".into());
+        }
         Ok(SendSetup {
             identity_id,
             from: from.to_string(),
@@ -284,6 +288,12 @@ impl FfiJmapSession {
 
     pub fn sender_choices(&self) -> Vec<String> {
         self.sender_choices.clone()
+    }
+
+    /// The address to reply from given the original's recipients: the first
+    /// one an identity allows, else empty (use the default sender).
+    pub fn reply_sender(&self, recipients: String) -> String {
+        submit::reply_sender(&self.identities, &recipients).unwrap_or_default()
     }
 
     pub async fn send_message(

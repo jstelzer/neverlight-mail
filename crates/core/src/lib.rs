@@ -1,3 +1,4 @@
+pub mod address;
 pub mod backfill;
 pub mod client;
 pub mod config;

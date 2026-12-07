@@ -88,12 +88,19 @@ impl App {
             .email_addresses
             .first()
             .cloned();
-        let to: Vec<String> = state
-            .to
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect();
+        let to = match neverlight_mail_core::address::parse_address_list(&state.to) {
+            Ok(to) if !to.is_empty() => to,
+            Ok(_) => {
+                self.status = "No recipients".into();
+                self.compose = Some(state);
+                return;
+            }
+            Err(e) => {
+                self.status = format!("To: {e}");
+                self.compose = Some(state);
+                return;
+            }
+        };
         let body_text = state.body.lines().join("\n");
 
         let tx = self.bg_tx.clone();

@@ -262,6 +262,14 @@ extension MailStore {
         try await session.send_message_with_attachments(headers, body, ffiAtts)
     }
 
+    /// Which of `recipients` (a displayed address list) to reply from: one
+    /// the account's identities allow. `nil` when none is.
+    func replySender(accountId: String, recipients: String) -> String? {
+        guard let session = sessions[accountId] else { return nil }
+        let sender = session.reply_sender(recipients).toString()
+        return sender.isEmpty ? nil : sender
+    }
+
     /// Headers for an outgoing message. An empty `from` sends as the
     /// session's default address.
     private nonisolated static func messageHeaders(

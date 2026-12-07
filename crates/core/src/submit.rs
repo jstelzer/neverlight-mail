@@ -10,6 +10,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::address::Recipient;
 use crate::client::{JmapClient, JmapError};
 use crate::models::AttachmentData;
 
@@ -125,6 +126,17 @@ pub fn sender_choices(configured: &[String], identities: &[Identity]) -> Vec<Str
     choices
 }
 
+/// The address to reply from: the first of the original's recipients that
+/// an identity allows sending as (exactly or by `*@domain`). `None` when the
+/// list doesn't parse or no recipient is one of yours.
+pub fn reply_sender(identities: &[Identity], recipients: &str) -> Option<String> {
+    crate::address::parse_address_list(recipients)
+        .ok()?
+        .into_iter()
+        .find(|r| identity_permitting(identities, &r.email).is_some())
+        .map(|r| r.email)
+}
+
 /// An attachment whose blob has already been uploaded to the JMAP server.
 pub struct UploadedAttachment {
     pub blob_id: String,
@@ -137,8 +149,8 @@ pub struct UploadedAttachment {
 pub struct SendRequest<'a> {
     pub identity_id: &'a str,
     pub from: &'a str,
-    pub to: &'a [String],
-    pub cc: &'a [String],
+    pub to: &'a [Recipient],
+    pub cc: &'a [Recipient],
     pub subject: &'a str,
     pub text_body: &'a str,
     pub html_body: Option<&'a str>,
@@ -152,6 +164,14 @@ pub struct SendRequest<'a> {
     pub attachments: &'a [UploadedAttachment],
 }
 
+/// A JMAP EmailAddress object: `email`, plus `name` when there is one.
+fn address_json(r: &Recipient) -> Value {
+    match &r.name {
+        Some(name) => serde_json::json!({ "name": name, "email": r.email }),
+        None => serde_json::json!({ "email": r.email }),
+    }
+}
+
 /// Build the Email/set create object for a draft.
 ///
 /// Separated from `send()` so the exact JSON payload is unit-testable
@@ -161,16 +181,8 @@ pub struct SendRequest<'a> {
 /// the text body (and optional HTML body) as inline parts, followed by
 /// attachment parts referencing pre-uploaded blob IDs (RFC 8621 §4.1.4).
 fn build_draft_create(req: &SendRequest<'_>) -> Value {
-    let to_addrs: Vec<Value> = req
-        .to
-        .iter()
-        .map(|addr| serde_json::json!({ "email": addr }))
-        .collect();
-    let cc_addrs: Vec<Value> = req
-        .cc
-        .iter()
-        .map(|addr| serde_json::json!({ "email": addr }))
-        .collect();
+    let to_addrs: Vec<Value> = req.to.iter().map(address_json).collect();
+    let cc_addrs: Vec<Value> = req.cc.iter().map(address_json).collect();
 
     let mut email_create = serde_json::json!({
         "mailboxIds": { (req.drafts_mailbox_id): true },
@@ -498,7 +510,7 @@ mod tests {
 
     #[test]
     fn draft_plain_text_only_omits_html_body() {
-        let to = vec!["bob@example.com".to_string()];
+        let to = vec![Recipient::new("bob@example.com")];
         let req = SendRequest {
             to: &to,
             ..sample_request()
@@ -526,7 +538,7 @@ mod tests {
 
     #[test]
     fn draft_with_html_includes_html_body() {
-        let to = vec!["bob@example.com".to_string()];
+        let to = vec![Recipient::new("bob@example.com")];
         let req = SendRequest {
             to: &to,
             html_body: Some("<p>Hello</p>"),
@@ -552,10 +564,10 @@ mod tests {
     #[test]
     fn draft_multiple_recipients() {
         let to = vec![
-            "bob@example.com".to_string(),
-            "carol@example.com".to_string(),
+            Recipient::new("bob@example.com"),
+            Recipient::new("carol@example.com"),
         ];
-        let cc = vec!["dave@example.com".to_string()];
+        let cc = vec![Recipient::new("dave@example.com")];
         let req = SendRequest {
             to: &to,
             cc: &cc,
@@ -574,11 +586,28 @@ mod tests {
         assert_eq!(cc_arr[0]["email"], "dave@example.com");
     }
 
+    #[test]
+    fn draft_recipient_names_are_sent_when_present() {
+        let to = vec![Recipient {
+            name: Some("Bob Example".into()),
+            email: "bob@example.com".into(),
+        }];
+        let req = SendRequest {
+            to: &to,
+            ..sample_request()
+        };
+        let draft = build_draft_create(&req);
+        assert_eq!(
+            draft["to"][0],
+            serde_json::json!({ "name": "Bob Example", "email": "bob@example.com" })
+        );
+    }
+
     // -- Submission payload --
 
     #[test]
     fn submission_references_draft_creation_id() {
-        let to = vec!["bob@example.com".to_string()];
+        let to = vec![Recipient::new("bob@example.com")];
         let req = SendRequest {
             to: &to,
             ..sample_request()
@@ -614,7 +643,7 @@ mod tests {
 
     #[test]
     fn draft_targets_correct_mailbox() {
-        let to = vec!["bob@example.com".to_string()];
+        let to = vec![Recipient::new("bob@example.com")];
         let req = SendRequest {
             to: &to,
             ..sample_request()
@@ -632,7 +661,7 @@ mod tests {
 
     #[test]
     fn draft_omits_threading_headers_when_none() {
-        let to = vec!["bob@example.com".to_string()];
+        let to = vec![Recipient::new("bob@example.com")];
         let req = SendRequest {
             to: &to,
             ..sample_request()
@@ -644,7 +673,7 @@ mod tests {
 
     #[test]
     fn draft_includes_in_reply_to() {
-        let to = vec!["bob@example.com".to_string()];
+        let to = vec![Recipient::new("bob@example.com")];
         let req = SendRequest {
             to: &to,
             in_reply_to: Some("<parent@example.com>"),
@@ -658,7 +687,7 @@ mod tests {
 
     #[test]
     fn draft_includes_references_chain() {
-        let to = vec!["bob@example.com".to_string()];
+        let to = vec![Recipient::new("bob@example.com")];
         let req = SendRequest {
             to: &to,
             references: Some("<root@example.com> <parent@example.com>"),
@@ -781,6 +810,21 @@ mod tests {
     }
 
     #[test]
+    fn reply_comes_from_the_recipient_address_that_is_yours() {
+        let ids = test_identities();
+        assert_eq!(
+            reply_sender(
+                &ids,
+                "Friend <f@other.com>, \"Me, Really\" <random@neverlight.com>"
+            )
+            .as_deref(),
+            Some("random@neverlight.com")
+        );
+        assert_eq!(reply_sender(&ids, "f@other.com"), None);
+        assert_eq!(reply_sender(&ids, "not a list"), None);
+    }
+
+    #[test]
     fn sender_is_the_configured_address_with_its_identity() {
         let ids = test_identities();
         let (identity, from) = resolve_sender(&ids, Some("mental@neverlight.com")).unwrap();
@@ -810,7 +854,7 @@ mod tests {
 
     #[test]
     fn draft_without_attachments_omits_attachments_field() {
-        let to = vec!["bob@example.com".to_string()];
+        let to = vec![Recipient::new("bob@example.com")];
         let req = SendRequest {
             to: &to,
             ..sample_request()
@@ -824,7 +868,7 @@ mod tests {
 
     #[test]
     fn draft_with_one_attachment() {
-        let to = vec!["bob@example.com".to_string()];
+        let to = vec![Recipient::new("bob@example.com")];
         let atts = vec![UploadedAttachment {
             blob_id: "B1234".into(),
             filename: "report.pdf".into(),
@@ -853,7 +897,7 @@ mod tests {
 
     #[test]
     fn draft_with_multiple_attachments() {
-        let to = vec!["bob@example.com".to_string()];
+        let to = vec![Recipient::new("bob@example.com")];
         let atts = vec![
             UploadedAttachment {
                 blob_id: "B1".into(),
@@ -885,7 +929,7 @@ mod tests {
 
     #[test]
     fn draft_with_attachments_and_html() {
-        let to = vec!["bob@example.com".to_string()];
+        let to = vec![Recipient::new("bob@example.com")];
         let atts = vec![UploadedAttachment {
             blob_id: "B99".into(),
             filename: "data.csv".into(),

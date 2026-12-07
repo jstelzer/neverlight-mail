@@ -233,6 +233,7 @@ pub(super) mod ffi {
 
         fn sender_address(&self) -> String;
         fn sender_choices(&self) -> Vec<String>;
+        fn reply_sender(&self, recipients: String) -> String;
         async fn wait_for_changes(&self) -> Result<String, String>;
 
         async fn history_sync_folders(&self) -> Result<FfiFolderList, String>;

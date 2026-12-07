@@ -41,8 +41,16 @@ extension MailState {
 
     func reply(to message: MessageInfo) {
         resetCompose()
-        composeFrom = replySender(for: message)
         composeTo = message.from
+        // Reply from the address the original was sent to, if it is one of
+        // yours (including a catch-all); resetCompose set the default.
+        let accountId = message.accountId
+        let recipients = message.to
+        Task {
+            guard let sender = await store.replySender(accountId: accountId, recipients: recipients),
+                  isComposing else { return }
+            composeFrom = sender
+        }
         composeSubject = message.subject.hasPrefix("Re: ") ? message.subject : "Re: \(message.subject)"
         if let mid = message.messageId {
             composeInReplyTo = mid
@@ -67,13 +75,6 @@ extension MailState {
         let bodyText = bodyTextForMessage(message)
         composeBody = "\n\n---------- Forwarded message ----------\nFrom: \(message.from)\nDate: \(message.date)\nSubject: \(message.subject)\nTo: \(message.to)\n\n\(bodyText)"
         isComposing = true
-    }
-
-    /// Reply from the offered address the message was sent to, if any;
-    /// otherwise the default sender.
-    private func replySender(for message: MessageInfo) -> String {
-        let recipients = message.to.lowercased()
-        return senderChoices.first { recipients.contains($0.lowercased()) } ?? senderAddress
     }
 
     private func bodyTextForMessage(_ message: MessageInfo) -> String {

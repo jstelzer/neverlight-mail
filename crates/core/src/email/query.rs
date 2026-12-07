@@ -315,15 +315,12 @@ fn parse_email_summary(item: &Value, fallback_mailbox_id: &str) -> MessageSummar
     }
 }
 
-/// Format a JMAP address object { name, email } to display string.
+/// Format a JMAP address object { name, email } to its display string,
+/// which `address::parse_address_list` reads back.
 fn format_address(addr: &Value) -> String {
-    let name = addr.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    let name = addr.get("name").and_then(|v| v.as_str());
     let email = addr.get("email").and_then(|v| v.as_str()).unwrap_or("");
-    if name.is_empty() {
-        email.to_string()
-    } else {
-        format!("{name} <{email}>")
-    }
+    crate::address::format_address(name, email)
 }
 
 /// Parse RFC 3339 timestamp to unix epoch seconds.
@@ -492,6 +489,15 @@ mod tests {
     fn format_address_without_name() {
         let addr = serde_json::json!({"name": "", "email": "noreply@example.com"});
         assert_eq!(format_address(&addr), "noreply@example.com");
+    }
+
+    #[test]
+    fn format_address_quotes_a_name_with_a_comma() {
+        let addr = serde_json::json!({"name": "Blizzard Entertainment, Inc", "email": "n@b.com"});
+        assert_eq!(
+            format_address(&addr),
+            "\"Blizzard Entertainment, Inc\" <n@b.com>"
+        );
     }
 
     #[test]
