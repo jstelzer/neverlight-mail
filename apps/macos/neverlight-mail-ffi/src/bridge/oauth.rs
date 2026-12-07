@@ -32,9 +32,9 @@ pub async fn ffi_oauth_start(
 ) -> Result<ffi::FfiOAuthStartResult, String> {
     let app_info = AppInfo {
         client_name: "Neverlight Mail".to_string(),
-        client_uri: "https://neverlight.dev".to_string(),
+        client_uri: "https://neverlight.com".to_string(),
         software_id: "neverlight-mail".to_string(),
-        software_version: "0.1.0".to_string(),
+        software_version: env!("CARGO_PKG_VERSION").to_string(),
         redirect_uri: redirect_uri.clone(),
     };
     let flow = OAuthFlow::discover_and_register(

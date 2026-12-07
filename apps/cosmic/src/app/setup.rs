@@ -209,7 +209,7 @@ impl AppModel {
 
                 let app_info = AppInfo {
                     client_name: "Neverlight Mail".into(),
-                    client_uri: "https://github.com/jstelzer/neverlight-mail".into(),
+                    client_uri: "https://neverlight.com".into(),
                     software_id: "com.neverlight.email".into(),
                     software_version: env!("CARGO_PKG_VERSION").into(),
                     redirect_uri: redirect.redirect_uri(),
