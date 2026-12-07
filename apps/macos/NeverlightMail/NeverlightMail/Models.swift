@@ -18,7 +18,11 @@ struct AccountInfo: Identifiable, Hashable, Sendable {
     let label: String
     let jmapUrl: String
     let username: String
+    /// The default From address: the configured one, else the server
+    /// identity the session resolved after connecting.
     let email: String
+    /// From addresses to offer in compose, filled after connecting.
+    var senderAddresses: [String] = []
 }
 
 struct FolderInfo: Identifiable, Hashable, Sendable {

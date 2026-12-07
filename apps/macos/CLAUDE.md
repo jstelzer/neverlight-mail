@@ -106,8 +106,12 @@ threads::move_thread(&client, &cache, &thread, &to_mailbox) -> Result<()>
 backfill::backfill_order(&folders) -> Vec<String>
 backfill::backfill_batch(&client, &cache, &account_id, &mailbox_id, max_per_mailbox) -> Result<BackfillStep>
 
-// Sending
+// Sending (FFI: send_message(headers: FfiMessageHeaders, body); an empty
+// headers.from sends as sender_address(); sender_choices() feeds the From menu)
 submit::get_identities(&client) -> Result<Vec<Identity>>
+submit::resolve_sender(&identities, configured) -> Option<(&Identity, String)>   // default From
+submit::sender_choices(&configured, &identities) -> Vec<String>                 // From menu
+submit::identity_permitting(&identities, &from) -> Option<&Identity>            // exact or *@domain
 submit::send(&client, &SendRequest) -> Result<String>
 
 // Push (JMAP EventSource SSE)

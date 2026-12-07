@@ -80,6 +80,7 @@ final class MailState {
 
     // Compose state
     var isComposing: Bool = false
+    var composeFrom: String = ""
     var composeTo: String = ""
     var composeSubject: String = ""
     var composeBody: String = ""

@@ -27,28 +27,36 @@ fn flag_op(flag: &str, value: bool) -> Result<FlagOp, String> {
 }
 
 struct SendSetup<'a> {
-    identity_id: &'a str,
+    identity_id: String,
+    from: String,
     drafts: &'a str,
     sent: &'a str,
     to_addrs: Vec<String>,
 }
 
 impl FfiJmapSession {
-    fn prepare_send(&self, to: &str) -> Result<SendSetup<'_>, String> {
-        let identity_id = self
-            .identity_id
-            .as_deref()
-            .ok_or_else(|| "No sending identity available".to_string())?;
-        if self.email_address.is_empty() {
+    /// `from` is the address to send as; empty means the session's default.
+    /// Some identity must allow it: exactly, or by a `*@domain` identity.
+    fn prepare_send(&self, from: &str, to: &str) -> Result<SendSetup<'_>, String> {
+        let from = match from.trim() {
+            "" => self.email_address.as_str(),
+            chosen => chosen,
+        };
+        if from.is_empty() {
             return Err(
                 "No sender address: add one to the account, or an identity on the server".into(),
             );
         }
+        let identity_id = submit::identity_permitting(&self.identities, from)
+            .ok_or_else(|| format!("No sending identity on the server allows {from}"))?
+            .id
+            .clone();
         let drafts = self.drafts_mailbox_id.as_deref().unwrap_or("");
         let sent = self.sent_mailbox_id.as_deref().unwrap_or("");
         let to_addrs = to.split(',').map(|s| s.trim().to_string()).collect();
         Ok(SendSetup {
             identity_id,
+            from: from.to_string(),
             drafts,
             sent,
             to_addrs,
@@ -274,67 +282,51 @@ impl FfiJmapSession {
         self.email_address.clone()
     }
 
+    pub fn sender_choices(&self) -> Vec<String> {
+        self.sender_choices.clone()
+    }
+
     pub async fn send_message(
         &self,
-        to: String,
-        subject: String,
+        headers: super::ffi::FfiMessageHeaders,
         body: String,
-        in_reply_to: Option<String>,
-        references: Option<String>,
     ) -> Result<(), String> {
-        let setup = self.prepare_send(&to)?;
-
-        let req = submit::SendRequest {
-            identity_id: setup.identity_id,
-            from: &self.email_address,
-            to: &setup.to_addrs,
-            cc: &[],
-            subject: &subject,
-            text_body: &body,
-            html_body: None,
-            drafts_mailbox_id: setup.drafts,
-            sent_mailbox_id: setup.sent,
-            in_reply_to: in_reply_to.as_deref(),
-            references: references.as_deref(),
-            attachments: &[],
-        };
-
-        submit::send(&self.client, &req)
-            .await
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+        self.send(headers, body, &[]).await
     }
 
     pub async fn send_message_with_attachments(
         &self,
-        to: String,
-        subject: String,
+        headers: super::ffi::FfiMessageHeaders,
         body: String,
-        in_reply_to: Option<String>,
-        references: Option<String>,
         attachments: &FfiOutgoingAttachments,
     ) -> Result<(), String> {
-        let setup = self.prepare_send(&to)?;
-
         let uploaded = submit::upload_attachments(&self.client, &attachments.items)
             .await
             .map_err(|e| e.to_string())?;
+        self.send(headers, body, &uploaded).await
+    }
 
+    async fn send(
+        &self,
+        headers: super::ffi::FfiMessageHeaders,
+        body: String,
+        attachments: &[submit::UploadedAttachment],
+    ) -> Result<(), String> {
+        let setup = self.prepare_send(&headers.from, &headers.to)?;
         let req = submit::SendRequest {
-            identity_id: setup.identity_id,
-            from: &self.email_address,
+            identity_id: &setup.identity_id,
+            from: &setup.from,
             to: &setup.to_addrs,
             cc: &[],
-            subject: &subject,
+            subject: &headers.subject,
             text_body: &body,
             html_body: None,
             drafts_mailbox_id: setup.drafts,
             sent_mailbox_id: setup.sent,
-            in_reply_to: in_reply_to.as_deref(),
-            references: references.as_deref(),
-            attachments: &uploaded,
+            in_reply_to: headers.in_reply_to.as_deref(),
+            references: headers.references.as_deref(),
+            attachments,
         };
-
         submit::send(&self.client, &req)
             .await
             .map(|_| ())

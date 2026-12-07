@@ -146,8 +146,8 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, S
         &identities,
         account.email_addresses.first().map(String::as_str),
     );
-    let identity_id = sender.as_ref().map(|(id, _)| id.id.clone());
     let email_address = sender.map(|(_, from)| from).unwrap_or_default();
+    let sender_choices = submit::sender_choices(&account.email_addresses, &identities);
 
     let folders = mailbox::fetch_all(&client).await.unwrap_or_default();
     let drafts_mailbox_id = mailbox::find_by_role(&folders, "drafts");
@@ -201,7 +201,8 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, S
         account_id,
         cache: CacheHandle::open("neverlight-mail").ok(),
         email_address,
-        identity_id,
+        identities,
+        sender_choices,
         drafts_mailbox_id,
         sent_mailbox_id,
         history_sync,

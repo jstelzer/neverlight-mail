@@ -73,6 +73,23 @@ pub fn resolve_sender<'a>(
     }
 }
 
+/// The identity that allows sending as `address`: an exact match, else a
+/// `*@domain` identity for its domain. `None` if no identity covers it.
+pub fn identity_permitting<'a>(identities: &'a [Identity], address: &str) -> Option<&'a Identity> {
+    let address = address.trim().to_lowercase();
+    if let Some(id) = identities
+        .iter()
+        .find(|id| id.email.to_lowercase() == address)
+    {
+        return Some(id);
+    }
+    let (_, domain) = address.rsplit_once('@')?;
+    let wildcard = format!("*@{domain}");
+    identities
+        .iter()
+        .find(|id| id.email.to_lowercase() == wildcard)
+}
+
 /// Find the best identity for a given sender address.
 ///
 /// Matching order:
@@ -85,30 +102,27 @@ pub fn find_identity_for_address<'a>(
     identities: &'a [Identity],
     from_address: &str,
 ) -> Option<&'a Identity> {
-    let from_lower = from_address.to_lowercase();
-    let from_domain = from_lower.rsplit_once('@').map(|(_, d)| d);
+    identity_permitting(identities, from_address).or_else(|| identities.first())
+}
 
-    // Exact match
-    if let Some(id) = identities
+/// Addresses to offer as From, in order: the configured ones, then the
+/// server's identities with a concrete address (not `*@domain`) that aren't
+/// already listed. A `*@domain` identity also allows any typed address in
+/// its domain (`identity_permitting`).
+pub fn sender_choices(configured: &[String], identities: &[Identity]) -> Vec<String> {
+    let mut choices: Vec<String> = Vec::new();
+    let concrete = identities
         .iter()
-        .find(|id| id.email.to_lowercase() == from_lower)
-    {
-        return Some(id);
-    }
-
-    // Wildcard domain match: identity email is `*@domain`
-    if let Some(domain) = from_domain {
-        let wildcard = format!("*@{domain}");
-        if let Some(id) = identities
-            .iter()
-            .find(|id| id.email.to_lowercase() == wildcard)
-        {
-            return Some(id);
+        .map(|id| id.email.as_str())
+        .filter(|e| !e.starts_with("*@") && e.contains('@'));
+    for address in configured.iter().map(String::as_str).chain(concrete) {
+        let address = address.trim();
+        if address.is_empty() || choices.iter().any(|c| c.eq_ignore_ascii_case(address)) {
+            continue;
         }
+        choices.push(address.to_string());
     }
-
-    // Fallback
-    identities.first()
+    choices
 }
 
 /// An attachment whose blob has already been uploaded to the JMAP server.
@@ -727,6 +741,43 @@ mod tests {
     #[test]
     fn identity_empty_list_returns_none() {
         assert!(find_identity_for_address(&[], "foo@bar.com").is_none());
+    }
+
+    #[test]
+    fn only_a_matching_identity_permits_an_address() {
+        let ids = test_identities();
+        assert_eq!(
+            identity_permitting(&ids, " Anyone@Neverlight.com ").map(|i| i.id.as_str()),
+            Some("id-nl")
+        );
+        assert_eq!(
+            identity_permitting(&ids, "cynic@elitistbastard.com").map(|i| i.id.as_str()),
+            Some("id-eb")
+        );
+        assert!(identity_permitting(&ids, "someone@other.com").is_none());
+        assert!(identity_permitting(&ids, "not-an-address").is_none());
+    }
+
+    #[test]
+    fn sender_choices_list_configured_then_concrete_identities_once() {
+        let ids = test_identities();
+        let configured = vec![
+            "mental@neverlight.com".to_string(),
+            "JStelzer@fastmail.com".to_string(),
+            " ".to_string(),
+        ];
+        assert_eq!(
+            sender_choices(&configured, &ids),
+            [
+                "mental@neverlight.com",
+                "JStelzer@fastmail.com",
+                "cynic@elitistbastard.com"
+            ]
+        );
+        assert_eq!(
+            sender_choices(&[], &ids),
+            ["jstelzer@fastmail.com", "cynic@elitistbastard.com"]
+        );
     }
 
     #[test]

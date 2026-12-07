@@ -5,15 +5,27 @@ import SwiftUI
 #endif
 
 extension MailState {
-    var senderAddress: String {
+    /// The account compose sends from: the selected folder's, else the first.
+    private var composeAccount: AccountInfo? {
         if let accountId = selectedFolder?.accountId,
            let account = accounts.first(where: { $0.id == accountId }) {
-            return account.email
+            return account
         }
-        return accounts.first?.email ?? ""
+        return accounts.first
+    }
+
+    var senderAddress: String {
+        composeAccount?.email ?? ""
+    }
+
+    /// From addresses to offer. Any other address can be typed; the server
+    /// must have an identity that allows it (e.g. `*@domain`).
+    var senderChoices: [String] {
+        composeAccount?.senderAddresses ?? []
     }
 
     func resetCompose() {
+        composeFrom = senderAddress
         composeTo = ""
         composeSubject = ""
         composeBody = ""
@@ -29,6 +41,7 @@ extension MailState {
 
     func reply(to message: MessageInfo) {
         resetCompose()
+        composeFrom = replySender(for: message)
         composeTo = message.from
         composeSubject = message.subject.hasPrefix("Re: ") ? message.subject : "Re: \(message.subject)"
         if let mid = message.messageId {
@@ -54,6 +67,13 @@ extension MailState {
         let bodyText = bodyTextForMessage(message)
         composeBody = "\n\n---------- Forwarded message ----------\nFrom: \(message.from)\nDate: \(message.date)\nSubject: \(message.subject)\nTo: \(message.to)\n\n\(bodyText)"
         isComposing = true
+    }
+
+    /// Reply from the offered address the message was sent to, if any;
+    /// otherwise the default sender.
+    private func replySender(for message: MessageInfo) -> String {
+        let recipients = message.to.lowercased()
+        return senderChoices.first { recipients.contains($0.lowercased()) } ?? senderAddress
     }
 
     private func bodyTextForMessage(_ message: MessageInfo) -> String {
@@ -131,6 +151,7 @@ extension MailState {
             if composeAttachments.isEmpty {
                 try await store.sendMessage(
                     accountHint: selectedFolder?.accountId,
+                    from: composeFrom,
                     to: composeTo,
                     subject: composeSubject,
                     body: composeBody,
@@ -140,6 +161,7 @@ extension MailState {
             } else {
                 try await store.sendMessageWithAttachments(
                     accountHint: selectedFolder?.accountId,
+                    from: composeFrom,
                     to: composeTo,
                     subject: composeSubject,
                     body: composeBody,

@@ -211,6 +211,7 @@ extension MailStore {
 
     func sendMessage(
         accountHint: String?,
+        from: String,
         to: String,
         subject: String,
         body: String,
@@ -224,11 +225,15 @@ extension MailStore {
             session = sessions.values.first
         }
         guard let session else { throw MailStoreError.noSession }
-        try await session.send_message(to, subject, body, inReplyTo, references)
+        let headers = Self.messageHeaders(
+            from: from, to: to, subject: subject, inReplyTo: inReplyTo, references: references
+        )
+        try await session.send_message(headers, body)
     }
 
     func sendMessageWithAttachments(
         accountHint: String?,
+        from: String,
         to: String,
         subject: String,
         body: String,
@@ -251,8 +256,27 @@ extension MailStore {
             }
             ffiAtts.add(att.filename, att.mimeType, rustVec)
         }
-        try await session.send_message_with_attachments(
-            to, subject, body, inReplyTo, references, ffiAtts
+        let headers = Self.messageHeaders(
+            from: from, to: to, subject: subject, inReplyTo: inReplyTo, references: references
+        )
+        try await session.send_message_with_attachments(headers, body, ffiAtts)
+    }
+
+    /// Headers for an outgoing message. An empty `from` sends as the
+    /// session's default address.
+    private nonisolated static func messageHeaders(
+        from: String,
+        to: String,
+        subject: String,
+        inReplyTo: String?,
+        references: String?
+    ) -> FfiMessageHeaders {
+        FfiMessageHeaders(
+            from: RustString(from),
+            to: RustString(to),
+            subject: RustString(subject),
+            in_reply_to: inReplyTo.map { RustString($0) },
+            references: references.map { RustString($0) }
         )
     }
 }

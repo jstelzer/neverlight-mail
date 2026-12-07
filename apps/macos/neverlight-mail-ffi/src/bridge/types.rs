@@ -4,6 +4,7 @@ use neverlight_mail_core::models::{
     AttachmentData, Folder, MessageSummary, PageEnd, ThreadSummary,
 };
 use neverlight_mail_core::store::CacheHandle;
+use neverlight_mail_core::submit::Identity;
 
 use super::ffi;
 
@@ -12,7 +13,10 @@ pub struct FfiJmapSession {
     pub(crate) account_id: String,
     pub(crate) cache: Option<CacheHandle>,
     pub(crate) email_address: String,
-    pub(crate) identity_id: Option<String>,
+    /// The server's sending identities.
+    pub(crate) identities: Vec<Identity>,
+    /// From addresses to offer (`submit::sender_choices`).
+    pub(crate) sender_choices: Vec<String>,
     pub(crate) drafts_mailbox_id: Option<String>,
     pub(crate) sent_mailbox_id: Option<String>,
     pub(crate) history_sync: HistorySync,

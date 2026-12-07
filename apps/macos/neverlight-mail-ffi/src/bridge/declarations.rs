@@ -68,6 +68,17 @@ pub(super) mod ffi {
         email: String,
     }
 
+    // An outgoing message's headers. `from` empty means the session's default
+    // sender; `to` is a comma-separated address list.
+    #[swift_bridge(swift_repr = "struct")]
+    struct FfiMessageHeaders {
+        from: String,
+        to: String,
+        subject: String,
+        in_reply_to: Option<String>,
+        references: Option<String>,
+    }
+
     // What a history sync batch left to do for its mailbox.
     enum FfiBackfillStep {
         Extended,
@@ -209,24 +220,19 @@ pub(super) mod ffi {
 
         async fn send_message(
             &self,
-            to: String,
-            subject: String,
+            headers: FfiMessageHeaders,
             body: String,
-            in_reply_to: Option<String>,
-            references: Option<String>,
         ) -> Result<(), String>;
 
         async fn send_message_with_attachments(
             &self,
-            to: String,
-            subject: String,
+            headers: FfiMessageHeaders,
             body: String,
-            in_reply_to: Option<String>,
-            references: Option<String>,
             attachments: &FfiOutgoingAttachments,
         ) -> Result<(), String>;
 
         fn sender_address(&self) -> String;
+        fn sender_choices(&self) -> Vec<String>;
         async fn wait_for_changes(&self) -> Result<String, String>;
 
         async fn history_sync_folders(&self) -> Result<FfiFolderList, String>;

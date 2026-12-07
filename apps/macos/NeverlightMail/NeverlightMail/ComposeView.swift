@@ -21,9 +21,20 @@ struct ComposeView: View {
                     Text("From:")
                         .foregroundStyle(.secondary)
                         .frame(width: 60, alignment: .trailing)
-                    Text(state.senderAddress)
-                        .foregroundStyle(.secondary)
-                    Spacer()
+                    TextField(state.senderAddress, text: $state.composeFrom)
+                        .textFieldStyle(.plain)
+                    if !state.senderChoices.isEmpty {
+                        Menu {
+                            ForEach(state.senderChoices, id: \.self) { address in
+                                Button(address) { state.composeFrom = address }
+                            }
+                        } label: {
+                            Image(systemName: "chevron.down")
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                        .help("Choose a sender address")
+                    }
                 }
 
                 HStack {
