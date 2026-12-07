@@ -6,7 +6,10 @@ use tokio::sync::{mpsc, oneshot};
 use super::commands::CacheCmd;
 use super::dispatch;
 use super::schema::{run_migrations, SCHEMA};
-use crate::models::{AttachmentData, BackfillProgress, Folder, MessageSummary};
+use crate::models::{
+    AttachmentData, BackfillProgress, CachedThreadPage, Coverage, FetchedThreadPage, Folder,
+    MessageSummary, ThreadCursor, ThreadPageRequest,
+};
 
 // ---------------------------------------------------------------------------
 // CacheHandle — Clone + Send + Sync async facade
@@ -116,6 +119,74 @@ impl CacheHandle {
                 offset,
                 reply,
             })
+            .map_err(|_| "Cache unavailable".to_string())?;
+        rx.await.map_err(|_| "Cache unavailable".to_string())?
+    }
+
+    /// One page of a mailbox's thread list, continuing strictly after `after`.
+    pub async fn load_threads(
+        &self,
+        account_id: String,
+        mailbox_id: String,
+        after: Option<ThreadCursor>,
+        limit: u32,
+    ) -> Result<CachedThreadPage, String> {
+        let (reply, rx) = oneshot::channel();
+        self.tx
+            .send(CacheCmd::LoadThreads {
+                account_id,
+                mailbox_id,
+                after,
+                limit,
+                reply,
+            })
+            .map_err(|_| "Cache unavailable".to_string())?;
+        rx.await.map_err(|_| "Cache unavailable".to_string())?
+    }
+
+    /// How far down `mailbox_id` the cache is complete.
+    pub async fn get_coverage(
+        &self,
+        account_id: String,
+        mailbox_id: String,
+    ) -> Result<Coverage, String> {
+        let (reply, rx) = oneshot::channel();
+        self.tx
+            .send(CacheCmd::GetCoverage {
+                account_id,
+                mailbox_id,
+                reply,
+            })
+            .map_err(|_| "Cache unavailable".to_string())?;
+        rx.await.map_err(|_| "Cache unavailable".to_string())?
+    }
+
+    /// Atomic: save a fetched thread page, update coverage, seed `Email` state.
+    pub async fn save_thread_page(
+        &self,
+        account_id: String,
+        mailbox_id: String,
+        request: ThreadPageRequest,
+        page: FetchedThreadPage,
+    ) -> Result<(), String> {
+        let (reply, rx) = oneshot::channel();
+        self.tx
+            .send(CacheCmd::SaveThreadPage {
+                account_id,
+                mailbox_id,
+                request,
+                page,
+                reply,
+            })
+            .map_err(|_| "Cache unavailable".to_string())?;
+        rx.await.map_err(|_| "Cache unavailable".to_string())?
+    }
+
+    /// Forget all coverage and mailbox membership for the account.
+    pub async fn clear_coverage(&self, account_id: String) -> Result<(), String> {
+        let (reply, rx) = oneshot::channel();
+        self.tx
+            .send(CacheCmd::ClearCoverage { account_id, reply })
             .map_err(|_| "Cache unavailable".to_string())?;
         rx.await.map_err(|_| "Cache unavailable".to_string())?
     }

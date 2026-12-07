@@ -223,15 +223,14 @@ progress chrome).
 
 ### 5a. Thread list fetch (one round trip)
 
-**Module:** `email/query.rs` (new `query_threads`), `sync.rs`
+**Module:** `email/thread_page.rs`
 
 One request, chained with result references (the RFC 8621 §4.10 example
 pattern):
 
-1. `Email/query` with `filter: { inMailbox }`, `sort: receivedAt desc`,
-   `collapseThreads: true`, `limit`, and either `position: 0` (head) or
-   `anchor` + `anchorOffset: 1` (older)
-2. `Email/get` with `#ids` from step 1 and `properties: ["threadId"]`
+1. `Email/query` with `filter: { inMailbox }` (plus `before` for older pages),
+   `sort: receivedAt desc`, `collapseThreads: true`, `position: 0`, `limit`
+2. `Email/get` with `#ids` from step 1 and `properties: ["threadId", "receivedAt"]`
 3. `Thread/get` with `#ids` = `/list/*/threadId` from step 2
 4. `Email/get` with `#ids` = `/list/*/emailIds` from step 3 and
    `SUMMARY_PROPERTIES`
@@ -241,20 +240,26 @@ saved with the existing junction-table save. Thread membership never needs
 separate sync: an email's `threadId` is immutable, so `Email/changes` covers
 it.
 
-`anchorNotFound` (the anchor email was moved or deleted since): pick the
-next-oldest cached in-mailbox email as the anchor, and retry. If none are
-left, fall back to head.
+Older pages filter by `receivedAt` (`before: oldest + 1s`), not by `anchor`.
+With `collapseThreads`, an anchor must be the thread's current representative
+email. A new reply to the oldest thread changes its representative, and the
+next page fails with `anchorNotFound`, which would happen routinely. The
+`+ 1s` re-fetches the boundary second (an idempotent upsert), so a page
+ending partway through a run of identical timestamps doesn't skip the rest of
+that run. A thread whose newest in-mailbox email is above the boundary can
+come back again, represented by an older email. That's harmless: the cache
+lists it once, at its true position.
 
 ### 5b. Coverage instead of backfill positions
 
-**Module:** `store/` (new `coverage_queries.rs`), replaces `backfill_queries.rs`
+**Module:** `store/coverage_queries.rs` (replaces `backfill_queries.rs` in step 4)
 
 Per `(account_id, mailbox_id)`:
 
 ```
 mailbox_coverage(
   account_id, mailbox_id,
-  oldest_email_id TEXT,      -- anchor for the next page
+  oldest_email_id TEXT,      -- NULL only for an empty mailbox
   oldest_received_at INTEGER,
   reached_end INTEGER,       -- server returned fewer than limit
   PRIMARY KEY (account_id, mailbox_id)
@@ -264,7 +269,10 @@ mailbox_coverage(
 Invariant: the cache holds every thread with an email in this mailbox
 received at or after `oldest_received_at`. Delta sync keeps the range current
 (it adds new mail at the top and handles moves and deletes inside the range).
-Anchor paging extends the range at the bottom without gaps.
+`before` paging extends the range at the bottom without gaps. While the server
+has more, `load_threads` lists nothing below the mark: an old email that
+arrived by delta (moved in from Archive) waits until its neighbours are
+fetched, so a later page never has to insert above rows already shown.
 
 - Head sync on an uncovered mailbox: fetch the head page, set coverage to its
   oldest email.
@@ -278,7 +286,7 @@ Anchor paging extends the range at the bottom without gaps.
 
 ### 5c. Thread summaries from cache, keyset paging
 
-**Module:** `store/message_queries.rs` (or new `thread_queries.rs`), `models.rs`
+**Module:** `store/thread_queries.rs`, `models.rs`
 
 New model:
 
@@ -324,8 +332,9 @@ pub async fn threads_page(client, cache, account_id, mailbox_id,
 ```
 
 1. `load_threads` from cache.
-2. `NeedsFetch`: run 5a with an anchor from coverage, extend coverage, load
-   again from cache, return.
+2. `NeedsFetch`: run 5a (`Head` if uncovered, else
+   `OlderThan(coverage.oldest.received_at)`), save it, load again from cache,
+   return.
 3. Otherwise return the cache result.
 
 This is the only paging call frontends make. Head refresh stays
@@ -351,8 +360,8 @@ FFI takes today. Bodies still load lazily per message, as now.
 
 - Per-account config: `history_sync: Off | On { max_per_mailbox: Option<u32> }`,
   default `Off`.
-- `backfill_batch` becomes "call 5a with the coverage anchor" in a loop. Inbox
-  and Sent go first. No separate position state.
+- `backfill_batch` becomes "call 5a `OlderThan` the coverage mark" in a loop.
+  Inbox and Sent go first. No separate position state.
 - Frontends start the loop only when the account opts in. macOS currently
   starts it unconditionally on launch (`MailState+Lifecycle.swift`), and that
   changes.
@@ -374,10 +383,12 @@ FFI takes today. Bodies still load lazily per message, as now.
 
 ### Build order
 
-1. 5a + 5b + 5c, with cache unit tests. No frontend change yet.
+1. ~~5a + 5b + 5c, with cache unit tests. No frontend change yet.~~ Done
+   2026-12-06: `email/thread_page.rs`, `store/coverage_queries.rs`,
+   `store/thread_queries.rs`. Not wired into sync yet.
 2. 5d + 5e, with integration tests against Fastmail.
 3. 5g across FFI + COSMIC + TUI + macOS in one commit. Remove `thread_depth`.
-4. 5f: rebase backfill onto anchors, add the config flag, remove
+4. 5f: rebase backfill onto `before` paging, add the config flag, remove
    `backfill_progress`.
 5. Update `cache.md` (tables, sync interaction, invariants) to match.
 
@@ -385,9 +396,9 @@ FFI takes today. Bodies still load lazily per message, as now.
 
 - Keyset paging: stable across inserts at the head, no duplicate or missing
   threads, no thread split across pages.
-- Anchor paging: messages moved out of the mailbox between pages leave no gap
-  (the regression for problem 4).
-- `anchorNotFound` recovery.
+- `before` paging: messages moved out of the mailbox between pages leave no
+  gap (the regression for problem 4).
+- A reply to the boundary thread between pages doesn't break the next page.
 - `NeedsFetch` → fetch → coverage extended → `End` once the server is
   exhausted.
 - Delta sync inside coverage: a new reply in an old thread moves the thread

@@ -4,10 +4,12 @@ use tokio::sync::mpsc;
 use super::backfill_queries;
 use super::body_queries;
 use super::commands::CacheCmd;
+use super::coverage_queries;
 use super::flag_queries;
 use super::folder_queries;
 use super::message_queries;
 use super::search_queries;
+use super::thread_queries;
 
 pub(super) fn run_loop(conn: Connection, mut rx: mpsc::UnboundedReceiver<CacheCmd>) {
     while let Some(cmd) = rx.blocking_recv() {
@@ -147,6 +149,50 @@ pub(super) fn run_loop(conn: Connection, mut rx: mpsc::UnboundedReceiver<CacheCm
                 reply,
             } => {
                 let _ = reply.send(search_queries::do_search(&conn, &account_id, &query));
+            }
+            CacheCmd::LoadThreads {
+                account_id,
+                mailbox_id,
+                after,
+                limit,
+                reply,
+            } => {
+                let _ = reply.send(thread_queries::do_load_threads(
+                    &conn,
+                    &account_id,
+                    &mailbox_id,
+                    after.as_ref(),
+                    limit,
+                ));
+            }
+            CacheCmd::GetCoverage {
+                account_id,
+                mailbox_id,
+                reply,
+            } => {
+                let _ = reply.send(coverage_queries::do_get_coverage(
+                    &conn,
+                    &account_id,
+                    &mailbox_id,
+                ));
+            }
+            CacheCmd::SaveThreadPage {
+                account_id,
+                mailbox_id,
+                request,
+                page,
+                reply,
+            } => {
+                let _ = reply.send(coverage_queries::do_save_thread_page(
+                    &conn,
+                    &account_id,
+                    &mailbox_id,
+                    request,
+                    &page,
+                ));
+            }
+            CacheCmd::ClearCoverage { account_id, reply } => {
+                let _ = reply.send(coverage_queries::do_clear_coverage(&conn, &account_id));
             }
             CacheCmd::LoadThread {
                 account_id,

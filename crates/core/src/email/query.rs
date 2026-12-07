@@ -329,7 +329,7 @@ fn format_address(addr: &Value) -> String {
 
 /// Parse RFC 3339 timestamp to unix epoch seconds.
 /// Falls back to 0 on parse failure.
-fn parse_rfc3339_timestamp(s: &str) -> i64 {
+pub(super) fn parse_rfc3339_timestamp(s: &str) -> i64 {
     // Simple parse: "2026-01-15T10:30:00Z" or with offset
     // We only need seconds precision for sorting.
     parse_rfc3339_simple(s).unwrap_or(0)

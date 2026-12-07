@@ -1,6 +1,9 @@
 use tokio::sync::oneshot;
 
-use crate::models::{AttachmentData, BackfillProgress, Folder, MessageSummary};
+use crate::models::{
+    AttachmentData, BackfillProgress, CachedThreadPage, Coverage, FetchedThreadPage, Folder,
+    MessageSummary, ThreadCursor, ThreadPageRequest,
+};
 
 #[allow(clippy::type_complexity)]
 pub(super) enum CacheCmd {
@@ -72,6 +75,29 @@ pub(super) enum CacheCmd {
         account_id: String,
         query: String,
         reply: oneshot::Sender<Result<Vec<MessageSummary>, String>>,
+    },
+    LoadThreads {
+        account_id: String,
+        mailbox_id: String,
+        after: Option<ThreadCursor>,
+        limit: u32,
+        reply: oneshot::Sender<Result<CachedThreadPage, String>>,
+    },
+    GetCoverage {
+        account_id: String,
+        mailbox_id: String,
+        reply: oneshot::Sender<Result<Coverage, String>>,
+    },
+    SaveThreadPage {
+        account_id: String,
+        mailbox_id: String,
+        request: ThreadPageRequest,
+        page: FetchedThreadPage,
+        reply: oneshot::Sender<Result<(), String>>,
+    },
+    ClearCoverage {
+        account_id: String,
+        reply: oneshot::Sender<Result<(), String>>,
     },
     LoadThread {
         account_id: String,

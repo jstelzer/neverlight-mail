@@ -144,6 +144,9 @@ pub(super) fn run_migrations(conn: &Connection) {
 
     // Pending-op expiry timestamp column.
     migrate_pending_op_at(conn);
+
+    // Per-mailbox cache coverage for thread-list paging.
+    migrate_mailbox_coverage(conn);
 }
 
 /// One-shot FTS5 index rebuild. Runs once after triggers are created to
@@ -294,6 +297,25 @@ fn migrate_backfill_progress(conn: &Connection) {
         )",
     ) {
         log::warn!("backfill_progress migration failed: {}", e);
+    }
+}
+
+/// Create `mailbox_coverage`: how far down each mailbox the cache is complete.
+///
+/// `oldest_email_id` and `oldest_received_at` are both NULL (server reported the
+/// mailbox empty) or both set. No row means the mailbox is uncovered.
+fn migrate_mailbox_coverage(conn: &Connection) {
+    if let Err(e) = conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS mailbox_coverage (
+            account_id         TEXT NOT NULL,
+            mailbox_id         TEXT NOT NULL,
+            oldest_email_id    TEXT,
+            oldest_received_at INTEGER,
+            reached_end        INTEGER NOT NULL,
+            PRIMARY KEY (account_id, mailbox_id)
+        )",
+    ) {
+        log::warn!("mailbox_coverage migration failed: {}", e);
     }
 }
 

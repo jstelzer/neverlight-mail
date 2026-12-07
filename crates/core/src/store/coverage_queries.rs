@@ -1,0 +1,389 @@
+//! Per-mailbox cache coverage and thread-page saves.
+//!
+//! Coverage records how far down a mailbox the cache is complete. See
+//! `models::Coverage` for the invariant and `docs/plan.md` Phase 5b.
+
+use std::collections::BTreeMap;
+
+use rusqlite::{Connection, Transaction};
+
+use super::message_queries::save_messages_in_tx;
+use crate::models::{
+    Coverage, CoverageEnd, CoverageMark, FetchedThreadPage, MessageSummary, ThreadPageRequest,
+};
+
+pub(super) fn do_get_coverage(
+    conn: &Connection,
+    account_id: &str,
+    mailbox_id: &str,
+) -> Result<Coverage, String> {
+    let row = conn.query_row(
+        "SELECT oldest_email_id, oldest_received_at, reached_end FROM mailbox_coverage
+         WHERE account_id = ?1 AND mailbox_id = ?2",
+        rusqlite::params![account_id, mailbox_id],
+        |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?,
+                row.get::<_, Option<i64>>(1)?,
+                row.get::<_, i64>(2)?,
+            ))
+        },
+    );
+    let (email_id, received_at, reached_end) = match row {
+        Ok(r) => r,
+        Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(Coverage::Uncovered),
+        Err(e) => return Err(format!("get_coverage error: {e}")),
+    };
+
+    let oldest = match (email_id, received_at) {
+        (Some(email_id), Some(received_at)) => Some(CoverageMark {
+            email_id,
+            received_at,
+        }),
+        (None, None) => None,
+        _ => return Err("get_coverage error: half-set oldest mark".into()),
+    };
+    let end = if reached_end != 0 {
+        CoverageEnd::Reached
+    } else {
+        CoverageEnd::MoreOnServer
+    };
+    Ok(Coverage::Covered { oldest, end })
+}
+
+fn write_coverage_in_tx(
+    tx: &Transaction<'_>,
+    account_id: &str,
+    mailbox_id: &str,
+    oldest: Option<&CoverageMark>,
+    end: CoverageEnd,
+) -> Result<(), String> {
+    tx.execute(
+        "INSERT INTO mailbox_coverage
+             (account_id, mailbox_id, oldest_email_id, oldest_received_at, reached_end)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(account_id, mailbox_id) DO UPDATE SET
+             oldest_email_id = excluded.oldest_email_id,
+             oldest_received_at = excluded.oldest_received_at,
+             reached_end = excluded.reached_end",
+        rusqlite::params![
+            account_id,
+            mailbox_id,
+            oldest.map(|m| m.email_id.as_str()),
+            oldest.map(|m| m.received_at),
+            i64::from(end == CoverageEnd::Reached),
+        ],
+    )
+    .map_err(|e| format!("set_coverage error: {e}"))?;
+    Ok(())
+}
+
+/// Coverage after applying a fetched page to the existing coverage.
+fn next_coverage(
+    existing: Coverage,
+    request: ThreadPageRequest,
+    page: &FetchedThreadPage,
+) -> Result<(Option<CoverageMark>, CoverageEnd), String> {
+    match request {
+        ThreadPageRequest::Head => Ok((page.oldest.clone(), page.end)),
+        ThreadPageRequest::OlderThan(_) => {
+            let Coverage::Covered { oldest, .. } = existing else {
+                return Err("save_thread_page: OlderThan page for an uncovered mailbox".into());
+            };
+            let oldest = match (oldest, page.oldest.clone()) {
+                (Some(old), Some(new)) if new.received_at < old.received_at => Some(new),
+                (Some(old), _) => Some(old),
+                (None, new) => new,
+            };
+            Ok((oldest, page.end))
+        }
+    }
+}
+
+/// Atomic: save every email of the page, update the mailbox's coverage, and
+/// seed the account's `Email` state if none is stored yet.
+///
+/// The state is only seeded, never replaced: an existing state may be older
+/// than this page, and replacing it would skip changes in other mailboxes.
+/// Re-delivering changes for emails saved here is a harmless upsert.
+pub(super) fn do_save_thread_page(
+    conn: &Connection,
+    account_id: &str,
+    mailbox_id: &str,
+    request: ThreadPageRequest,
+    page: &FetchedThreadPage,
+) -> Result<(), String> {
+    let existing = do_get_coverage(conn, account_id, mailbox_id)?;
+    let (oldest, end) = next_coverage(existing, request, page)?;
+
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|e| format!("Cache tx error: {e}"))?;
+
+    // Group by context mailbox so the legacy `messages.mailbox_id` column
+    // names a mailbox each email is actually in.
+    let mut groups: BTreeMap<&str, Vec<MessageSummary>> = BTreeMap::new();
+    for m in &page.messages {
+        groups
+            .entry(m.context_mailbox_id.as_str())
+            .or_default()
+            .push(m.clone());
+    }
+    for (context_mailbox_id, messages) in &groups {
+        save_messages_in_tx(&tx, account_id, context_mailbox_id, messages)?;
+    }
+
+    write_coverage_in_tx(&tx, account_id, mailbox_id, oldest.as_ref(), end)?;
+
+    if let Some(state) = &page.email_state {
+        tx.execute(
+            "INSERT OR IGNORE INTO sync_state (account_id, resource, state) VALUES (?1, 'Email', ?2)",
+            rusqlite::params![account_id, state.0],
+        )
+        .map_err(|e| format!("seed Email state error: {e}"))?;
+    }
+
+    tx.commit()
+        .map_err(|e| format!("Cache commit error: {e}"))?;
+    Ok(())
+}
+
+/// Atomic: forget all coverage and mailbox membership for the account.
+///
+/// Used when `Email/changes` can't be calculated: the cache can no longer
+/// vouch for any mailbox's contents. Message rows (and their bodies) stay;
+/// refetched pages rebuild membership.
+pub(super) fn do_clear_coverage(conn: &Connection, account_id: &str) -> Result<(), String> {
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|e| format!("Cache tx error: {e}"))?;
+    tx.execute(
+        "DELETE FROM mailbox_coverage WHERE account_id = ?1",
+        [account_id],
+    )
+    .map_err(|e| format!("clear_coverage error: {e}"))?;
+    tx.execute(
+        "DELETE FROM message_mailboxes WHERE account_id = ?1",
+        [account_id],
+    )
+    .map_err(|e| format!("clear_coverage membership error: {e}"))?;
+    tx.commit()
+        .map_err(|e| format!("Cache commit error: {e}"))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::folder_queries::{do_get_state, do_set_state};
+    use crate::store::test_support::{email, setup_conn, ACCOUNT};
+    use crate::types::State;
+
+    fn page(
+        messages: Vec<MessageSummary>,
+        oldest: Option<(&str, i64)>,
+        end: CoverageEnd,
+    ) -> FetchedThreadPage {
+        FetchedThreadPage {
+            thread_count: messages.len(),
+            messages,
+            oldest: oldest.map(|(email_id, received_at)| CoverageMark {
+                email_id: email_id.to_string(),
+                received_at,
+            }),
+            end,
+            email_state: Some(State("s-page".into())),
+        }
+    }
+
+    fn covered(oldest: Option<(&str, i64)>, end: CoverageEnd) -> Coverage {
+        Coverage::Covered {
+            oldest: oldest.map(|(email_id, received_at)| CoverageMark {
+                email_id: email_id.to_string(),
+                received_at,
+            }),
+            end,
+        }
+    }
+
+    #[test]
+    fn mailbox_starts_uncovered() {
+        let conn = setup_conn();
+        assert_eq!(
+            do_get_coverage(&conn, ACCOUNT, "inbox").expect("get"),
+            Coverage::Uncovered
+        );
+    }
+
+    #[test]
+    fn head_page_sets_coverage() {
+        let conn = setup_conn();
+        let p = page(
+            vec![
+                email("e2", "t2", &["inbox"], 200),
+                email("e1", "t1", &["inbox"], 100),
+            ],
+            Some(("e1", 100)),
+            CoverageEnd::MoreOnServer,
+        );
+        do_save_thread_page(&conn, ACCOUNT, "inbox", ThreadPageRequest::Head, &p).expect("save");
+
+        assert_eq!(
+            do_get_coverage(&conn, ACCOUNT, "inbox").expect("get"),
+            covered(Some(("e1", 100)), CoverageEnd::MoreOnServer)
+        );
+    }
+
+    #[test]
+    fn empty_head_page_is_covered_and_complete() {
+        let conn = setup_conn();
+        let p = page(vec![], None, CoverageEnd::Reached);
+        do_save_thread_page(&conn, ACCOUNT, "inbox", ThreadPageRequest::Head, &p).expect("save");
+        assert_eq!(
+            do_get_coverage(&conn, ACCOUNT, "inbox").expect("get"),
+            covered(None, CoverageEnd::Reached)
+        );
+    }
+
+    #[test]
+    fn older_page_extends_coverage_downward() {
+        let conn = setup_conn();
+        let head = page(
+            vec![email("e2", "t2", &["inbox"], 200)],
+            Some(("e2", 200)),
+            CoverageEnd::MoreOnServer,
+        );
+        do_save_thread_page(&conn, ACCOUNT, "inbox", ThreadPageRequest::Head, &head).expect("head");
+
+        let older = page(
+            vec![email("e1", "t1", &["inbox"], 100)],
+            Some(("e1", 100)),
+            CoverageEnd::Reached,
+        );
+        do_save_thread_page(
+            &conn,
+            ACCOUNT,
+            "inbox",
+            ThreadPageRequest::OlderThan(200),
+            &older,
+        )
+        .expect("older");
+
+        assert_eq!(
+            do_get_coverage(&conn, ACCOUNT, "inbox").expect("get"),
+            covered(Some(("e1", 100)), CoverageEnd::Reached)
+        );
+    }
+
+    #[test]
+    fn older_page_never_moves_coverage_up() {
+        let conn = setup_conn();
+        let head = page(vec![], Some(("e1", 100)), CoverageEnd::MoreOnServer);
+        do_save_thread_page(&conn, ACCOUNT, "inbox", ThreadPageRequest::Head, &head).expect("head");
+
+        // Boundary-second re-fetch returns only the thread we already had.
+        let again = page(vec![], Some(("e1b", 100)), CoverageEnd::MoreOnServer);
+        do_save_thread_page(
+            &conn,
+            ACCOUNT,
+            "inbox",
+            ThreadPageRequest::OlderThan(100),
+            &again,
+        )
+        .expect("again");
+
+        assert_eq!(
+            do_get_coverage(&conn, ACCOUNT, "inbox").expect("get"),
+            covered(Some(("e1", 100)), CoverageEnd::MoreOnServer)
+        );
+    }
+
+    #[test]
+    fn older_page_on_uncovered_mailbox_is_rejected() {
+        let conn = setup_conn();
+        let p = page(vec![], None, CoverageEnd::Reached);
+        let result = do_save_thread_page(
+            &conn,
+            ACCOUNT,
+            "inbox",
+            ThreadPageRequest::OlderThan(100),
+            &p,
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn page_save_seeds_but_never_replaces_email_state() {
+        let conn = setup_conn();
+        let p = page(vec![], None, CoverageEnd::Reached);
+        do_save_thread_page(&conn, ACCOUNT, "inbox", ThreadPageRequest::Head, &p).expect("save");
+        assert_eq!(
+            do_get_state(&conn, ACCOUNT, "Email").expect("state"),
+            Some("s-page".into())
+        );
+
+        do_set_state(&conn, ACCOUNT, "Email", "s-delta").expect("set");
+        do_save_thread_page(&conn, ACCOUNT, "sent", ThreadPageRequest::Head, &p).expect("save");
+        assert_eq!(
+            do_get_state(&conn, ACCOUNT, "Email").expect("state"),
+            Some("s-delta".into())
+        );
+    }
+
+    #[test]
+    fn page_save_records_membership_in_every_mailbox() {
+        let conn = setup_conn();
+        let p = page(
+            vec![
+                email("e1", "t1", &["inbox"], 100),
+                email("e2", "t1", &["sent"], 150),
+            ],
+            Some(("e1", 100)),
+            CoverageEnd::Reached,
+        );
+        do_save_thread_page(&conn, ACCOUNT, "inbox", ThreadPageRequest::Head, &p).expect("save");
+
+        let sent_rows: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM message_mailboxes WHERE account_id = ?1 AND mailbox_id = 'sent'",
+                [ACCOUNT],
+                |r| r.get(0),
+            )
+            .expect("count");
+        assert_eq!(sent_rows, 1);
+    }
+
+    #[test]
+    fn clear_coverage_forgets_coverage_and_membership_but_keeps_messages() {
+        let conn = setup_conn();
+        let p = page(
+            vec![email("e1", "t1", &["inbox"], 100)],
+            Some(("e1", 100)),
+            CoverageEnd::Reached,
+        );
+        do_save_thread_page(&conn, ACCOUNT, "inbox", ThreadPageRequest::Head, &p).expect("save");
+
+        do_clear_coverage(&conn, ACCOUNT).expect("clear");
+
+        assert_eq!(
+            do_get_coverage(&conn, ACCOUNT, "inbox").expect("get"),
+            Coverage::Uncovered
+        );
+        let membership: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM message_mailboxes WHERE account_id = ?1",
+                [ACCOUNT],
+                |r| r.get(0),
+            )
+            .expect("count");
+        assert_eq!(membership, 0);
+        let messages: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE account_id = ?1",
+                [ACCOUNT],
+                |r| r.get(0),
+            )
+            .expect("count");
+        assert_eq!(messages, 1);
+    }
+}
