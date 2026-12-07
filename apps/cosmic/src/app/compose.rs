@@ -1,5 +1,4 @@
 use cosmic::app::Task;
-use cosmic::dialog::file_chooser;
 use cosmic::widget::text_editor;
 
 use super::{AppModel, ComposePhase, Message};
@@ -188,44 +187,7 @@ impl AppModel {
             }
 
             Message::ComposeAttach => {
-                return cosmic::task::future(async move {
-                    let dialog = file_chooser::open::Dialog::new().title("Attach files");
-                    match dialog.open_files().await {
-                        Ok(response) => {
-                            let mut attachments = Vec::new();
-                            for url in response.urls() {
-                                let path = match url.to_file_path() {
-                                    Ok(p) => p,
-                                    Err(_) => continue,
-                                };
-                                let data = match tokio::fs::read(&path).await {
-                                    Ok(d) => d,
-                                    Err(e) => {
-                                        return Message::ComposeAttachLoaded(Err(format!(
-                                            "Failed to read {}: {e}",
-                                            path.display()
-                                        )));
-                                    }
-                                };
-                                let filename = path
-                                    .file_name()
-                                    .map(|n| n.to_string_lossy().into_owned())
-                                    .unwrap_or_else(|| "attachment".into());
-                                let mime_type = mime_from_ext(&path).to_owned();
-                                attachments.push(AttachmentData {
-                                    filename,
-                                    mime_type,
-                                    data,
-                                });
-                            }
-                            Message::ComposeAttachLoaded(Ok(attachments))
-                        }
-                        Err(file_chooser::Error::Cancelled) => Message::Noop,
-                        Err(e) => {
-                            Message::ComposeAttachLoaded(Err(format!("File picker error: {e}")))
-                        }
-                    }
-                });
+                return cosmic::task::future(pick_attachments());
             }
 
             Message::ComposeAttachLoaded(Ok(files)) => {
@@ -247,6 +209,7 @@ impl AppModel {
             Message::ComposeDragLeave => {
                 self.compose_drag_hover = false;
             }
+            #[cfg(target_os = "linux")]
             Message::ComposeFileTransfer(key) => {
                 self.compose_drag_hover = false;
                 return cosmic::task::future(async move {
@@ -260,9 +223,11 @@ impl AppModel {
                     )
                 });
             }
+            #[cfg(target_os = "linux")]
             Message::ComposeFileTransferResolved(Ok(paths)) => {
                 return cosmic::task::future(async move { read_paths_as_attachments(paths).await });
             }
+            #[cfg(target_os = "linux")]
             Message::ComposeFileTransferResolved(Err(e)) => {
                 self.compose_error = Some(e);
             }
@@ -487,6 +452,55 @@ async fn read_paths_as_attachments(paths: Vec<String>) -> Message {
         });
     }
     Message::ComposeAttachLoaded(Ok(attachments))
+}
+
+/// Ask the XDG file chooser portal for files and read them as attachments.
+#[cfg(target_os = "linux")]
+async fn pick_attachments() -> Message {
+    use cosmic::dialog::file_chooser;
+
+    let dialog = file_chooser::open::Dialog::new().title("Attach files");
+    match dialog.open_files().await {
+        Ok(response) => {
+            let mut attachments = Vec::new();
+            for url in response.urls() {
+                let path = match url.to_file_path() {
+                    Ok(p) => p,
+                    Err(_) => continue,
+                };
+                let data = match tokio::fs::read(&path).await {
+                    Ok(d) => d,
+                    Err(e) => {
+                        return Message::ComposeAttachLoaded(Err(format!(
+                            "Failed to read {}: {e}",
+                            path.display()
+                        )));
+                    }
+                };
+                let filename = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "attachment".into());
+                let mime_type = mime_from_ext(&path).to_owned();
+                attachments.push(AttachmentData {
+                    filename,
+                    mime_type,
+                    data,
+                });
+            }
+            Message::ComposeAttachLoaded(Ok(attachments))
+        }
+        Err(file_chooser::Error::Cancelled) => Message::Noop,
+        Err(e) => Message::ComposeAttachLoaded(Err(format!("File picker error: {e}"))),
+    }
+}
+
+/// The file chooser goes through the XDG desktop portal, which only Linux has.
+#[cfg(not(target_os = "linux"))]
+async fn pick_attachments() -> Message {
+    Message::ComposeAttachLoaded(Err(
+        "Attaching files needs the XDG desktop portal (Linux only)".into(),
+    ))
 }
 
 #[cfg(test)]

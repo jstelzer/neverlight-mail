@@ -412,7 +412,7 @@ pub enum Message {
         epoch: u64,
         result: Result<(String, String, Vec<AttachmentData>), String>,
     },
-    LinkClicked(markdown::Url),
+    LinkClicked(markdown::Uri),
     CopyBody,
     ToggleSelectableView,
     PreviewBodyAction(text_editor::Action),
@@ -506,7 +506,10 @@ pub enum Message {
     ComposeAttachLoaded(Result<Vec<AttachmentData>, String>),
     ComposeRemoveAttachment(usize),
     ComposeFilesDropped(DraggedFiles),
+    /// XDG portal file transfer (Linux only; see the DnD notes in CLAUDE.md).
+    #[cfg(target_os = "linux")]
     ComposeFileTransfer(String),
+    #[cfg(target_os = "linux")]
     ComposeFileTransferResolved(Result<Vec<String>, String>),
     ComposeDragEnter,
     ComposeDragLeave,

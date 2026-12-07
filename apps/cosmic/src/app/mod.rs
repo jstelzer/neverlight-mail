@@ -46,6 +46,32 @@ fn connect_account(config: AccountConfig, account_id: String) -> Task<Message> {
     })
 }
 
+/// Subscription data identified by `id` alone. The payload (clients, caches)
+/// travels with it but isn't hashable, so it doesn't count toward identity.
+struct Keyed<T> {
+    id: String,
+    payload: T,
+}
+
+impl<T> std::hash::Hash for Keyed<T> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.id.hash(state);
+    }
+}
+
+/// Emits `Refresh` every 5 minutes: the full-sync fallback behind push.
+fn periodic_refresh_stream() -> impl futures::Stream<Item = Message> {
+    cosmic::iced::stream::channel(1, async move |mut output| {
+        use futures::SinkExt;
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(5 * 60));
+        interval.tick().await; // skip immediate first tick
+        loop {
+            interval.tick().await;
+            let _ = output.send(Message::Refresh).await;
+        }
+    })
+}
+
 impl cosmic::Application for AppModel {
     type Executor = cosmic::executor::Default;
     type Flags = ();
@@ -281,85 +307,81 @@ impl cosmic::Application for AppModel {
 
         if self.search_phase.is_focused() {
             // When search input has focus, only intercept Escape.
-            subs.push(cosmic::iced_futures::event::listen_raw(
-                |event, status, _| {
-                    if cosmic::iced_core::event::Status::Ignored != status {
-                        return None;
-                    }
-                    match event {
-                        Event::Keyboard(keyboard::Event::KeyPressed {
-                            key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                            ..
-                        }) => Some(Message::SearchClear),
-                        _ => None,
-                    }
-                },
-            ));
+            subs.push(cosmic::iced::event::listen_raw(|event, status, _| {
+                if cosmic::iced::event::Status::Ignored != status {
+                    return None;
+                }
+                match event {
+                    Event::Keyboard(keyboard::Event::KeyPressed {
+                        key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                        ..
+                    }) => Some(Message::SearchClear),
+                    _ => None,
+                }
+            }));
         } else {
             // Full keyboard shortcuts when not typing in search
-            subs.push(cosmic::iced_futures::event::listen_raw(
-                |event, status, _| {
-                    if cosmic::iced_core::event::Status::Ignored != status {
-                        return None;
-                    }
-                    match event {
-                        Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
-                            match key {
-                                keyboard::Key::Named(keyboard::key::Named::ArrowDown) => {
-                                    Some(Message::SelectionDown)
-                                }
-                                keyboard::Key::Named(keyboard::key::Named::ArrowUp) => {
-                                    Some(Message::SelectionUp)
-                                }
-                                keyboard::Key::Named(keyboard::key::Named::Enter) => {
-                                    Some(Message::ActivateSelection)
-                                }
-                                keyboard::Key::Character(ref c)
-                                    if c.as_str() == "/" && !modifiers.control() =>
-                                {
-                                    Some(Message::SearchActivate)
-                                }
-                                keyboard::Key::Character(ref c)
-                                    if c.as_str() == "j" && !modifiers.control() =>
-                                {
-                                    Some(Message::SelectionDown)
-                                }
-                                keyboard::Key::Character(ref c)
-                                    if c.as_str() == "k" && !modifiers.control() =>
-                                {
-                                    Some(Message::SelectionUp)
-                                }
-                                keyboard::Key::Character(ref c) if c.as_str() == " " => {
-                                    Some(Message::ToggleThreadCollapse)
-                                }
-                                keyboard::Key::Character(ref c)
-                                    if c.as_str() == "c" && !modifiers.control() =>
-                                {
-                                    Some(Message::ComposeNew)
-                                }
-                                keyboard::Key::Character(ref c)
-                                    if c.as_str() == "r" && !modifiers.control() =>
-                                {
-                                    Some(Message::ComposeReply)
-                                }
-                                keyboard::Key::Character(ref c)
-                                    if c.as_str() == "f" && !modifiers.control() =>
-                                {
-                                    Some(Message::ComposeForward)
-                                }
-                                keyboard::Key::Named(keyboard::key::Named::Escape) => {
-                                    Some(Message::SearchClear)
-                                }
-                                keyboard::Key::Named(keyboard::key::Named::F5) => {
-                                    Some(Message::Refresh)
-                                }
-                                _ => None,
+            subs.push(cosmic::iced::event::listen_raw(|event, status, _| {
+                if cosmic::iced::event::Status::Ignored != status {
+                    return None;
+                }
+                match event {
+                    Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
+                        match key {
+                            keyboard::Key::Named(keyboard::key::Named::ArrowDown) => {
+                                Some(Message::SelectionDown)
                             }
+                            keyboard::Key::Named(keyboard::key::Named::ArrowUp) => {
+                                Some(Message::SelectionUp)
+                            }
+                            keyboard::Key::Named(keyboard::key::Named::Enter) => {
+                                Some(Message::ActivateSelection)
+                            }
+                            keyboard::Key::Character(ref c)
+                                if c.as_str() == "/" && !modifiers.control() =>
+                            {
+                                Some(Message::SearchActivate)
+                            }
+                            keyboard::Key::Character(ref c)
+                                if c.as_str() == "j" && !modifiers.control() =>
+                            {
+                                Some(Message::SelectionDown)
+                            }
+                            keyboard::Key::Character(ref c)
+                                if c.as_str() == "k" && !modifiers.control() =>
+                            {
+                                Some(Message::SelectionUp)
+                            }
+                            keyboard::Key::Character(ref c) if c.as_str() == " " => {
+                                Some(Message::ToggleThreadCollapse)
+                            }
+                            keyboard::Key::Character(ref c)
+                                if c.as_str() == "c" && !modifiers.control() =>
+                            {
+                                Some(Message::ComposeNew)
+                            }
+                            keyboard::Key::Character(ref c)
+                                if c.as_str() == "r" && !modifiers.control() =>
+                            {
+                                Some(Message::ComposeReply)
+                            }
+                            keyboard::Key::Character(ref c)
+                                if c.as_str() == "f" && !modifiers.control() =>
+                            {
+                                Some(Message::ComposeForward)
+                            }
+                            keyboard::Key::Named(keyboard::key::Named::Escape) => {
+                                Some(Message::SearchClear)
+                            }
+                            keyboard::Key::Named(keyboard::key::Named::F5) => {
+                                Some(Message::Refresh)
+                            }
+                            _ => None,
                         }
-                        _ => None,
                     }
-                },
-            ));
+                    _ => None,
+                }
+            }));
         }
 
         // Per-account EventSource push streams
@@ -367,14 +389,13 @@ impl cosmic::Application for AppModel {
             if let Some(client) = &acct.client {
                 let client = client.clone();
                 let account_id = acct.config.id.clone();
-                let sub_id = format!("push-watch-{}", i);
-                subs.push(
-                    Subscription::run_with_id(
-                        sub_id,
-                        watch::push_watch_stream(client, account_id.clone()),
-                    )
-                    .map(move |msg| msg),
-                );
+                subs.push(Subscription::run_with(
+                    Keyed {
+                        id: format!("push-watch-{}", i),
+                        payload: (client, account_id),
+                    },
+                    |k| watch::push_watch_stream(k.payload.0.clone(), k.payload.1.clone()),
+                ));
             }
         }
 
@@ -385,16 +406,30 @@ impl cosmic::Application for AppModel {
                     let mailbox_ids: Vec<String> =
                         acct.folders.iter().map(|f| f.mailbox_id.clone()).collect();
                     if !mailbox_ids.is_empty() {
-                        subs.push(Subscription::run_with_id(
-                            format!("backfill-{}", i),
-                            backfill::backfill_stream(
-                                client.clone(),
-                                cache.clone(),
-                                acct.config.id.clone(),
-                                mailbox_ids,
-                                acct.config.max_messages_per_mailbox,
-                                acct.backfill_pause.clone(),
-                            ),
+                        subs.push(Subscription::run_with(
+                            Keyed {
+                                id: format!("backfill-{}", i),
+                                payload: (
+                                    client.clone(),
+                                    cache.clone(),
+                                    acct.config.id.clone(),
+                                    mailbox_ids,
+                                    acct.config.max_messages_per_mailbox,
+                                    acct.backfill_pause.clone(),
+                                ),
+                            },
+                            |k| {
+                                let (client, cache, account_id, mailbox_ids, max, pause) =
+                                    k.payload.clone();
+                                backfill::backfill_stream(
+                                    client,
+                                    cache,
+                                    account_id,
+                                    mailbox_ids,
+                                    max,
+                                    pause,
+                                )
+                            },
                         ));
                     }
                 }
@@ -404,19 +439,7 @@ impl cosmic::Application for AppModel {
         // Periodic full sync fallback (5 minutes)
         let has_any_client = self.accounts.iter().any(|a| a.client.is_some());
         if has_any_client {
-            subs.push(Subscription::run_with_id(
-                "periodic-sync",
-                cosmic::iced_futures::stream::channel(1, |mut output| async move {
-                    use futures::SinkExt;
-                    let mut interval =
-                        tokio::time::interval(std::time::Duration::from_secs(5 * 60));
-                    interval.tick().await; // skip immediate first tick
-                    loop {
-                        interval.tick().await;
-                        let _ = output.send(Message::Refresh).await;
-                    }
-                }),
-            ));
+            subs.push(Subscription::run(periodic_refresh_stream));
         }
 
         Subscription::batch(subs)
@@ -488,7 +511,7 @@ impl cosmic::Application for AppModel {
             .padding([4, 8])
             .width(Length::Fill);
 
-        let content: Element<'_, Self::Message> = widget::column()
+        let content: Element<'_, Self::Message> = widget::Column::new()
             .push(main_content)
             .push(status_bar)
             .height(Length::Fill)
@@ -498,17 +521,20 @@ impl cosmic::Application for AppModel {
         // register drag_destinations with the Wayland compositor — dnd_destination
         // widgets inside dialogs are invisible to the compositor and drops silently
         // fail (files snap back to file manager). This must live in view().
-        widget::dnd_destination::dnd_destination_for_data::<DraggedFiles, _>(
+        let files_drop = widget::dnd_destination::dnd_destination_for_data::<DraggedFiles, _>(
             content,
             |data, _action| match data {
                 Some(files) => Message::ComposeFilesDropped(files),
                 None => Message::Noop,
             },
-        )
-        .on_file_transfer(Message::ComposeFileTransfer)
-        .on_enter(|_x, _y, _mimes| Message::ComposeDragEnter)
-        .on_leave(|| Message::ComposeDragLeave)
-        .into()
+        );
+        // Portal file transfer exists only where the XDG portal does (Linux).
+        #[cfg(target_os = "linux")]
+        let files_drop = files_drop.on_file_transfer(Message::ComposeFileTransfer);
+        files_drop
+            .on_enter(|_x, _y, _mimes| Message::ComposeDragEnter)
+            .on_leave(|| Message::ComposeDragLeave)
+            .into()
     }
 
     fn update(&mut self, message: Self::Message) -> Task<Self::Message> {
@@ -526,13 +552,15 @@ impl cosmic::Application for AppModel {
             | Message::ComposeAttachLoaded(_)
             | Message::ComposeRemoveAttachment(_)
             | Message::ComposeFilesDropped(_)
-            | Message::ComposeFileTransfer(_)
-            | Message::ComposeFileTransferResolved(_)
             | Message::ComposeDragEnter
             | Message::ComposeDragLeave
             | Message::ComposeSend
             | Message::ComposeCancel
             | Message::SendComplete(_) => self.handle_compose(message),
+            #[cfg(target_os = "linux")]
+            Message::ComposeFileTransfer(_) | Message::ComposeFileTransferResolved(_) => {
+                self.handle_compose(message)
+            }
 
             // Setup
             Message::SetupLabelChanged(_)

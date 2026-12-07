@@ -13,7 +13,7 @@ neverlight-mail-core.workspace = true
 neverlight-mail-oauth.workspace = true
 
 # COSMIC UI framework
-libcosmic = { git = "https://github.com/pop-os/libcosmic.git", features = [
+libcosmic = { git = "https://github.com/pop-os/libcosmic.git", rev = "93eb5d71aa748795465b2ec2e8f3f2f845c967ae", features = [
     "tokio",
     "winit",
     "wgpu",
@@ -39,8 +39,10 @@ env_logger = "0.11"
 # URI parsing (file:// URIs from drag-and-drop)
 url = "2"
 
-# XDG portal file transfer (drag-and-drop from file managers)
-ashpd = { version = "0.12", default-features = false, features = ["tokio"] }
 
 # Desktop notifications
 notify-rust = "4"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# XDG portal file transfer (drag-and-drop from file managers)
+ashpd = { version = "0.12", default-features = false, features = ["tokio"] }

@@ -5,7 +5,7 @@
 ## What This Is
 
 Neverlight Mail is a COSMIC desktop email client built on:
-- **libcosmic** (git, HEAD) — COSMIC UI framework (iced fork)
+- **libcosmic** (git, pinned `rev` in `Cargo.toml`) — COSMIC UI framework (iced fork). Bump deliberately: change the rev, `cargo update -p libcosmic`, fix the fallout in one commit.
 - **neverlight-mail-core** — JMAP-native headless email engine (RFC 8620/8621). See [crates/core/CLAUDE.md](../../crates/core/CLAUDE.md) for engine internals.
 
 Target provider: Fastmail. Should work with any RFC 8620/8621 compliant JMAP server.
@@ -169,6 +169,8 @@ These are hard-won lessons. Do not re-learn them.
 **Dialog overlays don't support DnD.** COSMIC's `dialog()` renders as a modal overlay. Widgets inside overlays don't call `drag_destinations`, so `dnd_destination` widgets placed there are invisible to the Wayland compositor. Files snap back to the file manager with no error. Fix: DnD destinations must live in the main `view()`, never inside `dialog()`.
 
 **File managers use the xdg document portal, not `text/uri-list`.** On Wayland, dragged files arrive as `application/vnd.portal.filetransfer` with a transfer key. You must chain `.on_file_transfer()` on `dnd_destination` and resolve paths via `ashpd::documents::FileTransfer::retrieve_files(key)`. The `text/uri-list` codepath exists as fallback for X11/non-portal apps only.
+
+**Portal pieces are Linux-only.** libcosmic compiles `cosmic::dialog` and `on_file_transfer` only where the XDG portal exists, so the file picker, `ComposeFileTransfer*` and `ashpd` sit behind `cfg(target_os = "linux")`. macOS builds of this crate exist only so the workspace checks there; attaching is disabled on them.
 
 **Current DnD architecture:**
 - File drop `dnd_destination` wraps the entire `view()` output in `app/mod.rs`
