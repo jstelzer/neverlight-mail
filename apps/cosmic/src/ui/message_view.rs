@@ -197,7 +197,10 @@ fn toolbar<'a>(index: usize, thread: &ThreadSummary, selectable: bool) -> Elemen
         .into()
 }
 
-fn header_row<'a>(label: &'a str, value: &'a str) -> Element<'a, Message> {
+fn header_row<'a>(
+    label: &'a str,
+    value: impl Into<std::borrow::Cow<'a, str>> + 'a,
+) -> Element<'a, Message> {
     widget::Row::new()
         .spacing(8)
         .push(
@@ -219,7 +222,10 @@ fn message_header<'a>(msg: &'a MessageSummary) -> Element<'a, Message> {
         col = col.push(header_row("To:", &msg.to));
     }
     col = col.push(header_row("Subject:", &msg.subject));
-    col = col.push(header_row("Date:", &msg.date));
+    col = col.push(header_row(
+        "Date:",
+        neverlight_mail_core::datefmt::full_date(msg.timestamp, &msg.date),
+    ));
     if let Some(ref reply_to) = msg.reply_to {
         col = col.push(header_row("Reply-To:", reply_to));
     }

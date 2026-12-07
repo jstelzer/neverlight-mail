@@ -24,7 +24,9 @@ impl App {
                         &msg.message_id,
                     ));
                     if let Some(body) = &body {
-                        let quoted = compose::quote_body(body, &msg.from, &msg.date);
+                        let date =
+                            neverlight_mail_core::datefmt::full_date(msg.timestamp, &msg.date);
+                        let quoted = compose::quote_body(body, &msg.from, &date);
                         state.body = ratatui_textarea::TextArea::new(
                             std::iter::once(String::new())
                                 .chain(std::iter::once(String::new()))
@@ -44,7 +46,9 @@ impl App {
                         format!("Fwd: {}", msg.subject)
                     };
                     if let Some(body) = &body {
-                        let fwd = compose::forward_body(body, &msg.from, &msg.date, &msg.subject);
+                        let date =
+                            neverlight_mail_core::datefmt::full_date(msg.timestamp, &msg.date);
+                        let fwd = compose::forward_body(body, &msg.from, &date, &msg.subject);
                         state.body = ratatui_textarea::TextArea::new(
                             std::iter::once(String::new())
                                 .chain(std::iter::once(String::new()))

@@ -202,7 +202,7 @@ struct MessageRow: View {
                     Text("(\(message.messageCount))")
                 }
                 Text("—")
-                Text(message.date)
+                Text(message.listDate())
             }
             .font(.caption)
             .foregroundStyle(.secondary)

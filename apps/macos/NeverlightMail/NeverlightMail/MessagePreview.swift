@@ -143,7 +143,7 @@ struct MessagePreview: View {
                     Text("Date")
                         .foregroundStyle(.secondary)
                         .fontWeight(.medium)
-                    Text(message.date)
+                    Text(message.fullDate)
                         .textSelection(.enabled)
                 }
             }

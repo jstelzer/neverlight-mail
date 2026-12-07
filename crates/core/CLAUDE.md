@@ -39,6 +39,8 @@ crates/core/
 │   ├── sync.rs             — Delta sync loop: Email/changes + Mailbox/changes
 │   ├── threads.rs          — Thread-list paging, conversations, thread row actions
 │   ├── backfill.rs         — Opt-in history sync: extend coverage downward
+│   ├── address.rs          — Address lists: parse To/Cc, quote display names
+│   ├── datefmt.rs          — Display dates in local time (list and full forms)
 │   ├── push.rs             — EventSource SSE (RFC 8620 §7.3)
 │   ├── parse.rs            — RFC 5322 body extraction via mail-parser
 │   ├── mime.rs             — render_body, render_body_markdown, open_link

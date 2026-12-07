@@ -42,6 +42,9 @@ uuid = { version = "1", features = ["v4"] }
 # OAuth
 neverlight-mail-oauth.workspace = true
 
+# Display dates in local time (already in the tree via libcosmic)
+jiff = "1.1"
+
 # Logging
 log = "0.4"
 thiserror = "2.0.18"

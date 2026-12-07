@@ -111,7 +111,8 @@ impl AppModel {
                     format!("Re: {subj}")
                 };
 
-                let quoted = quote_body(&body_text, &msg.from, &msg.date);
+                let date = neverlight_mail_core::datefmt::full_date(msg.timestamp, &msg.date);
+                let quoted = quote_body(&body_text, &msg.from, &date);
                 self.compose_body = text_editor::Content::with_text(&format!("\n\n{quoted}"));
 
                 self.compose_in_reply_to = Some(msg.message_id.clone());
@@ -146,7 +147,8 @@ impl AppModel {
                     format!("Fwd: {subj}")
                 };
 
-                let fwd = forward_body(&body_text, &msg.from, &msg.date, &msg.subject);
+                let date = neverlight_mail_core::datefmt::full_date(msg.timestamp, &msg.date);
+                let fwd = forward_body(&body_text, &msg.from, &date, &msg.subject);
                 self.compose_body = text_editor::Content::with_text(&format!("\n\n{fwd}"));
 
                 self.compose_in_reply_to = None;

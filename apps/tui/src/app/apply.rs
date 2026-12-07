@@ -289,7 +289,8 @@ impl App {
                 text.push_str("\n\n────────────────────────────────────────\n\n");
             }
             let m = &email.summary;
-            text.push_str(&format!("From: {}\nDate: {}\n", m.from, m.date));
+            let date = neverlight_mail_core::datefmt::full_date(m.timestamp, &m.date);
+            text.push_str(&format!("From: {}\nDate: {date}\n", m.from));
             if i == 0 {
                 text.push_str(&format!("Subject: {}\n", m.subject));
             }

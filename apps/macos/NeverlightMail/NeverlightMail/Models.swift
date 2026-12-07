@@ -182,3 +182,41 @@ struct MailboxSnapshot: Sendable {
     let phase: MailboxPhase
     let status: String
 }
+
+// MARK: - Display dates
+
+extension MessageInfo {
+    /// `receivedAt` as a Date; nil when it didn't parse (timestamp 0).
+    var receivedDate: Date? {
+        timestamp == 0 ? nil : Date(timeIntervalSince1970: TimeInterval(timestamp))
+    }
+
+    /// Short form for a list row, in the user's locale: the time today, the
+    /// weekday within the last week, month and day this year, else the date.
+    func listDate(now: Date = .now, calendar: Calendar = .current) -> String {
+        guard let received = receivedDate else { return date }
+        let days = calendar.dateComponents(
+            [.day],
+            from: calendar.startOfDay(for: received),
+            to: calendar.startOfDay(for: now)
+        ).day ?? .max
+        switch days {
+        case 0:
+            return received.formatted(date: .omitted, time: .shortened)
+        case 1...6:
+            return received.formatted(.dateTime.weekday(.abbreviated))
+        case _ where calendar.isDate(received, equalTo: now, toGranularity: .year):
+            return received.formatted(.dateTime.month(.abbreviated).day())
+        default:
+            return received.formatted(date: .numeric, time: .omitted)
+        }
+    }
+
+    /// Full form for a header or a reply quote, in the user's locale.
+    var fullDate: String {
+        guard let received = receivedDate else { return date }
+        return received.formatted(
+            .dateTime.weekday(.abbreviated).month(.abbreviated).day().year().hour().minute()
+        )
+    }
+}

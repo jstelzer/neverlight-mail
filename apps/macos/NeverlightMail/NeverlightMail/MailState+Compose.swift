@@ -65,7 +65,7 @@ extension MailState {
             .components(separatedBy: "\n")
             .map { "> \($0)" }
             .joined(separator: "\n")
-        composeBody = "\n\nOn \(message.date), \(message.from) wrote:\n\(quoted)"
+        composeBody = "\n\nOn \(message.fullDate), \(message.from) wrote:\n\(quoted)"
         isComposing = true
     }
 
@@ -73,7 +73,7 @@ extension MailState {
         resetCompose()
         composeSubject = message.subject.hasPrefix("Fwd: ") ? message.subject : "Fwd: \(message.subject)"
         let bodyText = bodyTextForMessage(message)
-        composeBody = "\n\n---------- Forwarded message ----------\nFrom: \(message.from)\nDate: \(message.date)\nSubject: \(message.subject)\nTo: \(message.to)\n\n\(bodyText)"
+        composeBody = "\n\n---------- Forwarded message ----------\nFrom: \(message.from)\nDate: \(message.fullDate)\nSubject: \(message.subject)\nTo: \(message.to)\n\n\(bodyText)"
         isComposing = true
     }
 

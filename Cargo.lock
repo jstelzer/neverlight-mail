@@ -4560,6 +4560,7 @@ name = "neverlight-mail-core"
 version = "0.1.0"
 dependencies = [
  "dirs 6.0.0",
+ "jiff 1.1.0",
  "keyring",
  "log",
  "mail-parser",

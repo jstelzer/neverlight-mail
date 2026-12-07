@@ -62,7 +62,7 @@ pub fn view<'a>(state: MessageListState<'a>) -> Element<'a, Message> {
         let meta = widget::text::caption(format!(
             "{}{count} — {}",
             thread.participants.join(", "),
-            thread.latest.date
+            neverlight_mail_core::datefmt::list_date(thread.latest.timestamp, &thread.latest.date)
         ));
         let row_content = widget::Column::new().push(subject).push(meta).spacing(2);
 

@@ -2,6 +2,7 @@ pub mod address;
 pub mod backfill;
 pub mod client;
 pub mod config;
+pub mod datefmt;
 pub mod discovery;
 pub mod email;
 pub mod keyring;
