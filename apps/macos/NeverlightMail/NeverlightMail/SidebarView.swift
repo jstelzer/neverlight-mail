@@ -28,6 +28,17 @@ struct SidebarView: View {
         .safeAreaInset(edge: .bottom) {
             StatusBar(state: state)
         }
+        #if os(iOS)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    state.showSettings = true
+                } label: {
+                    Label("Settings", systemImage: "gearshape")
+                }
+            }
+        }
+        #endif
         .onChange(of: state.selectedFolder) { _, newFolder in
             if let folder = newFolder {
                 state.requestFolderSelection(folder)

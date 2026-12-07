@@ -1,0 +1,135 @@
+//! Account settings: read and edit accounts as the config file has them, so
+//! the settings screen works for an account that can't connect.
+
+use neverlight_mail_core::config::{self, AuthBackend, FileAccountConfig, HistorySync};
+use neverlight_mail_core::setup::{
+    FieldId, SetupFields, SetupInput, SetupModel, SetupOutcome, SetupTransition,
+};
+use neverlight_mail_core::store::CacheHandle;
+
+use super::ffi::{FfiAccountSettings, FfiAuthKind, FfiHistorySyncMode};
+
+pub struct FfiAccountSettingsList {
+    items: Vec<FileAccountConfig>,
+}
+
+impl FfiAccountSettingsList {
+    pub fn settings_count(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn settings_at(&self, index: usize) -> Option<FfiAccountSettings> {
+        self.items.get(index).map(to_ffi)
+    }
+}
+
+fn to_ffi(account: &FileAccountConfig) -> FfiAccountSettings {
+    let (history_sync, max_per_mailbox) = match account.history_sync {
+        HistorySync::Off => (FfiHistorySyncMode::Off, None),
+        HistorySync::On { max_per_mailbox } => (FfiHistorySyncMode::On, max_per_mailbox),
+    };
+    FfiAccountSettings {
+        id: account.id.clone(),
+        label: account.label.clone(),
+        jmap_url: account.jmap_url.clone(),
+        username: account.username.clone(),
+        email_addresses: account.email_addresses.join(", "),
+        auth: match account.auth {
+            AuthBackend::OAuth { .. } => FfiAuthKind::OAuth,
+            AuthBackend::Keyring | AuthBackend::Plaintext { .. } => FfiAuthKind::Token,
+        },
+        history_sync,
+        max_per_mailbox,
+    }
+}
+
+fn history_sync(settings: &FfiAccountSettings) -> HistorySync {
+    match settings.history_sync {
+        FfiHistorySyncMode::Off => HistorySync::Off,
+        FfiHistorySyncMode::On => HistorySync::On {
+            max_per_mailbox: settings.max_per_mailbox,
+        },
+    }
+}
+
+/// Every configured account, in config order. Empty without a config file.
+pub fn ffi_account_settings() -> Result<FfiAccountSettingsList, String> {
+    let items = config::MultiAccountFileConfig::load()?
+        .map(|multi| multi.accounts)
+        .unwrap_or_default();
+    Ok(FfiAccountSettingsList { items })
+}
+
+/// Save an edited account through the setup model's Edit flow, which
+/// validates it. An empty `token` keeps the stored credential; changing the
+/// server or username requires one.
+pub fn ffi_save_account_settings(
+    settings: FfiAccountSettings,
+    token: String,
+) -> Result<(), String> {
+    let mut model = SetupModel::for_edit(
+        settings.id.clone(),
+        SetupFields {
+            label: settings.label.clone(),
+            jmap_url: settings.jmap_url.clone(),
+            username: settings.username.clone(),
+            email: settings.email_addresses.clone(),
+            history_sync: history_sync(&settings),
+        },
+    );
+    model.update(SetupInput::SetField(FieldId::Token, token));
+    match model.update(SetupInput::Submit) {
+        SetupTransition::Finished(SetupOutcome::Configured) => Ok(()),
+        SetupTransition::Finished(SetupOutcome::Cancelled) => Err("Edit cancelled".into()),
+        SetupTransition::Continue => Err(model.error.unwrap_or_else(|| "Save failed".into())),
+    }
+}
+
+/// Remove an account: its config entry, stored credential, and cached mail.
+pub async fn ffi_remove_account(account_id: String) -> Result<(), String> {
+    config::remove_account(&account_id)?;
+    let cache =
+        CacheHandle::open("neverlight-mail").map_err(|e| format!("Cache not available: {e}"))?;
+    cache.remove_account(account_id).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn account(history_sync: HistorySync) -> FileAccountConfig {
+        FileAccountConfig {
+            id: "a".into(),
+            label: "Mail".into(),
+            jmap_url: "https://mail.example/jmap/session".into(),
+            username: "me".into(),
+            auth: AuthBackend::Keyring,
+            email_addresses: vec!["me@example.com".into(), "*@example.org".into()],
+            capabilities: Default::default(),
+            history_sync,
+        }
+    }
+
+    #[test]
+    fn history_sync_round_trips_through_the_ffi_shape() {
+        for setting in [
+            HistorySync::Off,
+            HistorySync::On {
+                max_per_mailbox: None,
+            },
+            HistorySync::On {
+                max_per_mailbox: Some(500),
+            },
+        ] {
+            let ffi = to_ffi(&account(setting));
+            assert_eq!(history_sync(&ffi), setting);
+        }
+    }
+
+    #[test]
+    fn addresses_are_joined_for_editing() {
+        let ffi = to_ffi(&account(HistorySync::Off));
+        assert_eq!(ffi.email_addresses, "me@example.com, *@example.org");
+        assert!(matches!(ffi.auth, FfiAuthKind::Token));
+    }
+}

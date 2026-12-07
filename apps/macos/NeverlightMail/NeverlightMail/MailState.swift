@@ -47,6 +47,12 @@ final class MailState {
 
     // Setup / token prompt state
     var needsSetup: Bool = false
+
+    // Settings (Cmd+, on macOS, a sheet on iOS)
+    var settingsAccounts: [AccountSettings] = []
+    var settingsStatus: SettingsStatus = .idle
+    var showSettings: Bool = false
+    var settingsFollowUp: SettingsFollowUp = .none
     var needsToken: Bool = false
     var tokenPromptUsername: String = ""
     var tokenPromptJmapUrl: String = ""

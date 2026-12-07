@@ -25,6 +25,44 @@ struct AccountInfo: Identifiable, Hashable, Sendable {
     var senderAddresses: [String] = []
 }
 
+/// How an account signs in: a stored token, or OAuth in the browser.
+enum AccountAuthKind: Hashable, Sendable {
+    case token
+    case oauth
+}
+
+/// Background sync of older mail. `maxPerMailbox` nil means no limit.
+enum HistorySyncSetting: Hashable, Sendable {
+    case off
+    case on(maxPerMailbox: UInt32?)
+}
+
+/// An account as its config file has it, edited in Settings.
+struct AccountSettings: Identifiable, Hashable, Sendable {
+    let id: String
+    var label: String
+    var jmapUrl: String
+    var username: String
+    /// Comma-separated; the first is the default From address.
+    var emailAddresses: String
+    let auth: AccountAuthKind
+    var historySync: HistorySyncSetting
+}
+
+/// The settings screen's last save or removal.
+enum SettingsStatus: Equatable, Sendable {
+    case idle
+    case working
+    case saved(accountId: String)
+    case failed(String)
+}
+
+/// What to do once the iOS settings sheet has closed.
+enum SettingsFollowUp: Sendable {
+    case none
+    case addAccount
+}
+
 struct FolderInfo: Identifiable, Hashable, Sendable {
     var id: String { "\(accountId)-\(mailboxId)" }
     let name: String

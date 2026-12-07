@@ -40,6 +40,7 @@ apps/macos/
     │   ├── MailState.swift           ← @Observable state + FFI calls + setup flow
     │   ├── MailStore.swift           ← Store logic, lane scheduling, intent dispatch
     │   ├── SetupView.swift           ← Account setup form (both platforms)
+    │   ├── AccountSettingsView.swift ← Settings: edit/remove accounts (Cmd+, / iOS sheet)
     │   ├── SidebarView.swift         ← Folder list + drop targets
     │   ├── MessageListView.swift     ← Message rows + drag + context menu
     │   ├── MessagePreview.swift      ← Header + body + attachments
@@ -119,6 +120,15 @@ push::listen(&client, &EventSourceConfig, on_change_callback) -> Result<()>
 
 // Config
 config::resolve_all_accounts() -> Result<Vec<AccountConfig>, ConfigNeedsInput>
+
+// Account settings (FFI: ffi_account_settings, ffi_save_account_settings,
+// ffi_remove_account). Read from the config file, not resolved accounts, so an
+// account that can't connect still shows. Save goes through SetupModel's Edit
+// flow (validation, empty token keeps the stored one); remove clears the config
+// entry, the stored credential and the cache, then Swift reconnects.
+setup::SetupModel::for_edit(account_id, SetupFields { .., history_sync })
+config::remove_account(&account_id) -> Result<FileAccountConfig, String>
+CacheHandle::remove_account(account_id)
 ```
 
 All IDs are strings (JMAP spec). `FlagOp` variants: `SetSeen(bool)`, `SetFlagged(bool)`.
@@ -140,6 +150,7 @@ Cache calls use the same string IDs: `save_messages(account_id, mailbox_id, msgs
 - **iOS: WindowGroup** — standard iOS app lifecycle
 - **Development signing** — Team ID `38HTR6NG9Q`, auto-provisioned certificate
 - **No bundled config** — first launch shows setup form, config written to Application Support
+- **Settings** — macOS `Settings` scene (Cmd+,) and an iOS sheet (sidebar gear) share `AccountSettingsView`; `MailState` is owned by the App so both scenes see it. Adding an account opens the existing setup sheet (on iOS after the settings sheet closes)
 - **Setup flow via core** — `ffi_setup_submit` drives `SetupModel` state machine, validates + persists
 - **Sentinel error strings** — `SETUP_NEEDED` / `TOKEN_NEEDED:id:user` for structured error handling across the FFI boundary
 - **RustString error fix** — `errorMessage()` helper extracts `.toString()` from swift-bridge errors

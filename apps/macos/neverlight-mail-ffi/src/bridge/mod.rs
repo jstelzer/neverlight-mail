@@ -1,10 +1,12 @@
 mod connect;
 mod oauth;
 mod session;
+mod settings;
 mod types;
 
 pub use connect::*;
 pub use oauth::*;
+pub use settings::*;
 pub use types::*;
 
 // swift-bridge 0.1.59's generated glue casts opaque-type pointers to their own

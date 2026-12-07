@@ -351,6 +351,33 @@ impl MultiAccountFileConfig {
             serde_json::to_string_pretty(self).map_err(|e| format!("serialize config: {e}"))?;
         atomic_write(&path, data.as_bytes())
     }
+
+    /// Take an account out of the list. `None` if no account has that ID.
+    pub fn remove(&mut self, account_id: &str) -> Option<FileAccountConfig> {
+        let pos = self.accounts.iter().position(|a| a.id == account_id)?;
+        Some(self.accounts.remove(pos))
+    }
+}
+
+/// Remove an account from the config file and delete its stored credential
+/// (app password or OAuth refresh token). The cache is separate: callers
+/// clear it with `CacheHandle::remove_account`. A credential that can't be
+/// deleted is logged, not an error: the account is already gone.
+pub fn remove_account(account_id: &str) -> Result<FileAccountConfig, String> {
+    let mut multi = MultiAccountFileConfig::load()?.ok_or("No config file")?;
+    let removed = multi
+        .remove(account_id)
+        .ok_or_else(|| format!("Account '{account_id}' not found"))?;
+    multi.save()?;
+    let forgotten = match &removed.auth {
+        AuthBackend::Keyring => keyring::delete_password(&removed.username, &removed.jmap_url),
+        AuthBackend::OAuth { .. } => keyring::delete_oauth_refresh(&removed.id),
+        AuthBackend::Plaintext { .. } => Ok(()),
+    };
+    if let Err(e) = forgotten {
+        log::warn!("Removed account {account_id}; its credential stays: {e}");
+    }
+    Ok(removed)
 }
 
 // ---------------------------------------------------------------------------
@@ -544,6 +571,27 @@ pub fn resolve_token(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remove_takes_only_the_named_account() {
+        let account = |id: &str| FileAccountConfig {
+            id: id.into(),
+            label: id.into(),
+            jmap_url: "https://mail.example/jmap/session".into(),
+            username: id.into(),
+            auth: AuthBackend::Keyring,
+            email_addresses: Vec::new(),
+            capabilities: AccountCapabilities::default(),
+            history_sync: HistorySync::Off,
+        };
+        let mut multi = MultiAccountFileConfig {
+            accounts: vec![account("a"), account("b"), account("c")],
+        };
+        assert_eq!(multi.remove("b").map(|a| a.id), Some("b".to_string()));
+        assert!(multi.remove("b").is_none());
+        let left: Vec<_> = multi.accounts.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(left, ["a", "c"]);
+    }
 
     #[test]
     fn missing_credentials_use_the_configured_auth_backend() {

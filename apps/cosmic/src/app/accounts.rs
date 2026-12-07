@@ -272,6 +272,7 @@ impl AppModel {
                             jmap_url: acct.config.jmap_url.clone(),
                             username: acct.config.username.clone(),
                             email: acct.config.email_addresses.join(", "),
+                            history_sync: acct.config.history_sync,
                         },
                     ));
                     self.setup_password_visible = false;

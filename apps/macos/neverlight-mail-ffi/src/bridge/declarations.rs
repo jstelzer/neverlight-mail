@@ -85,6 +85,33 @@ pub(super) mod ffi {
         Done,
     }
 
+    // How an account authenticates: a stored token, or OAuth (re-authorized
+    // in the browser, never typed).
+    enum FfiAuthKind {
+        Token,
+        OAuth,
+    }
+
+    enum FfiHistorySyncMode {
+        Off,
+        On,
+    }
+
+    // An account as its config file has it, for the settings screen.
+    // `email_addresses` is ", "-joined; `max_per_mailbox` applies only when
+    // `history_sync` is On (None: no cap).
+    #[swift_bridge(swift_repr = "struct")]
+    struct FfiAccountSettings {
+        id: String,
+        label: String,
+        jmap_url: String,
+        username: String,
+        email_addresses: String,
+        auth: FfiAuthKind,
+        history_sync: FfiHistorySyncMode,
+        max_per_mailbox: Option<u32>,
+    }
+
     #[swift_bridge(swift_repr = "struct")]
     struct FfiOAuthStartResult {
         auth_url: String,
@@ -131,6 +158,13 @@ pub(super) mod ffi {
             label: String,
         ) -> Result<(), String>;
         async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, String>;
+
+        fn ffi_account_settings() -> Result<FfiAccountSettingsList, String>;
+        fn ffi_save_account_settings(
+            settings: FfiAccountSettings,
+            token: String,
+        ) -> Result<(), String>;
+        async fn ffi_remove_account(account_id: String) -> Result<(), String>;
         async fn ffi_load_cached_folders(account_id: String) -> Result<FfiFolderList, String>;
         fn ffi_thread_page_size() -> u32;
 
@@ -269,6 +303,13 @@ pub(super) mod ffi {
         fn thread_at(&self, index: usize) -> Option<FfiThreadSummary>;
         fn latest_at(&self, index: usize) -> Option<FfiMessageSummary>;
         fn has_more(&self) -> bool;
+    }
+
+    extern "Rust" {
+        type FfiAccountSettingsList;
+
+        fn settings_count(&self) -> usize;
+        fn settings_at(&self, index: usize) -> Option<FfiAccountSettings>;
     }
 
     extern "Rust" {

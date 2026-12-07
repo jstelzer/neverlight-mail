@@ -137,6 +137,9 @@ pub struct SetupModel {
     pub username: String,
     pub token: String,
     pub email: String,
+    /// Background history sync. Not a text field: frontends that offer it
+    /// set it directly; the rest keep what the account had.
+    pub history_sync: HistorySync,
     pub active_field: FieldId,
     pub error: Option<String>,
 }
@@ -153,6 +156,7 @@ impl SetupModel {
                 username: String::new(),
                 token: String::new(),
                 email: String::new(),
+                history_sync: HistorySync::Off,
                 active_field: FieldId::JmapUrl,
                 error: None,
             },
@@ -168,6 +172,7 @@ impl SetupModel {
                 username: username.clone(),
                 token: String::new(),
                 email: String::new(),
+                history_sync: HistorySync::Off,
                 active_field: FieldId::Token,
                 error: error.clone(),
             },
@@ -184,6 +189,7 @@ impl SetupModel {
                 username: username.clone(),
                 token: String::new(),
                 email: String::new(),
+                history_sync: HistorySync::Off,
                 active_field: FieldId::Token, // no editable fields, but need a default
                 error: Some(error.clone()),
             },
@@ -200,6 +206,7 @@ impl SetupModel {
             username: fields.username,
             token: String::new(),
             email: fields.email,
+            history_sync: fields.history_sync,
             active_field: FieldId::JmapUrl,
             error: None,
         }
@@ -374,7 +381,7 @@ impl SetupModel {
                     auth: token_backend,
                     email_addresses,
                     capabilities: AccountCapabilities::default(),
-                    history_sync: HistorySync::Off,
+                    history_sync: self.history_sync,
                 };
 
                 let mut multi = MultiAccountFileConfig::load().ok().flatten().unwrap_or(
@@ -399,19 +406,9 @@ impl SetupModel {
             }
 
             SetupRequest::Edit { account_id } => {
-                if let Some(err) = self.validate_edit() {
-                    self.error = Some(err);
-                    return SetupTransition::Continue;
-                }
-
                 let jmap_url = self.jmap_url.trim().to_string();
                 let username = self.username.trim().to_string();
                 let email_addresses = parse_email_list(&self.email);
-                let label = if self.label.trim().is_empty() {
-                    username.clone()
-                } else {
-                    self.label.trim().to_string()
-                };
 
                 let mut multi = MultiAccountFileConfig::load().ok().flatten().unwrap_or(
                     MultiAccountFileConfig {
@@ -427,13 +424,20 @@ impl SetupModel {
                     }
                 };
 
-                // If URL/username changed, require token re-entry
-                let creds_changed = existing.jmap_url != jmap_url || existing.username != username;
-                if creds_changed && self.token.is_empty() {
-                    self.error = Some("Token required when changing server URL or username".into());
+                if let Some(err) = self.validate_edit(existing, &jmap_url, &username) {
+                    self.error = Some(err);
                     return SetupTransition::Continue;
                 }
 
+                let label = [
+                    self.label.trim(),
+                    username.as_str(),
+                    existing.label.as_str(),
+                ]
+                .into_iter()
+                .find(|l| !l.is_empty())
+                .unwrap_or_default()
+                .to_string();
                 let token_backend = if self.token.is_empty() {
                     existing.auth.clone()
                 } else {
@@ -448,7 +452,7 @@ impl SetupModel {
                     auth: token_backend,
                     email_addresses,
                     capabilities: existing.capabilities.clone(),
-                    history_sync: existing.history_sync,
+                    history_sync: self.history_sync,
                 };
 
                 if let Some(pos) = multi.accounts.iter().position(|a| a.id == *account_id) {
@@ -487,21 +491,51 @@ impl SetupModel {
         if parse_email_list(&self.email).is_empty() {
             return Some("At least one email address is required".into());
         }
-        None
+        validate_history_sync(self.history_sync)
     }
 
-    /// Edit validation: token is optional (empty = keep existing).
-    fn validate_edit(&self) -> Option<String> {
-        if let Some(e) = validate_jmap_url(&self.jmap_url) {
+    /// Edit validation against the account as stored. A token account needs
+    /// a username, and a new token when its server or username changes (an
+    /// empty token keeps the stored one). An OAuth account's grant is tied to
+    /// its server and needs no username or token; typing a token would
+    /// silently replace the sign-in, so it is refused.
+    fn validate_edit(
+        &self,
+        existing: &FileAccountConfig,
+        jmap_url: &str,
+        username: &str,
+    ) -> Option<String> {
+        if let Some(e) = validate_jmap_url(jmap_url) {
             return Some(e);
         }
-        if self.username.trim().is_empty() {
-            return Some("Username is required".into());
+        match existing.auth {
+            PasswordBackend::OAuth { .. } => {
+                if !self.token.is_empty() {
+                    return Some(
+                        "This account signs in through the browser; it has no token".into(),
+                    );
+                }
+                if existing.jmap_url != jmap_url {
+                    return Some(
+                        "A browser sign-in is tied to its server; remove the account and add it again"
+                            .into(),
+                    );
+                }
+            }
+            PasswordBackend::Keyring | PasswordBackend::Plaintext { .. } => {
+                if username.is_empty() {
+                    return Some("Username is required".into());
+                }
+                let creds_changed = existing.jmap_url != jmap_url || existing.username != username;
+                if creds_changed && self.token.is_empty() {
+                    return Some("Token required when changing server URL or username".into());
+                }
+            }
         }
         if parse_email_list(&self.email).is_empty() {
             return Some("At least one email address is required".into());
         }
-        None
+        validate_history_sync(self.history_sync)
     }
 }
 
@@ -552,6 +586,7 @@ pub struct SetupFields {
     pub jmap_url: String,
     pub username: String,
     pub email: String,
+    pub history_sync: HistorySync,
 }
 
 // ---------------------------------------------------------------------------
@@ -580,6 +615,16 @@ pub fn store_token(username: &str, jmap_url: &str, token: &str) -> PasswordBacke
     }
 }
 
+/// A cap of zero would sync nothing; `None` is the way to say no cap.
+fn validate_history_sync(history_sync: HistorySync) -> Option<String> {
+    match history_sync {
+        HistorySync::On {
+            max_per_mailbox: Some(0),
+        } => Some("History sync limit must be at least 1".into()),
+        _ => None,
+    }
+}
+
 /// Lightweight JMAP URL sanity check.
 fn validate_jmap_url(url: &str) -> Option<String> {
     let url = url.trim();
@@ -603,4 +648,90 @@ fn parse_email_list(input: &str) -> Vec<String> {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const URL: &str = "https://api.fastmail.com/jmap/session";
+
+    fn stored(auth: PasswordBackend, username: &str) -> FileAccountConfig {
+        FileAccountConfig {
+            id: "a".into(),
+            label: "Mail".into(),
+            jmap_url: URL.into(),
+            username: username.into(),
+            auth,
+            email_addresses: vec!["me@example.com".into()],
+            capabilities: AccountCapabilities::default(),
+            history_sync: HistorySync::Off,
+        }
+    }
+
+    fn oauth() -> PasswordBackend {
+        PasswordBackend::OAuth {
+            issuer: "https://auth.example".into(),
+            client_id: "c".into(),
+            resource: URL.into(),
+            token_endpoint: "https://auth.example/token".into(),
+            refresh_token_plaintext: None,
+        }
+    }
+
+    fn edit(username: &str, token: &str) -> SetupModel {
+        let mut model = SetupModel::for_edit(
+            "a".into(),
+            SetupFields {
+                label: "Mail".into(),
+                jmap_url: URL.into(),
+                username: username.into(),
+                email: "me@example.com".into(),
+                history_sync: HistorySync::Off,
+            },
+        );
+        model.token = token.into();
+        model
+    }
+
+    #[test]
+    fn oauth_account_edits_without_username_or_token() {
+        let existing = stored(oauth(), "");
+        assert_eq!(edit("", "").validate_edit(&existing, URL, ""), None);
+        assert_eq!(edit("me", "").validate_edit(&existing, URL, "me"), None);
+    }
+
+    #[test]
+    fn oauth_account_refuses_a_token_or_a_new_server() {
+        let existing = stored(oauth(), "");
+        assert!(edit("", "fmu1-x")
+            .validate_edit(&existing, URL, "")
+            .is_some());
+        let other = "https://other.example/jmap/session";
+        assert!(edit("", "").validate_edit(&existing, other, "").is_some());
+    }
+
+    #[test]
+    fn token_account_needs_a_username_and_a_token_for_new_credentials() {
+        let existing = stored(PasswordBackend::Keyring, "me");
+        assert_eq!(edit("me", "").validate_edit(&existing, URL, "me"), None);
+        assert!(edit("", "").validate_edit(&existing, URL, "").is_some());
+        assert!(edit("you", "")
+            .validate_edit(&existing, URL, "you")
+            .is_some());
+        assert_eq!(
+            edit("you", "fmu1-x").validate_edit(&existing, URL, "you"),
+            None
+        );
+    }
+
+    #[test]
+    fn zero_history_sync_limit_is_refused() {
+        let existing = stored(PasswordBackend::Keyring, "me");
+        let mut model = edit("me", "");
+        model.history_sync = HistorySync::On {
+            max_per_mailbox: Some(0),
+        };
+        assert!(model.validate_edit(&existing, URL, "me").is_some());
+    }
 }

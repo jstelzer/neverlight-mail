@@ -93,6 +93,8 @@ enum MailStoreLifecycleIntent: Sendable {
     case oauthSetup
     case oauthReauth
     case submitToken
+    case saveAccountSettings
+    case removeAccount
     case sendCompose
     case refreshDiagnostics
 }

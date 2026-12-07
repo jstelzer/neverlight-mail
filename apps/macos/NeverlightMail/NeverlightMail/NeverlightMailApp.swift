@@ -34,6 +34,9 @@ struct NeverlightMailApp: App {
     // App struct re-creation by SwiftUI.
     private static let notificationDelegate = NotificationDelegate()
 
+    // Owned here so the main window and Settings share one state.
+    @State private var state = MailState()
+
     init() {
         UNUserNotificationCenter.current().delegate = Self.notificationDelegate
 
@@ -61,16 +64,20 @@ struct NeverlightMailApp: App {
     var body: some Scene {
         #if os(macOS)
         Window("Neverlight Mail", id: "main") {
-            ContentView()
+            ContentView(state: state)
                 .frame(minWidth: 800, minHeight: 500)
         }
         .defaultSize(width: 1100, height: 700)
         .commands {
             MailCommands()
         }
+
+        Settings {
+            AccountSettingsView(state: state)
+        }
         #else
         WindowGroup {
-            ContentView()
+            ContentView(state: state)
         }
         #endif
     }

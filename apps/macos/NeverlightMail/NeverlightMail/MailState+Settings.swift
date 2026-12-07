@@ -1,0 +1,118 @@
+import Foundation
+
+extension MailState {
+    /// Reread accounts from the config file. Works for accounts that can't
+    /// connect, so a bad token or URL can be fixed here.
+    func loadAccountSettings() {
+        do {
+            let list = try ffi_account_settings()
+            settingsAccounts = (0..<list.settings_count()).compactMap { index in
+                list.settings_at(index).map(Self.accountSettings)
+            }
+        } catch {
+            settingsStatus = .failed(errorMessage(error))
+        }
+    }
+
+    /// Save an edited account. An empty `token` keeps the stored one.
+    func requestSaveAccountSettings(_ account: AccountSettings, token: String) {
+        Task {
+            await store.scheduleLatestLifecycleIntent(.saveAccountSettings) {
+                await self.saveAccountSettings(account, token: token)
+            }
+        }
+    }
+
+    /// Remove an account, its stored token and its cached mail.
+    func requestRemoveAccount(_ accountId: String) {
+        Task {
+            await store.scheduleLatestLifecycleIntent(.removeAccount) {
+                await self.removeAccount(accountId)
+            }
+        }
+    }
+
+    func saveAccountSettings(_ account: AccountSettings, token: String) async {
+        settingsStatus = .working
+        do {
+            try ffi_save_account_settings(Self.ffiSettings(account), token)
+        } catch {
+            settingsStatus = .failed(errorMessage(error))
+            return
+        }
+        loadAccountSettings()
+        settingsStatus = .saved(accountId: account.id)
+        await connect()
+    }
+
+    func removeAccount(_ accountId: String) async {
+        settingsStatus = .working
+        do {
+            try await ffi_remove_account(accountId)
+        } catch {
+            settingsStatus = .failed(errorMessage(error))
+            return
+        }
+        loadAccountSettings()
+        settingsStatus = .idle
+        await connect()
+    }
+
+    /// Open account setup from Settings. On iOS the settings sheet closes
+    /// first; ContentView opens setup once it has.
+    func addAccountFromSettings() {
+        #if os(iOS)
+        settingsFollowUp = .addAccount
+        showSettings = false
+        #else
+        needsSetup = true
+        #endif
+    }
+
+    func settingsSheetDismissed() {
+        guard case .addAccount = settingsFollowUp else { return }
+        settingsFollowUp = .none
+        needsSetup = true
+    }
+
+    private static func accountSettings(_ ffi: FfiAccountSettings) -> AccountSettings {
+        let historySync: HistorySyncSetting = switch ffi.history_sync {
+        case .Off: .off
+        case .On: .on(maxPerMailbox: ffi.max_per_mailbox)
+        }
+        let auth: AccountAuthKind = switch ffi.auth {
+        case .Token: .token
+        case .OAuth: .oauth
+        }
+        return AccountSettings(
+            id: ffi.id.toString(),
+            label: ffi.label.toString(),
+            jmapUrl: ffi.jmap_url.toString(),
+            username: ffi.username.toString(),
+            emailAddresses: ffi.email_addresses.toString(),
+            auth: auth,
+            historySync: historySync
+        )
+    }
+
+    private static func ffiSettings(_ account: AccountSettings) -> FfiAccountSettings {
+        let (mode, cap): (FfiHistorySyncMode, UInt32?) = switch account.historySync {
+        case .off: (.Off, nil)
+        case .on(let max): (.On, max)
+        }
+        let auth: FfiAuthKind = switch account.auth {
+        case .token: .Token
+        case .oauth: .OAuth
+        }
+        return FfiAccountSettings(
+            id: RustString(account.id),
+            label: RustString(account.label),
+            jmap_url: RustString(account.jmapUrl),
+            username: RustString(account.username),
+            email_addresses: RustString(account.emailAddresses),
+            auth: auth,
+            history_sync: mode,
+            max_per_mailbox: cap
+        )
+    }
+}

@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ContentView: View {
-    @State private var state = MailState()
+    @Bindable var state: MailState
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -19,6 +19,11 @@ struct ContentView: View {
             SetupView(state: state)
         }
         #if os(iOS)
+        .sheet(isPresented: $state.showSettings, onDismiss: {
+            state.settingsSheetDismissed()
+        }) {
+            AccountSettingsView(state: state)
+        }
         .sheet(isPresented: $state.showShareSheet, onDismiss: {
             state.clearPendingShareItems()
         }) {
