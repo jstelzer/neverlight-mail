@@ -391,7 +391,8 @@ FFI takes today. Bodies still load lazily per message, as now.
    `cached_conversation`), `sync::sync_email_changes` (account-wide delta, no
    head sync; `cannotCalculateChanges` → `reset_coverage`, which also drops the
    `Email` state so the next head page re-seeds it), `tests/threads_paging.rs`.
-   The integration tests have not run yet (they need `.envrc`).
+   The integration tests first ran 2026-12-07 and pass (`just test-integration`
+   reads credentials from the environment or 1Password).
 3. ~~5g across FFI + COSMIC + TUI + macOS in one commit. Remove `thread_depth`.~~
    Done 2026-12-06. Every frontend lists `ThreadSummary` rows (50 per page,
    `THREAD_PAGE_SIZE`), refreshes with `sync_email_changes` + `threads_page`,

@@ -36,9 +36,24 @@ clippy-ffi:
 test-ffi:
     cargo test --locked -p neverlight-mail-ffi
 
-# Core integration tests against a real JMAP server (needs NEVERLIGHT_MAIL_JMAP_TOKEN + NEVERLIGHT_MAIL_USER)
-test-integration:
-    cargo test -p neverlight-mail-core --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging
+# Core integration tests against a real JMAP server. Credentials come from
+# NEVERLIGHT_MAIL_JMAP_TOKEN / NEVERLIGHT_MAIL_USER if set, else from 1Password
+# (`op`). Sending tests also need NEVERLIGHT_MAIL_TEST_SEND=true.
+test-integration *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    from_1password() {
+        command -v op >/dev/null || { echo "error: $1 not set and the 1Password CLI (op) isn't installed" >&2; exit 1; }
+        op read "$2"
+    }
+    if [ -z "${NEVERLIGHT_MAIL_JMAP_TOKEN:-}" ]; then
+        NEVERLIGHT_MAIL_JMAP_TOKEN="$(from_1password NEVERLIGHT_MAIL_JMAP_TOKEN op://Private/fastmail/jmap_token)"
+    fi
+    if [ -z "${NEVERLIGHT_MAIL_USER:-}" ]; then
+        NEVERLIGHT_MAIL_USER="$(from_1password NEVERLIGHT_MAIL_USER op://Private/fastmail/username)"
+    fi
+    export NEVERLIGHT_MAIL_JMAP_TOKEN NEVERLIGHT_MAIL_USER
+    exec cargo test -p neverlight-mail-core --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging {{args}}
 
 cosmic *args:
     just -f apps/cosmic/justfile {{args}}

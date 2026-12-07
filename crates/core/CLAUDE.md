@@ -116,7 +116,7 @@ just test-integration   # integration tests (requires env vars)
 just test-all           # everything
 ```
 
-Source `.envrc` at the repo root for integration tests (`NEVERLIGHT_MAIL_JMAP_TOKEN`, `NEVERLIGHT_MAIL_USER`).
+`just test-integration` takes `NEVERLIGHT_MAIL_JMAP_TOKEN` (a Fastmail API token, `fmu1-`; app passwords are rejected by JMAP) and `NEVERLIGHT_MAIL_USER` from the environment, else reads them from 1Password (`op://Private/fastmail/jmap_token`, `op://Private/fastmail/username`). Without credentials it fails instead of skipping. Sending tests also need `NEVERLIGHT_MAIL_TEST_SEND=true`.
 
 Tests include:
 - Unit tests for types, client serialization, session parsing, body extraction

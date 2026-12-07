@@ -115,8 +115,4 @@ async fn fetches_message_body() {
     eprintln!("  Markdown: {} chars", markdown.len());
     eprintln!("  Plain: {} chars", plain.len());
     eprintln!("  Attachments: {}", attachments.len());
-    if !markdown.is_empty() {
-        let preview = &markdown[..markdown.len().min(200)];
-        eprintln!("  Preview: {preview}");
-    }
 }

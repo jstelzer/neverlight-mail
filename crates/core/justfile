@@ -18,9 +18,9 @@ clippy:
 test:
     cargo test --lib
 
-# Integration tests (requires NEVERLIGHT_MAIL_JMAP_TOKEN + NEVERLIGHT_MAIL_USER)
-test-integration:
-    cargo test --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging
+# Integration tests: see the workspace justfile (credentials from env or 1Password)
+test-integration *args:
+    just -f ../../justfile test-integration {{args}}
 
 # All tests
 test-all:
