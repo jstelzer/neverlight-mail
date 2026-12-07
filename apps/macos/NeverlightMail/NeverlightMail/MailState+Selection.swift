@@ -170,6 +170,7 @@ extension MailState {
         let senderEmails = accounts
             .filter { $0.id == accountId }
             .map { $0.email.lowercased() }
+            .filter { !$0.isEmpty }
         let previous = Dictionary(conversation.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         conversation = messages.map { msg in
             ConversationEntry(

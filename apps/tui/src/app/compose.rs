@@ -83,12 +83,11 @@ impl App {
             }
         };
 
-        let acct_config = &self.accounts[account_idx].config;
-        let from = acct_config
+        let configured_from = self.accounts[account_idx]
+            .config
             .email_addresses
             .first()
-            .cloned()
-            .unwrap_or_else(|| acct_config.username.clone());
+            .cloned();
         let to: Vec<String> = state
             .to
             .split(',')
@@ -104,9 +103,10 @@ impl App {
             let identities = neverlight_mail_core::submit::get_identities(&client)
                 .await
                 .unwrap_or_default();
-            let Some(identity) =
-                neverlight_mail_core::submit::find_identity_for_address(&identities, &from)
-            else {
+            let Some((identity, from)) = neverlight_mail_core::submit::resolve_sender(
+                &identities,
+                configured_from.as_deref(),
+            ) else {
                 let _ = tx.send(BgResult::SendResult(Err("No sender identity found".into())));
                 return;
             };

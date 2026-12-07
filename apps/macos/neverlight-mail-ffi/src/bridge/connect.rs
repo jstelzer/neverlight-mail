@@ -112,7 +112,6 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, S
         .find(|a| a.id == account_id)
         .ok_or_else(|| format!("Account '{}' not found", account_id))?;
 
-    let email_address = account.email_addresses.first().cloned().unwrap_or_default();
     let history_sync = account.history_sync;
     let (_session, client) = match JmapSession::connect(&account).await {
         Ok(pair) => pair,
@@ -141,9 +140,14 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, S
         Err(e) => return Err(e),
     };
 
-    let identity_id = submit::get_identities(&client).await.ok().and_then(|ids| {
-        submit::find_identity_for_address(&ids, &email_address).map(|id| id.id.clone())
-    });
+    // The configured address, else the server's first concrete identity.
+    let identities = submit::get_identities(&client).await.unwrap_or_default();
+    let sender = submit::resolve_sender(
+        &identities,
+        account.email_addresses.first().map(String::as_str),
+    );
+    let identity_id = sender.as_ref().map(|(id, _)| id.id.clone());
+    let email_address = sender.map(|(_, from)| from).unwrap_or_default();
 
     let folders = mailbox::fetch_all(&client).await.unwrap_or_default();
     let drafts_mailbox_id = mailbox::find_by_role(&folders, "drafts");

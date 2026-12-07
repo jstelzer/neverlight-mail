@@ -251,16 +251,13 @@ impl AppModel {
                     return Task::none();
                 };
 
+                // The chosen configured address; with none configured, the
+                // server's identity supplies one.
                 let from_addrs = &acct.config.email_addresses;
-                let from_addr = from_addrs
+                let configured_from = from_addrs
                     .get(self.compose_from)
-                    .cloned()
-                    .unwrap_or_else(|| from_addrs.first().cloned().unwrap_or_default());
-                if from_addr.is_empty() {
-                    self.compose_error =
-                        Some("No email address configured. Re-run setup to add one.".into());
-                    return Task::none();
-                }
+                    .or_else(|| from_addrs.first())
+                    .cloned();
 
                 // Find drafts and sent mailbox IDs for the batched create+submit
                 let drafts_id =
@@ -279,7 +276,7 @@ impl AppModel {
                 self.compose_phase = ComposePhase::Sending;
                 self.compose_error = None;
 
-                log::info!("JMAP send: from={}, to={}", from_addr, self.compose_to);
+                log::info!("JMAP send: to={}", self.compose_to);
 
                 let to: Vec<String> = self
                     .compose_to
@@ -303,7 +300,8 @@ impl AppModel {
                         }
                     };
 
-                    let Some(identity) = submit::find_identity_for_address(&identities, &from_addr)
+                    let Some((identity, from_addr)) =
+                        submit::resolve_sender(&identities, configured_from.as_deref())
                     else {
                         return Message::SendComplete(Err("No sender identity found".into()));
                     };

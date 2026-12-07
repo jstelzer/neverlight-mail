@@ -24,10 +24,22 @@ extension MailStore {
         }
 
         var errors: [String] = []
-        for account in accounts {
+        for (index, account) in accounts.enumerated() {
             do {
                 let sess = try await ffi_connect_account(account.id)
                 sessions[account.id] = sess
+                // The session's sender address: the configured one, else the
+                // server identity it resolved to.
+                let sender = sess.sender_address().toString()
+                if account.email.isEmpty, !sender.isEmpty {
+                    accounts[index] = AccountInfo(
+                        id: account.id,
+                        label: account.label,
+                        jmapUrl: account.jmapUrl,
+                        username: account.username,
+                        email: sender
+                    )
+                }
 
                 if let cached = try? await sess.load_cached_folders() {
                     let cachedFolders = Self.convertFolders(cached, accountId: account.id)

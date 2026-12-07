@@ -52,6 +52,27 @@ pub async fn get_identities(client: &JmapClient) -> Result<Vec<Identity>, JmapEr
     Ok(parse_identities(list))
 }
 
+/// The identity to send with and the From address to put on the message.
+///
+/// A configured address picks its identity (`find_identity_for_address`) and
+/// is the From address. With no address configured, the server's first
+/// identity with a concrete address (not `*@domain`) supplies both.
+/// `None` when neither gives an address.
+pub fn resolve_sender<'a>(
+    identities: &'a [Identity],
+    configured: Option<&str>,
+) -> Option<(&'a Identity, String)> {
+    match configured.filter(|a| !a.is_empty()) {
+        Some(address) => {
+            find_identity_for_address(identities, address).map(|id| (id, address.to_string()))
+        }
+        None => identities
+            .iter()
+            .find(|id| !id.email.starts_with("*@") && id.email.contains('@'))
+            .map(|id| (id, id.email.clone())),
+    }
+}
+
 /// Find the best identity for a given sender address.
 ///
 /// Matching order:
@@ -706,6 +727,32 @@ mod tests {
     #[test]
     fn identity_empty_list_returns_none() {
         assert!(find_identity_for_address(&[], "foo@bar.com").is_none());
+    }
+
+    #[test]
+    fn sender_is_the_configured_address_with_its_identity() {
+        let ids = test_identities();
+        let (identity, from) = resolve_sender(&ids, Some("mental@neverlight.com")).unwrap();
+        assert_eq!(identity.id, "id-nl");
+        assert_eq!(from, "mental@neverlight.com");
+    }
+
+    #[test]
+    fn sender_without_configuration_is_the_first_concrete_identity() {
+        let mut ids = test_identities();
+        ids.rotate_left(1); // wildcard first
+        for configured in [None, Some("")] {
+            let (identity, from) = resolve_sender(&ids, configured).unwrap();
+            assert_eq!(identity.id, "id-eb");
+            assert_eq!(from, "cynic@elitistbastard.com");
+        }
+    }
+
+    #[test]
+    fn no_sender_without_configuration_or_concrete_identity() {
+        let wildcard_only = vec![test_identities().remove(1)];
+        assert!(resolve_sender(&wildcard_only, None).is_none());
+        assert!(resolve_sender(&[], None).is_none());
     }
 
     // -- Draft payload: attachments --

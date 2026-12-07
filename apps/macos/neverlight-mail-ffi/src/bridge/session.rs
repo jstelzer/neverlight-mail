@@ -39,6 +39,11 @@ impl FfiJmapSession {
             .identity_id
             .as_deref()
             .ok_or_else(|| "No sending identity available".to_string())?;
+        if self.email_address.is_empty() {
+            return Err(
+                "No sender address: add one to the account, or an identity on the server".into(),
+            );
+        }
         let drafts = self.drafts_mailbox_id.as_deref().unwrap_or("");
         let sent = self.sent_mailbox_id.as_deref().unwrap_or("");
         let to_addrs = to.split(',').map(|s| s.trim().to_string()).collect();
