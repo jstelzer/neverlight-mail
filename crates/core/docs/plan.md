@@ -184,6 +184,227 @@ OAuth implementation extracted to standalone crate `neverlight-mail-oauth`. See 
 
 ---
 
+## Phase 5: Threads + Lazy Loading (Planned, 2026-12-06)
+
+**Goal:** a message list that is a list of conversations, pages correctly
+while mail arrives and moves, loads older mail from the server on demand, and
+opens a conversation in full. MVP first: correct and operational in all three
+frontends before any polish (no reply trees, no per-folder toggles, no
+progress chrome).
+
+### Decisions
+
+| Question | Decision |
+|---|---|
+| Conversation display | **Flat**, chronological. No reply tree. `thread_depth` is removed. |
+| List unit | **Threads only.** One row per thread, every mailbox. No unthreaded mode. |
+| Background backfill | **Opt-in**, per account, default off. On-demand paging covers normal use. |
+| Delta source of truth | `Email/changes` stays. No `Email/queryChanges`. |
+
+### Problems this replaces
+
+1. **Threading doesn't work.** `thread_depth` is never computed (always 0), so
+   every message is a "root" in COSMIC and the TUI: collapse hides nothing,
+   and every member of a thread shows a `▶ (n)` indicator. The only threading
+   is the `MAX(timestamp) OVER (PARTITION BY thread_id)` ordering in
+   `do_load_messages`.
+2. **Conversations are incomplete.** `load_thread` reads only cached messages
+   in the mailboxes the caller passes. Sent replies and any unbackfilled
+   history go missing without any sign.
+3. **Cache paging is unstable.** `LIMIT/OFFSET` over message rows: new mail
+   shifts offsets, and page boundaries split threads. Only COSMIC has
+   "load more", and it reads cache only: when it runs out of cache it shows a
+   false end of list instead of asking the server.
+4. **Backfill leaves gaps.** `backfill_batch` pages the server by `position`.
+   Archiving or deleting moves messages out, which shifts later messages down,
+   so the next batch skips them. This is common in an inbox. Head sync's
+   prune gate (`position > page_size`) and the different page sizes (50 core
+   and backfill, 200 in FFI and TUI) depend on the same broken positions.
+
+### 5a. Thread list fetch (one round trip)
+
+**Module:** `email/query.rs` (new `query_threads`), `sync.rs`
+
+One request, chained with result references (the RFC 8621 §4.10 example
+pattern):
+
+1. `Email/query` with `filter: { inMailbox }`, `sort: receivedAt desc`,
+   `collapseThreads: true`, `limit`, and either `position: 0` (head) or
+   `anchor` + `anchorOffset: 1` (older)
+2. `Email/get` with `#ids` from step 1 and `properties: ["threadId"]`
+3. `Thread/get` with `#ids` = `/list/*/threadId` from step 2
+4. `Email/get` with `#ids` = `/list/*/emailIds` from step 3 and
+   `SUMMARY_PROPERTIES`
+
+The result is every email of every thread on the page, across mailboxes,
+saved with the existing junction-table save. Thread membership never needs
+separate sync: an email's `threadId` is immutable, so `Email/changes` covers
+it.
+
+`anchorNotFound` (the anchor email was moved or deleted since): pick the
+next-oldest cached in-mailbox email as the anchor, and retry. If none are
+left, fall back to head.
+
+### 5b. Coverage instead of backfill positions
+
+**Module:** `store/` (new `coverage_queries.rs`), replaces `backfill_queries.rs`
+
+Per `(account_id, mailbox_id)`:
+
+```
+mailbox_coverage(
+  account_id, mailbox_id,
+  oldest_email_id TEXT,      -- anchor for the next page
+  oldest_received_at INTEGER,
+  reached_end INTEGER,       -- server returned fewer than limit
+  PRIMARY KEY (account_id, mailbox_id)
+)
+```
+
+Invariant: the cache holds every thread with an email in this mailbox
+received at or after `oldest_received_at`. Delta sync keeps the range current
+(it adds new mail at the top and handles moves and deletes inside the range).
+Anchor paging extends the range at the bottom without gaps.
+
+- Head sync on an uncovered mailbox: fetch the head page, set coverage to its
+  oldest email.
+- `cannotCalculateChanges` (global `Email` state): clear every mailbox's
+  coverage and its junction rows, then re-head the mailbox being viewed.
+  Messages stay in `messages` (bodies survive) until their junction rows are
+  rebuilt or an orphan sweep removes them. This is rare and blunt, and it is
+  correct.
+- `Populated:{mailbox_id}` sync-state keys are replaced by a coverage row
+  being present. `backfill_progress` and the prune-skip rule are removed.
+
+### 5c. Thread summaries from cache, keyset paging
+
+**Module:** `store/message_queries.rs` (or new `thread_queries.rs`), `models.rs`
+
+New model:
+
+```rust
+pub struct ThreadSummary {
+    pub account_id: String,
+    pub thread_id: String,
+    pub latest: MessageSummary,   // newest email of the thread in this mailbox
+    pub message_count: u32,       // whole conversation, excluding Trash/Junk
+    pub unread_count: u32,        // in this mailbox
+    pub is_starred: bool,         // any message in the thread
+    pub has_attachments: bool,    // any message in the thread
+    pub participants: Vec<String>,// distinct senders, newest first (cap ~4)
+}
+
+pub struct ThreadCursor { pub latest_ts: i64, pub thread_id: String }
+```
+
+`load_threads(account, mailbox, after: Option<ThreadCursor>, limit) -> ThreadPage`:
+`GROUP BY thread_id` over the junction table, ordered by
+`(MAX(timestamp) DESC, thread_id)`, with `WHERE (latest_ts, thread_id) < cursor`
+(keyset, no OFFSET). Messages with no `thread_id` don't happen with JMAP; treat
+`email_id` as the thread id if they do.
+
+`ThreadPage` carries a `PageEnd` enum, not a boolean:
+`More(ThreadCursor)` / `NeedsFetch(ThreadCursor)` / `End`.
+`NeedsFetch` means the cache ran out before `limit` and coverage hasn't
+`reached_end`.
+
+A thread that gets new mail while you scroll jumps to the top, above the
+cursor. Frontends dedupe by `thread_id` when they apply a page.
+
+Plain SQL `GROUP BY` first. A materialized thread table only if profiling
+shows it's needed.
+
+### 5d. Engine paging entry point
+
+**Module:** `sync.rs` (or new `paging.rs`)
+
+```rust
+pub async fn threads_page(client, cache, account_id, mailbox_id,
+                          after: Option<ThreadCursor>, limit) -> Result<ThreadPage, JmapError>
+```
+
+1. `load_threads` from cache.
+2. `NeedsFetch`: run 5a with an anchor from coverage, extend coverage, load
+   again from cache, return.
+3. Otherwise return the cache result.
+
+This is the only paging call frontends make. Head refresh stays
+`sync_emails` (delta), followed by `threads_page(after: None)`.
+
+### 5e. Opening a conversation
+
+**Module:** `email/` (new `thread.rs`), `store/search_queries.rs`
+
+`load_conversation(account, thread_id) -> Vec<MessageSummary>`:
+
+1. `Thread/get` → `emailIds`
+2. `Email/get` (summaries) for any IDs not cached, and save them
+3. Return all of them, timestamp ascending, excluding Trash/Junk unless the
+   mailbox being viewed is Trash or Junk
+
+This replaces `load_thread(thread_id, mailbox_ids)` and the mailbox-ID CSV the
+FFI takes today. Bodies still load lazily per message, as now.
+
+### 5f. Opt-in backfill
+
+**Module:** `backfill.rs`, `config.rs`
+
+- Per-account config: `history_sync: Off | On { max_per_mailbox: Option<u32> }`,
+  default `Off`.
+- `backfill_batch` becomes "call 5a with the coverage anchor" in a loop. Inbox
+  and Sent go first. No separate position state.
+- Frontends start the loop only when the account opts in. macOS currently
+  starts it unconditionally on launch (`MailState+Lifecycle.swift`), and that
+  changes.
+
+### 5g. Frontends (same commit as the API change)
+
+- **FFI:** expose `threads_page`, `load_conversation`, `ThreadSummary`,
+  `ThreadCursor`, and `PageEnd`. Remove `load_cached_messages`,
+  `load_thread(csv)`, and the fixed `200` page size.
+- **COSMIC, TUI, macOS:** the list renders `ThreadSummary` rows. Opening a row
+  opens the conversation. "Load more" or near-bottom scroll calls
+  `threads_page` with the cursor. Delete client-side threading:
+  `apps/tui/src/threading.rs`, COSMIC `thread_sizes`, `collapsed_threads`,
+  `visible_indices`, `messages_offset`, and the `threadDepth` indent in
+  macOS.
+- Flag and move actions on a thread row apply to the thread's emails in that
+  mailbox. Move is the archive/trash case. For flags, "mark read" marks every
+  email in the thread read.
+
+### Build order
+
+1. 5a + 5b + 5c, with cache unit tests. No frontend change yet.
+2. 5d + 5e, with integration tests against Fastmail.
+3. 5g across FFI + COSMIC + TUI + macOS in one commit. Remove `thread_depth`.
+4. 5f: rebase backfill onto anchors, add the config flag, remove
+   `backfill_progress`.
+5. Update `cache.md` (tables, sync interaction, invariants) to match.
+
+### Tests required
+
+- Keyset paging: stable across inserts at the head, no duplicate or missing
+  threads, no thread split across pages.
+- Anchor paging: messages moved out of the mailbox between pages leave no gap
+  (the regression for problem 4).
+- `anchorNotFound` recovery.
+- `NeedsFetch` → fetch → coverage extended → `End` once the server is
+  exhausted.
+- Delta sync inside coverage: a new reply in an old thread moves the thread
+  to the top; moving every email of a thread out removes the row.
+- `cannotCalculateChanges` clears coverage and the view recovers.
+- Conversation includes Sent replies that aren't in the viewed mailbox, and
+  excludes Trash.
+- Thread aggregates: unread is mailbox-scoped, count is whole-conversation.
+
+### Deferred (after MVP)
+
+Reply tree / `thread_depth`, unthreaded mode per folder, backfill progress UI,
+materialized thread table, `Email/queryChanges`, prefetching bodies for the
+top N threads.
+
+---
+
 ## Environment Variables for Integration Tests
 
 ```bash
