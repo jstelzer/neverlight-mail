@@ -11,43 +11,50 @@ struct MessageListView: View {
                 if state.isSearching {
                     ContentUnavailableView.search(text: state.searchQuery)
                 } else {
-                    ContentUnavailableView("No messages", systemImage: "envelope", description: Text("This folder is empty"))
+                    ContentUnavailableView("No conversations", systemImage: "envelope", description: Text("This folder is empty"))
                 }
             } else {
-                List(state.messages, selection: $state.selectedMessage) { message in
-                    MessageRow(message: message)
-                        .tag(message)
-                        .draggable(message)
-                        .contextMenu {
-                            MessageContextMenu(message: message, state: state)
-                        }
-                        #if os(iOS)
-                        .swipeActions(edge: .leading) {
-                            Button {
-                                state.reply(to: message)
-                            } label: {
-                                Label("Reply", systemImage: "arrowshape.turn.up.left")
+                List(selection: $state.selectedMessage) {
+                    ForEach(state.messages) { message in
+                        MessageRow(message: message)
+                            .tag(message)
+                            .draggable(message)
+                            .contextMenu {
+                                MessageContextMenu(message: message, state: state)
                             }
-                            .tint(.blue)
-                        }
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) {
-                                state.requestDeleteMessage(message)
-                            } label: {
-                                Label("Delete", systemImage: "trash")
+                            #if os(iOS)
+                            .swipeActions(edge: .leading) {
+                                Button {
+                                    state.reply(to: message)
+                                } label: {
+                                    Label("Reply", systemImage: "arrowshape.turn.up.left")
+                                }
+                                .tint(.blue)
                             }
+                            .swipeActions(edge: .trailing) {
+                                Button(role: .destructive) {
+                                    state.requestDeleteMessage(message)
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
 
-                            Button {
-                                state.requestToggleRead(message)
-                            } label: {
-                                Label(
-                                    message.isRead ? "Unread" : "Read",
-                                    systemImage: message.isRead ? "envelope.badge" : "envelope.open"
-                                )
+                                Button {
+                                    state.requestToggleRead(message)
+                                } label: {
+                                    Label(
+                                        message.isRead ? "Unread" : "Read",
+                                        systemImage: message.isRead ? "envelope.badge" : "envelope.open"
+                                    )
+                                }
+                                .tint(.gray)
                             }
-                            .tint(.gray)
+                            #endif
+                    }
+                    if state.hasMoreThreads {
+                        LoadMoreRow(isLoading: state.isLoadingMoreThreads) {
+                            state.requestLoadMoreThreads()
                         }
-                        #endif
+                    }
                 }
                 .onChange(of: state.selectedMessage) { _, newMessage in
                     if let message = newMessage {
@@ -145,6 +152,29 @@ struct MessageContextMenu: View {
     }
 }
 
+/// The list's last row while more threads follow: loads the next page when
+/// it scrolls into view (or is clicked).
+struct LoadMoreRow: View {
+    let isLoading: Bool
+    let load: () -> Void
+
+    var body: some View {
+        HStack {
+            Spacer()
+            if isLoading {
+                ProgressView()
+            } else {
+                Button("Load more", action: load)
+                    .buttonStyle(.borderless)
+            }
+            Spacer()
+        }
+        .onAppear(perform: load)
+    }
+}
+
+/// A thread row: its newest email's subject, the participants, and how many
+/// emails the conversation has.
 struct MessageRow: View {
     let message: MessageInfo
 
@@ -167,7 +197,10 @@ struct MessageRow: View {
             }
 
             HStack {
-                Text(message.from)
+                Text(message.participants)
+                if message.messageCount > 1 {
+                    Text("(\(message.messageCount))")
+                }
                 Text("—")
                 Text(message.date)
             }
@@ -175,6 +208,5 @@ struct MessageRow: View {
             .foregroundStyle(.secondary)
             .lineLimit(1)
         }
-        .padding(.leading, CGFloat(min(message.threadDepth, 4)) * 16)
     }
 }

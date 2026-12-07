@@ -34,7 +34,7 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 ├── Cargo.toml
 ├── src/
 │   ├── main.rs                    — Entry point, env_logger init, cosmic::app::run
-│   ├── dnd_models.rs              — DraggedFiles, DraggedMessage (COSMIC DnD types)
+│   ├── dnd_models.rs              — DraggedFiles, DraggedThread (COSMIC DnD types)
 │   ├── app/
 │   │   ├── mod.rs                 — AppModel struct, Message enum, trait impl, dispatcher
 │   │   ├── accounts.rs            — Account state management, folder revalidation
@@ -42,15 +42,15 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   ├── body.rs                — Body/attachment viewing handlers
 │   │   ├── compose.rs             — Compose handlers + quote/forward helpers
 │   │   ├── layout.rs              — Pane layout persistence
-│   │   ├── navigation.rs          — Keyboard nav + recompute_visible()
+│   │   ├── navigation.rs          — Keyboard nav; load more at the last row
 │   │   ├── search.rs              — FTS search handlers
 │   │   ├── setup.rs               — Setup dialog handlers + view builder
 │   │   ├── sync.rs                — Connection/sync/folder handlers
 │   │   └── watch.rs               — JMAP EventSource push + event handlers
 │   └── ui/
 │       ├── sidebar.rs             — Folder list + diagnostics panel
-│       ├── message_list.rs        — Message header list + search bar
-│       ├── message_view.rs        — Message body preview pane
+│       ├── message_list.rs        — Thread rows + load more + search bar
+│       ├── message_view.rs        — Conversation pane (one card per email) + row toolbar
 │       └── compose_dialog.rs      — Compose/reply/forward dialog
 ```
 
@@ -87,11 +87,13 @@ cosmic::task::future(async move {
 ```
 init() → resolve_all_accounts() → JmapSession::connect(&config)
   → AccountConnected(Ok(JmapClient)) → fetch_all(&client)
-    → SyncFoldersComplete(Ok) → auto-select INBOX → query_and_get(&client, &mailbox_id)
-      → SyncMessagesComplete(Ok) → display in list
+    → SyncFoldersComplete(Ok) → auto-select INBOX
+      → sync_email_changes + threads_page(None, max(50, listed)) → SyncMessagesComplete(Ok(page))
 
-SelectFolder(i) → query_and_get(&client, &mailbox_id, page_size, offset)
-ViewBody(i) → get_body(&client, &email_id) → render via markdown
+SelectFolder(i) → cache.load_threads (ThreadsLoaded, First) + sync task (SyncMessagesComplete)
+LoadMoreThreads → threads_page(after: last row's cursor) → ThreadsLoaded(After)
+OpenThread(i) → cached_conversation, then load_conversation (ConversationLoaded Cache/Server)
+  → per email: cache.load_body || get_body → ConversationBodyLoaded
 ```
 
 ### Core API Surface (what the GUI calls)
@@ -101,11 +103,13 @@ mailbox::fetch_all(&client) -> Result<Vec<Folder>>
 mailbox::find_by_role(&folders, "trash") -> Option<String>  // returns mailbox_id
 
 // Messages
-email::query_and_get(&client, &mailbox_id, page_size, offset) -> Result<(Vec<MessageSummary>, ...)>
+sync::sync_email_changes(&client, &cache, &account_id) -> Result<EmailChanges>
+threads::threads_page(&client, &cache, &account_id, &mailbox_id, after, limit) -> Result<ThreadPage>
+threads::cached_conversation / load_conversation(..., &thread_id, &viewed_mailbox_id) -> Result<Vec<MessageSummary>>
+threads::thread_flag_changes(&thread, op) -> Vec<ThreadEmail>   // for the optimistic update
+threads::set_thread_flag(&client, &cache, &thread, op) -> Result<()>
+threads::move_thread(&client, &cache, &thread, &to_mailbox_id) -> Result<()>
 email::get_body(&client, &email_id) -> Result<(String, String, Vec<AttachmentData>)>
-email::set_flag(&client, &email_id, &FlagOp) -> Result<()>
-email::move_to(&client, &email_id, &from_mailbox, &to_mailbox) -> Result<()>
-email::trash(&client, &email_id, &current_mailbox, &trash_mailbox) -> Result<()>
 
 // Sending (replaces SMTP)
 submit::get_identities(&client) -> Result<Vec<Identity>>
@@ -119,18 +123,19 @@ session::JmapSession::connect(&config) -> Result<(JmapSession, JmapClient)>
 ```
 
 ### Optimistic Updates & Rollback
-Flag toggles and message moves apply immediately in the UI, then confirm with the server async. On failure the UI reverts:
-- **Flags:** `FlagOpComplete` carries `prev_flags` (compact 2-bit via `flags_to_u8`). Failure restores exact pre-op read+star state.
-- **Moves:** `remove_message_optimistic()` returns the removed `MessageSummary`; callers stash it in `pending_move_restore` keyed by `MessageIdentity`. `MoveOpComplete(Err)` re-inserts at the original index and repairs selection. JMAP `Email/set` is atomic — no postcondition refetch needed (unlike IMAP MOVE).
-- **Selection:** `remove_message_optimistic` decrements selection when the removed row was above, clamps when it was the selected row, and clears the preview pane only when needed.
+Flag toggles and moves act on a thread row (its emails in the listed mailbox), apply immediately in the UI, then confirm with the server async. On failure the UI reverts:
+- **Flags:** the row is updated with `ThreadSummary::apply_flag_changes(thread_flag_changes(..))`. `FlagOpComplete` carries `rollback` (the changed emails' pre-op flags); failure applies it back.
+- **Moves:** `remove_thread_optimistic()` returns the removed `ThreadSummary`; callers stash it in `pending_move_restore` keyed by `ThreadIdentity`. `MoveOpComplete(Err)` re-inserts at the original index and repairs selection. JMAP `Email/set` is atomic — no postcondition refetch needed (unlike IMAP MOVE).
+- **Selection:** `remove_thread_optimistic` decrements selection when the removed row was above, clamps when it was the selected row, and clears the conversation only when needed.
 
 ### Lane Epochs (Stale Apply Protection)
 Async completions carry lane epochs so stale results are dropped instead of mutating current state:
-- **Folder lane:** `CachedMessagesLoaded { account_id, mailbox_id, offset, epoch, ... }`
+- **Folder lane:** `ThreadsLoaded { account_id, mailbox_id, load: First | After(cursor), epoch, ... }`
 - **Message lane:** `SyncMessagesComplete { account_id, mailbox_id, epoch, ... }`
 - **Search lane:** `SearchResultsLoaded { query, epoch, ... }`
-- **Flag lane:** per-message latest epoch tracked in `pending_flag_epochs`
-- **Mutation lane:** per-message latest epoch tracked in `pending_move_epochs`
+- **Flag lane:** per-row latest epoch tracked in `pending_flag_epochs`
+- **Mutation lane:** per-row latest epoch tracked in `pending_move_epochs`
+- **Conversation lane:** `ConversationLoaded` / `ConversationBodyLoaded` carry `body_epoch` and the thread ID
 
 When epoch/context mismatch is detected, the apply is ignored and `stale_apply_drop_count` increments.
 
@@ -147,10 +152,7 @@ Lane operations also use explicit abort handles for supersession:
 - if a refresh appears stuck (45s timeout), `refresh_in_flight` is force-cleared, epoch bumped, and a new refresh starts immediately
 
 ### Selection Revalidation
-`recompute_visible()` always calls centralized selection revalidation:
-- selected index must exist in canonical TOC
-- selected row must remain visible in current thread-collapse projection
-- when invalid, selection is clamped/cleared and preview state is reset
+The list is keyed by thread ID. A page that replaces the list (`replace_threads`) keeps the selection on the same thread if it is still listed, else clears it and the conversation. Appended pages (`append_threads`) apply only if the list still ends at their cursor, and skip threads already listed.
 
 ### Domain Phase
 App state tracks domain phase explicitly via `Phase`:
@@ -176,8 +178,8 @@ These are hard-won lessons. Do not re-learn them.
 - File drop `dnd_destination` wraps the entire `view()` output in `app/mod.rs`
 - Portal path: `ComposeFileTransfer(key)` → `ComposeFileTransferResolved(paths)` → `ComposeAttachLoaded`
 - URI-list fallback: `ComposeFilesDropped(DraggedFiles)` → parse → `ComposeAttachLoaded`
-- Message-to-folder: `dnd_source` on message rows, `dnd_destination` on sidebar folders (both in main view, works fine)
-- `actions.rs` has shared `remove_message_optimistic()` + `dispatch_move()` for Trash/Archive/DnD moves
+- Thread-to-folder: `dnd_source` on thread rows (`DraggedThread`), `dnd_destination` on sidebar folders (both in main view, works fine)
+- `actions.rs` has shared `remove_thread_optimistic()` + move intents for Trash/Archive/DnD moves
 
 ## Connection Health & Reconnect
 

@@ -116,7 +116,7 @@ extension MailState {
             phase: .loading,
             status: "Reconnecting..."
         ))
-        messageBody = nil
+        clearConversation()
         await connect()
     }
 

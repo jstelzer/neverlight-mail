@@ -8,10 +8,15 @@
 use crate::client::{JmapClient, JmapError};
 use crate::email;
 use crate::models::{
-    CachedPageEnd, Coverage, CoverageEnd, MessageSummary, PageEnd, ThreadCursor, ThreadPage,
-    ThreadPageRequest,
+    CachedPageEnd, Coverage, CoverageEnd, MessageSummary, PageEnd, ThreadCursor, ThreadEmail,
+    ThreadPage, ThreadPageRequest, ThreadSummary,
 };
-use crate::store::CacheHandle;
+use crate::store::{self, CacheHandle};
+use crate::types::FlagOp;
+
+/// Threads per page of a mailbox's list. Frontends use this for the first
+/// page and for each "load more".
+pub const THREAD_PAGE_SIZE: u32 = 50;
 
 /// Server fetches allowed while filling one page. Each fetch brings in up to
 /// `limit` older threads, so one is normally enough; more are needed only
@@ -176,10 +181,191 @@ pub async fn load_conversation(
     cached_conversation(cache, account_id, thread_id, viewed_mailbox_id).await
 }
 
+/// The emails a flag change on a thread row touches, with their new flags.
+///
+/// Read state applies to every email of the thread in the mailbox. Starring
+/// marks only the newest one; unstarring clears every starred one, so the
+/// row's star goes away.
+pub fn thread_flag_changes(thread: &ThreadSummary, op: FlagOp) -> Vec<ThreadEmail> {
+    let changed = |e: &ThreadEmail| {
+        let mut next = e.clone();
+        match op {
+            FlagOp::SetSeen(read) => next.is_read = read,
+            FlagOp::SetFlagged(starred) => next.is_starred = starred,
+        }
+        (next != *e).then_some(next)
+    };
+    match op {
+        FlagOp::SetFlagged(true) => thread
+            .mailbox_emails
+            .iter()
+            .find(|e| e.email_id == thread.latest.email_id)
+            .or(thread.mailbox_emails.first())
+            .and_then(changed)
+            .into_iter()
+            .collect(),
+        FlagOp::SetSeen(_) | FlagOp::SetFlagged(false) => {
+            thread.mailbox_emails.iter().filter_map(changed).collect()
+        }
+    }
+}
+
+/// Apply a flag change to a thread row's emails: in the cache as a pending
+/// op first, then on the server in one request. The cache keeps the new
+/// flags on success and reverts them on failure.
+pub async fn set_thread_flag(
+    client: &JmapClient,
+    cache: &CacheHandle,
+    thread: &ThreadSummary,
+    op: FlagOp,
+) -> Result<(), JmapError> {
+    let changes = thread_flag_changes(thread, op);
+    if changes.is_empty() {
+        return Ok(());
+    }
+    let pending_op = match op {
+        FlagOp::SetSeen(true) => "mark-read",
+        FlagOp::SetSeen(false) => "mark-unread",
+        FlagOp::SetFlagged(true) => "star",
+        FlagOp::SetFlagged(false) => "unstar",
+    };
+    for change in &changes {
+        cache
+            .update_flags(
+                thread.account_id.clone(),
+                change.email_id.clone(),
+                store::flags_to_u8(change.is_read, change.is_starred),
+                pending_op.to_string(),
+            )
+            .await
+            .map_err(cache_err)?;
+    }
+
+    let ops: Vec<(String, FlagOp)> = changes.iter().map(|c| (c.email_id.clone(), op)).collect();
+    let result = email::set_flags_batch(client, &ops).await;
+
+    for change in &changes {
+        let settled = match &result {
+            Ok(()) => {
+                cache
+                    .clear_pending_op(
+                        thread.account_id.clone(),
+                        change.email_id.clone(),
+                        store::flags_to_u8(change.is_read, change.is_starred),
+                    )
+                    .await
+            }
+            Err(_) => {
+                cache
+                    .revert_pending_op(thread.account_id.clone(), change.email_id.clone())
+                    .await
+            }
+        };
+        if let Err(e) = settled {
+            log::warn!("settling flag op for {}: {e}", change.email_id);
+        }
+    }
+    result
+}
+
+/// Move a thread row's emails out of the mailbox it is listed in, into
+/// `to_mailbox_id`, in one request. On success they leave the cache until
+/// delta sync brings them back with their new mailbox.
+pub async fn move_thread(
+    client: &JmapClient,
+    cache: &CacheHandle,
+    thread: &ThreadSummary,
+    to_mailbox_id: &str,
+) -> Result<(), JmapError> {
+    let email_ids: Vec<String> = thread
+        .mailbox_emails
+        .iter()
+        .map(|e| e.email_id.clone())
+        .collect();
+    email::move_batch(
+        client,
+        &email_ids,
+        &thread.latest.context_mailbox_id,
+        to_mailbox_id,
+    )
+    .await?;
+    for email_id in email_ids {
+        if let Err(e) = cache
+            .remove_message(thread.account_id.clone(), email_id.clone())
+            .await
+        {
+            log::warn!("removing moved email {email_id} from cache: {e}");
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::models::CoverageMark;
+
+    fn thread_of(emails: &[(&str, bool, bool)]) -> ThreadSummary {
+        let mut latest = sample(emails[0].0);
+        latest.is_read = emails[0].1;
+        latest.is_starred = emails[0].2;
+        let mut thread = ThreadSummary::single(latest);
+        thread.mailbox_emails = emails
+            .iter()
+            .map(|&(id, is_read, is_starred)| ThreadEmail {
+                email_id: id.into(),
+                is_read,
+                is_starred,
+            })
+            .collect();
+        thread
+    }
+
+    fn changed_ids(changes: &[ThreadEmail]) -> Vec<&str> {
+        changes.iter().map(|c| c.email_id.as_str()).collect()
+    }
+
+    #[test]
+    fn mark_read_touches_only_unread_emails() {
+        let thread = thread_of(&[
+            ("e3", false, false),
+            ("e2", true, false),
+            ("e1", false, false),
+        ]);
+        let changes = thread_flag_changes(&thread, FlagOp::SetSeen(true));
+        assert_eq!(changed_ids(&changes), vec!["e3", "e1"]);
+        assert!(changes.iter().all(|c| c.is_read));
+    }
+
+    #[test]
+    fn star_marks_only_the_newest_email() {
+        let thread = thread_of(&[("e3", true, false), ("e2", true, false)]);
+        let changes = thread_flag_changes(&thread, FlagOp::SetFlagged(true));
+        assert_eq!(changed_ids(&changes), vec!["e3"]);
+        assert!(changes[0].is_starred);
+    }
+
+    #[test]
+    fn unstar_clears_every_starred_email() {
+        let thread = thread_of(&[("e3", true, false), ("e2", true, true), ("e1", true, true)]);
+        let changes = thread_flag_changes(&thread, FlagOp::SetFlagged(false));
+        assert_eq!(changed_ids(&changes), vec!["e2", "e1"]);
+    }
+
+    #[test]
+    fn applying_changes_updates_aggregates_and_latest() {
+        let mut thread = thread_of(&[("e3", false, false), ("e2", false, false)]);
+        thread.unread_count = 2;
+        let changes = thread_flag_changes(&thread, FlagOp::SetSeen(true));
+        thread.apply_flag_changes(&changes);
+        assert_eq!(thread.unread_count, 0);
+        assert!(thread.latest.is_read);
+
+        let star = thread_flag_changes(&thread, FlagOp::SetFlagged(true));
+        thread.apply_flag_changes(&star);
+        assert!(thread.is_starred);
+        assert!(thread.latest.is_starred);
+    }
 
     fn covered(received_at: i64, end: CoverageEnd) -> Coverage {
         Coverage::Covered {
@@ -258,7 +444,6 @@ mod tests {
             message_id: String::new(),
             in_reply_to: None,
             reply_to: None,
-            thread_depth: 0,
         }
     }
 }

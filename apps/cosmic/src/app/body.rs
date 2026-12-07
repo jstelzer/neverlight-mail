@@ -2,27 +2,14 @@ use std::path::PathBuf;
 
 use cosmic::app::Task;
 use cosmic::widget::{image, markdown, text_editor};
-use futures::future::{AbortHandle, Abortable};
+use futures::future::AbortHandle;
+use futures::stream::Abortable;
 
-use super::{AppModel, ConversationEntry, Message};
-use neverlight_mail_core::models::AttachmentData;
+use super::{AppModel, ConversationEntry, ConversationSource, Message};
+use neverlight_mail_core::client::JmapClient;
+use neverlight_mail_core::models::{AttachmentData, MessageSummary};
 use neverlight_mail_core::store::CacheHandle;
-
-fn body_error_indicates_stale_message(e: &str) -> bool {
-    let lower = e.to_lowercase();
-    lower.contains("not found")
-        || lower.contains("deleted before you requested")
-        || lower.contains("local cache")
-}
-
-fn should_apply_body_result(
-    current_epoch: u64,
-    incoming_epoch: u64,
-    current_selected_email_id: Option<&str>,
-    incoming_email_id: &str,
-) -> bool {
-    current_epoch == incoming_epoch && current_selected_email_id == Some(incoming_email_id)
-}
+use neverlight_mail_core::threads;
 
 const MAX_MD_ITEMS: usize = 200;
 
@@ -53,115 +40,50 @@ fn build_image_handles(attachments: &[AttachmentData]) -> Vec<Option<image::Hand
         .collect()
 }
 
-/// Build a body fetch task for a single email, returning either BodyLoaded or
-/// ConversationBodyLoaded depending on whether `thread_id` is Some.
+/// Load one conversation email's body: cache first, then the server (saved
+/// to the cache).
 fn body_fetch_task(
-    cache: Option<CacheHandle>,
-    client: Option<neverlight_mail_core::client::JmapClient>,
+    cache: CacheHandle,
+    client: Option<JmapClient>,
     account_id: String,
     email_id: String,
     epoch: u64,
-    thread_id: Option<String>,
+    thread_id: String,
 ) -> Task<Message> {
-    if let Some(cache) = cache {
-        let email_id_for_fetch = email_id.clone();
-        cosmic::task::future(async move {
-            // Cache-first
-            if let Ok(Some((md_body, plain_body, attachments))) =
-                cache.load_body(account_id.clone(), email_id.clone()).await
-            {
-                let result = Ok((md_body, plain_body, attachments));
-                return if let Some(tid) = thread_id {
-                    Message::ConversationBodyLoaded {
-                        thread_id: tid,
-                        email_id,
-                        epoch,
-                        result,
-                    }
-                } else {
-                    Message::BodyLoaded {
-                        email_id,
-                        epoch,
-                        result,
-                    }
-                };
+    cosmic::task::future(async move {
+        let result = async {
+            if let Ok(Some(body)) = cache.load_body(account_id.clone(), email_id.clone()).await {
+                return Ok(body);
             }
-
-            // Cache miss: fetch from JMAP
             let Some(client) = client else {
-                return if thread_id.is_some() {
-                    // For conversation bodies, just report error (no defer mechanism)
-                    Message::ConversationBodyLoaded {
-                        thread_id: thread_id.unwrap_or_default(),
-                        email_id: email_id_for_fetch,
-                        epoch,
-                        result: Err("Not connected".into()),
-                    }
-                } else {
-                    Message::BodyDeferred {
-                        email_id: email_id_for_fetch,
-                        epoch,
-                    }
-                };
+                return Err("Not connected".to_string());
             };
-            let result = neverlight_mail_core::email::get_body(&client, &email_id_for_fetch)
-                .await
-                .map_err(|e| e.to_string());
-            if let Ok((ref md_body, ref plain_body, ref attachments)) = result {
-                if let Err(e) = cache
-                    .save_body(
-                        account_id.clone(),
-                        email_id_for_fetch.clone(),
-                        md_body.clone(),
-                        plain_body.clone(),
-                        attachments.clone(),
-                    )
-                    .await
-                {
-                    log::warn!("Failed to cache body: {}", e);
-                }
-            }
-            if let Some(tid) = thread_id {
-                Message::ConversationBodyLoaded {
-                    thread_id: tid,
-                    email_id: email_id_for_fetch,
-                    epoch,
-                    result,
-                }
-            } else {
-                Message::BodyLoaded {
-                    email_id: email_id_for_fetch,
-                    epoch,
-                    result,
-                }
-            }
-        })
-    } else {
-        // No-cache fallback
-        cosmic::task::future(async move {
-            let result = if let Some(client) = client {
+            let (md_body, plain_body, attachments) =
                 neverlight_mail_core::email::get_body(&client, &email_id)
                     .await
-                    .map_err(|e| e.to_string())
-            } else {
-                Err("Not connected".into())
-            };
-            if let Some(tid) = thread_id {
-                Message::ConversationBodyLoaded {
-                    thread_id: tid,
-                    email_id,
-                    epoch,
-                    result,
-                }
-            } else {
-                Message::BodyLoaded {
-                    email_id,
-                    epoch,
-                    result,
-                }
+                    .map_err(|e| e.to_string())?;
+            if let Err(e) = cache
+                .save_body(
+                    account_id.clone(),
+                    email_id.clone(),
+                    md_body.clone(),
+                    plain_body.clone(),
+                    attachments.clone(),
+                )
+                .await
+            {
+                log::warn!("Failed to cache body: {}", e);
             }
-        })
-    }
+            Ok((md_body, plain_body, attachments))
+        }
+        .await;
+        Message::ConversationBodyLoaded {
+            thread_id,
+            email_id,
+            epoch,
+            result,
+        }
+    })
 }
 
 impl AppModel {
@@ -178,353 +100,35 @@ impl AppModel {
             })
     }
 
-    fn clear_conversation(&mut self) {
+    pub(super) fn clear_conversation(&mut self) {
         self.conversation.clear();
         self.conversation_editors.clear();
         self.active_conversation_id = None;
     }
 
-    /// Get inbox + sent mailbox IDs for the given account (for cross-mailbox thread queries).
-    fn inbox_and_sent_mailbox_ids(&self, account_id: &str) -> Vec<String> {
-        let Some(idx) = self.account_index(account_id) else {
-            return Vec::new();
-        };
-        let Some(acct) = self.accounts.get(idx) else {
-            return Vec::new();
-        };
-        let mut ids = Vec::new();
-        if let Some(id) = neverlight_mail_core::mailbox::find_by_role(&acct.folders, "inbox") {
-            ids.push(id);
-        }
-        if let Some(id) = neverlight_mail_core::mailbox::find_by_role(&acct.folders, "sent") {
-            ids.push(id);
-        }
-        ids
-    }
-
-    pub(super) fn handle_body(&mut self, message: Message) -> Task<Message> {
-        match message {
-            Message::ViewBody(index) => {
-                self.selected_message = Some(index);
-                self.pending_body = None;
-                self.body_defer_retries = 0;
-                self.auto_read_suppressed = false;
-                self.body_epoch = self.body_epoch.saturating_add(1);
-                let body_epoch = self.body_epoch;
-                if let Some(handle) = self.body_abort.take() {
-                    handle.abort();
-                }
-
-                // Schedule auto-mark-read after 5 seconds if unread
-                let auto_read_task = if self.messages.get(index).is_some_and(|m| !m.is_read) {
-                    let email_id = self.messages[index].email_id.clone();
-                    cosmic::task::future(async move {
-                        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-                        Message::AutoMarkRead(email_id)
-                    })
-                } else {
-                    Task::none()
-                };
-
-                let Some(msg) = self.messages.get(index) else {
-                    self.clear_conversation();
-                    return auto_read_task;
-                };
-                let email_id = msg.email_id.clone();
-                let account_id = msg.account_id.clone();
-
-                // If this message has a thread_id, query the cache for the
-                // full thread across INBOX + Sent (cross-mailbox).
-                if let (Some(thread_id), Some(cache)) = (msg.thread_id.clone(), self.cache.clone())
-                {
-                    // Resolve inbox + sent mailbox IDs for cross-mailbox thread query
-                    let mailbox_ids = self.inbox_and_sent_mailbox_ids(&account_id);
-
-                    if !mailbox_ids.is_empty() {
-                        let eid = email_id.clone();
-                        let tid = thread_id.clone();
-                        let aid = account_id.clone();
-                        self.status_message = "Loading conversation...".into();
-
-                        let thread_task = cosmic::task::future(async move {
-                            let result = cache.load_thread(aid, tid.clone(), mailbox_ids).await;
-                            Message::ThreadLoaded {
-                                thread_id: tid,
-                                email_id: eid,
-                                epoch: body_epoch,
-                                result,
-                            }
-                        });
-                        return cosmic::task::batch(vec![thread_task, auto_read_task]);
-                    }
-                }
-
-                // --- Single-message path (no thread_id or no cache) ---
-                self.clear_conversation();
-                let (abort_handle, abort_reg) = AbortHandle::new_pair();
-                self.body_abort = Some(abort_handle);
-
-                let body_task = if let Some(cache) = &self.cache {
-                    let cache = cache.clone();
-                    let client = self.client_for_account(&account_id);
-                    let email_id_for_fetch = email_id.clone();
-                    self.status_message = "Loading message...".into();
-                    cosmic::task::future(async move {
-                        let load = async move {
-                            // Cache-first: try cache (includes attachments)
-                            if let Ok(Some((md_body, plain_body, attachments))) =
-                                cache.load_body(account_id.clone(), email_id.clone()).await
-                            {
-                                return Message::BodyLoaded {
-                                    email_id,
-                                    epoch: body_epoch,
-                                    result: Ok((md_body, plain_body, attachments)),
-                                };
-                            }
-
-                            // Cache miss: fetch from JMAP, save to cache
-                            let Some(client) = client else {
-                                return Message::BodyDeferred {
-                                    email_id: email_id_for_fetch,
-                                    epoch: body_epoch,
-                                };
-                            };
-                            let result =
-                                neverlight_mail_core::email::get_body(&client, &email_id_for_fetch)
-                                    .await
-                                    .map_err(|e| e.to_string());
-                            if let Ok((ref md_body, ref plain_body, ref attachments)) = result {
-                                if let Err(e) = cache
-                                    .save_body(
-                                        account_id.clone(),
-                                        email_id_for_fetch.clone(),
-                                        md_body.clone(),
-                                        plain_body.clone(),
-                                        attachments.clone(),
-                                    )
-                                    .await
-                                {
-                                    log::warn!("Failed to cache body: {}", e);
-                                }
-                            }
-                            Message::BodyLoaded {
-                                email_id: email_id_for_fetch,
-                                epoch: body_epoch,
-                                result,
-                            }
-                        };
-
-                        match Abortable::new(load, abort_reg).await {
-                            Ok(message) => message,
-                            Err(_) => Message::Noop,
-                        }
-                    })
-                } else {
-                    // No-cache fallback: direct JMAP fetch
-                    let Some(client) = self.client_for_account(&account_id) else {
-                        self.pending_body = Some(index);
-                        self.status_message = "Connecting...".into();
-                        return auto_read_task;
-                    };
-                    self.status_message = "Loading message...".into();
-                    cosmic::task::future(async move {
-                        let load = async move {
-                            Message::BodyLoaded {
-                                email_id: email_id.clone(),
-                                epoch: body_epoch,
-                                result: neverlight_mail_core::email::get_body(&client, &email_id)
-                                    .await
-                                    .map_err(|e| e.to_string()),
-                            }
-                        };
-                        match Abortable::new(load, abort_reg).await {
-                            Ok(message) => message,
-                            Err(_) => Message::Noop,
-                        }
-                    })
-                };
-
-                return cosmic::task::batch(vec![body_task, auto_read_task]);
-            }
-
-            Message::BodyDeferred { email_id, epoch } => {
-                let current_id = self
-                    .selected_message
-                    .and_then(|i| self.messages.get(i))
-                    .map(|m| m.email_id.as_str());
-                if !should_apply_body_result(self.body_epoch, epoch, current_id, &email_id) {
-                    self.stale_apply_drop_count = self.stale_apply_drop_count.saturating_add(1);
-                    return Task::none();
-                }
-                self.body_abort = None;
-                if let Some(index) = self.selected_message {
-                    const MAX_DEFER_RETRIES: u8 = 6;
-
-                    if self.body_defer_retries < MAX_DEFER_RETRIES
-                        && !self.is_busy()
-                        && self.active_client().is_some()
-                    {
-                        self.body_defer_retries += 1;
-                        self.status_message = "Loading message...".into();
-                        return cosmic::task::future(async move {
-                            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-                            Message::ViewBody(index)
-                        });
-                    }
-
-                    if self.body_defer_retries >= MAX_DEFER_RETRIES {
-                        let msg = "Message body unavailable — try refreshing the folder";
-                        self.preview_markdown = markdown::parse(msg).collect();
-                        self.preview_body = msg.into();
-                        self.preview_editor = text_editor::Content::with_text(msg);
-                        self.status_message = msg.into();
-                    } else {
-                        self.pending_body = Some(index);
-                        self.status_message = "Syncing — message will load when ready...".into();
-                    }
-                }
-            }
-
-            Message::BodyLoaded {
-                email_id,
-                epoch,
-                result: Ok((markdown_body, plain_body, attachments)),
-            } => {
-                let current_id = self
-                    .selected_message
-                    .and_then(|i| self.messages.get(i))
-                    .map(|m| m.email_id.as_str());
-                if !should_apply_body_result(self.body_epoch, epoch, current_id, &email_id) {
-                    self.stale_apply_drop_count = self.stale_apply_drop_count.saturating_add(1);
-                    return Task::none();
-                }
-                self.body_abort = None;
-
-                self.preview_markdown = parse_markdown_capped(&markdown_body, &plain_body);
-                self.preview_editor = text_editor::Content::with_text(&plain_body);
-                self.preview_body = plain_body;
-                self.preview_image_handles = build_image_handles(&attachments);
-                self.preview_attachments = attachments;
-                self.status_message = "Ready".into();
-            }
-            Message::BodyLoaded {
-                email_id,
-                epoch,
-                result: Err(e),
-            } => {
-                let current_id = self
-                    .selected_message
-                    .and_then(|i| self.messages.get(i))
-                    .map(|m| m.email_id.as_str());
-                if !should_apply_body_result(self.body_epoch, epoch, current_id, &email_id) {
-                    self.stale_apply_drop_count = self.stale_apply_drop_count.saturating_add(1);
-                    return Task::none();
-                }
-                self.body_abort = None;
-                if self.is_busy() {
-                    if let Some(index) = self.selected_message {
-                        log::debug!("Body fetch deferred (still syncing): {}", e);
-                        self.pending_body = Some(index);
-                        self.status_message = "Syncing...".into();
-                        return Task::none();
-                    }
-                }
-
-                // Stale message: cached TOC has it but server doesn't.
-                if body_error_indicates_stale_message(&e) {
-                    log::warn!("Evicting stale message {} (body error: {})", email_id, e);
-                    if let Some(pos) = self.messages.iter().position(|m| m.email_id == email_id) {
-                        let account_id = self.messages[pos].account_id.clone();
-                        self.remove_message_optimistic(pos);
-                        if let Some(cache) = &self.cache {
-                            let cache = cache.clone();
-                            let eid = email_id.clone();
-                            if !account_id.is_empty() {
-                                let evict_task = cosmic::task::future(async move {
-                                    if let Err(e) = cache.remove_message(account_id, eid).await {
-                                        log::warn!(
-                                            "Failed to evict stale message from cache: {}",
-                                            e
-                                        );
-                                    }
-                                    Message::Noop
-                                });
-                                let refresh_task = self.dispatch(Message::Refresh);
-                                return cosmic::task::batch(vec![evict_task, refresh_task]);
-                            }
-                        }
-                        return self.dispatch(Message::Refresh);
-                    }
-                    self.selected_message = None;
-                    self.preview_body.clear();
-                    self.preview_markdown.clear();
-                    self.preview_editor = text_editor::Content::new();
-                    self.preview_attachments.clear();
-                    self.preview_image_handles.clear();
-                    self.status_message = "Message no longer exists on server".into();
-                    return self.dispatch(Message::Refresh);
-                }
-
-                let msg = format!("Failed to load message body: {}", e);
-                self.preview_markdown = markdown::parse(&msg).collect();
-                self.preview_editor = text_editor::Content::with_text(&msg);
-                self.preview_body = msg;
-                self.status_message = "Error loading message".into();
-                log::error!("Body fetch failed: {}", e);
-            }
-
-            Message::ThreadLoaded {
-                thread_id,
-                email_id,
-                epoch,
-                result,
-            } => {
-                if self.body_epoch != epoch {
-                    self.stale_apply_drop_count = self.stale_apply_drop_count.saturating_add(1);
-                    return Task::none();
-                }
-                let thread_msgs = match result {
-                    Ok(msgs) => msgs,
-                    Err(e) => {
-                        log::warn!("Thread load failed: {}", e);
-                        // Fall through to single-message view
-                        self.clear_conversation();
-                        return self
-                            .dispatch(Message::ViewBody(self.selected_message.unwrap_or(0)));
-                    }
-                };
-
-                if thread_msgs.len() <= 1 {
-                    // Single message or empty — use normal single-message path
-                    self.clear_conversation();
-
-                    let account_id = thread_msgs
-                        .first()
-                        .map(|m| m.account_id.clone())
-                        .or_else(|| {
-                            self.selected_message
-                                .and_then(|i| self.messages.get(i))
-                                .map(|m| m.account_id.clone())
-                        })
-                        .unwrap_or_default();
-
-                    self.status_message = "Loading message...".into();
-                    return body_fetch_task(
-                        self.cache.clone(),
-                        self.client_for_account(&account_id),
-                        account_id,
-                        email_id,
-                        epoch,
-                        None,
-                    );
-                }
-
-                // --- Multi-message conversation ---
-                self.active_conversation_id = Some(email_id.clone());
-
-                self.conversation = thread_msgs
-                    .iter()
-                    .map(|m| ConversationEntry {
+    /// Show a conversation's emails, keeping bodies already loaded for the
+    /// same emails, and fetch the rest.
+    fn apply_conversation(
+        &mut self,
+        thread_id: String,
+        epoch: u64,
+        messages: Vec<MessageSummary>,
+    ) -> Task<Message> {
+        let mut previous: Vec<(ConversationEntry, text_editor::Content)> = self
+            .conversation
+            .drain(..)
+            .zip(self.conversation_editors.drain(..))
+            .collect();
+        let mut to_fetch: Vec<(String, String)> = Vec::new();
+        for m in &messages {
+            let kept = previous
+                .iter()
+                .position(|(e, _)| e.email_id == m.email_id && e.loaded)
+                .map(|i| previous.swap_remove(i));
+            let (mut entry, editor) = kept.unwrap_or_else(|| {
+                to_fetch.push((m.account_id.clone(), m.email_id.clone()));
+                (
+                    ConversationEntry {
                         email_id: m.email_id.clone(),
                         summary: m.clone(),
                         markdown_items: Vec::new(),
@@ -533,42 +137,166 @@ impl AppModel {
                         image_handles: Vec::new(),
                         is_sent: self.is_sent_message(&m.from, &m.account_id),
                         loaded: false,
-                    })
-                    .collect();
-                self.conversation_editors = thread_msgs
-                    .iter()
-                    .map(|_| text_editor::Content::new())
-                    .collect();
+                    },
+                    text_editor::Content::new(),
+                )
+            });
+            entry.summary = m.clone();
+            self.conversation.push(entry);
+            self.conversation_editors.push(editor);
+        }
 
-                self.preview_body.clear();
-                self.preview_markdown.clear();
-                self.preview_editor = text_editor::Content::new();
-                self.preview_attachments.clear();
-                self.preview_image_handles.clear();
+        let active_still_listed = self
+            .active_conversation_id
+            .as_ref()
+            .is_some_and(|id| self.conversation.iter().any(|e| &e.email_id == id));
+        if !active_still_listed {
+            self.active_conversation_id = self.conversation.last().map(|e| e.email_id.clone());
+        }
 
-                let cache = self.cache.clone();
-                let account_id = thread_msgs
-                    .first()
-                    .map(|m| m.account_id.clone())
-                    .unwrap_or_default();
+        self.update_conversation_status();
+        let Some(cache) = self.cache.clone() else {
+            return Task::none();
+        };
+        let tasks: Vec<Task<Message>> = to_fetch
+            .into_iter()
+            .map(|(account_id, email_id)| {
                 let client = self.client_for_account(&account_id);
-                let tasks: Vec<Task<Message>> = thread_msgs
-                    .iter()
-                    .map(|m| {
-                        body_fetch_task(
-                            cache.clone(),
-                            client.clone(),
-                            m.account_id.clone(),
-                            m.email_id.clone(),
-                            epoch,
-                            Some(thread_id.clone()),
-                        )
-                    })
-                    .collect();
+                body_fetch_task(
+                    cache.clone(),
+                    client,
+                    account_id,
+                    email_id,
+                    epoch,
+                    thread_id.clone(),
+                )
+            })
+            .collect();
+        cosmic::task::batch(tasks)
+    }
 
-                self.status_message =
-                    format!("Loading conversation ({} messages)...", thread_msgs.len());
+    fn update_conversation_status(&mut self) {
+        let loaded = self.conversation.iter().filter(|e| e.loaded).count();
+        let total = self.conversation.len();
+        self.status_message = if loaded == total {
+            "Ready".into()
+        } else {
+            format!("Loading conversation ({loaded}/{total})...")
+        };
+    }
+
+    /// The selected row's thread ID.
+    fn selected_thread_id(&self) -> Option<&str> {
+        self.selected_thread
+            .and_then(|i| self.threads.get(i))
+            .map(|t| t.thread_id.as_str())
+    }
+
+    pub(super) fn handle_body(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::OpenThread(index) => {
+                let Some(thread) = self.threads.get(index).cloned() else {
+                    return Task::none();
+                };
+                self.selected_thread = Some(index);
+                self.auto_read_suppressed = false;
+                self.body_epoch = self.body_epoch.saturating_add(1);
+                let epoch = self.body_epoch;
+                if let Some(handle) = self.body_abort.take() {
+                    handle.abort();
+                }
+                self.clear_conversation();
+
+                let mut tasks: Vec<Task<Message>> = Vec::new();
+                if thread.unread_count > 0 {
+                    let thread_id = thread.thread_id.clone();
+                    tasks.push(cosmic::task::future(async move {
+                        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                        Message::AutoMarkRead(thread_id)
+                    }));
+                }
+
+                let Some(cache) = self.cache.clone() else {
+                    self.status_message = "Cache unavailable".into();
+                    return cosmic::task::batch(tasks);
+                };
+                let account_id = thread.account_id.clone();
+                let thread_id = thread.thread_id.clone();
+                let viewed = thread.latest.context_mailbox_id.clone();
+                let client = self.client_for_account(&account_id);
+                self.status_message = "Loading conversation...".into();
+
+                let (abort_handle, abort_reg) = AbortHandle::new_pair();
+                self.body_abort = Some(abort_handle);
+                let load = cosmic::iced::stream::channel(2, async move |mut output| {
+                    use futures::SinkExt;
+                    let cached =
+                        threads::cached_conversation(&cache, &account_id, &thread_id, &viewed)
+                            .await
+                            .map_err(|e| e.to_string());
+                    let _ = output
+                        .send(Message::ConversationLoaded {
+                            thread_id: thread_id.clone(),
+                            epoch,
+                            source: ConversationSource::Cache,
+                            result: cached,
+                        })
+                        .await;
+                    let Some(client) = client else {
+                        return;
+                    };
+                    let fresh = threads::load_conversation(
+                        &client,
+                        &cache,
+                        &account_id,
+                        &thread_id,
+                        &viewed,
+                    )
+                    .await
+                    .map_err(|e| e.to_string());
+                    let _ = output
+                        .send(Message::ConversationLoaded {
+                            thread_id,
+                            epoch,
+                            source: ConversationSource::Server,
+                            result: fresh,
+                        })
+                        .await;
+                });
+                tasks.push(cosmic::task::stream(Abortable::new(load, abort_reg)));
                 return cosmic::task::batch(tasks);
+            }
+
+            Message::ConversationLoaded {
+                thread_id,
+                epoch,
+                source,
+                result,
+            } => {
+                if self.body_epoch != epoch || self.selected_thread_id() != Some(&thread_id) {
+                    self.stale_apply_drop_count = self.stale_apply_drop_count.saturating_add(1);
+                    return Task::none();
+                }
+                let messages = match (source, result) {
+                    (_, Ok(messages)) if !messages.is_empty() => messages,
+                    (ConversationSource::Cache, Ok(_)) => return Task::none(),
+                    (ConversationSource::Cache, Err(e)) => {
+                        log::warn!("Cached conversation failed: {}", e);
+                        return Task::none();
+                    }
+                    (ConversationSource::Server, Ok(_)) => {
+                        self.status_message = "Conversation is empty".into();
+                        return Task::none();
+                    }
+                    (ConversationSource::Server, Err(e)) => {
+                        log::warn!("Conversation load failed: {}", e);
+                        if self.conversation.is_empty() {
+                            self.set_status_error(format!("Failed to load conversation: {e}"));
+                        }
+                        return Task::none();
+                    }
+                };
+                return self.apply_conversation(thread_id, epoch, messages);
             }
 
             Message::ConversationBodyLoaded {
@@ -582,11 +310,7 @@ impl AppModel {
                     self.stale_apply_drop_count = self.stale_apply_drop_count.saturating_add(1);
                     return Task::none();
                 }
-                let current_thread = self
-                    .selected_message
-                    .and_then(|i| self.messages.get(i))
-                    .and_then(|m| m.thread_id.as_deref());
-                if current_thread != Some(&thread_id) {
+                if self.selected_thread_id() != Some(&thread_id) {
                     self.stale_apply_drop_count = self.stale_apply_drop_count.saturating_add(1);
                     return Task::none();
                 }
@@ -621,23 +345,11 @@ impl AppModel {
                     }
                 }
 
-                // Update status when all entries are loaded
-                let loaded_count = self.conversation.iter().filter(|e| e.loaded).count();
-                let total = self.conversation.len();
-                if loaded_count == total {
-                    self.status_message = "Ready".into();
-                } else {
-                    self.status_message =
-                        format!("Loading conversation ({}/{})...", loaded_count, total);
-                }
+                self.update_conversation_status();
             }
 
             Message::SetActiveConversation(ref email_id) => {
                 self.active_conversation_id = Some(email_id.clone());
-                // Update selected_message to match so toolbar actions target the right message
-                if let Some(idx) = self.messages.iter().position(|m| m.email_id == *email_id) {
-                    self.selected_message = Some(idx);
-                }
             }
 
             Message::SaveConversationAttachment {
@@ -676,27 +388,13 @@ impl AppModel {
             }
 
             Message::CopyBody => {
-                // In conversation mode, copy the active entry's body
-                if !self.conversation.is_empty() {
-                    if let Some(ref active_id) = self.active_conversation_id {
-                        if let Some(entry) =
-                            self.conversation.iter().find(|e| &e.email_id == active_id)
-                        {
-                            if !entry.plain_body.is_empty() {
-                                return cosmic::iced::clipboard::write(entry.plain_body.clone());
-                            }
-                        }
-                    }
-                    return Task::none();
-                }
-                if !self.preview_body.is_empty() {
-                    return cosmic::iced::clipboard::write(self.preview_body.clone());
-                }
-            }
-
-            Message::PreviewBodyAction(action) => {
-                if !action.is_edit() {
-                    self.preview_editor.perform(action);
+                // Copy the active entry's body
+                let entry = self
+                    .active_conversation_id
+                    .as_ref()
+                    .and_then(|id| self.conversation.iter().find(|e| &e.email_id == id));
+                if let Some(entry) = entry.filter(|e| !e.plain_body.is_empty()) {
+                    return cosmic::iced::clipboard::write(entry.plain_body.clone());
                 }
             }
 
@@ -705,25 +403,6 @@ impl AppModel {
                     if let Some(editor) = self.conversation_editors.get_mut(index) {
                         editor.perform(action);
                     }
-                }
-            }
-
-            Message::SaveAttachment(index) => {
-                if let Some(att) = self.preview_attachments.get(index) {
-                    let filename = att.filename.clone();
-                    let data = att.data.clone();
-                    return cosmic::task::future(async move {
-                        let dir = dirs::download_dir().unwrap_or_else(|| PathBuf::from("."));
-                        let path = dir.join(&filename);
-                        match tokio::fs::write(&path, &data).await {
-                            Ok(()) => {
-                                Message::SaveAttachmentComplete(Ok(path.display().to_string()))
-                            }
-                            Err(e) => {
-                                Message::SaveAttachmentComplete(Err(format!("Save failed: {e}")))
-                            }
-                        }
-                    });
                 }
             }
 
@@ -738,26 +417,5 @@ impl AppModel {
             _ => {}
         }
         Task::none()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::should_apply_body_result;
-
-    #[test]
-    fn body_result_applies_when_epoch_and_selected_message_match() {
-        assert!(should_apply_body_result(7, 7, Some("M42"), "M42"));
-    }
-
-    #[test]
-    fn body_result_drops_when_epoch_is_stale() {
-        assert!(!should_apply_body_result(8, 7, Some("M42"), "M42"));
-    }
-
-    #[test]
-    fn body_result_drops_when_selection_has_switched() {
-        assert!(!should_apply_body_result(7, 7, Some("M99"), "M42"));
-        assert!(!should_apply_body_result(7, 7, None, "M42"));
     }
 }

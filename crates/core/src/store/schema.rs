@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS messages (
     pending_op TEXT,
     message_id TEXT,
     in_reply_to TEXT,
-    thread_depth INTEGER DEFAULT 0,
+    thread_depth INTEGER DEFAULT 0, -- unused (conversations are flat); kept to avoid a table rebuild
     body_markdown TEXT,
     reply_to TEXT,
     recipient TEXT,

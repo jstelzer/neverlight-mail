@@ -184,7 +184,7 @@ OAuth implementation extracted to standalone crate `neverlight-mail-oauth`. See 
 
 ---
 
-## Phase 5: Threads + Lazy Loading (Planned, 2026-12-06)
+## Phase 5: Threads + Lazy Loading (In progress, 2026-12-06)
 
 **Goal:** a message list that is a list of conversations, pages correctly
 while mail arrives and moves, loads older mail from the server on demand, and
@@ -392,7 +392,18 @@ FFI takes today. Bodies still load lazily per message, as now.
    head sync; `cannotCalculateChanges` → `reset_coverage`, which also drops the
    `Email` state so the next head page re-seeds it), `tests/threads_paging.rs`.
    The integration tests have not run yet (they need `.envrc`).
-3. 5g across FFI + COSMIC + TUI + macOS in one commit. Remove `thread_depth`.
+3. ~~5g across FFI + COSMIC + TUI + macOS in one commit. Remove `thread_depth`.~~
+   Done 2026-12-06. Every frontend lists `ThreadSummary` rows (50 per page,
+   `THREAD_PAGE_SIZE`), refreshes with `sync_email_changes` + `threads_page`,
+   and opens rows with `cached_conversation` then `load_conversation`.
+   Row actions go through `threads::set_thread_flag` / `threads::move_thread`
+   (one batched `Email/set`; star marks the newest email, unstar clears
+   all). The FFI takes `(mailbox_id, thread_id)` and rereads the row from
+   the cache (`load_thread_row`), so Swift never holds stale per-email flags.
+   Removed: `sync_emails*`, `prune_mailbox`, `save_messages_and_set_state`,
+   `load_messages`, `load_thread(csv)`, the TUI's `threading.rs`, and COSMIC's
+   collapse state. The `thread_depth` column stays in the schema, unused.
+   The macOS list keeps `MessageInfo` as its row type, carrying thread counts.
 4. 5f: rebase backfill onto `before` paging, add the config flag, remove
    `backfill_progress`.
 5. Update `cache.md` (tables, sync interaction, invariants) to match.

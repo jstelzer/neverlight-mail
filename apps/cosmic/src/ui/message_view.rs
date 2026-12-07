@@ -4,16 +4,13 @@ use cosmic::widget::{image, markdown, text_editor};
 use cosmic::Element;
 
 use crate::app::{ConversationEntry, Message};
-use neverlight_mail_core::models::{AttachmentData, MessageSummary};
+use neverlight_mail_core::models::{AttachmentData, MessageSummary, ThreadSummary};
 
-/// Render the message preview pane with an action toolbar when a message is selected.
+/// Render the conversation pane: the selected thread's emails as cards,
+/// with an action toolbar for the row.
 pub fn view<'a>(
-    markdown_items: &'a [markdown::Item],
-    preview_editor: &'a text_editor::Content,
     selectable: bool,
-    selected: Option<(usize, &'a MessageSummary)>,
-    attachments: &[AttachmentData],
-    image_handles: &[Option<image::Handle>],
+    selected: Option<(usize, &'a ThreadSummary)>,
     conversation_state: (
         &'a [ConversationEntry],
         &'a [text_editor::Content],
@@ -21,80 +18,25 @@ pub fn view<'a>(
     ),
 ) -> Element<'a, Message> {
     let (conversation, conversation_editors, active_email_id) = conversation_state;
-    if !conversation.is_empty() {
-        return conversation_view(
-            conversation,
-            conversation_editors,
-            selectable,
-            active_email_id,
-            selected,
-        );
-    }
-
-    let has_body = if selectable {
-        !preview_editor.text().trim().is_empty()
-    } else {
-        !markdown_items.is_empty()
-    };
-
-    if !has_body && attachments.is_empty() {
-        return widget::container(widget::text::body("Select a message to read"))
+    if conversation.is_empty() {
+        let hint = if selected.is_some() {
+            "Loading conversation…"
+        } else {
+            "Select a conversation to read"
+        };
+        return widget::container(widget::text::body(hint))
             .padding(16)
             .width(Length::Fill)
             .height(Length::Fill)
             .into();
     }
-
-    let mut col = widget::Column::new().spacing(0);
-
-    if let Some((index, msg)) = selected {
-        col = col.push(toolbar(index, msg, selectable));
-        col = col.push(
-            widget::container(message_header(msg))
-                .padding([4, 16])
-                .width(Length::Fill)
-                .class(cosmic::style::Container::Card),
-        );
-    }
-
-    if has_body {
-        col = col.push(body_widget(markdown_items, preview_editor, selectable));
-    }
-
-    if !attachments.is_empty() {
-        col = col.push(attachments_section(attachments, image_handles, None));
-    }
-
-    widget::scrollable(col)
-        .height(Length::Fill)
-        .width(Length::Fill)
-        .into()
-}
-
-/// Render a body region — markdown (rich) or text_editor (selectable).
-fn body_widget<'a>(
-    markdown_items: &'a [markdown::Item],
-    editor: &'a text_editor::Content,
-    selectable: bool,
-) -> Element<'a, Message> {
-    if selectable {
-        widget::container(
-            widget::text_editor::text_editor(editor).on_action(Message::PreviewBodyAction),
-        )
-        .padding(16)
-        .width(Length::Fill)
-        .into()
-    } else {
-        let md = markdown::view(
-            markdown_items,
-            markdown::Settings::with_style(markdown::Style::from_palette(
-                cosmic::iced::Theme::Dark.palette(),
-            )),
-        )
-        .map(Message::LinkClicked);
-
-        widget::container(md).padding(16).width(Length::Fill).into()
-    }
+    conversation_view(
+        conversation,
+        conversation_editors,
+        selectable,
+        active_email_id,
+        selected,
+    )
 }
 
 fn conversation_view<'a>(
@@ -102,13 +44,13 @@ fn conversation_view<'a>(
     conversation_editors: &'a [text_editor::Content],
     selectable: bool,
     active_email_id: Option<&'a str>,
-    selected: Option<(usize, &'a MessageSummary)>,
+    selected: Option<(usize, &'a ThreadSummary)>,
 ) -> Element<'a, Message> {
     let mut col = widget::Column::new().spacing(0);
 
-    // Toolbar for the active message
-    if let Some((index, msg)) = selected {
-        col = col.push(toolbar(index, msg, selectable));
+    // Toolbar for the thread row
+    if let Some((index, thread)) = selected {
+        col = col.push(toolbar(index, thread, selectable));
     }
 
     // Stacked message cards
@@ -161,7 +103,7 @@ fn conversation_view<'a>(
                 card_col = card_col.push(attachments_section(
                     &entry.attachments,
                     &entry.image_handles,
-                    Some(&entry.email_id),
+                    &entry.email_id,
                 ));
             }
         } else {
@@ -221,16 +163,16 @@ fn conversation_view<'a>(
         .into()
 }
 
-fn toolbar<'a>(index: usize, msg: &MessageSummary, selectable: bool) -> Element<'a, Message> {
-    let star_label = if msg.is_starred {
+fn toolbar<'a>(index: usize, thread: &ThreadSummary, selectable: bool) -> Element<'a, Message> {
+    let star_label = if thread.is_starred {
         "\u{2605}"
     } else {
         "\u{2606}"
     };
-    let read_label = if msg.is_read {
-        "Mark unread"
-    } else {
+    let read_label = if thread.unread_count > 0 {
         "Mark read"
+    } else {
+        "Mark unread"
     };
     let select_label = if selectable {
         "Rich text"
@@ -284,11 +226,11 @@ fn message_header<'a>(msg: &'a MessageSummary) -> Element<'a, Message> {
     col.into()
 }
 
-/// Render attachments. If `conversation_email_id` is Some, use SaveConversationAttachment.
+/// Render an email's attachments, each with a save button.
 fn attachments_section<'a>(
     attachments: &[AttachmentData],
     image_handles: &[Option<image::Handle>],
-    conversation_email_id: Option<&str>,
+    email_id: &str,
 ) -> Element<'a, Message> {
     let mut att_col = widget::Column::new().spacing(8);
 
@@ -311,13 +253,9 @@ fn attachments_section<'a>(
 
         // Filename, size, save button
         let size_str = human_size(att.data.len());
-        let save_msg = if let Some(eid) = conversation_email_id {
-            Message::SaveConversationAttachment {
-                email_id: eid.to_string(),
-                index: i,
-            }
-        } else {
-            Message::SaveAttachment(i)
+        let save_msg = Message::SaveConversationAttachment {
+            email_id: email_id.to_string(),
+            index: i,
         };
         let info = widget::Row::new()
             .spacing(8)

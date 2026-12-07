@@ -10,10 +10,8 @@ impl App {
         match mode {
             ComposeMode::New => {}
             ComposeMode::Reply => {
-                if let Some(msg) = self.messages.get(self.selected_message) {
-                    if let Some((_, account_id)) = self.account_for_message(msg) {
-                        state.account_id = Some(account_id);
-                    }
+                if let Some((msg, body)) = self.reply_target() {
+                    state.account_id = Some(msg.account_id.clone());
                     state.to = msg.from.clone();
                     state.subject = if msg.subject.starts_with("Re: ") {
                         msg.subject.clone()
@@ -25,7 +23,7 @@ impl App {
                         msg.in_reply_to.as_deref(),
                         &msg.message_id,
                     ));
-                    if let Some(body) = &self.body_text {
+                    if let Some(body) = &body {
                         let quoted = compose::quote_body(body, &msg.from, &msg.date);
                         state.body = ratatui_textarea::TextArea::new(
                             std::iter::once(String::new())
@@ -38,16 +36,14 @@ impl App {
                 }
             }
             ComposeMode::Forward => {
-                if let Some(msg) = self.messages.get(self.selected_message) {
-                    if let Some((_, account_id)) = self.account_for_message(msg) {
-                        state.account_id = Some(account_id);
-                    }
+                if let Some((msg, body)) = self.reply_target() {
+                    state.account_id = Some(msg.account_id.clone());
                     state.subject = if msg.subject.starts_with("Fwd: ") {
                         msg.subject.clone()
                     } else {
                         format!("Fwd: {}", msg.subject)
                     };
-                    if let Some(body) = &self.body_text {
+                    if let Some(body) = &body {
                         let fwd = compose::forward_body(body, &msg.from, &msg.date, &msg.subject);
                         state.body = ratatui_textarea::TextArea::new(
                             std::iter::once(String::new())

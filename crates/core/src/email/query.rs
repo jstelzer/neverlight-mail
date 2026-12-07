@@ -312,7 +312,6 @@ fn parse_email_summary(item: &Value, fallback_mailbox_id: &str) -> MessageSummar
         message_id,
         in_reply_to,
         reply_to: None,
-        thread_depth: 0,
     }
 }
 

@@ -1,21 +1,16 @@
-use std::collections::{HashMap, HashSet};
-
 use cosmic::iced::Length;
 use cosmic::widget;
 use cosmic::Element;
 
-use crate::app::Message;
-use neverlight_mail_core::models::MessageSummary;
+use crate::app::{ListEnd, Message};
+use neverlight_mail_core::models::ThreadSummary;
 
-use crate::dnd_models::DraggedMessage;
+use crate::dnd_models::DraggedThread;
 
 pub struct MessageListState<'a> {
-    pub messages: &'a [MessageSummary],
-    pub visible_indices: &'a [usize],
+    pub threads: &'a [ThreadSummary],
     pub selected: Option<usize>,
-    pub has_more: bool,
-    pub collapsed_threads: &'a HashSet<String>,
-    pub thread_sizes: &'a HashMap<String, usize>,
+    pub list_end: &'a ListEnd,
     pub search_active: bool,
     pub search_query: &'a str,
 }
@@ -24,15 +19,12 @@ pub fn search_input_id() -> widget::Id {
     widget::Id::new("search-input")
 }
 
-/// Render the message list for the selected folder.
+/// Render the thread list for the selected folder (or search hits).
 pub fn view<'a>(state: MessageListState<'a>) -> Element<'a, Message> {
     let MessageListState {
-        messages,
-        visible_indices,
+        threads,
         selected,
-        has_more,
-        collapsed_threads,
-        thread_sizes,
+        list_end,
         search_active,
         search_query,
     } = state;
@@ -53,74 +45,62 @@ pub fn view<'a>(state: MessageListState<'a>) -> Element<'a, Message> {
         );
     }
 
-    if messages.is_empty() {
-        col = col.push(widget::text::body("No messages"));
-    } else {
-        for &real_index in visible_indices {
-            let msg = &messages[real_index];
-            let is_selected = selected == Some(real_index);
+    if threads.is_empty() {
+        col = col.push(widget::text::body("No conversations"));
+        return widget::scrollable(col).height(Length::Fill).into();
+    }
 
-            let star = if msg.is_starred { "★ " } else { "" };
-            let unread = if !msg.is_read { "● " } else { "" };
+    for (index, thread) in threads.iter().enumerate() {
+        let star = if thread.is_starred { "★ " } else { "" };
+        let unread = if thread.unread_count > 0 { "● " } else { "" };
+        let count = if thread.message_count > 1 {
+            format!(" ({})", thread.message_count)
+        } else {
+            String::new()
+        };
+        let subject = widget::text::body(format!("{unread}{star}{}", thread.latest.subject));
+        let meta = widget::text::caption(format!(
+            "{}{count} — {}",
+            thread.participants.join(", "),
+            thread.latest.date
+        ));
+        let row_content = widget::Column::new().push(subject).push(meta).spacing(2);
 
-            // Thread collapse/expand indicator for root messages with children
-            let thread_indicator = if msg.thread_depth == 0 {
-                if let Some(ref tid) = msg.thread_id {
-                    let size = thread_sizes.get(tid).copied().unwrap_or(1);
-                    if size > 1 {
-                        if collapsed_threads.contains(tid) {
-                            format!("▶ ({}) ", size - 1)
-                        } else {
-                            "▼ ".to_string()
-                        }
-                    } else {
-                        String::new()
-                    }
-                } else {
-                    String::new()
-                }
-            } else {
-                String::new()
-            };
-
-            let subject_text = format!("{}{}{}{}", unread, star, thread_indicator, msg.subject);
-            let subject = widget::text::body(subject_text);
-            let meta = widget::text::caption(format!("{} — {}", msg.from, msg.date));
-
-            let depth = msg.thread_depth.min(4);
-            let indent = (depth as u16) * 16;
-            let row_content = widget::Column::new().push(subject).push(meta).spacing(2);
-            let padded = widget::container(row_content).padding([0, 0, 0, indent]);
-
-            let mut btn = widget::button::custom(padded)
-                .on_press(Message::ViewBody(real_index))
-                .width(Length::Fill);
-
-            if is_selected {
-                btn = btn.class(cosmic::theme::Button::Suggested);
-            }
-
-            let email_id = msg.email_id.clone();
-            let mailbox_id = msg.context_mailbox_id.clone();
-            let source_account_id = msg.account_id.clone();
-            let source = widget::dnd_source::<Message, DraggedMessage>(btn)
-                .drag_content(move || DraggedMessage {
-                    source_account_id: source_account_id.clone(),
-                    email_id: email_id.clone(),
-                    source_mailbox_id: mailbox_id.clone(),
-                })
-                .drag_threshold(8.0);
-
-            col = col.push(source);
+        let mut btn = widget::button::custom(row_content)
+            .on_press(Message::OpenThread(index))
+            .width(Length::Fill);
+        if selected == Some(index) {
+            btn = btn.class(cosmic::theme::Button::Suggested);
         }
 
-        if has_more {
-            let load_more_btn = widget::button::text("Load more messages")
-                .on_press(Message::LoadMoreMessages)
-                .width(Length::Fill);
+        let thread_id = thread.thread_id.clone();
+        let mailbox_id = thread.latest.context_mailbox_id.clone();
+        let source_account_id = thread.account_id.clone();
+        let source = widget::dnd_source::<Message, DraggedThread>(btn)
+            .drag_content(move || DraggedThread {
+                source_account_id: source_account_id.clone(),
+                thread_id: thread_id.clone(),
+                source_mailbox_id: mailbox_id.clone(),
+            })
+            .drag_threshold(8.0);
+
+        col = col.push(source);
+    }
+
+    match list_end {
+        ListEnd::More(_) => {
             col = col.push(widget::space().height(4));
-            col = col.push(load_more_btn);
+            col = col.push(
+                widget::button::text("Load more")
+                    .on_press(Message::LoadMoreThreads)
+                    .width(Length::Fill),
+            );
         }
+        ListEnd::LoadingMore => {
+            col = col.push(widget::space().height(4));
+            col = col.push(widget::text::caption("Loading more…"));
+        }
+        ListEnd::End => {}
     }
 
     widget::scrollable(col).height(Length::Fill).into()

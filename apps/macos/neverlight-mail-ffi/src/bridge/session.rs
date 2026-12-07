@@ -1,9 +1,28 @@
-use neverlight_mail_core::{backfill, email, mailbox, submit, sync, FlagOp};
+use neverlight_mail_core::models::{CachedPageEnd, PageEnd, ThreadCursor, ThreadSummary};
+use neverlight_mail_core::store::CacheHandle;
+use neverlight_mail_core::{backfill, email, mailbox, submit, sync, threads, FlagOp};
 
 use super::types::{
     to_ffi_backfill_result, FfiBackfillProgressList, FfiBodyResult, FfiFolderList, FfiJmapSession,
-    FfiMessageList, FfiOutgoingAttachments,
+    FfiMessageList, FfiOutgoingAttachments, FfiThreadList,
 };
+
+/// How a cache-only page continues: without the server, a page that needs a
+/// fetch is where the list ends for now.
+fn offline_end(end: CachedPageEnd) -> PageEnd {
+    match end {
+        CachedPageEnd::More(cursor) => PageEnd::More(cursor),
+        CachedPageEnd::NeedsFetch | CachedPageEnd::End => PageEnd::End,
+    }
+}
+
+fn flag_op(flag: &str, value: bool) -> Result<FlagOp, String> {
+    match flag {
+        "seen" => Ok(FlagOp::SetSeen(value)),
+        "flagged" => Ok(FlagOp::SetFlagged(value)),
+        _ => Err(format!("Unknown flag: {flag}")),
+    }
+}
 
 struct SendSetup<'a> {
     identity_id: &'a str,
@@ -29,16 +48,6 @@ impl FfiJmapSession {
         })
     }
 
-    /// Remove a message from cache when the server says it no longer exists.
-    /// Silently no-ops if cache is unavailable.
-    async fn evict_gone_message(&self, email_id: &str) {
-        if let Some(cache) = &self.cache {
-            let _ = cache
-                .remove_message(self.account_id.clone(), email_id.to_string())
-                .await;
-        }
-    }
-
     pub async fn fetch_folders(&self) -> Result<FfiFolderList, String> {
         if let Some(cache) = &self.cache {
             let folders = sync::sync_mailboxes(&self.client, cache, &self.account_id)
@@ -51,6 +60,168 @@ impl FfiJmapSession {
             .await
             .map_err(|e| e.to_string())?;
         Ok(FfiFolderList::new(folders))
+    }
+
+    fn cache(&self) -> Result<&CacheHandle, String> {
+        self.cache
+            .as_ref()
+            .ok_or_else(|| "Cache not available".to_string())
+    }
+
+    /// Bring the cache up to date with the server's email changes, account-wide.
+    pub async fn sync_email_changes(&self) -> Result<(), String> {
+        sync::sync_email_changes(&self.client, self.cache()?, &self.account_id)
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// The first page of a mailbox's thread list, fetched from the server as
+    /// needed. Call `sync_email_changes` first so the head is fresh.
+    pub async fn threads_first_page(
+        &self,
+        mailbox_id: String,
+        limit: u32,
+    ) -> Result<FfiThreadList, String> {
+        self.threads_page(mailbox_id, None, limit).await
+    }
+
+    /// The page after the row with this latest timestamp and thread ID.
+    pub async fn threads_page_after(
+        &self,
+        mailbox_id: String,
+        after_timestamp: i64,
+        after_thread_id: String,
+    ) -> Result<FfiThreadList, String> {
+        let after = ThreadCursor {
+            latest_ts: after_timestamp,
+            thread_id: after_thread_id,
+        };
+        self.threads_page(mailbox_id, Some(after), threads::THREAD_PAGE_SIZE)
+            .await
+    }
+
+    async fn threads_page(
+        &self,
+        mailbox_id: String,
+        after: Option<ThreadCursor>,
+        limit: u32,
+    ) -> Result<FfiThreadList, String> {
+        let page = threads::threads_page(
+            &self.client,
+            self.cache()?,
+            &self.account_id,
+            &mailbox_id,
+            after,
+            limit,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        Ok(FfiThreadList::new(page.threads, page.end))
+    }
+
+    /// The first page from the cache only, for instant display.
+    pub async fn cached_threads(
+        &self,
+        mailbox_id: String,
+        limit: u32,
+    ) -> Result<FfiThreadList, String> {
+        let page = self
+            .cache()?
+            .load_threads(self.account_id.clone(), mailbox_id, None, limit)
+            .await?;
+        Ok(FfiThreadList::new(page.threads, offline_end(page.end)))
+    }
+
+    /// A conversation from the cache, oldest first.
+    pub async fn cached_conversation(
+        &self,
+        thread_id: String,
+        mailbox_id: String,
+    ) -> Result<FfiMessageList, String> {
+        let messages =
+            threads::cached_conversation(self.cache()?, &self.account_id, &thread_id, &mailbox_id)
+                .await
+                .map_err(|e| e.to_string())?;
+        Ok(FfiMessageList::new(messages))
+    }
+
+    /// A conversation as the server has it (saved to the cache), oldest first.
+    pub async fn load_conversation(
+        &self,
+        thread_id: String,
+        mailbox_id: String,
+    ) -> Result<FfiMessageList, String> {
+        let messages = threads::load_conversation(
+            &self.client,
+            self.cache()?,
+            &self.account_id,
+            &thread_id,
+            &mailbox_id,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        Ok(FfiMessageList::new(messages))
+    }
+
+    /// The row's current state from the cache. A row the cache doesn't hold
+    /// (a search hit) stands for its one email.
+    async fn thread_row(
+        &self,
+        mailbox_id: &str,
+        thread_id: &str,
+    ) -> Result<Option<ThreadSummary>, String> {
+        self.cache()?
+            .load_thread_row(
+                self.account_id.clone(),
+                mailbox_id.to_string(),
+                thread_id.to_string(),
+            )
+            .await
+    }
+
+    /// Set a flag on a thread row: read state on all its emails in the
+    /// mailbox, a star on the newest, an unstar on every starred one.
+    pub async fn set_thread_flag(
+        &self,
+        mailbox_id: String,
+        thread_id: String,
+        latest_email_id: String,
+        flag: String,
+        value: bool,
+    ) -> Result<(), String> {
+        let op = flag_op(&flag, value)?;
+        let Some(row) = self.thread_row(&mailbox_id, &thread_id).await? else {
+            return email::set_flags_batch(&self.client, &[(latest_email_id, op)])
+                .await
+                .map_err(|e| e.to_string());
+        };
+        threads::set_thread_flag(&self.client, self.cache()?, &row, op)
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    /// Move a thread row's emails in `mailbox_id` to `dest_mailbox_id`.
+    pub async fn move_thread(
+        &self,
+        mailbox_id: String,
+        thread_id: String,
+        latest_email_id: String,
+        dest_mailbox_id: String,
+    ) -> Result<(), String> {
+        let Some(row) = self.thread_row(&mailbox_id, &thread_id).await? else {
+            return email::move_batch(
+                &self.client,
+                &[latest_email_id],
+                &mailbox_id,
+                &dest_mailbox_id,
+            )
+            .await
+            .map_err(|e| e.to_string());
+        };
+        threads::move_thread(&self.client, self.cache()?, &row, &dest_mailbox_id)
+            .await
+            .map_err(|e| e.to_string())
     }
 
     pub async fn fetch_body(&self, email_id: String) -> Result<FfiBodyResult, String> {
@@ -73,63 +244,9 @@ impl FfiJmapSession {
         Ok(FfiBodyResult::new(body_markdown, body_plain, attachments))
     }
 
-    pub async fn fetch_messages(&self, mailbox_id: String) -> Result<FfiMessageList, String> {
-        if let Some(cache) = &self.cache {
-            let messages =
-                sync::sync_emails(&self.client, cache, &self.account_id, &mailbox_id, 200)
-                    .await
-                    .map_err(|e| e.to_string())?;
-            return Ok(FfiMessageList::new(messages));
-        }
-
-        // No cache — raw fetch with manual account_id stamp
-        let (mut messages, _) = email::query_and_get(&self.client, &mailbox_id, 200, 0)
-            .await
-            .map_err(|e| e.to_string())?;
-        for m in &mut messages {
-            m.account_id = self.account_id.clone();
-        }
-        Ok(FfiMessageList::new(messages))
-    }
-
     pub async fn load_cached_folders(&self) -> Result<FfiFolderList, String> {
-        let cache = self
-            .cache
-            .as_ref()
-            .ok_or_else(|| "Cache not available".to_string())?;
-        let folders = cache.load_folders(self.account_id.clone()).await?;
+        let folders = self.cache()?.load_folders(self.account_id.clone()).await?;
         Ok(FfiFolderList::new(folders))
-    }
-
-    pub async fn load_thread(
-        &self,
-        thread_id: String,
-        mailbox_ids_csv: String,
-    ) -> Result<FfiMessageList, String> {
-        let cache = self
-            .cache
-            .as_ref()
-            .ok_or_else(|| "Cache not available".to_string())?;
-        let mailbox_ids: Vec<String> = mailbox_ids_csv
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect();
-        let messages = cache
-            .load_thread(self.account_id.clone(), thread_id, mailbox_ids)
-            .await?;
-        Ok(FfiMessageList::new(messages))
-    }
-
-    pub async fn load_cached_messages(&self, mailbox_id: String) -> Result<FfiMessageList, String> {
-        let cache = self
-            .cache
-            .as_ref()
-            .ok_or_else(|| "Cache not available".to_string())?;
-        let messages = cache
-            .load_messages(self.account_id.clone(), mailbox_id, 200, 0)
-            .await?;
-        Ok(FfiMessageList::new(messages))
     }
 
     pub async fn search(&self, query: String) -> Result<FfiMessageList, String> {
@@ -144,28 +261,6 @@ impl FfiJmapSession {
             m.account_id = self.account_id.clone();
         }
         Ok(FfiMessageList::new(results))
-    }
-
-    pub async fn move_message(
-        &self,
-        email_id: String,
-        source_mailbox_id: String,
-        dest_mailbox_id: String,
-    ) -> Result<(), String> {
-        match email::move_to(
-            &self.client,
-            &email_id,
-            &source_mailbox_id,
-            &dest_mailbox_id,
-        )
-        .await
-        {
-            Err(neverlight_mail_core::client::JmapError::NotFound(_)) => {
-                self.evict_gone_message(&email_id).await;
-                Ok(())
-            }
-            other => other.map_err(|e| e.to_string()),
-        }
     }
 
     pub fn sender_address(&self) -> String {
@@ -245,26 +340,6 @@ impl FfiJmapSession {
             Ok(Some(types)) => Ok(types),
             Ok(None) => Err("Push listener stopped".into()),
             Err(_timeout) => Ok(String::new()),
-        }
-    }
-
-    pub async fn set_flag(
-        &self,
-        email_id: String,
-        flag: String,
-        value: bool,
-    ) -> Result<(), String> {
-        let op = match flag.as_str() {
-            "seen" => FlagOp::SetSeen(value),
-            "flagged" => FlagOp::SetFlagged(value),
-            _ => return Err(format!("Unknown flag: {}", flag)),
-        };
-        match email::set_flag(&self.client, &email_id, &op).await {
-            Err(neverlight_mail_core::client::JmapError::NotFound(_)) => {
-                self.evict_gone_message(&email_id).await;
-                Ok(())
-            }
-            other => other.map_err(|e| e.to_string()),
         }
     }
 

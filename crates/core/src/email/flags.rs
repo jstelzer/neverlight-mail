@@ -49,30 +49,39 @@ pub async fn set_flags_batch(
     let call = client.method("Email/set", serde_json::json!({ "update": update }), "fb0");
 
     let resp = client.call(vec![call]).await?;
+    check_batch_set_errors(&resp, "fb0")
+}
 
-    // Check for any update errors
+/// The first `notUpdated` entry of a batch `Email/set`, as an error.
+fn check_batch_set_errors(
+    resp: &crate::client::JmapResponse,
+    call_id: &str,
+) -> Result<(), JmapError> {
     let set_resp = resp
         .method_responses
         .iter()
-        .find(|mc| mc.2 == "fb0")
+        .find(|mc| mc.2 == call_id)
         .ok_or_else(|| JmapError::RequestError("Missing Email/set response".into()))?;
-    if let Some(errors) = set_resp.1.get("notUpdated").and_then(|v| v.as_object()) {
-        if let Some((id, err)) = errors.iter().next() {
-            let err_type = err
-                .get("type")
-                .and_then(|v| v.as_str())
-                .unwrap_or("unknown");
-            if err_type == "notFound" {
-                return Err(JmapError::NotFound(id.clone()));
-            }
-            return Err(JmapError::MethodError {
-                method: "Email/set".into(),
-                error_type: err_type.into(),
-                description: format!("Failed to update {id}"),
-            });
-        }
+    let Some((id, err)) = set_resp
+        .1
+        .get("notUpdated")
+        .and_then(|v| v.as_object())
+        .and_then(|errors| errors.iter().next())
+    else {
+        return Ok(());
+    };
+    let err_type = err
+        .get("type")
+        .and_then(|v| v.as_str())
+        .unwrap_or("unknown");
+    if err_type == "notFound" {
+        return Err(JmapError::NotFound(id.clone()));
     }
-    Ok(())
+    Err(JmapError::MethodError {
+        method: "Email/set".into(),
+        error_type: err_type.into(),
+        description: format!("Failed to update {id}"),
+    })
 }
 
 /// Convert a FlagOp to a JMAP keyword patch object.
@@ -113,6 +122,29 @@ pub async fn move_to(
 
     let resp = client.call(vec![call]).await?;
     check_set_errors(&resp, email_id, "mv0")
+}
+
+/// Move several emails from one mailbox to another in one request.
+pub async fn move_batch(
+    client: &JmapClient,
+    email_ids: &[String],
+    from_mailbox: &str,
+    to_mailbox: &str,
+) -> Result<(), JmapError> {
+    if email_ids.is_empty() {
+        return Ok(());
+    }
+    let patch = serde_json::json!({
+        format!("mailboxIds/{from_mailbox}"): null,
+        format!("mailboxIds/{to_mailbox}"): true,
+    });
+    let update: serde_json::Map<String, Value> = email_ids
+        .iter()
+        .map(|id| (id.clone(), patch.clone()))
+        .collect();
+    let call = client.method("Email/set", serde_json::json!({ "update": update }), "mvb0");
+    let resp = client.call(vec![call]).await?;
+    check_batch_set_errors(&resp, "mvb0")
 }
 
 /// Move an email to the trash mailbox.

@@ -15,7 +15,7 @@ extension MailState {
         isSearching = true
         mailboxPhase = .searching
         selectedMessage = nil
-        messageBody = nil
+        clearConversation()
 
         do {
             let results = try await store.search(query: trimmed, accountHint: selectedFolder?.accountId)
@@ -24,6 +24,7 @@ extension MailState {
                 return
             }
             messages = results
+            hasMoreThreads = false
             status = "Search — \(messages.count) result\(messages.count == 1 ? "" : "s")"
             trace(op, "applied", ["count": String(messages.count)])
         } catch {

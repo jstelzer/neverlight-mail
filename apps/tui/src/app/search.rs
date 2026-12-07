@@ -18,7 +18,9 @@ impl App {
     pub(super) fn exit_search(&mut self) {
         self.search_active = false;
         self.search_query.clear();
-        // Reload current folder
-        self.spawn_load_messages();
+        // Reload current folder (the rows are search hits, not its threads)
+        self.threads.clear();
+        self.close_conversation();
+        self.spawn_load_threads();
     }
 }

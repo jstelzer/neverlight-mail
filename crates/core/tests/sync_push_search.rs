@@ -46,41 +46,6 @@ async fn sync_mailboxes_full_then_delta() {
 }
 
 #[tokio::test]
-async fn sync_emails_head_then_delta() {
-    skip_if_no_env!();
-    let (_session, client) = connect_client().await;
-    let cache = test_cache();
-
-    let folders = mailbox::fetch_all(&client).await.expect("fetch_all");
-    let inbox_id = mailbox::find_by_role(&folders, "inbox").expect("no inbox");
-
-    let messages = sync::sync_emails(&client, &cache, &client.account_id, &inbox_id, 10)
-        .await
-        .expect("first email sync failed");
-
-    assert!(!messages.is_empty(), "inbox should have messages");
-    eprintln!("Email sync: {} messages on first sync", messages.len());
-
-    let resource = "Email".to_string();
-    let state = cache
-        .get_state(client.account_id.clone(), resource.clone())
-        .await
-        .expect("get_state")
-        .expect("email state should exist");
-    eprintln!("Email state after full sync: {state}");
-
-    let messages2 = sync::sync_emails(&client, &cache, &client.account_id, &inbox_id, 10)
-        .await
-        .expect("delta email sync failed");
-
-    assert!(
-        !messages2.is_empty(),
-        "delta sync should return cached messages"
-    );
-    eprintln!("Email sync: {} messages on delta sync", messages2.len());
-}
-
-#[tokio::test]
 async fn session_provides_event_source_url() {
     skip_if_no_env!();
     let (_session, client) = connect_client().await;

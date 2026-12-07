@@ -107,106 +107,62 @@ extension MailState {
         }
     }
 
+    /// Open a row's conversation: the cached emails at once, then the
+    /// server's, with bodies loading progressively.
     func selectMessage(_ message: MessageInfo, opId: String? = nil) async {
         let op = opId ?? beginOperation("select-message", ["id": message.id])
         let ticket = await store.beginMessageSelectionTicket()
         selectedMessage = message
-        messageBody = nil
+        clearConversation()
         isLoadingBody = true
-        conversation = []
-        activeConversationId = nil
 
         // Cancel any pending auto-read from the previous message
         autoReadTask?.cancel()
         autoReadTask = nil
-
-        // Try conversation loading if message has a thread_id
-        if let threadId = message.threadId {
-            let accountId = message.accountId
-            let mailboxIds = await store.inboxAndSentMailboxIds(accountId: accountId)
-            trace(op, "thread-check", [
-                "threadId": threadId,
-                "accountId": accountId,
-                "mailboxIds": mailboxIds.joined(separator: ","),
-                "mailboxCount": String(mailboxIds.count)
-            ])
-            if !mailboxIds.isEmpty {
-                let csv = mailboxIds.joined(separator: ",")
-                do {
-                    let threadMessages = try await store.loadThread(
-                        accountId: accountId,
-                        threadId: threadId,
-                        mailboxIdsCsv: csv
-                    )
-                    trace(op, "thread-loaded", ["count": String(threadMessages.count)])
-                    if threadMessages.count > 1 {
-                        guard await store.isCurrentMessageSelectionTicket(ticket),
-                              selectedMessage?.id == message.id else {
-                            trace(op, "discard-thread-stale")
-                            return
-                        }
-                        await loadConversation(
-                            threadMessages: threadMessages,
-                            activeEmailId: message.emailId,
-                            accountId: accountId,
-                            ticket: ticket,
-                            opId: op
-                        )
-                        scheduleAutoRead(message: message)
-                        return
-                    }
-                } catch {
-                    trace(op, "thread-load-failed", ["error": errorMessage(error)])
-                }
-            }
-        } else {
-            trace(op, "no-thread-id")
-        }
-
-        // Single-message path
-        await loadSingleBody(message: message, ticket: ticket, opId: op)
         scheduleAutoRead(message: message)
-    }
 
-    private func loadSingleBody(message: MessageInfo, ticket: MailStoreMessageSelectionTicket, opId: String) async {
-        do {
-            let payload = try await store.fetchBody(
-                accountHint: selectedFolder?.accountId,
-                emailId: message.emailId
-            )
-            guard await store.isCurrentMessageSelectionTicket(ticket),
-                  selectedMessage?.id == message.id else {
-                trace(opId, "discard-body-stale")
+        if let cached = try? await store.cachedConversation(for: message), !cached.isEmpty {
+            guard await isCurrentSelection(ticket, message) else {
+                trace(op, "discard-cached-conversation-stale")
                 return
             }
-            messageBody = Self.convertBody(payload)
-        } catch {
-            guard await store.isCurrentMessageSelectionTicket(ticket),
-                  selectedMessage?.id == message.id else {
-                trace(opId, "discard-error-stale")
-                return
-            }
-            if bodyErrorIndicatesStaleMessage(error) {
-                await reconcileStaleMessageAfterBodyFailure(message, opId: opId)
-            }
-            selectedMessage = nil
-            messageBody = nil
-            isLoadingBody = false
-            trace(opId, "evicted-stale-message", ["error": errorMessage(error)])
-            return
+            await showConversation(cached, accountId: message.accountId, ticket: ticket, opId: op)
         }
-        guard await store.isCurrentMessageSelectionTicket(ticket),
-              selectedMessage?.id == message.id else {
-            trace(opId, "discard-finalize-stale")
-            return
+
+        do {
+            let fresh = try await store.loadConversation(for: message)
+            guard await isCurrentSelection(ticket, message) else {
+                trace(op, "discard-conversation-stale")
+                return
+            }
+            await showConversation(fresh, accountId: message.accountId, ticket: ticket, opId: op)
+            if fresh.isEmpty {
+                status = "Conversation is empty"
+            }
+        } catch {
+            guard await isCurrentSelection(ticket, message) else { return }
+            trace(op, "conversation-load-failed", ["error": errorMessage(error)])
+            if conversation.isEmpty {
+                status = "Error loading conversation: \(errorMessage(error))"
+            }
         }
         isLoadingBody = false
-        trace(opId, "body-applied")
     }
 
-    private func loadConversation(
-        threadMessages: [MessageInfo],
-        activeEmailId: String,
+    func clearConversation() {
+        conversation = []
+        activeConversationId = nil
+    }
+
+    private func isCurrentSelection(_ ticket: MailStoreMessageSelectionTicket, _ message: MessageInfo) async -> Bool {
+        let current = await store.isCurrentMessageSelectionTicket(ticket)
+        return current && selectedMessage?.id == message.id
+    }
+
+    /// Show a conversation's emails, keeping bodies already loaded for the
+    /// same emails, and load the rest.
+    private func showConversation(
+        _ messages: [MessageInfo],
         accountId: String,
         ticket: MailStoreMessageSelectionTicket,
         opId: String
@@ -214,24 +170,25 @@ extension MailState {
         let senderEmails = accounts
             .filter { $0.id == accountId }
             .map { $0.email.lowercased() }
-
-        conversation = threadMessages.map { msg in
+        let previous = Dictionary(conversation.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        conversation = messages.map { msg in
             ConversationEntry(
                 id: msg.emailId,
                 message: msg,
-                body: nil,
+                body: previous[msg.emailId]?.body,
                 isSent: senderEmails.contains(where: { msg.from.lowercased().contains($0) }),
-                loaded: false
+                loaded: previous[msg.emailId]?.loaded ?? false
             )
         }
-        activeConversationId = activeEmailId
+        if !conversation.contains(where: { $0.id == activeConversationId }) {
+            activeConversationId = conversation.last?.id
+        }
         isLoadingBody = false
-        trace(opId, "conversation-started", ["count": String(threadMessages.count)])
+        trace(opId, "conversation-shown", ["count": String(messages.count)])
 
-        // Load bodies progressively
-        await withTaskGroup(of: (String, MessageBody?)?.self) { group in
-            for entry in conversation {
-                let emailId = entry.id
+        let toLoad = conversation.filter { !$0.loaded }.map(\.id)
+        await withTaskGroup(of: (String, MessageBody?).self) { group in
+            for emailId in toLoad {
                 group.addTask {
                     guard let payload = try? await self.store.fetchBody(
                         accountHint: accountId,
@@ -242,10 +199,8 @@ extension MailState {
                     return (emailId, Self.convertBody(payload))
                 }
             }
-            for await result in group {
-                guard let (emailId, body) = result else { continue }
-                guard await store.isCurrentMessageSelectionTicket(ticket),
-                      selectedMessage?.emailId != nil else {
+            for await (emailId, body) in group {
+                guard await store.isCurrentMessageSelectionTicket(ticket) else {
                     trace(opId, "discard-conversation-body-stale")
                     return
                 }
@@ -255,23 +210,22 @@ extension MailState {
                 }
             }
         }
-        trace(opId, "conversation-loaded")
+        trace(opId, "conversation-bodies-loaded")
     }
 
     private func scheduleAutoRead(message: MessageInfo) {
-        if !message.isRead {
-            autoReadTask = Task {
-                try? await Task.sleep(for: .seconds(5))
-                guard !Task.isCancelled else { return }
-                guard self.selectedMessage?.id == message.id else { return }
-                await markRead(message)
-            }
+        guard message.unreadCount > 0 else { return }
+        autoReadTask = Task {
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            guard self.selectedMessage?.id == message.id else { return }
+            await markRead(message)
         }
     }
 
-    /// Mark a message as read (no toggle) and update canonical projections
+    /// Mark a row's thread read (no toggle) and update canonical projections
     func markRead(_ message: MessageInfo) async {
-        guard !message.isRead else { return }
+        guard message.unreadCount > 0 else { return }
         guard beginMessageAction(id: "read:\(message.id)") else { return }
         defer { endMessageAction(id: "read:\(message.id)") }
         let ticket = await store.beginOperationTicket()
@@ -281,6 +235,26 @@ extension MailState {
             await applyFlagMutationResult(result, source: "local-flag", opName: "mark-read-apply")
         } catch {
             // Silent — not critical
+        }
+    }
+
+    /// Append the next page of the selected mailbox's thread list.
+    func loadMoreThreads() async {
+        guard !isSearching, hasMoreThreads, !isLoadingMoreThreads, let folder = selectedFolder else { return }
+        let op = beginOperation("load-more", ["mailboxId": folder.mailboxId])
+        isLoadingMoreThreads = true
+        defer { isLoadingMoreThreads = false }
+        do {
+            try await store.loadMoreThreads(accountId: folder.accountId, mailboxId: folder.mailboxId)
+            _ = await projectSelectedMailboxTOC(
+                source: "jmap-more",
+                preserveSelection: true,
+                opId: op,
+                expectedFolderId: folder.id
+            )
+        } catch {
+            status = "Load more failed: \(errorMessage(error))"
+            trace(op, "failed", ["error": errorMessage(error)])
         }
     }
 

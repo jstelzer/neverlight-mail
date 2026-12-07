@@ -4,26 +4,21 @@
 //! Handler implementations live in `sync_apply.rs`.
 
 use cosmic::app::Task;
-use neverlight_mail_core::store::DEFAULT_PAGE_SIZE;
 use std::time::{Duration, Instant};
 
-use super::{AppModel, Message, Phase};
+use super::{AppModel, ListLoad, Message};
 
-struct CachedMessagesContext<'a> {
+/// The list a page result was loaded for.
+struct ListContext<'a> {
     epoch: u64,
     account_id: Option<&'a str>,
     mailbox_id: Option<&'a str>,
-    offset: u32,
 }
 
-fn should_apply_cached_messages(
-    current: &CachedMessagesContext<'_>,
-    incoming: &CachedMessagesContext<'_>,
-) -> bool {
+fn should_apply_page(current: &ListContext<'_>, incoming: &ListContext<'_>) -> bool {
     current.epoch == incoming.epoch
         && current.account_id == incoming.account_id
         && current.mailbox_id == incoming.mailbox_id
-        && current.offset == incoming.offset
 }
 
 pub(super) fn mark_refresh_account_complete(
@@ -59,83 +54,53 @@ impl AppModel {
                 log::warn!("Failed to load cached folders: {}", e);
             }
 
-            Message::CachedMessagesLoaded {
+            Message::ThreadsLoaded {
                 account_id,
-                ref mailbox_id,
-                offset,
+                mailbox_id,
+                load,
                 epoch,
-                result: Ok(messages),
+                result,
             } => {
                 let active_account_id = self
                     .active_account
                     .and_then(|i| self.accounts.get(i))
-                    .map(|a| a.config.id.as_str());
-                let active_mailbox_id = self.selected_folder.and_then(|fi| {
-                    self.active_account
-                        .and_then(|ai| self.accounts.get(ai))
-                        .and_then(|a| a.folders.get(fi))
-                        .map(|f| f.mailbox_id.as_str())
-                });
-                let current = CachedMessagesContext {
+                    .map(|a| a.config.id.clone());
+                let active_mailbox_id = self.selected_mailbox();
+                let current = ListContext {
                     epoch: self.folder_epoch,
-                    account_id: active_account_id,
-                    mailbox_id: active_mailbox_id,
-                    offset: self.messages_offset,
+                    account_id: active_account_id.as_deref(),
+                    mailbox_id: active_mailbox_id.as_deref(),
                 };
-                let incoming = CachedMessagesContext {
+                let incoming = ListContext {
                     epoch,
                     account_id: Some(account_id.as_str()),
                     mailbox_id: Some(mailbox_id.as_str()),
-                    offset,
                 };
-                if !should_apply_cached_messages(&current, &incoming) {
+                if !should_apply_page(&current, &incoming) {
                     self.stale_apply_drop_count = self.stale_apply_drop_count.saturating_add(1);
                     return Task::none();
                 }
-
-                let count = messages.len();
-                self.has_more_messages = count as u32 == DEFAULT_PAGE_SIZE;
                 self.folder_abort = None;
-
-                let prev_email_id = self
-                    .selected_message
-                    .and_then(|i| self.messages.get(i).map(|m| m.email_id.clone()));
-
-                if self.messages_offset == 0 {
-                    self.messages = messages;
-                } else {
-                    self.messages.extend(messages);
-                }
-
-                if self.messages_offset == 0 {
-                    if let Some(ref eid) = prev_email_id {
-                        self.selected_message =
-                            self.messages.iter().position(|m| m.email_id == *eid);
+                match (load, result) {
+                    (ListLoad::First, Ok((threads, end))) => {
+                        // The cache's first page only fills an empty list; the
+                        // synced page replaces it.
+                        if self.threads.is_empty() && !threads.is_empty() {
+                            self.status_message = format!("{} conversations", threads.len());
+                            self.replace_threads(threads, end.into());
+                        }
+                    }
+                    (ListLoad::After(after), Ok((page, end))) => {
+                        self.append_threads(&after, page, end.into());
+                    }
+                    (ListLoad::First, Err(e)) => {
+                        log::warn!("Failed to load cached threads: {}", e);
+                    }
+                    (ListLoad::After(_), Err(e)) => {
+                        self.list_end = super::ListEnd::End;
+                        self.set_status_error(format!("Load more failed: {e}"));
                     }
                 }
-
-                self.recompute_visible();
-
-                if self.messages_offset == 0 {
-                    self.reconcile_folder_unread_count(&account_id, mailbox_id);
-                }
-
-                if !self.messages.is_empty() {
-                    self.status_message = format!("{} messages", self.messages.len());
-                }
-                self.phase = Phase::Idle;
-            }
-            Message::CachedMessagesLoaded {
-                epoch,
-                result: Err(e),
-                ..
-            } => {
-                if epoch != self.folder_epoch {
-                    self.stale_apply_drop_count = self.stale_apply_drop_count.saturating_add(1);
-                    return Task::none();
-                }
-                self.folder_abort = None;
-                log::warn!("Failed to load cached messages: {}", e);
             }
 
             Message::AccountConnected {
@@ -168,11 +133,11 @@ impl AppModel {
 
             Message::SyncMessagesComplete {
                 account_id,
-                ref mailbox_id,
+                mailbox_id,
                 epoch,
-                result: Ok(()),
+                result: Ok(page),
             } => {
-                return self.handle_sync_messages_ok(account_id, mailbox_id.clone(), epoch);
+                return self.handle_sync_messages_ok(account_id, mailbox_id, epoch, page);
             }
             Message::SyncMessagesComplete {
                 ref account_id,
@@ -187,8 +152,8 @@ impl AppModel {
                 return self.handle_select_folder(acct_idx, folder_idx);
             }
 
-            Message::LoadMoreMessages => {
-                return self.handle_load_more_messages();
+            Message::LoadMoreThreads => {
+                return self.handle_load_more_threads();
             }
 
             Message::Refresh => {
@@ -208,8 +173,7 @@ impl AppModel {
 #[cfg(test)]
 mod tests {
     use super::{
-        mark_refresh_account_complete, refresh_has_timed_out, should_apply_cached_messages,
-        CachedMessagesContext,
+        mark_refresh_account_complete, refresh_has_timed_out, should_apply_page, ListContext,
     };
     use crate::app::RefreshPhase;
     use std::collections::HashSet;
@@ -219,42 +183,35 @@ mod tests {
         epoch: u64,
         account_id: Option<&'a str>,
         mailbox_id: Option<&'a str>,
-        offset: u32,
-    ) -> CachedMessagesContext<'a> {
-        CachedMessagesContext {
+    ) -> ListContext<'a> {
+        ListContext {
             epoch,
             account_id,
             mailbox_id,
-            offset,
         }
     }
 
     #[test]
-    fn cached_messages_apply_when_epoch_and_context_match() {
-        let current = ctx(3, Some("acct-1"), Some("mbox-42"), 0);
-        let incoming = ctx(3, Some("acct-1"), Some("mbox-42"), 0);
-        assert!(should_apply_cached_messages(&current, &incoming));
+    fn page_applies_when_epoch_and_context_match() {
+        let current = ctx(3, Some("acct-1"), Some("mbox-42"));
+        let incoming = ctx(3, Some("acct-1"), Some("mbox-42"));
+        assert!(should_apply_page(&current, &incoming));
     }
 
     #[test]
-    fn cached_messages_drop_on_epoch_mismatch() {
-        let current = ctx(3, Some("acct-1"), Some("mbox-42"), 0);
-        let incoming = ctx(2, Some("acct-1"), Some("mbox-42"), 0);
-        assert!(!should_apply_cached_messages(&current, &incoming));
+    fn page_drops_on_epoch_mismatch() {
+        let current = ctx(3, Some("acct-1"), Some("mbox-42"));
+        let incoming = ctx(2, Some("acct-1"), Some("mbox-42"));
+        assert!(!should_apply_page(&current, &incoming));
     }
 
     #[test]
-    fn cached_messages_drop_on_account_or_mailbox_or_offset_mismatch() {
-        let base = ctx(3, Some("acct-1"), Some("mbox-42"), 0);
-
-        let wrong_account = ctx(3, Some("acct-2"), Some("mbox-42"), 0);
-        assert!(!should_apply_cached_messages(&wrong_account, &base));
-
-        let wrong_mailbox = ctx(3, Some("acct-1"), Some("mbox-7"), 0);
-        assert!(!should_apply_cached_messages(&wrong_mailbox, &base));
-
-        let wrong_offset = ctx(3, Some("acct-1"), Some("mbox-42"), 50);
-        assert!(!should_apply_cached_messages(&wrong_offset, &base));
+    fn page_drops_on_account_or_mailbox_mismatch() {
+        let base = ctx(3, Some("acct-1"), Some("mbox-42"));
+        let wrong_account = ctx(3, Some("acct-2"), Some("mbox-42"));
+        assert!(!should_apply_page(&wrong_account, &base));
+        let wrong_mailbox = ctx(3, Some("acct-1"), Some("mbox-7"));
+        assert!(!should_apply_page(&wrong_mailbox, &base));
     }
 
     #[test]

@@ -35,7 +35,7 @@ pub(super) fn do_search(
             "SELECT m.email_id, m.subject, m.sender, m.date, m.timestamp,
                     m.is_read, m.is_starred, m.has_attachments, m.thread_id,
                     m.flags_server, m.flags_local, m.pending_op, m.mailbox_id,
-                    m.message_id, m.in_reply_to, m.thread_depth, m.reply_to, m.recipient,
+                    m.message_id, m.in_reply_to, m.reply_to, m.recipient,
                     m.account_id,
                     (SELECT GROUP_CONCAT(mm.mailbox_id) FROM message_mailboxes mm
                      WHERE mm.account_id = m.account_id AND mm.email_id = m.email_id) AS mailbox_ids
@@ -56,61 +56,6 @@ pub(super) fn do_search(
         results.push(row.map_err(|e| format!("Search row error: {e}"))?);
     }
     Ok(results)
-}
-
-/// Load all messages in a thread across the given mailbox IDs, sorted by timestamp ASC.
-pub(super) fn do_load_thread(
-    conn: &Connection,
-    account_id: &str,
-    thread_id: &str,
-    mailbox_ids: &[String],
-) -> Result<Vec<MessageSummary>, String> {
-    if mailbox_ids.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    // Build parameterized IN clause: ?3, ?4, ...
-    let placeholders: Vec<String> = (0..mailbox_ids.len())
-        .map(|i| format!("?{}", i + 3))
-        .collect();
-    let in_clause = placeholders.join(", ");
-
-    let sql = format!(
-        "SELECT m.email_id, m.subject, m.sender, m.date, m.timestamp,
-                m.is_read, m.is_starred, m.has_attachments, m.thread_id,
-                m.flags_server, m.flags_local, m.pending_op, m.mailbox_id,
-                m.message_id, m.in_reply_to, m.thread_depth, m.reply_to, m.recipient,
-                m.account_id,
-                (SELECT GROUP_CONCAT(mm2.mailbox_id) FROM message_mailboxes mm2
-                 WHERE mm2.account_id = m.account_id AND mm2.email_id = m.email_id) AS mailbox_ids
-         FROM messages m
-         JOIN message_mailboxes mm ON mm.account_id = m.account_id AND mm.email_id = m.email_id
-         WHERE m.account_id = ?1 AND m.thread_id = ?2 AND mm.mailbox_id IN ({in_clause})
-         GROUP BY m.account_id, m.email_id
-         ORDER BY m.timestamp ASC"
-    );
-
-    let mut stmt = conn
-        .prepare(&sql)
-        .map_err(|e| format!("Cache prepare error: {e}"))?;
-
-    let mut params: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
-    params.push(Box::new(account_id.to_string()));
-    params.push(Box::new(thread_id.to_string()));
-    for mid in mailbox_ids {
-        params.push(Box::new(mid.clone()));
-    }
-    let param_refs: Vec<&dyn rusqlite::types::ToSql> = params.iter().map(|p| p.as_ref()).collect();
-
-    let rows = stmt
-        .query_map(&*param_refs, row_to_summary)
-        .map_err(|e| format!("Cache query error: {e}"))?;
-
-    let mut messages = Vec::new();
-    for row in rows {
-        messages.push(row.map_err(|e| format!("Cache row error: {e}"))?);
-    }
-    Ok(messages)
 }
 
 #[cfg(test)]
@@ -142,18 +87,6 @@ mod tests {
         }
     }
 
-    fn sample_folder_named(mailbox_id: &str, name: &str) -> Folder {
-        Folder {
-            name: name.into(),
-            path: name.into(),
-            unread_count: 0,
-            total_count: 0,
-            mailbox_id: mailbox_id.to_string(),
-            role: None,
-            sort_order: 0,
-        }
-    }
-
     fn sample_message(email_id: &str, mailbox_id: &str, subject: &str) -> MessageSummary {
         MessageSummary {
             account_id: String::new(),
@@ -172,7 +105,6 @@ mod tests {
             message_id: format!("<{}@example.com>", email_id),
             in_reply_to: None,
             reply_to: None,
-            thread_depth: 0,
         }
     }
 
@@ -255,67 +187,6 @@ mod tests {
 
         let hits_full = do_search(&conn, "a", "invoice").expect("search full");
         assert_eq!(hits_full.len(), 1);
-    }
-
-    // -- Thread loading tests --
-
-    #[test]
-    fn load_thread_returns_sorted_by_timestamp() {
-        let conn = setup_conn();
-        do_save_folders(&conn, "a", &[sample_folder("mb1")]).expect("save folder");
-
-        let mut m1 = sample_message("e1", "mb1", "first");
-        m1.thread_id = Some("t1".into());
-        m1.timestamp = 300;
-
-        let mut m2 = sample_message("e2", "mb1", "second");
-        m2.thread_id = Some("t1".into());
-        m2.timestamp = 100;
-
-        let mut m3 = sample_message("e3", "mb1", "third");
-        m3.thread_id = Some("t1".into());
-        m3.timestamp = 200;
-
-        do_save_messages(&conn, "a", "mb1", &[m1, m2, m3]).expect("save");
-
-        let thread = do_load_thread(&conn, "a", "t1", &["mb1".into()]).expect("load thread");
-        assert_eq!(thread.len(), 3);
-        assert_eq!(thread[0].email_id, "e2", "earliest first");
-        assert_eq!(thread[1].email_id, "e3");
-        assert_eq!(thread[2].email_id, "e1", "latest last");
-    }
-
-    #[test]
-    fn load_thread_filters_by_mailbox_ids() {
-        let conn = setup_conn();
-        do_save_folders(
-            &conn,
-            "a",
-            &[
-                sample_folder_named("mb1", "INBOX"),
-                sample_folder_named("mb2", "Sent"),
-            ],
-        )
-        .expect("save folders");
-
-        let mut m1 = sample_message("e1", "mb1", "inbox msg");
-        m1.thread_id = Some("t1".into());
-
-        let mut m2 = sample_message("e2", "mb2", "sent msg");
-        m2.thread_id = Some("t1".into());
-
-        do_save_messages(&conn, "a", "mb1", &[m1]).expect("save mb1");
-        do_save_messages(&conn, "a", "mb2", &[m2]).expect("save mb2");
-
-        // Only request mb1
-        let thread = do_load_thread(&conn, "a", "t1", &["mb1".into()]).expect("load thread");
-        assert_eq!(thread.len(), 1);
-        assert_eq!(thread[0].email_id, "e1");
-
-        // Request both
-        let thread_both = do_load_thread(&conn, "a", "t1", &["mb1".into(), "mb2".into()])
-            .expect("load thread both");
-        assert_eq!(thread_both.len(), 2);
     }
 
     #[test]

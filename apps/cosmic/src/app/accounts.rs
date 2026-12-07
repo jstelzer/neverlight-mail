@@ -126,21 +126,10 @@ impl AppModel {
     }
 
     fn clear_selected_folder_projection(&mut self) {
-        self.messages.clear();
-        self.selected_message = None;
-        self.messages_offset = 0;
-        self.has_more_messages = false;
-        self.pending_body = None;
-        self.preview_body.clear();
-        self.preview_markdown.clear();
-        self.preview_editor = cosmic::widget::text_editor::Content::new();
-        self.preview_attachments.clear();
-        self.preview_image_handles.clear();
-        self.conversation.clear();
-        self.conversation_editors.clear();
-        self.active_conversation_id = None;
-        self.collapsed_threads.clear();
-        self.recompute_visible();
+        self.threads.clear();
+        self.selected_thread = None;
+        self.list_end = super::ListEnd::End;
+        self.clear_conversation();
     }
 
     /// Keep selected folder anchored to canonical mailbox ID after any folder snapshot apply.
@@ -235,33 +224,6 @@ impl AppModel {
             tokio::time::sleep(delay).await;
             Message::ForceReconnect(aid)
         })
-    }
-
-    /// Reconcile a folder's unread count from the actual messages in the list.
-    /// Corrects sidebar badge drift after flag ops or server-side changes.
-    pub(super) fn reconcile_folder_unread_count(&mut self, account_id: &str, mailbox_id: &str) {
-        let unread = self
-            .messages
-            .iter()
-            .filter(|m| m.context_mailbox_id == mailbox_id && !m.is_read)
-            .count() as u32;
-        if let Some(idx) = self.account_index(account_id) {
-            if let Some(folder) = self.accounts[idx]
-                .folders
-                .iter_mut()
-                .find(|f| f.mailbox_id == mailbox_id)
-            {
-                if folder.unread_count != unread {
-                    log::debug!(
-                        "Reconciling unread count for '{}': {} → {}",
-                        folder.name,
-                        folder.unread_count,
-                        unread,
-                    );
-                    folder.unread_count = unread;
-                }
-            }
-        }
     }
 
     /// Refresh the cached compose labels (account labels + from addresses)

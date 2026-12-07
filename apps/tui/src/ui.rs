@@ -2,7 +2,7 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
 use ratatui_image::StatefulImage;
 
-use crate::app::{App, Focus, LayoutRects};
+use crate::app::{App, Focus, LayoutRects, ListEnd};
 use crate::compose::ComposeField;
 
 pub fn render(frame: &mut Frame, app: &mut App) {
@@ -138,51 +138,27 @@ fn render_conn_info(frame: &mut Frame, app: &App, area: Rect) {
 }
 
 fn render_messages(frame: &mut Frame, app: &App, area: Rect) {
-    // Use visible_indices if available, otherwise show all messages.
-    // Filter out stale indices that exceed current messages length
-    // (can happen during cache→IMAP transition).
-    let msg_len = app.messages.len();
-    let indices: Vec<usize> = if app.visible_indices.is_empty() {
-        (0..msg_len).collect()
-    } else {
-        app.visible_indices
-            .iter()
-            .copied()
-            .filter(|&i| i < msg_len)
-            .collect()
-    };
-
-    let items: Vec<ListItem> = indices
+    let mut items: Vec<ListItem> = app
+        .threads
         .iter()
-        .map(|&i| {
-            let m = &app.messages[i];
-            let marker = if !m.is_read { "● " } else { "  " };
-            let star = if m.is_starred { "★ " } else { "" };
-            // Thread indentation
-            let indent = "  ".repeat(m.thread_depth as usize);
-            // Collapse indicator for thread roots
-            let collapse = if m.thread_depth == 0 {
-                if let Some(ref tid) = m.thread_id {
-                    let size = app.thread_sizes.get(tid).copied().unwrap_or(1);
-                    if size > 1 {
-                        if app.collapsed_threads.contains(tid) {
-                            format!("[+{size}] ")
-                        } else {
-                            format!("[-{size}] ")
-                        }
-                    } else {
-                        String::new()
-                    }
-                } else {
-                    String::new()
-                }
+        .map(|t| {
+            let marker = if t.unread_count > 0 { "● " } else { "  " };
+            let star = if t.is_starred { "★ " } else { "" };
+            let count = if t.message_count > 1 {
+                format!(" ({})", t.message_count)
             } else {
                 String::new()
             };
-            let line = format!("{marker}{star}{indent}{collapse}{} — {}", m.from, m.subject);
-            ListItem::new(line)
+            let senders = t.participants.join(", ");
+            ListItem::new(format!(
+                "{marker}{star}{senders}{count} — {}",
+                t.latest.subject
+            ))
         })
         .collect();
+    if app.list_end == ListEnd::LoadingMore {
+        items.push(ListItem::new("  Loading more…").style(Style::default().fg(Color::DarkGray)));
+    }
 
     let border_style = if app.focus == Focus::Messages {
         Style::default().fg(Color::Cyan)
@@ -193,21 +169,15 @@ fn render_messages(frame: &mut Frame, app: &App, area: Rect) {
     let list = List::new(items)
         .block(
             Block::default()
-                .title(" Messages ")
+                .title(" Conversations ")
                 .borders(Borders::ALL)
                 .border_style(border_style),
         )
         .highlight_style(Style::default().bg(Color::DarkGray).bold())
         .highlight_symbol("▸ ");
 
-    // Find the position of selected_message in visible_indices
-    let selected_pos = indices
-        .iter()
-        .position(|&i| i == app.selected_message)
-        .unwrap_or(0);
-
     let mut state = ListState::default();
-    state.select(Some(selected_pos));
+    state.select(Some(app.selected_thread));
     frame.render_stateful_widget(list, area, &mut state);
 }
 
@@ -215,7 +185,7 @@ fn render_body(frame: &mut Frame, app: &mut App, area: Rect) {
     let text = app
         .body_text
         .as_deref()
-        .unwrap_or("Press Enter on a message to view its body.");
+        .unwrap_or("Press Enter on a conversation to read it.");
 
     let border_style = if app.focus == Focus::Body {
         Style::default().fg(Color::Cyan)

@@ -10,6 +10,7 @@ func storeErrorMessage(_ error: any Error) -> String {
 enum MailStoreError: LocalizedError, Sendable {
     case noSession
     case accountSessionMissing(String)
+    case permanentDeleteUnsupported
 
     var errorDescription: String? {
         switch self {
@@ -17,6 +18,8 @@ enum MailStoreError: LocalizedError, Sendable {
             return "No active mail session"
         case let .accountSessionMissing(accountId):
             return "No active mail session for account \(accountId)"
+        case .permanentDeleteUnsupported:
+            return "Already in Trash: permanent delete isn't supported yet"
         }
     }
 }
@@ -60,6 +63,8 @@ struct MailboxTocSnapshot: Sendable {
     let accountId: String
     let mailboxId: String
     let messages: [MessageInfo]
+    /// More threads follow the last row (load more continues after it).
+    let hasMore: Bool
 }
 
 struct MailStoreFolderSelectionTicket: Sendable {

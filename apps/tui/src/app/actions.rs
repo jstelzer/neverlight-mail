@@ -1,237 +1,108 @@
-use neverlight_mail_core::store;
+use neverlight_mail_core::threads;
 use neverlight_mail_core::FlagOp;
 
 use super::{App, BgResult, Lane};
 
 impl App {
+    /// Mark the selected thread read, or unread if it has nothing unread.
     pub(super) fn toggle_read(&mut self) {
-        if self.messages.is_empty() {
+        let Some(thread) = self.selected() else {
             return;
-        }
-        let idx = self.selected_message;
-        let msg_snapshot = match self.messages.get(idx).cloned() {
-            Some(msg) => msg,
-            None => return,
         };
-        let (account_idx, account_id) = match self.account_for_message(&msg_snapshot) {
-            Some(account) => account,
-            None => return,
-        };
-
-        let msg = &mut self.messages[idx];
-        let was_read = msg.is_read;
-        let was_starred = msg.is_starred;
-        let email_id = msg.email_id.clone();
-
-        // Optimistic toggle
-        msg.is_read = !was_read;
-        let new_read = msg.is_read;
-
-        let flag_op = FlagOp::SetSeen(new_read);
-
-        let client = match self.accounts[account_idx].client.clone() {
-            Some(c) => c,
-            None => return,
-        };
-        let lane_epoch = self.start_account_lane(&account_id, Lane::Flag);
-        let cache = self.cache.clone();
-        let tx = self.bg_tx.clone();
-        let op_account_id = account_id.clone();
-        let task_account_id = account_id.clone();
-        let task_email_id = email_id.clone();
-        let handle = tokio::spawn(async move {
-            // Update cache optimistically
-            let flags = store::flags_to_u8(new_read, was_starred);
-            let op = if new_read { "mark-read" } else { "mark-unread" };
-            let _ = cache
-                .update_flags(
-                    task_account_id.clone(),
-                    task_email_id.clone(),
-                    flags,
-                    op.to_string(),
-                )
-                .await;
-
-            // JMAP sync
-            let result = neverlight_mail_core::email::set_flag(&client, &task_email_id, &flag_op)
-                .await
-                .map_err(|e| e.to_string());
-
-            if result.is_ok() {
-                let _ = cache
-                    .clear_pending_op(task_account_id.clone(), task_email_id.clone(), flags)
-                    .await;
-            } else {
-                let _ = cache
-                    .revert_pending_op(task_account_id.clone(), task_email_id.clone())
-                    .await;
-            }
-
-            let _ = tx.send(BgResult::FlagOp {
-                account_id: op_account_id,
-                lane_epoch,
-                email_id,
-                was_read,
-                was_starred,
-                result,
-            });
-        });
-        self.register_account_lane_task(&account_id, Lane::Flag, handle);
+        let op = FlagOp::SetSeen(thread.unread_count > 0);
+        self.flag_selected_thread(op);
     }
 
+    /// Star the selected thread's newest email, or unstar the whole thread.
     pub(super) fn toggle_star(&mut self) {
-        if self.messages.is_empty() {
+        let Some(thread) = self.selected() else {
+            return;
+        };
+        let op = FlagOp::SetFlagged(!thread.is_starred);
+        self.flag_selected_thread(op);
+    }
+
+    /// Apply `op` to the selected thread: optimistically in the list, then
+    /// in the cache and on the server.
+    fn flag_selected_thread(&mut self, op: FlagOp) {
+        let Some((account_idx, thread)) = self.selected_with_account() else {
+            return;
+        };
+        let Some(client) = self.accounts[account_idx].client.clone() else {
+            return;
+        };
+        let changes = threads::thread_flag_changes(&thread, op);
+        if changes.is_empty() {
             return;
         }
-        let idx = self.selected_message;
-        let msg_snapshot = match self.messages.get(idx).cloned() {
-            Some(msg) => msg,
-            None => return,
-        };
-        let (account_idx, account_id) = match self.account_for_message(&msg_snapshot) {
-            Some(account) => account,
-            None => return,
-        };
+        let rollback: Vec<_> = thread
+            .mailbox_emails
+            .iter()
+            .filter(|e| changes.iter().any(|c| c.email_id == e.email_id))
+            .cloned()
+            .collect();
+        if let Some(row) = self.threads.get_mut(self.selected_thread) {
+            row.apply_flag_changes(&changes);
+        }
 
-        let msg = &mut self.messages[idx];
-        let was_read = msg.is_read;
-        let was_starred = msg.is_starred;
-        let email_id = msg.email_id.clone();
-
-        // Optimistic toggle
-        msg.is_starred = !was_starred;
-        let new_starred = msg.is_starred;
-
-        let flag_op = FlagOp::SetFlagged(new_starred);
-
-        let client = match self.accounts[account_idx].client.clone() {
-            Some(c) => c,
-            None => return,
-        };
+        let account_id = thread.account_id.clone();
         let lane_epoch = self.start_account_lane(&account_id, Lane::Flag);
         let cache = self.cache.clone();
         let tx = self.bg_tx.clone();
-        let op_account_id = account_id.clone();
-        let task_account_id = account_id.clone();
-        let task_email_id = email_id.clone();
         let handle = tokio::spawn(async move {
-            let flags = store::flags_to_u8(was_read, new_starred);
-            let op = if new_starred { "star" } else { "unstar" };
-            let _ = cache
-                .update_flags(
-                    task_account_id.clone(),
-                    task_email_id.clone(),
-                    flags,
-                    op.to_string(),
-                )
-                .await;
-
-            let result = neverlight_mail_core::email::set_flag(&client, &task_email_id, &flag_op)
+            let result = threads::set_thread_flag(&client, &cache, &thread, op)
                 .await
                 .map_err(|e| e.to_string());
-
-            if result.is_ok() {
-                let _ = cache
-                    .clear_pending_op(task_account_id.clone(), task_email_id.clone(), flags)
-                    .await;
-            } else {
-                let _ = cache
-                    .revert_pending_op(task_account_id.clone(), task_email_id.clone())
-                    .await;
-            }
-
             let _ = tx.send(BgResult::FlagOp {
-                account_id: op_account_id,
+                account_id: thread.account_id.clone(),
                 lane_epoch,
-                email_id,
-                was_read,
-                was_starred,
+                thread_id: thread.thread_id.clone(),
+                rollback,
                 result,
             });
         });
         self.register_account_lane_task(&account_id, Lane::Flag, handle);
     }
 
+    /// Move the selected thread's emails in this mailbox to the folder with
+    /// `target_role`.
     pub(super) fn move_to_folder(&mut self, target_role: &str) {
-        if self.messages.is_empty() {
+        let Some(dest_mailbox_id) =
+            neverlight_mail_core::mailbox::find_by_role(&self.active().folders, target_role)
+        else {
+            self.status = format!("No {target_role} folder found");
             return;
+        };
+        let Some((account_idx, _)) = self.selected_with_account() else {
+            return;
+        };
+        let Some(client) = self.accounts[account_idx].client.clone() else {
+            return;
+        };
+
+        let idx = self.selected_thread;
+        let thread = self.threads.remove(idx);
+        if self.selected_thread >= self.threads.len() && !self.threads.is_empty() {
+            self.selected_thread = self.threads.len() - 1;
+        }
+        if self.open_thread.as_deref() == Some(thread.thread_id.as_str()) {
+            self.close_conversation();
         }
 
-        // Find target mailbox by role
-        let dest_mailbox_id =
-            neverlight_mail_core::mailbox::find_by_role(&self.active().folders, target_role);
-        let dest_mailbox_id = match dest_mailbox_id {
-            Some(id) => id,
-            None => {
-                self.status = format!("No {target_role} folder found");
-                return;
-            }
-        };
-
-        let idx = self.selected_message;
-        let msg_snapshot = match self.messages.get(idx).cloned() {
-            Some(msg) => msg,
-            None => return,
-        };
-        let (account_idx, account_id) = match self.account_for_message(&msg_snapshot) {
-            Some(account) => account,
-            None => return,
-        };
-
-        let client = match self.accounts[account_idx].client.clone() {
-            Some(c) => c,
-            None => return,
-        };
-
-        let msg = self.messages.remove(idx);
-        let email_id = msg.email_id.clone();
-        let source_mailbox_id = msg.context_mailbox_id.clone();
-
-        // Adjust selection
-        if self.selected_message >= self.messages.len() && !self.messages.is_empty() {
-            self.selected_message = self.messages.len() - 1;
-        }
-        if self.messages.is_empty() {
-            self.body_text = None;
-        }
+        let account_id = thread.account_id.clone();
         let lane_epoch = self.start_account_lane(&account_id, Lane::Mutation);
         let cache = self.cache.clone();
         let tx = self.bg_tx.clone();
-        let saved_msg = msg.clone();
         let destination_name = target_role.to_string();
-        let op_account_id = account_id.clone();
-        let task_account_id = account_id.clone();
-        let task_email_id = email_id.clone();
         let handle = tokio::spawn(async move {
-            // JMAP move is atomic — no postcondition check needed
-            let result = neverlight_mail_core::email::move_to(
-                &client,
-                &task_email_id,
-                &source_mailbox_id,
-                &dest_mailbox_id,
-            )
-            .await
-            .map_err(|e| e.to_string());
-
-            if result.is_ok() {
-                let _ = cache
-                    .remove_message(task_account_id.clone(), task_email_id.clone())
-                    .await;
-            } else {
-                let _ = cache
-                    .revert_pending_op(task_account_id.clone(), task_email_id.clone())
-                    .await;
-            }
-
+            let result = threads::move_thread(&client, &cache, &thread, &dest_mailbox_id)
+                .await
+                .map_err(|e| e.to_string());
             let _ = tx.send(BgResult::MoveOp {
-                account_id: op_account_id,
+                account_id: thread.account_id.clone(),
                 lane_epoch,
                 destination_name,
-                message: Box::new(if result.is_err() {
-                    Some((idx, saved_msg))
-                } else {
-                    None
-                }),
+                thread: Box::new(result.is_err().then_some((idx, thread))),
                 result,
             });
         });

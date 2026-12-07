@@ -57,10 +57,7 @@ extension MailState {
     }
 
     private func bodyTextForMessage(_ message: MessageInfo) -> String {
-        if let entry = conversation.first(where: { $0.id == message.emailId }) {
-            return entry.body?.plain ?? ""
-        }
-        return messageBody?.plain ?? ""
+        conversation.first(where: { $0.id == message.emailId })?.body?.plain ?? ""
     }
 
     func addComposeAttachment(url: URL) {

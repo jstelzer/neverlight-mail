@@ -14,7 +14,7 @@ use super::coverage_queries::do_get_coverage;
 use super::message_queries::{row_to_summary, save_by_context_in_tx};
 use crate::models::{
     CachedPageEnd, CachedThreadPage, Coverage, CoverageEnd, MessageSummary, ThreadCursor,
-    ThreadSummary,
+    ThreadEmail, ThreadSummary,
 };
 
 /// One cached email of a thread on the page, with its relation to the view.
@@ -66,6 +66,24 @@ pub(super) fn do_load_threads(
     };
 
     Ok(CachedThreadPage { threads, end })
+}
+
+/// One thread's row in `mailbox_id`, keyed like a list row (thread_id, or
+/// email_id for a thread-less email). `None` if no cached email of the
+/// thread is in the mailbox.
+pub(super) fn do_load_thread_row(
+    conn: &Connection,
+    account_id: &str,
+    mailbox_id: &str,
+    thread_key: &str,
+) -> Result<Option<ThreadSummary>, String> {
+    let keys = [thread_key.to_string()];
+    let members = load_members(conn, account_id, mailbox_id, &keys)?;
+    if !members.iter().any(|m| m.in_view) {
+        return Ok(None);
+    }
+    let excluded = excluded_mailboxes(conn, account_id, mailbox_id)?;
+    Ok(summarize(account_id, &keys, members, &excluded).pop())
 }
 
 /// Thread keys (thread_id, or email_id for a thread-less email) on the page,
@@ -128,13 +146,13 @@ fn load_members(
         .collect();
     let in_clause = placeholders.join(", ");
 
-    // Columns 0..=19 follow `row_to_summary`; 20..=21 are thread-specific.
+    // Columns 0..=18 follow `row_to_summary`; 19..=20 are thread-specific.
     let sql = format!(
         "SELECT m.email_id, m.subject, m.sender, m.date, m.timestamp,
                 m.is_read, m.is_starred, m.has_attachments, m.thread_id,
                 m.flags_server, m.flags_local, m.pending_op,
                 CASE WHEN v.email_id IS NOT NULL THEN ?2 ELSE m.mailbox_id END,
-                m.message_id, m.in_reply_to, m.thread_depth, m.reply_to, m.recipient,
+                m.message_id, m.in_reply_to, m.reply_to, m.recipient,
                 m.account_id,
                 (SELECT GROUP_CONCAT(mm.mailbox_id) FROM message_mailboxes mm
                  WHERE mm.account_id = m.account_id AND mm.email_id = m.email_id),
@@ -162,9 +180,9 @@ fn load_members(
         .query_map(&*params, |row| {
             Ok(ThreadMember {
                 summary: row_to_summary(row)?,
-                has_membership: row.get::<_, Option<String>>(19)?.is_some(),
-                thread_key: row.get(20)?,
-                in_view: row.get(21)?,
+                has_membership: row.get::<_, Option<String>>(18)?.is_some(),
+                thread_key: row.get(19)?,
+                in_view: row.get(20)?,
             })
         })
         .map_err(|e| format!("load_threads members query error: {e}"))?;
@@ -252,18 +270,26 @@ fn summarize_thread(
         }
     }
 
+    let mailbox_emails: Vec<ThreadEmail> = members
+        .iter()
+        .filter(|m| m.in_view)
+        .map(|m| ThreadEmail {
+            email_id: m.summary.email_id.clone(),
+            is_read: m.summary.is_read,
+            is_starred: m.summary.is_starred,
+        })
+        .collect();
+
     Some(ThreadSummary {
         account_id: account_id.to_string(),
         thread_id: thread_key.to_string(),
         latest,
         message_count: counted.len() as u32,
-        unread_count: members
-            .iter()
-            .filter(|m| m.in_view && !m.summary.is_read)
-            .count() as u32,
-        is_starred: counted.iter().any(|m| m.is_starred),
+        unread_count: mailbox_emails.iter().filter(|e| !e.is_read).count() as u32,
+        is_starred: mailbox_emails.iter().any(|e| e.is_starred),
         has_attachments: counted.iter().any(|m| m.has_attachments),
         participants,
+        mailbox_emails,
     })
 }
 
@@ -392,11 +418,39 @@ mod tests {
     }
 
     #[test]
+    fn thread_row_matches_its_list_row_and_is_none_outside_the_mailbox() {
+        let conn = setup_conn();
+        let mut unread = email("e1", "t1", &["inbox"], 100);
+        unread.is_read = false;
+        let reply = email("e2", "t1", &["sent"], 200);
+        save_head(
+            &conn,
+            "inbox",
+            vec![unread, reply],
+            Some(("e1", 100)),
+            CoverageEnd::Reached,
+        );
+
+        let row = do_load_thread_row(&conn, ACCOUNT, "inbox", "t1")
+            .expect("load row")
+            .expect("row in inbox");
+        let listed = &load(&conn, "inbox", None, 50).threads[0];
+        assert_eq!(row.latest.email_id, listed.latest.email_id);
+        assert_eq!(row.message_count, listed.message_count);
+        assert_eq!(row.mailbox_emails, listed.mailbox_emails);
+        assert_eq!(row.unread_count, 1);
+
+        let elsewhere = do_load_thread_row(&conn, ACCOUNT, "archive", "t1").expect("load row");
+        assert!(elsewhere.is_none(), "no email of t1 in archive");
+    }
+
+    #[test]
     fn thread_is_one_row_with_conversation_aggregates() {
         let conn = setup_conn();
         let mut first = email("e1", "t1", &["inbox"], 100);
         first.is_read = false;
         first.has_attachments = true;
+        first.is_starred = true;
         let reply = email("e2", "t1", &["sent"], 200);
         let mut second = email("e3", "t1", &["inbox"], 300);
         second.is_read = false;
@@ -420,7 +474,13 @@ mod tests {
         assert_eq!(t.latest.context_mailbox_id, "inbox");
         assert_eq!(t.message_count, 4, "whole conversation, including Sent");
         assert_eq!(t.unread_count, 2, "unread is mailbox-scoped");
-        assert!(t.is_starred);
+        assert!(t.is_starred, "starred is mailbox-scoped");
+        let in_mailbox: Vec<&str> = t
+            .mailbox_emails
+            .iter()
+            .map(|e| e.email_id.as_str())
+            .collect();
+        assert_eq!(in_mailbox, vec!["e3", "e1"], "viewed mailbox, newest first");
         assert!(t.has_attachments);
         assert_eq!(
             t.participants,

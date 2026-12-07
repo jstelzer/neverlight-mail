@@ -6,6 +6,10 @@ extension MailState {
         accounts = snapshot.accounts
         foldersByAccount = snapshot.foldersByAccount
         messages = snapshot.messages
+        // An emptied list has nothing to continue.
+        if snapshot.messages.isEmpty {
+            hasMoreThreads = false
+        }
         selectedFolder = snapshot.selectedFolder
         selectedMessage = snapshot.selectedMessage
         mailboxPhase = snapshot.phase
@@ -27,7 +31,7 @@ extension MailState {
             status: nextStatus
         ))
         if !preserveSelection {
-            messageBody = nil
+            clearConversation()
         }
     }
 

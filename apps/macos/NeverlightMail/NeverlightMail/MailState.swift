@@ -27,10 +27,13 @@ enum MessageActionRetry: Sendable {
 final class MailState {
     var accounts: [AccountInfo] = []
     var foldersByAccount: [String: [FolderInfo]] = [:]
+    /// The list: thread rows of the selected folder, or search hits.
     var messages: [MessageInfo] = []
+    /// More thread rows follow the last one (folder lists only).
+    var hasMoreThreads: Bool = false
+    var isLoadingMoreThreads: Bool = false
     var selectedFolder: FolderInfo?
     var selectedMessage: MessageInfo?
-    var messageBody: MessageBody?
     var isLoadingBody: Bool = false
     var searchQuery: String = ""
     var isSearching: Bool = false
@@ -206,6 +209,10 @@ final class MailState {
                 await self.selectMessage(message, opId: opId)
             }
         }
+    }
+
+    func requestLoadMoreThreads() {
+        Task { await loadMoreThreads() }
     }
 
     func requestSearch(_ query: String) {

@@ -1,15 +1,145 @@
 //! Sync message handlers — extracted from sync.rs handle_sync match arms.
 
-use cosmic::app::Task;
-use futures::future::{AbortHandle, Abortable};
-use neverlight_mail_core::models::Folder;
-use neverlight_mail_core::store::DEFAULT_PAGE_SIZE;
+use std::collections::HashSet;
 use std::time::Instant;
 
+use cosmic::app::Task;
+use futures::future::{AbortHandle, Abortable};
+use neverlight_mail_core::client::JmapClient;
+use neverlight_mail_core::models::{CachedPageEnd, Folder, PageEnd, ThreadCursor, ThreadSummary};
+use neverlight_mail_core::threads::{self, THREAD_PAGE_SIZE};
+
 use super::sync::{mark_refresh_account_complete, refresh_has_timed_out, REFRESH_STUCK_TIMEOUT};
-use super::{AppModel, ConnectionState, Message, Phase, RefreshPhase};
+use super::{AppModel, ConnectionState, ListEnd, ListLoad, Message, Phase, RefreshPhase};
+
+/// How a cache-only page continues: without the server, a page that needs
+/// a fetch is where the list ends for now.
+fn offline_end(end: CachedPageEnd) -> PageEnd {
+    match end {
+        CachedPageEnd::More(cursor) => PageEnd::More(cursor),
+        CachedPageEnd::NeedsFetch | CachedPageEnd::End => PageEnd::End,
+    }
+}
 
 impl AppModel {
+    /// The selected folder's mailbox in the active account.
+    pub(super) fn selected_mailbox(&self) -> Option<String> {
+        let acct = self.accounts.get(self.active_account?)?;
+        acct.folders
+            .get(self.selected_folder?)
+            .map(|f| f.mailbox_id.clone())
+    }
+
+    /// Rows a first-page load asks for: a page, or as many as are already
+    /// listed so a refresh doesn't shrink the list.
+    fn first_page_limit(&self) -> u32 {
+        THREAD_PAGE_SIZE.max(self.threads.len() as u32)
+    }
+
+    /// Replace the list, keeping the selection on the same thread if it is
+    /// still listed.
+    pub(super) fn replace_threads(&mut self, threads: Vec<ThreadSummary>, end: ListEnd) {
+        let selected_id = self
+            .selected_thread
+            .and_then(|i| self.threads.get(i))
+            .map(|t| t.thread_id.clone());
+        self.threads = threads;
+        self.list_end = end;
+        self.selected_thread =
+            selected_id.and_then(|id| self.threads.iter().position(|t| t.thread_id == id));
+        if self.selected_thread.is_none() {
+            self.clear_conversation();
+        }
+    }
+
+    /// Append the page after `after`, if the list still ends there. A
+    /// thread that got new mail meanwhile can come back: keep the listed row.
+    pub(super) fn append_threads(
+        &mut self,
+        after: &ThreadCursor,
+        page: Vec<ThreadSummary>,
+        end: ListEnd,
+    ) {
+        if self.threads.last().map(|t| t.cursor()).as_ref() != Some(after) {
+            self.stale_apply_drop_count = self.stale_apply_drop_count.saturating_add(1);
+            return;
+        }
+        let listed: HashSet<String> = self.threads.iter().map(|t| t.thread_id.clone()).collect();
+        self.threads
+            .extend(page.into_iter().filter(|t| !listed.contains(&t.thread_id)));
+        self.list_end = end;
+        self.status_message = format!("{} conversations", self.threads.len());
+    }
+
+    /// Read the first page from the cache for instant display.
+    fn cached_first_page_task(&mut self, account_id: String, mailbox_id: String) -> Task<Message> {
+        let Some(cache) = self.cache.clone() else {
+            return Task::none();
+        };
+        let epoch = self.folder_epoch;
+        let limit = self.first_page_limit();
+        if let Some(handle) = self.folder_abort.take() {
+            handle.abort();
+        }
+        let (abort_handle, abort_reg) = AbortHandle::new_pair();
+        self.folder_abort = Some(abort_handle);
+        cosmic::task::future(async move {
+            let load = cache.load_threads(account_id.clone(), mailbox_id.clone(), None, limit);
+            match Abortable::new(load, abort_reg).await {
+                Ok(result) => Message::ThreadsLoaded {
+                    account_id,
+                    mailbox_id,
+                    load: ListLoad::First,
+                    epoch,
+                    // A cached page is provisional: the synced page decides
+                    // whether there is more.
+                    result: result.map(|page| (page.threads, offline_end(page.end))),
+                },
+                Err(_) => Message::Noop,
+            }
+        })
+    }
+
+    /// Delta sync, then the first page from `threads_page` (which fetches
+    /// from the server when the cache runs short).
+    fn sync_threads_task(
+        &mut self,
+        client: JmapClient,
+        account_id: String,
+        mailbox_id: String,
+    ) -> Task<Message> {
+        let Some(cache) = self.cache.clone() else {
+            self.set_status_error("Cache unavailable".into());
+            return Task::none();
+        };
+        self.message_epoch = self.message_epoch.saturating_add(1);
+        let epoch = self.message_epoch;
+        let limit = self.first_page_limit();
+        if let Some(handle) = self.message_abort.take() {
+            handle.abort();
+        }
+        let (abort_handle, abort_reg) = AbortHandle::new_pair();
+        self.message_abort = Some(abort_handle);
+        cosmic::task::future(async move {
+            let sync = async {
+                neverlight_mail_core::sync::sync_email_changes(&client, &cache, &account_id)
+                    .await?;
+                threads::threads_page(&client, &cache, &account_id, &mailbox_id, None, limit).await
+            };
+            let Ok(result) = Abortable::new(sync, abort_reg).await else {
+                return Message::Noop;
+            };
+            Message::SyncMessagesComplete {
+                account_id,
+                mailbox_id,
+                epoch,
+                result: result
+                    .map(|page| (page.threads, page.end))
+                    .map_err(|e| e.to_string()),
+            }
+        })
+    }
+
     pub(super) fn handle_cached_folders_ok(
         &mut self,
         account_id: String,
@@ -46,36 +176,8 @@ impl AppModel {
         self.selected_mailbox_id = Some(self.accounts[idx].folders[fi].mailbox_id.clone());
         self.selected_folder_evicted = false;
         let mailbox_id = self.accounts[idx].folders[fi].mailbox_id.clone();
-        let Some(cache) = &self.cache else {
-            return Task::none();
-        };
-        let cache = cache.clone();
-        let aid = account_id.clone();
         self.folder_epoch = self.folder_epoch.saturating_add(1);
-        let epoch = self.folder_epoch;
-        self.messages_offset = 0;
-        if let Some(handle) = self.folder_abort.take() {
-            handle.abort();
-        }
-        let (abort_handle, abort_reg) = AbortHandle::new_pair();
-        self.folder_abort = Some(abort_handle);
-        cosmic::task::future(async move {
-            match Abortable::new(
-                cache.load_messages(aid.clone(), mailbox_id.clone(), DEFAULT_PAGE_SIZE, 0),
-                abort_reg,
-            )
-            .await
-            {
-                Ok(result) => Message::CachedMessagesLoaded {
-                    account_id: aid,
-                    mailbox_id,
-                    offset: 0,
-                    epoch,
-                    result,
-                },
-                Err(_) => Message::Noop,
-            }
-        })
+        self.cached_first_page_task(account_id, mailbox_id)
     }
 
     pub(super) fn handle_account_connected_ok(
@@ -98,8 +200,6 @@ impl AppModel {
         }
         self.accounts[idx].reconnect_attempts = 0;
         self.accounts[idx].last_error = None;
-        self.notified_messages
-            .retain(|m| m.account_id != account_id);
         self.clear_error_surface();
 
         let had_cached_folders = !self.accounts[idx].folders.is_empty();
@@ -120,11 +220,10 @@ impl AppModel {
 
         let cache = self.cache.clone();
         let aid = account_id.clone();
-        let mut tasks: Vec<Task<Message>> = Vec::new();
 
         self.refresh_epoch = self.refresh_epoch.saturating_add(1);
         let epoch = self.refresh_epoch;
-        tasks.push(cosmic::task::future(async move {
+        cosmic::task::future(async move {
             let result = if let Some(ref cache) = cache {
                 neverlight_mail_core::sync::sync_mailboxes(&client, cache, &aid)
                     .await
@@ -139,14 +238,7 @@ impl AppModel {
                 epoch,
                 result,
             }
-        }));
-
-        // Flush any body view that was deferred while disconnected
-        if let Some(index) = self.pending_body.take() {
-            tasks.push(self.dispatch(Message::ViewBody(index)));
-        }
-
-        cosmic::task::batch(tasks)
+        })
     }
 
     pub(super) fn handle_account_connected_err(
@@ -302,125 +394,21 @@ impl AppModel {
             let fi = self.selected_folder.expect("checked above");
             let mailbox_id = self.accounts[idx].folders[fi].mailbox_id.clone();
             let client = self.accounts[idx].client.clone().expect("checked above");
-            let cache = self.cache.clone();
-            let mid = mailbox_id.clone();
-            let aid = account_id.clone();
-            let aid_for_cache = aid.clone();
-            self.message_epoch = self.message_epoch.saturating_add(1);
-            let message_epoch = self.message_epoch;
-            if let Some(handle) = self.message_abort.take() {
-                handle.abort();
-            }
-            let (abort_handle, abort_reg) = AbortHandle::new_pair();
-            self.message_abort = Some(abort_handle);
-            let fetch_task = cosmic::task::future(async move {
-                let result = match Abortable::new(
-                    async {
-                        if let Some(ref cache) = cache {
-                            neverlight_mail_core::sync::sync_emails(
-                                &client,
-                                cache,
-                                &aid_for_cache,
-                                &mid,
-                                DEFAULT_PAGE_SIZE,
-                            )
-                            .await
-                            .map_err(|e| e.to_string())
-                        } else {
-                            neverlight_mail_core::email::query_and_get(
-                                &client,
-                                &mid,
-                                DEFAULT_PAGE_SIZE,
-                                0,
-                            )
-                            .await
-                            .map(|(msgs, _)| msgs)
-                            .map_err(|e| e.to_string())
-                        }
-                    },
-                    abort_reg,
-                )
-                .await
-                {
-                    Ok(result) => result,
-                    Err(_) => return Message::Noop,
-                };
-                match result {
-                    Ok(_) => Message::SyncMessagesComplete {
-                        account_id: aid,
-                        mailbox_id: mid,
-                        epoch: message_epoch,
-                        result: Ok(()),
-                    },
-                    Err(e) => Message::SyncMessagesComplete {
-                        account_id: aid,
-                        mailbox_id: mid,
-                        epoch: message_epoch,
-                        result: Err(e),
-                    },
-                }
-            });
-            // Pre-cache Sent folder in the background so cross-mailbox
-            // threads (INBOX + Sent) link up immediately.
-            let sent_task = self.background_sync_sent(&account_id);
-
-            let mut tasks = vec![fetch_task];
-            if let Some(t) = sent_task {
-                tasks.push(t);
-            }
+            let fetch_task = self.sync_threads_task(client, account_id.clone(), mailbox_id);
             // Defer the pending refresh until after the message sync completes.
             // Dispatching it here would race: the second refresh's SyncFoldersComplete
-            // bumps message_epoch and aborts the sync_emails we just started, causing
+            // bumps message_epoch and aborts the sync we just started, causing
             // the first SyncMessagesComplete to be dropped as stale.
             if refresh_completed && had_pending {
                 self.refresh_pending_after_sync = true;
             }
-            return cosmic::task::batch(tasks);
+            return fetch_task;
         }
 
         if refresh_completed && had_pending {
             return self.dispatch(Message::Refresh);
         }
         Task::none()
-    }
-
-    /// Fire-and-forget sync of the Sent folder into cache.
-    /// Returns None if there's no client, cache, or sent folder.
-    fn background_sync_sent(&self, account_id: &str) -> Option<Task<Message>> {
-        let idx = self.account_index(account_id)?;
-        let acct = self.accounts.get(idx)?;
-        let client = acct.client.clone()?;
-        let cache = self.cache.clone()?;
-        let sent_id = neverlight_mail_core::mailbox::find_by_role(&acct.folders, "sent")?;
-
-        // Skip if this is already the selected folder (it'll be synced normally)
-        let selected_mailbox = self
-            .selected_folder
-            .and_then(|fi| acct.folders.get(fi))
-            .map(|f| f.mailbox_id.as_str());
-        if selected_mailbox == Some(&sent_id) {
-            return None;
-        }
-
-        let aid = account_id.to_string();
-        log::debug!(
-            "Background sync: pre-caching Sent folder for {}",
-            acct.config.label
-        );
-        Some(cosmic::task::future(async move {
-            if let Err(e) = neverlight_mail_core::sync::sync_emails(
-                &client,
-                &cache,
-                &aid,
-                &sent_id,
-                DEFAULT_PAGE_SIZE,
-            )
-            .await
-            {
-                log::warn!("Background Sent sync failed: {}", e);
-            }
-            Message::Noop
-        }))
     }
 
     pub(super) fn handle_sync_folders_err(
@@ -496,6 +484,7 @@ impl AppModel {
         account_id: String,
         mailbox_id: String,
         epoch: u64,
+        (threads, end): (Vec<ThreadSummary>, PageEnd),
     ) -> Task<Message> {
         if epoch != self.message_epoch {
             self.stale_apply_drop_count = self.stale_apply_drop_count.saturating_add(1);
@@ -506,12 +495,8 @@ impl AppModel {
             .and_then(|i| self.accounts.get(i))
             .map(|a| a.config.id.as_str())
             != Some(account_id.as_str())
-            || self.selected_folder.and_then(|fi| {
-                self.active_account
-                    .and_then(|ai| self.accounts.get(ai))
-                    .and_then(|a| a.folders.get(fi))
-                    .map(|f| f.mailbox_id.as_str())
-            }) != Some(mailbox_id.as_str())
+            || self.selected_mailbox().as_deref() != Some(mailbox_id.as_str())
+            || self.search_phase.is_active()
         {
             self.stale_apply_drop_count = self.stale_apply_drop_count.saturating_add(1);
             return Task::none();
@@ -519,75 +504,28 @@ impl AppModel {
         if let Some(idx) = self.active_account {
             if let Some(acct) = self.accounts.get_mut(idx) {
                 acct.conn_state = ConnectionState::Connected;
+                // Unpause backfill now that head sync is done
+                acct.backfill_pause
+                    .store(false, std::sync::atomic::Ordering::Relaxed);
             }
         }
         self.clear_error_surface();
         self.phase = Phase::Idle;
         self.message_abort = None;
+        // The synced page supersedes any cached page still loading.
+        if let Some(handle) = self.folder_abort.take() {
+            handle.abort();
+        }
         self.last_sync_at = Some(Instant::now());
-        let mut tasks: Vec<Task<Message>> = Vec::new();
-
-        let has_cache_reload_target = self.active_account.is_some()
-            && self.selected_folder.is_some()
-            && self
-                .active_account
-                .and_then(|ai| self.accounts.get(ai))
-                .and_then(|a| self.selected_folder.and_then(|fi| a.folders.get(fi)))
-                .is_some()
-            && self.cache.is_some();
-
-        if has_cache_reload_target {
-            let acct_idx = self.active_account.expect("checked above");
-            let fi = self.selected_folder.expect("checked above");
-            let mailbox_id = self.accounts[acct_idx].folders[fi].mailbox_id.clone();
-            let cache = self.cache.clone().expect("checked above");
-            let aid = self.active_account_id();
-            self.messages_offset = 0;
-            self.folder_epoch = self.folder_epoch.saturating_add(1);
-            let folder_epoch = self.folder_epoch;
-            if let Some(handle) = self.folder_abort.take() {
-                handle.abort();
-            }
-            let (abort_handle, abort_reg) = AbortHandle::new_pair();
-            self.folder_abort = Some(abort_handle);
-            tasks.push(cosmic::task::future(async move {
-                match Abortable::new(
-                    cache.load_messages(aid.clone(), mailbox_id.clone(), DEFAULT_PAGE_SIZE, 0),
-                    abort_reg,
-                )
-                .await
-                {
-                    Ok(result) => Message::CachedMessagesLoaded {
-                        account_id: aid,
-                        mailbox_id,
-                        offset: 0,
-                        epoch: folder_epoch,
-                        result,
-                    },
-                    Err(_) => Message::Noop,
-                }
-            }));
-        }
-
-        if let Some(index) = self.pending_body.take() {
-            tasks.push(self.dispatch(Message::ViewBody(index)));
-        }
+        self.status_message = format!("{} conversations (synced)", threads.len());
+        self.replace_threads(threads, end.into());
 
         // Dispatch the deferred pending refresh now that the message sync is done.
         if self.refresh_pending_after_sync {
             self.refresh_pending_after_sync = false;
-            tasks.push(self.dispatch(Message::Refresh));
+            return self.dispatch(Message::Refresh);
         }
-
-        if tasks.is_empty() {
-            self.status_message = format!("{} messages (synced)", self.messages.len());
-        }
-
-        if tasks.is_empty() {
-            Task::none()
-        } else {
-            cosmic::task::batch(tasks)
-        }
+        Task::none()
     }
 
     pub(super) fn handle_sync_messages_err(
@@ -644,27 +582,14 @@ impl AppModel {
             .and_then(|acct| acct.folders.get(folder_idx))
             .map(|f| f.mailbox_id.clone());
         self.selected_folder_evicted = false;
-        if let Some(handle) = self.folder_abort.take() {
-            handle.abort();
-        }
         if let Some(handle) = self.message_abort.take() {
             handle.abort();
         }
         self.folder_epoch = self.folder_epoch.saturating_add(1);
-        let folder_epoch = self.folder_epoch;
-        self.message_epoch = self.message_epoch.saturating_add(1);
-        let message_epoch = self.message_epoch;
-        self.messages.clear();
-        self.selected_message = None;
-        self.preview_body.clear();
-        self.preview_markdown.clear();
-        self.preview_editor = cosmic::widget::text_editor::Content::new();
-        self.preview_attachments.clear();
-        self.preview_image_handles.clear();
-        self.messages_offset = 0;
-        self.has_more_messages = false;
-        self.collapsed_threads.clear();
-        self.recompute_visible();
+        self.threads.clear();
+        self.selected_thread = None;
+        self.list_end = ListEnd::End;
+        self.clear_conversation();
         self.phase = Phase::Loading;
 
         let Some(acct) = self.accounts.get(acct_idx) else {
@@ -676,142 +601,64 @@ impl AppModel {
         let mailbox_id = folder.mailbox_id.clone();
         let folder_name = folder.name.clone();
         let aid = acct.config.id.clone();
-        let mut tasks: Vec<Task<Message>> = Vec::new();
+        let client = acct.client.clone();
 
-        if let Some(cache) = &self.cache {
-            let cache = cache.clone();
-            let aid2 = aid.clone();
-            let mid = mailbox_id.clone();
-            let (abort_handle, abort_reg) = AbortHandle::new_pair();
-            self.folder_abort = Some(abort_handle);
-            tasks.push(cosmic::task::future(async move {
-                match Abortable::new(
-                    cache.load_messages(aid2.clone(), mid.clone(), DEFAULT_PAGE_SIZE, 0),
-                    abort_reg,
-                )
-                .await
-                {
-                    Ok(result) => Message::CachedMessagesLoaded {
-                        account_id: aid2,
-                        mailbox_id: mid,
-                        offset: 0,
-                        epoch: folder_epoch,
-                        result,
-                    },
-                    Err(_) => Message::Noop,
-                }
-            }));
-        }
-
-        if let Some(client) = &acct.client {
-            let client = client.clone();
-            let cache = self.cache.clone();
-            let aid2 = aid.clone();
-            let aid_for_cache = aid2.clone();
-            let mid = mailbox_id.clone();
+        let mut tasks = vec![self.cached_first_page_task(aid.clone(), mailbox_id.clone())];
+        if let Some(client) = client {
             if let Some(acct_mut) = self.accounts.get_mut(acct_idx) {
                 acct_mut.conn_state = ConnectionState::Syncing;
             }
             self.status_message = format!("Loading {}...", folder_name);
-            let (abort_handle, abort_reg) = AbortHandle::new_pair();
-            self.message_abort = Some(abort_handle);
-            tasks.push(cosmic::task::future(async move {
-                let result = match Abortable::new(
-                    async {
-                        if let Some(ref cache) = cache {
-                            neverlight_mail_core::sync::sync_emails(
-                                &client,
-                                cache,
-                                &aid_for_cache,
-                                &mid,
-                                DEFAULT_PAGE_SIZE,
-                            )
-                            .await
-                            .map_err(|e| e.to_string())
-                        } else {
-                            neverlight_mail_core::email::query_and_get(
-                                &client,
-                                &mid,
-                                DEFAULT_PAGE_SIZE,
-                                0,
-                            )
-                            .await
-                            .map(|(msgs, _)| msgs)
-                            .map_err(|e| e.to_string())
-                        }
-                    },
-                    abort_reg,
-                )
-                .await
-                {
-                    Ok(result) => result,
-                    Err(_) => return Message::Noop,
-                };
-                match result {
-                    Ok(_) => Message::SyncMessagesComplete {
-                        account_id: aid2,
-                        mailbox_id: mid,
-                        epoch: message_epoch,
-                        result: Ok(()),
-                    },
-                    Err(e) => Message::SyncMessagesComplete {
-                        account_id: aid2,
-                        mailbox_id: mid,
-                        epoch: message_epoch,
-                        result: Err(e),
-                    },
-                }
-            }));
+            tasks.push(self.sync_threads_task(client, aid, mailbox_id));
         }
-
-        if tasks.is_empty() {
-            Task::none()
-        } else {
-            cosmic::task::batch(tasks)
-        }
+        cosmic::task::batch(tasks)
     }
 
-    pub(super) fn handle_load_more_messages(&mut self) -> Task<Message> {
-        self.messages_offset += DEFAULT_PAGE_SIZE;
-        let offset = self.messages_offset;
-
-        let Some(acct_idx) = self.active_account else {
+    /// Load the page after the last row: from the server as needed when
+    /// connected, else from the cache.
+    pub(super) fn handle_load_more_threads(&mut self) -> Task<Message> {
+        let ListEnd::More(after) = self.list_end.clone() else {
             return Task::none();
         };
-        let Some(fi) = self.selected_folder else {
+        let Some(mailbox_id) = self.selected_mailbox() else {
             return Task::none();
         };
-        let Some(folder) = self.accounts.get(acct_idx).and_then(|a| a.folders.get(fi)) else {
+        let Some(cache) = self.cache.clone() else {
             return Task::none();
         };
-        let mailbox_id = folder.mailbox_id.clone();
-        let Some(cache) = &self.cache else {
-            return Task::none();
-        };
-        let cache = cache.clone();
-        let aid = self.active_account_id();
-        let mid = mailbox_id.clone();
+        let account_id = self.active_account_id();
+        let client = self.active_client();
         let epoch = self.folder_epoch;
-        if let Some(handle) = self.folder_abort.take() {
-            handle.abort();
-        }
-        let (abort_handle, abort_reg) = AbortHandle::new_pair();
-        self.folder_abort = Some(abort_handle);
+        self.list_end = ListEnd::LoadingMore;
         cosmic::task::future(async move {
-            match Abortable::new(
-                cache.load_messages(aid.clone(), mid.clone(), DEFAULT_PAGE_SIZE, offset),
-                abort_reg,
-            )
-            .await
-            {
-                Ok(result) => Message::CachedMessagesLoaded {
-                    account_id: aid,
-                    mailbox_id: mid,
-                    offset,
-                    epoch,
-                    result,
-                },
-                Err(_) => Message::Noop,
+            let result = match client {
+                Some(client) => threads::threads_page(
+                    &client,
+                    &cache,
+                    &account_id,
+                    &mailbox_id,
+                    Some(after.clone()),
+                    THREAD_PAGE_SIZE,
+                )
+                .await
+                .map(|page| (page.threads, page.end))
+                .map_err(|e| e.to_string()),
+                None => cache
+                    .load_threads(
+                        account_id.clone(),
+                        mailbox_id.clone(),
+                        Some(after.clone()),
+                        THREAD_PAGE_SIZE,
+                    )
+                    .await
+                    .map(|page| (page.threads, offline_end(page.end))),
+            };
+            Message::ThreadsLoaded {
+                account_id,
+                mailbox_id,
+                load: ListLoad::After(after),
+                epoch,
+                result,
             }
         })
     }

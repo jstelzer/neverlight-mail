@@ -37,7 +37,7 @@ extension MailState {
                 phase: .idle,
                 status: status
             ))
-            messageBody = nil
+            clearConversation()
 
             guard !accounts.isEmpty else {
                 updateApplicationBadge()

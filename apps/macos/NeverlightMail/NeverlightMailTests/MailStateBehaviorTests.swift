@@ -82,7 +82,9 @@ final class MailStateBehaviorTests: XCTestCase {
             isRead: false,
             isStarred: false,
             hasAttachments: false,
-            threadDepth: 0,
+            messageCount: 1,
+            unreadCount: 1,
+            participants: "from@example.com",
             timestamp: 1,
             mailboxId: "42",
             accountId: "account-1",
@@ -93,13 +95,15 @@ final class MailStateBehaviorTests: XCTestCase {
         state.selectedFolder = staleFolder
         state.selectedMessage = message
         state.messages = [message]
-        state.messageBody = MessageBody(markdown: "m", plain: "p", attachments: [])
+        state.conversation = [
+            ConversationEntry(id: message.emailId, message: message, body: nil, isSent: false, loaded: false)
+        ]
 
         await state.refresh(opId: "refresh-missing-folder-test")
 
         XCTAssertNil(state.selectedFolder)
         XCTAssertNil(state.selectedMessage)
-        XCTAssertNil(state.messageBody)
+        XCTAssertTrue(state.conversation.isEmpty)
         XCTAssertTrue(state.messages.isEmpty)
         XCTAssertEqual(state.mailboxPhase, .error)
         XCTAssertEqual(state.status, "Error: Selected folder no longer exists on server")
@@ -127,7 +131,9 @@ final class MailStateBehaviorTests: XCTestCase {
             isRead: false,
             isStarred: false,
             hasAttachments: false,
-            threadDepth: 0,
+            messageCount: 1,
+            unreadCount: 1,
+            participants: "from@example.com",
             timestamp: 1,
             mailboxId: "7",
             accountId: "account-x",
@@ -138,14 +144,16 @@ final class MailStateBehaviorTests: XCTestCase {
         state.selectedFolder = staleFolder
         state.selectedMessage = message
         state.messages = [message]
-        state.messageBody = MessageBody(markdown: "m", plain: "p", attachments: [])
+        state.conversation = [
+            ConversationEntry(id: message.emailId, message: message, body: nil, isSent: false, loaded: false)
+        ]
 
         let retained = state._debugEnforceSelectedFolderCanonicalOrEvict(source: "test", opId: "evict-test")
 
         XCTAssertFalse(retained)
         XCTAssertNil(state.selectedFolder)
         XCTAssertNil(state.selectedMessage)
-        XCTAssertNil(state.messageBody)
+        XCTAssertTrue(state.conversation.isEmpty)
         XCTAssertTrue(state.messages.isEmpty)
         XCTAssertEqual(state.mailboxPhase, .error)
         XCTAssertEqual(state.status, "Error: Selected folder no longer exists on server")

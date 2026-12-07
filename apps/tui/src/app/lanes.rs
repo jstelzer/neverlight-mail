@@ -213,40 +213,21 @@ impl App {
         let folder_len = self.active().folders.len();
         if folder_len == 0 {
             self.selected_folder = 0;
-            self.messages.clear();
-            self.selected_message = 0;
-            self.body_text = None;
-            self.collapsed_threads.clear();
-            self.visible_indices.clear();
-            self.thread_sizes.clear();
+            self.threads.clear();
+            self.selected_thread = 0;
+            self.close_conversation();
             return;
         }
-
         if self.selected_folder >= folder_len {
             self.selected_folder = folder_len - 1;
         }
-
-        if self.messages.is_empty() {
-            self.selected_message = 0;
-            self.body_text = None;
-            self.attachment_info.clear();
-            self.image_protos.clear();
-            self.image_index = 0;
-            self.collapsed_threads.clear();
-            self.visible_indices.clear();
-            self.thread_sizes.clear();
+        if self.threads.is_empty() {
+            self.selected_thread = 0;
+            self.close_conversation();
             return;
         }
-
-        if self.selected_message >= self.messages.len() {
-            self.selected_message = self.messages.len() - 1;
-        }
-
-        self.recompute_visible();
-        if !self.visible_indices.is_empty()
-            && !self.visible_indices.contains(&self.selected_message)
-        {
-            self.selected_message = self.visible_indices[0];
+        if self.selected_thread >= self.threads.len() {
+            self.selected_thread = self.threads.len() - 1;
         }
     }
 }

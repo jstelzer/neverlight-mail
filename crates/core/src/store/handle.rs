@@ -8,7 +8,7 @@ use super::dispatch;
 use super::schema::{run_migrations, SCHEMA};
 use crate::models::{
     AttachmentData, BackfillProgress, CachedThreadPage, Coverage, FetchedThreadPage, Folder,
-    MessageSummary, ThreadCursor, ThreadPageRequest,
+    MessageSummary, ThreadCursor, ThreadPageRequest, ThreadSummary,
 };
 
 // ---------------------------------------------------------------------------
@@ -108,26 +108,6 @@ impl CacheHandle {
                 account_id,
                 mailbox_id,
                 messages,
-                reply,
-            })
-            .map_err(|_| "Cache unavailable".to_string())?;
-        rx.await.map_err(|_| "Cache unavailable".to_string())?
-    }
-
-    pub async fn load_messages(
-        &self,
-        account_id: String,
-        mailbox_id: String,
-        limit: u32,
-        offset: u32,
-    ) -> Result<Vec<MessageSummary>, String> {
-        let (reply, rx) = oneshot::channel();
-        self.tx
-            .send(CacheCmd::LoadMessages {
-                account_id,
-                mailbox_id,
-                limit,
-                offset,
                 reply,
             })
             .map_err(|_| "Cache unavailable".to_string())?;
@@ -242,19 +222,21 @@ impl CacheHandle {
         rx.await.map_err(|_| "Cache unavailable".to_string())?
     }
 
-    /// Load all messages in a thread across the given mailbox IDs, sorted by timestamp ASC.
-    pub async fn load_thread(
+    /// One row of `mailbox_id`'s thread list as the cache has it now
+    /// (pending flag changes included), or `None` if the thread has no
+    /// cached email in that mailbox.
+    pub async fn load_thread_row(
         &self,
         account_id: String,
+        mailbox_id: String,
         thread_id: String,
-        mailbox_ids: Vec<String>,
-    ) -> Result<Vec<MessageSummary>, String> {
+    ) -> Result<Option<ThreadSummary>, String> {
         let (reply, rx) = oneshot::channel();
         self.tx
-            .send(CacheCmd::LoadThread {
+            .send(CacheCmd::LoadThreadRow {
                 account_id,
+                mailbox_id,
                 thread_id,
-                mailbox_ids,
                 reply,
             })
             .map_err(|_| "Cache unavailable".to_string())?;
@@ -347,24 +329,6 @@ impl CacheHandle {
             .send(CacheCmd::RevertPendingOp {
                 account_id,
                 email_id,
-                reply,
-            })
-            .map_err(|_| "Cache unavailable".to_string())?;
-        rx.await.map_err(|_| "Cache unavailable".to_string())?
-    }
-
-    pub async fn prune_mailbox(
-        &self,
-        account_id: String,
-        mailbox_id: String,
-        live_email_ids: Vec<String>,
-    ) -> Result<u64, String> {
-        let (reply, rx) = oneshot::channel();
-        self.tx
-            .send(CacheCmd::PruneMailbox {
-                account_id,
-                mailbox_id,
-                live_email_ids,
                 reply,
             })
             .map_err(|_| "Cache unavailable".to_string())?;
@@ -562,31 +526,6 @@ impl CacheHandle {
                 remove_ids,
                 resource,
                 state,
-                reply,
-            })
-            .map_err(|_| "Cache unavailable".to_string())?;
-        rx.await.map_err(|_| "Cache unavailable".to_string())?
-    }
-
-    /// Atomic: save messages + set sync state + mark mailbox as populated.
-    pub async fn save_messages_and_set_state(
-        &self,
-        account_id: String,
-        mailbox_id: String,
-        messages: Vec<MessageSummary>,
-        resource: String,
-        state: String,
-        populated_mailbox_id: String,
-    ) -> Result<(), String> {
-        let (reply, rx) = oneshot::channel();
-        self.tx
-            .send(CacheCmd::SaveMessagesAndSetState {
-                account_id,
-                mailbox_id,
-                messages,
-                resource,
-                state,
-                populated_mailbox_id,
                 reply,
             })
             .map_err(|_| "Cache unavailable".to_string())?;

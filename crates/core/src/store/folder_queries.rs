@@ -716,7 +716,6 @@ mod tests {
             message_id: "<e1@example.com>".into(),
             in_reply_to: None,
             reply_to: None,
-            thread_depth: 0,
         };
         do_save_messages(&conn, "a", "mb2", &[msg]).expect("save msg");
         do_save_body(

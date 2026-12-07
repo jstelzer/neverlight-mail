@@ -2,7 +2,7 @@ use tokio::sync::oneshot;
 
 use crate::models::{
     AttachmentData, BackfillProgress, CachedThreadPage, Coverage, FetchedThreadPage, Folder,
-    MessageSummary, ThreadCursor, ThreadPageRequest,
+    MessageSummary, ThreadCursor, ThreadPageRequest, ThreadSummary,
 };
 
 #[allow(clippy::type_complexity)]
@@ -21,13 +21,6 @@ pub(super) enum CacheCmd {
         mailbox_id: String,
         messages: Vec<MessageSummary>,
         reply: oneshot::Sender<Result<(), String>>,
-    },
-    LoadMessages {
-        account_id: String,
-        mailbox_id: String,
-        limit: u32,
-        offset: u32,
-        reply: oneshot::Sender<Result<Vec<MessageSummary>, String>>,
     },
     LoadBody {
         account_id: String,
@@ -64,12 +57,6 @@ pub(super) enum CacheCmd {
         account_id: String,
         email_id: String,
         reply: oneshot::Sender<Result<(), String>>,
-    },
-    PruneMailbox {
-        account_id: String,
-        mailbox_id: String,
-        live_email_ids: Vec<String>,
-        reply: oneshot::Sender<Result<u64, String>>,
     },
     Search {
         account_id: String,
@@ -111,11 +98,11 @@ pub(super) enum CacheCmd {
         messages: Vec<MessageSummary>,
         reply: oneshot::Sender<Result<(), String>>,
     },
-    LoadThread {
+    LoadThreadRow {
         account_id: String,
+        mailbox_id: String,
         thread_id: String,
-        mailbox_ids: Vec<String>,
-        reply: oneshot::Sender<Result<Vec<MessageSummary>, String>>,
+        reply: oneshot::Sender<Result<Option<ThreadSummary>, String>>,
     },
     UpsertFolders {
         account_id: String,
@@ -179,16 +166,6 @@ pub(super) enum CacheCmd {
         remove_ids: Vec<String>,
         resource: String,
         state: String,
-        reply: oneshot::Sender<Result<(), String>>,
-    },
-    /// Atomic: save messages + set sync state + mark mailbox populated.
-    SaveMessagesAndSetState {
-        account_id: String,
-        mailbox_id: String,
-        messages: Vec<MessageSummary>,
-        resource: String,
-        state: String,
-        populated_mailbox_id: String,
         reply: oneshot::Sender<Result<(), String>>,
     },
     /// Atomic: remove destroyed + save created/updated + set state in one tx.

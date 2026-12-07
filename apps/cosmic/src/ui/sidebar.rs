@@ -3,9 +3,9 @@ use cosmic::widget;
 use cosmic::Element;
 
 use crate::app::{
-    AccountState, ConnectionState, ErrorSurface, MailboxIdentity, Message, MessageIdentity, Phase,
+    AccountState, ConnectionState, ErrorSurface, MailboxIdentity, Message, Phase, ThreadIdentity,
 };
-use crate::dnd_models::DraggedMessage;
+use crate::dnd_models::DraggedThread;
 
 pub struct DiagnosticsState<'a> {
     pub collapsed: bool,
@@ -145,14 +145,14 @@ pub fn view<'a>(
                         let mailbox_id = folder.mailbox_id.clone();
                         let dest_account_id = acct.config.id.clone();
                         let dest = widget::dnd_destination::dnd_destination_for_data::<
-                            DraggedMessage,
+                            DraggedThread,
                             _,
                         >(btn, move |data, _action| match data {
-                            Some(msg) => Message::DragMessageToFolder {
-                                message: MessageIdentity {
+                            Some(msg) => Message::DragThreadToFolder {
+                                thread: ThreadIdentity {
                                     account_id: msg.source_account_id.clone(),
                                     mailbox_id: msg.source_mailbox_id.clone(),
-                                    email_id: msg.email_id.clone(),
+                                    thread_id: msg.thread_id.clone(),
                                 },
                                 source: MailboxIdentity {
                                     account_id: msg.source_account_id,

@@ -1,7 +1,6 @@
 mod app;
 mod compose;
 mod setup;
-mod threading;
 mod ui;
 
 use std::env;

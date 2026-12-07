@@ -73,6 +73,14 @@ struct ComposeAttachment: Identifiable, Sendable {
     let data: Data
 }
 
+/// A list row or a conversation email.
+///
+/// As a mailbox list row it stands for a thread: the email fields are the
+/// thread's newest email in the mailbox, `id` is keyed by thread, and the
+/// flags and counts are the thread's in that mailbox (`isRead` means nothing
+/// unread). Actions on a row apply to the thread's emails in the mailbox. As
+/// a search hit or conversation email it is that one email
+/// (`messageCount` 1).
 struct MessageInfo: Identifiable, Hashable, Codable, Transferable, Sendable {
     let id: String
     let emailId: String
@@ -80,10 +88,15 @@ struct MessageInfo: Identifiable, Hashable, Codable, Transferable, Sendable {
     let from: String
     let to: String
     let date: String
-    let isRead: Bool
-    let isStarred: Bool
+    var isRead: Bool
+    var isStarred: Bool
     let hasAttachments: Bool
-    let threadDepth: UInt32
+    /// Emails in the whole conversation (all mailboxes).
+    let messageCount: UInt32
+    /// Unread emails of the thread in the mailbox.
+    var unreadCount: UInt32
+    /// Distinct senders, newest first, ", "-joined.
+    let participants: String
     let timestamp: Int64
     let mailboxId: String
     let accountId: String
@@ -110,6 +123,12 @@ enum MailboxPhase: String, Sendable {
     case refreshing
     case searching
     case error
+}
+
+extension MessageInfo {
+    /// The key thread actions and conversations use: the thread ID, or the
+    /// email ID for an email without one (as the engine keys such rows).
+    var threadKey: String { threadId ?? emailId }
 }
 
 struct MailboxSnapshot: Sendable {

@@ -3,23 +3,19 @@ import SwiftUI
 struct MessagePreview: View {
     let state: MailState
 
-    /// The message targeted by toolbar actions (active conversation entry or selected message)
-    private var activeMessage: MessageInfo? {
-        if !state.conversation.isEmpty,
-           let activeId = state.activeConversationId,
-           let entry = state.conversation.first(where: { $0.id == activeId }) {
-            return entry.message
-        }
-        return state.selectedMessage
+    /// What reply and forward act on: the active conversation email.
+    private var activeEntry: MessageInfo? {
+        guard let activeId = state.activeConversationId else { return nil }
+        return state.conversation.first(where: { $0.id == activeId })?.message
     }
 
     var body: some View {
         if !state.conversation.isEmpty {
             conversationView
-        } else if let message = state.selectedMessage {
-            singleMessageView(message)
+        } else if let row = state.selectedMessage {
+            loadingView(row)
         } else {
-            ContentUnavailableView("Select a message to read", systemImage: "envelope.open", description: Text("Choose a message from the list"))
+            ContentUnavailableView("Select a conversation to read", systemImage: "envelope.open", description: Text("Choose a conversation from the list"))
         }
     }
 
@@ -27,10 +23,12 @@ struct MessagePreview: View {
 
     private var conversationView: some View {
         VStack(spacing: 0) {
-            if let message = activeMessage {
-                messageToolbar(message)
+            #if os(macOS)
+            if let row = state.selectedMessage {
+                messageToolbar(row)
                 Divider()
             }
+            #endif
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
@@ -46,13 +44,31 @@ struct MessagePreview: View {
         }
         #if os(iOS)
         .toolbar {
-            if let message = activeMessage {
+            if let row = state.selectedMessage {
                 ToolbarItemGroup(placement: .bottomBar) {
-                    messageToolbarButtons(message)
+                    messageToolbarButtons(row)
                 }
             }
         }
         #endif
+    }
+
+    private func loadingView(_ row: MessageInfo) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            messageHeader(row)
+            Divider()
+            if state.isLoadingBody {
+                ProgressView("Loading conversation...")
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 20)
+            } else {
+                Text(state.status)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func conversationCard(_ entry: ConversationEntry) -> some View {
@@ -97,57 +113,6 @@ struct MessagePreview: View {
                 .stroke(isActive ? Color.accentColor : Color.clear, lineWidth: 2)
         )
         .clipShape(RoundedRectangle(cornerRadius: 8))
-    }
-
-    // MARK: - Single Message View
-
-    private func singleMessageView(_ message: MessageInfo) -> some View {
-        VStack(spacing: 0) {
-            #if os(macOS)
-            messageToolbar(message)
-            Divider()
-            #endif
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    messageHeader(message)
-
-                    if let body = state.messageBody {
-                        Divider()
-
-                        if !body.markdown.isEmpty {
-                            Text(LocalizedStringKey(body.markdown))
-                                .font(.body)
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        } else {
-                            Text(body.plain)
-                                .font(.body)
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-
-                        if !body.attachments.isEmpty {
-                            AttachmentsSection(attachments: body.attachments, state: state)
-                        }
-                    } else if state.isLoadingBody {
-                        Divider()
-                        ProgressView("Loading message...")
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 20)
-                    }
-                }
-                .padding()
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        #if os(iOS)
-        .toolbar {
-            ToolbarItemGroup(placement: .bottomBar) {
-                messageToolbarButtons(message)
-            }
-        }
-        #endif
     }
 
     // MARK: - Shared Components
@@ -199,16 +164,18 @@ struct MessagePreview: View {
         #endif
     }
 
+    /// Reply and forward act on the active email; read, star and delete on
+    /// the row's thread.
     @ViewBuilder
     private func messageToolbarButtons(_ message: MessageInfo) -> some View {
         Button {
-            state.reply(to: message)
+            state.reply(to: activeEntry ?? message)
         } label: {
             Label("Reply", systemImage: "arrowshape.turn.up.left")
         }
 
         Button {
-            state.forward(message)
+            state.forward(activeEntry ?? message)
         } label: {
             Label("Forward", systemImage: "arrowshape.turn.up.right")
         }

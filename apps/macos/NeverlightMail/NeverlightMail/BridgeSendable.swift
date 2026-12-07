@@ -3,6 +3,7 @@
 extension FfiJmapSession: @unchecked Sendable {}
 extension FfiFolderList: @unchecked Sendable {}
 extension FfiMessageList: @unchecked Sendable {}
+extension FfiThreadList: @unchecked Sendable {}
 extension FfiBodyResult: @unchecked Sendable {}
 extension FfiBackfillProgressList: @unchecked Sendable {}
 

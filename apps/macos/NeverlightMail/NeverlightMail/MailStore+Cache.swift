@@ -1,27 +1,57 @@
 import Foundation
 
 extension MailStore {
-    func loadCachedMessages(accountId: String, mailboxId: String) async -> [MessageInfo] {
-        guard let session = sessions[accountId] else { return [] }
-        guard let cached = try? await session.load_cached_messages(mailboxId) else { return [] }
-        let messages = Self.convertMessages(cached)
-        messagesByMailbox[mailboxKey(accountId: accountId, mailboxId: mailboxId)] = messages
-        return messages
+    /// Rows a first-page load asks for: a page, or as many as are already
+    /// listed so a refresh doesn't shrink the list.
+    private func firstPageLimit(key: String) -> UInt32 {
+        max(ffi_thread_page_size(), UInt32(clamping: messagesByMailbox[key]?.count ?? 0))
     }
 
+    /// The first page of the mailbox's thread list from the cache only, for
+    /// instant display.
+    func loadCachedMessages(accountId: String, mailboxId: String) async -> [MessageInfo] {
+        guard let session = sessions[accountId] else { return [] }
+        let key = mailboxKey(accountId: accountId, mailboxId: mailboxId)
+        guard let cached = try? await session.cached_threads(mailboxId, firstPageLimit(key: key)) else {
+            return []
+        }
+        let rows = Self.convertThreads(cached)
+        messagesByMailbox[key] = rows
+        hasMoreByMailbox[key] = cached.has_more()
+        return rows
+    }
+
+    /// Sync the account's email changes, then the first page of the
+    /// mailbox's thread list (fetched from the server as needed).
     func fetchMessages(accountId: String, mailboxId: String) async throws -> [MessageInfo] {
         guard let session = sessions[accountId] else {
             throw MailStoreError.accountSessionMissing(accountId)
         }
-        let result = try await session.fetch_messages(mailboxId)
-        let messages = Self.convertMessages(result)
-        messagesByMailbox[mailboxKey(accountId: accountId, mailboxId: mailboxId)] = messages
-        reconcileFolderUnreadCount(
-            accountId: accountId,
-            mailboxId: mailboxId,
-            unreadCount: unreadCount(from: messages)
-        )
-        return messages
+        let key = mailboxKey(accountId: accountId, mailboxId: mailboxId)
+        try await session.sync_email_changes()
+        let page = try await session.threads_first_page(mailboxId, firstPageLimit(key: key))
+        let rows = Self.convertThreads(page)
+        messagesByMailbox[key] = rows
+        hasMoreByMailbox[key] = page.has_more()
+        return rows
+    }
+
+    /// Append the page after the mailbox's last row. A thread that got new
+    /// mail meanwhile can come back in it: the listed row stays.
+    func loadMoreThreads(accountId: String, mailboxId: String) async throws {
+        guard let session = sessions[accountId] else {
+            throw MailStoreError.accountSessionMissing(accountId)
+        }
+        let key = mailboxKey(accountId: accountId, mailboxId: mailboxId)
+        guard hasMoreByMailbox[key] == true, let last = messagesByMailbox[key]?.last else { return }
+        let page = try await session.threads_page_after(mailboxId, last.timestamp, last.threadKey)
+        // The list may have been replaced meanwhile; append only where it
+        // still ends at the cursor.
+        guard messagesByMailbox[key]?.last?.id == last.id else { return }
+        let listed = Set(messagesByMailbox[key]?.map(\.id) ?? [])
+        let fresh = Self.convertThreads(page).filter { !listed.contains($0.id) }
+        messagesByMailbox[key, default: []].append(contentsOf: fresh)
+        hasMoreByMailbox[key] = page.has_more()
     }
 
     func mailboxMessages(accountId: String, mailboxId: String) -> [MessageInfo] {
@@ -29,15 +59,13 @@ extension MailStore {
     }
 
     func mailboxSnapshot(accountId: String, mailboxId: String) -> MailboxTocSnapshot {
-        MailboxTocSnapshot(
+        let key = mailboxKey(accountId: accountId, mailboxId: mailboxId)
+        return MailboxTocSnapshot(
             accountId: accountId,
             mailboxId: mailboxId,
-            messages: mailboxMessages(accountId: accountId, mailboxId: mailboxId)
+            messages: messagesByMailbox[key] ?? [],
+            hasMore: hasMoreByMailbox[key] ?? false
         )
-    }
-
-    func replaceMailboxMessages(accountId: String, mailboxId: String, messages: [MessageInfo]) {
-        messagesByMailbox[mailboxKey(accountId: accountId, mailboxId: mailboxId)] = messages
     }
 
     func removeMessageFromMailbox(accountId: String, mailboxId: String, messageId: String) {

@@ -146,7 +146,6 @@ mod tests {
             message_id: format!("<{}@example.com>", email_id),
             in_reply_to: None,
             reply_to: None,
-            thread_depth: 0,
         }
     }
 

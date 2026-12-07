@@ -5,52 +5,20 @@ use crate::compose::ComposeMode;
 use super::{App, AppEvent, Focus, Phase};
 
 impl App {
-    pub(super) fn recompute_visible(&mut self) {
-        let (sizes, visible) =
-            crate::threading::compute_visible(&self.messages, &self.collapsed_threads);
-        self.thread_sizes = sizes;
-        self.visible_indices = visible;
-    }
-
-    pub(super) fn toggle_thread_collapse(&mut self) {
-        if self.messages.is_empty() {
-            return;
-        }
-        let msg = &self.messages[self.selected_message];
-        let tid = match &msg.thread_id {
-            Some(t) => t.clone(),
-            None => return,
+    /// Move the list selection by one row; reaching the last row loads
+    /// the next page.
+    fn step_selection(&mut self, direction: Step) {
+        let next = match direction {
+            Step::Up => self.selected_thread.checked_sub(1),
+            Step::Down => Some(self.selected_thread + 1).filter(|&i| i < self.threads.len()),
         };
-        let size = self.thread_sizes.get(&tid).copied().unwrap_or(1);
-        if size <= 1 {
-            return; // No children to collapse
+        let Some(next) = next else {
+            return;
+        };
+        self.selected_thread = next;
+        if next + 1 == self.threads.len() {
+            self.spawn_load_more();
         }
-        if self.collapsed_threads.contains(&tid) {
-            self.collapsed_threads.remove(&tid);
-        } else {
-            self.collapsed_threads.insert(tid.clone());
-            // If selected was a child, jump to thread root
-            if msg.thread_depth > 0 {
-                if let Some(root_idx) = self
-                    .messages
-                    .iter()
-                    .position(|m| m.thread_id.as_deref() == Some(&tid) && m.thread_depth == 0)
-                {
-                    self.selected_message = root_idx;
-                }
-            }
-        }
-        self.recompute_visible();
-    }
-
-    /// Navigate messages using visible_indices when threading is active.
-    fn visible_nav(&self, direction: i32) -> Option<usize> {
-        crate::threading::visible_nav(
-            &self.visible_indices,
-            self.messages.len(),
-            self.selected_message,
-            direction,
-        )
     }
 
     fn move_up(&mut self) {
@@ -58,14 +26,10 @@ impl App {
             Focus::Folders => {
                 if self.selected_folder > 0 {
                     self.selected_folder -= 1;
-                    self.spawn_load_messages();
+                    self.spawn_load_threads();
                 }
             }
-            Focus::Messages => {
-                if let Some(idx) = self.visible_nav(-1) {
-                    self.selected_message = idx;
-                }
-            }
+            Focus::Messages => self.step_selection(Step::Up),
             Focus::Body => {
                 self.body_scroll = self.body_scroll.saturating_sub(1);
             }
@@ -77,14 +41,10 @@ impl App {
             Focus::Folders => {
                 if self.selected_folder + 1 < self.active().folders.len() {
                     self.selected_folder += 1;
-                    self.spawn_load_messages();
+                    self.spawn_load_threads();
                 }
             }
-            Focus::Messages => {
-                if let Some(idx) = self.visible_nav(1) {
-                    self.selected_message = idx;
-                }
-            }
+            Focus::Messages => self.step_selection(Step::Down),
             Focus::Body => {
                 self.body_scroll = self.body_scroll.saturating_add(1);
             }
@@ -93,8 +53,8 @@ impl App {
 
     fn select(&mut self) {
         match self.focus {
-            Focus::Folders => self.spawn_load_messages(),
-            Focus::Messages => self.spawn_load_body(),
+            Focus::Folders => self.spawn_load_threads(),
+            Focus::Messages => self.spawn_open_conversation(),
             Focus::Body => {}
         }
     }
@@ -135,7 +95,6 @@ impl App {
                 self.search_query.clear();
                 self.status = "Search: ".into();
             }
-            KeyCode::Char(' ') => self.toggle_thread_collapse(),
             KeyCode::Char('c') => self.start_compose(ComposeMode::New),
             KeyCode::Char('r') => self.start_compose(ComposeMode::Reply),
             KeyCode::Char('f') => self.start_compose(ComposeMode::Forward),
@@ -144,13 +103,13 @@ impl App {
                 if idx < self.accounts.len() && idx != self.active_account {
                     self.active_account = idx;
                     self.selected_folder = 0;
-                    self.selected_message = 0;
-                    self.body_text = None;
-                    self.messages.clear();
+                    self.selected_thread = 0;
+                    self.threads.clear();
+                    self.close_conversation();
                     if self.active().folders.is_empty() {
                         self.spawn_load_folders();
                     } else {
-                        self.spawn_load_messages();
+                        self.spawn_load_threads();
                     }
                     self.phase = Phase::Loading;
                     self.status = format!("Account: {}", self.active().config.label);
@@ -221,26 +180,14 @@ impl App {
                     if local_row < self.active().folders.len() && local_row != self.selected_folder
                     {
                         self.selected_folder = local_row;
-                        self.spawn_load_messages();
+                        self.spawn_load_threads();
                     }
                 } else if in_rect(&lr.messages.clone()) {
                     self.focus = Focus::Messages;
                     let local_row = row.saturating_sub(lr.messages.y + 1) as usize;
-                    // Map visible row to actual message index
-                    let vis = if self.visible_indices.is_empty() {
-                        if local_row < self.messages.len() {
-                            Some(local_row)
-                        } else {
-                            None
-                        }
-                    } else if local_row < self.visible_indices.len() {
-                        Some(self.visible_indices[local_row])
-                    } else {
-                        None
-                    };
-                    if let Some(idx) = vis {
-                        self.selected_message = idx;
-                        self.spawn_load_body();
+                    if local_row < self.threads.len() {
+                        self.selected_thread = local_row;
+                        self.spawn_open_conversation();
                     }
                 } else if in_rect(&lr.body.clone()) {
                     self.focus = Focus::Body;
@@ -252,12 +199,10 @@ impl App {
                 } else if in_rect(&lr.folders.clone()) {
                     if self.selected_folder > 0 {
                         self.selected_folder -= 1;
-                        self.spawn_load_messages();
+                        self.spawn_load_threads();
                     }
                 } else if in_rect(&lr.messages.clone()) {
-                    if let Some(idx) = self.visible_nav(-1) {
-                        self.selected_message = idx;
-                    }
+                    self.step_selection(Step::Up);
                 }
             }
             MouseEventKind::ScrollDown => {
@@ -266,15 +211,19 @@ impl App {
                 } else if in_rect(&lr.folders.clone()) {
                     if self.selected_folder + 1 < self.active().folders.len() {
                         self.selected_folder += 1;
-                        self.spawn_load_messages();
+                        self.spawn_load_threads();
                     }
                 } else if in_rect(&lr.messages.clone()) {
-                    if let Some(idx) = self.visible_nav(1) {
-                        self.selected_message = idx;
-                    }
+                    self.step_selection(Step::Down);
                 }
             }
             _ => {}
         }
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Step {
+    Up,
+    Down,
 }

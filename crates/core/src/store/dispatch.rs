@@ -41,21 +41,6 @@ pub(super) fn run_loop(conn: Connection, mut rx: mpsc::UnboundedReceiver<CacheCm
                     &messages,
                 ));
             }
-            CacheCmd::LoadMessages {
-                account_id,
-                mailbox_id,
-                limit,
-                offset,
-                reply,
-            } => {
-                let _ = reply.send(message_queries::do_load_messages(
-                    &conn,
-                    &account_id,
-                    &mailbox_id,
-                    limit,
-                    offset,
-                ));
-            }
             CacheCmd::LoadBody {
                 account_id,
                 email_id,
@@ -128,19 +113,6 @@ pub(super) fn run_loop(conn: Connection, mut rx: mpsc::UnboundedReceiver<CacheCm
                     &conn,
                     &account_id,
                     &email_id,
-                ));
-            }
-            CacheCmd::PruneMailbox {
-                account_id,
-                mailbox_id,
-                live_email_ids,
-                reply,
-            } => {
-                let _ = reply.send(message_queries::do_prune_mailbox(
-                    &conn,
-                    &account_id,
-                    &mailbox_id,
-                    &live_email_ids,
                 ));
             }
             CacheCmd::Search {
@@ -220,17 +192,17 @@ pub(super) fn run_loop(conn: Connection, mut rx: mpsc::UnboundedReceiver<CacheCm
                     &messages,
                 ));
             }
-            CacheCmd::LoadThread {
+            CacheCmd::LoadThreadRow {
                 account_id,
+                mailbox_id,
                 thread_id,
-                mailbox_ids,
                 reply,
             } => {
-                let _ = reply.send(search_queries::do_load_thread(
+                let _ = reply.send(thread_queries::do_load_thread_row(
                     &conn,
                     &account_id,
+                    &mailbox_id,
                     &thread_id,
-                    &mailbox_ids,
                 ));
             }
             CacheCmd::UpsertFolders {
@@ -353,25 +325,6 @@ pub(super) fn run_loop(conn: Connection, mut rx: mpsc::UnboundedReceiver<CacheCm
                     &remove_ids,
                     &resource,
                     &state,
-                ));
-            }
-            CacheCmd::SaveMessagesAndSetState {
-                account_id,
-                mailbox_id,
-                messages,
-                resource,
-                state,
-                populated_mailbox_id,
-                reply,
-            } => {
-                let _ = reply.send(message_queries::do_save_messages_and_set_state(
-                    &conn,
-                    &account_id,
-                    &mailbox_id,
-                    &messages,
-                    &resource,
-                    &state,
-                    &populated_mailbox_id,
                 ));
             }
             CacheCmd::DeltaEmailBatch {

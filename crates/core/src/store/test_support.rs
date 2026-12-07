@@ -65,6 +65,5 @@ pub(super) fn email(
         message_id: format!("<{email_id}@example.com>"),
         in_reply_to: None,
         reply_to: None,
-        thread_depth: 0,
     }
 }

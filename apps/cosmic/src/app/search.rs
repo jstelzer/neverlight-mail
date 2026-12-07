@@ -2,7 +2,9 @@ use cosmic::app::Task;
 use cosmic::widget;
 use futures::future::{AbortHandle, Abortable};
 
-use super::{AppModel, ComposePhase, Message, Phase, SearchPhase};
+use neverlight_mail_core::models::ThreadSummary;
+
+use super::{AppModel, ComposePhase, ListEnd, Message, Phase, SearchPhase};
 
 fn should_apply_search_results(
     current_epoch: u64,
@@ -77,16 +79,10 @@ impl AppModel {
                 }
                 self.search_abort = None;
                 let count = results.len();
-                self.messages = results;
-                self.selected_message = None;
-                self.preview_body.clear();
-                self.preview_markdown.clear();
-                self.preview_editor = cosmic::widget::text_editor::Content::new();
-                self.preview_attachments.clear();
-                self.preview_image_handles.clear();
-                self.collapsed_threads.clear();
-                self.has_more_messages = false;
-                self.recompute_visible();
+                self.threads = results.into_iter().map(ThreadSummary::single).collect();
+                self.selected_thread = None;
+                self.list_end = ListEnd::End;
+                self.clear_conversation();
                 self.search_phase = SearchPhase::Results;
                 if count > 0 {
                     self.status_message = format!("Search: {} results for \"{}\"", count, query);

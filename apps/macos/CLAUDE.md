@@ -89,11 +89,17 @@ session::JmapSession::connect(&config) -> Result<(JmapSession, JmapClient)>
 mailbox::fetch_all(&client) -> Result<Vec<Folder>>
 mailbox::find_by_role(&folders, "trash") -> Option<String>
 
-// Messages
-email::query_and_get(&client, &mailbox_id, limit, offset) -> Result<(Vec<MessageSummary>, QueryResult)>
+// Thread list + conversations (FFI: sync_email_changes, threads_first_page,
+// threads_page_after, cached_threads, cached_conversation, load_conversation)
+sync::sync_email_changes(&client, &cache, &account_id) -> Result<EmailChanges>
+threads::threads_page(&client, &cache, &account_id, &mailbox_id, after, limit) -> Result<ThreadPage>
+threads::cached_conversation / load_conversation(..., &thread_id, &viewed_mailbox_id)
 email::get_body(&client, &email_id) -> Result<(String, String, Vec<AttachmentData>)>
-email::set_flag(&client, &email_id, &FlagOp) -> Result<()>
-email::move_to(&client, &email_id, &from_mailbox, &to_mailbox) -> Result<()>
+
+// Row actions (FFI: set_thread_flag, move_thread take mailbox + thread ID; the
+// row is reread from the cache, so Swift never sends per-email flags)
+threads::set_thread_flag(&client, &cache, &thread, op) -> Result<()>
+threads::move_thread(&client, &cache, &thread, &to_mailbox) -> Result<()>
 
 // Sending
 submit::get_identities(&client) -> Result<Vec<Identity>>
@@ -118,6 +124,7 @@ Cache calls use the same string IDs: `save_messages(account_id, mailbox_id, msgs
 - **`Transferable` for drag-and-drop** — `MessageInfo` is `Codable` with custom UTType
 - **Multi-account sessions** — `sessions: [String: FfiJmapSession]`, keyed by account ID
 - **Offline-first** — cache loaded first for instant display, JMAP fetch overlays
+- **Thread rows** — the list's `MessageInfo` rows are threads: email fields are the newest email in the mailbox, `id` is keyed by thread, and `messageCount` / `unreadCount` / `participants` carry the thread. Pages of `ffi_thread_page_size()`; the last row loads more. Selecting a row opens its conversation (cache first, then server)
 - **Auto-reconnect** — stale session detected on fetch failure, single-account reconnect
 - **Transient status** — action messages ("Message sent", "Moved to X") auto-revert after 3s
 - **macOS: Single window** — `Window` scene, Cmd+N replaced to open compose

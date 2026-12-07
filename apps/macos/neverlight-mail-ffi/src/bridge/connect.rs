@@ -211,3 +211,8 @@ pub async fn ffi_load_cached_folders(account_id: String) -> Result<FfiFolderList
     let folders = cache.load_folders(account_id).await?;
     Ok(FfiFolderList::new(folders))
 }
+
+/// Threads per page of a mailbox's list (first page and each "load more").
+pub fn ffi_thread_page_size() -> u32 {
+    neverlight_mail_core::threads::THREAD_PAGE_SIZE
+}

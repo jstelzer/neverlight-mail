@@ -122,22 +122,13 @@ impl cosmic::Application for AppModel {
             selected_folder: None,
             selected_mailbox_id: None,
             selected_folder_evicted: false,
-            messages: Vec::new(),
-            selected_message: None,
-            messages_offset: 0,
-            has_more_messages: false,
-            preview_body: String::new(),
-            preview_markdown: Vec::new(),
-            preview_editor: text_editor::Content::new(),
+            threads: Vec::new(),
+            selected_thread: None,
+            list_end: ListEnd::End,
             preview_selectable: false,
-            preview_attachments: Vec::new(),
-            preview_image_handles: Vec::new(),
             conversation: Vec::new(),
             conversation_editors: Vec::new(),
             active_conversation_id: None,
-            collapsed_threads: HashSet::new(),
-            visible_indices: Vec::new(),
-            thread_sizes: HashMap::new(),
             pending_move_restore: HashMap::new(),
             pending_flag_epochs: HashMap::new(),
             pending_move_epochs: HashMap::new(),
@@ -163,7 +154,6 @@ impl cosmic::Application for AppModel {
             flag_in_flight_accounts: HashSet::new(),
             pending_move_intents: HashMap::new(),
             pending_flag_intents: HashMap::new(),
-            notified_messages: HashSet::new(),
             stale_apply_drop_count: 0,
             toc_drift_count: 0,
             postcondition_failure_count: 0,
@@ -198,8 +188,6 @@ impl cosmic::Application for AppModel {
             oauth_error: None,
 
             folder_drag_target: None,
-            pending_body: None,
-            body_defer_retries: 0,
             auto_read_suppressed: false,
 
             panes,
@@ -352,9 +340,6 @@ impl cosmic::Application for AppModel {
                             {
                                 Some(Message::SelectionUp)
                             }
-                            keyboard::Key::Character(ref c) if c.as_str() == " " => {
-                                Some(Message::ToggleThreadCollapse)
-                            }
                             keyboard::Key::Character(ref c)
                                 if c.as_str() == "c" && !modifiers.control() =>
                             {
@@ -472,27 +457,20 @@ impl cosmic::Application for AppModel {
                 ),
                 PaneKind::MessageList => {
                     crate::ui::message_list::view(crate::ui::message_list::MessageListState {
-                        messages: &self.messages,
-                        visible_indices: &self.visible_indices,
-                        selected: self.selected_message,
-                        has_more: self.has_more_messages && !self.search_phase.is_active(),
-                        collapsed_threads: &self.collapsed_threads,
-                        thread_sizes: &self.thread_sizes,
+                        threads: &self.threads,
+                        selected: self.selected_thread,
+                        list_end: &self.list_end,
                         search_active: self.search_phase.is_active(),
                         search_query: &self.search_query,
                     })
                 }
                 PaneKind::MessageView => {
-                    let selected_msg = self
-                        .selected_message
-                        .and_then(|i| self.messages.get(i).map(|msg| (i, msg)));
+                    let selected = self
+                        .selected_thread
+                        .and_then(|i| self.threads.get(i).map(|t| (i, t)));
                     crate::ui::message_view::view(
-                        &self.preview_markdown,
-                        &self.preview_editor,
                         self.preview_selectable,
-                        selected_msg,
-                        &self.preview_attachments,
-                        &self.preview_image_handles,
+                        selected,
                         (
                             &self.conversation,
                             &self.conversation_editors,
@@ -585,28 +563,24 @@ impl cosmic::Application for AppModel {
             // Sync / connection / folder selection
             Message::AccountConnected { .. }
             | Message::CachedFoldersLoaded { .. }
-            | Message::CachedMessagesLoaded { .. }
+            | Message::ThreadsLoaded { .. }
             | Message::SyncFoldersComplete { .. }
             | Message::SyncMessagesComplete { .. }
             | Message::SelectFolder(_, _)
-            | Message::LoadMoreMessages
+            | Message::LoadMoreThreads
             | Message::ForceReconnect(_)
             | Message::Refresh => self.handle_sync(message),
 
             // Body / attachment viewing
-            Message::ViewBody(_)
-            | Message::BodyDeferred { .. }
-            | Message::BodyLoaded { .. }
-            | Message::ThreadLoaded { .. }
+            Message::OpenThread(_)
+            | Message::ConversationLoaded { .. }
             | Message::ConversationBodyLoaded { .. }
             | Message::SetActiveConversation(_)
             | Message::SaveConversationAttachment { .. }
             | Message::LinkClicked(_)
             | Message::CopyBody
             | Message::ToggleSelectableView
-            | Message::PreviewBodyAction(_)
             | Message::ConversationBodyAction { .. }
-            | Message::SaveAttachment(_)
             | Message::SaveAttachmentComplete(_) => self.handle_body(message),
 
             // Flag / move actions
@@ -618,17 +592,16 @@ impl cosmic::Application for AppModel {
             | Message::Archive(_)
             | Message::RunFlagIntent(_)
             | Message::RunMoveIntent(_)
-            | Message::DragMessageToFolder { .. }
+            | Message::DragThreadToFolder { .. }
             | Message::FolderDragEnter(_)
             | Message::FolderDragLeave
             | Message::FlagOpComplete { .. }
             | Message::MoveOpComplete { .. } => self.handle_actions(message),
 
             // Keyboard navigation
-            Message::SelectionUp
-            | Message::SelectionDown
-            | Message::ActivateSelection
-            | Message::ToggleThreadCollapse => self.handle_navigation(message),
+            Message::SelectionUp | Message::SelectionDown | Message::ActivateSelection => {
+                self.handle_navigation(message)
+            }
 
             // Search
             Message::SearchActivate
@@ -692,17 +665,6 @@ impl AppModel {
 
     fn set_window_title(&self, title: String) -> cosmic::app::Task<Message> {
         self.core.set_title(self.core.main_window_id(), title)
-    }
-
-    pub(super) fn is_busy(&self) -> bool {
-        self.active_account
-            .and_then(|i| self.accounts.get(i))
-            .is_some_and(|a| {
-                matches!(
-                    a.conn_state,
-                    ConnectionState::Connecting | ConnectionState::Syncing
-                )
-            })
     }
 
     /// Dispatch a message through the update loop (for recursive calls from handlers).

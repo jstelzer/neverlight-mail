@@ -45,6 +45,31 @@ fn mime_from_ext(path: &std::path::Path) -> &'static str {
 }
 
 impl AppModel {
+    /// What reply and forward act on: the active email of the open
+    /// conversation with its body and attachments, or else the selected
+    /// row's newest email with no body yet.
+    fn reply_target(
+        &self,
+    ) -> Option<(
+        neverlight_mail_core::models::MessageSummary,
+        String,
+        Vec<AttachmentData>,
+    )> {
+        let entry = self
+            .active_conversation_id
+            .as_ref()
+            .and_then(|id| self.conversation.iter().find(|e| &e.email_id == id));
+        if let Some(entry) = entry {
+            return Some((
+                entry.summary.clone(),
+                entry.plain_body.clone(),
+                entry.attachments.clone(),
+            ));
+        }
+        let thread = self.threads.get(self.selected_thread?)?;
+        Some((thread.latest.clone(), String::new(), Vec::new()))
+    }
+
     pub(super) fn handle_compose(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::ComposeNew => {
@@ -69,22 +94,8 @@ impl AppModel {
                 if self.setup_model.is_some() || self.compose_phase.is_open() {
                     return Task::none();
                 }
-                let (msg, body_text) = if !self.conversation.is_empty() {
-                    let active_id = self.active_conversation_id.as_ref();
-                    let entry = active_id
-                        .and_then(|id| self.conversation.iter().find(|e| &e.email_id == id));
-                    let Some(entry) = entry else {
-                        return Task::none();
-                    };
-                    (entry.summary.clone(), entry.plain_body.clone())
-                } else {
-                    let Some(index) = self.selected_message else {
-                        return Task::none();
-                    };
-                    let Some(msg) = self.messages.get(index) else {
-                        return Task::none();
-                    };
-                    (msg.clone(), self.preview_body.clone())
+                let Some((msg, body_text, _)) = self.reply_target() else {
+                    return Task::none();
                 };
 
                 self.compose_mode = ComposeMode::Reply;
@@ -118,30 +129,8 @@ impl AppModel {
                 if self.setup_model.is_some() || self.compose_phase.is_open() {
                     return Task::none();
                 }
-                let (msg, body_text, fwd_attachments) = if !self.conversation.is_empty() {
-                    let active_id = self.active_conversation_id.as_ref();
-                    let entry = active_id
-                        .and_then(|id| self.conversation.iter().find(|e| &e.email_id == id));
-                    let Some(entry) = entry else {
-                        return Task::none();
-                    };
-                    (
-                        entry.summary.clone(),
-                        entry.plain_body.clone(),
-                        entry.attachments.clone(),
-                    )
-                } else {
-                    let Some(index) = self.selected_message else {
-                        return Task::none();
-                    };
-                    let Some(msg) = self.messages.get(index) else {
-                        return Task::none();
-                    };
-                    (
-                        msg.clone(),
-                        self.preview_body.clone(),
-                        self.preview_attachments.clone(),
-                    )
+                let Some((msg, body_text, fwd_attachments)) = self.reply_target() else {
+                    return Task::none();
                 };
 
                 self.compose_mode = ComposeMode::Forward;

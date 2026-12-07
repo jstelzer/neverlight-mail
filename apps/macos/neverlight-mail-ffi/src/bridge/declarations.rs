@@ -34,7 +34,21 @@ pub(super) mod ffi {
         message_id: String,
         in_reply_to: Option<String>,
         reply_to: Option<String>,
-        thread_depth: u32,
+    }
+
+    // A row of a mailbox's thread list. Its newest in-mailbox email comes
+    // from FfiThreadList::latest_at. `participants` is ", "-joined
+    // (Vec<String> can't cross in a transparent struct).
+    #[swift_bridge(swift_repr = "struct")]
+    struct FfiThreadSummary {
+        thread_id: String,
+        account_id: String,
+        mailbox_id: String,
+        message_count: u32,
+        unread_count: u32,
+        is_starred: bool,
+        has_attachments: bool,
+        participants: String,
     }
 
     #[swift_bridge(swift_repr = "struct")]
@@ -118,6 +132,7 @@ pub(super) mod ffi {
         ) -> Result<(), String>;
         async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, String>;
         async fn ffi_load_cached_folders(account_id: String) -> Result<FfiFolderList, String>;
+        fn ffi_thread_page_size() -> u32;
 
         async fn ffi_oauth_start(
             jmap_url: String,
@@ -150,29 +165,58 @@ pub(super) mod ffi {
         ) -> Result<(), String>;
 
         async fn fetch_folders(&self) -> Result<FfiFolderList, String>;
-        async fn fetch_messages(&self, mailbox_id: String) -> Result<FfiMessageList, String>;
+        async fn sync_email_changes(&self) -> Result<(), String>;
+
+        async fn threads_first_page(
+            &self,
+            mailbox_id: String,
+            limit: u32,
+        ) -> Result<FfiThreadList, String>;
+        async fn threads_page_after(
+            &self,
+            mailbox_id: String,
+            after_timestamp: i64,
+            after_thread_id: String,
+        ) -> Result<FfiThreadList, String>;
+        async fn cached_threads(
+            &self,
+            mailbox_id: String,
+            limit: u32,
+        ) -> Result<FfiThreadList, String>;
+
+        async fn cached_conversation(
+            &self,
+            thread_id: String,
+            mailbox_id: String,
+        ) -> Result<FfiMessageList, String>;
+        async fn load_conversation(
+            &self,
+            thread_id: String,
+            mailbox_id: String,
+        ) -> Result<FfiMessageList, String>;
 
         async fn fetch_body(&self, email_id: String) -> Result<FfiBodyResult, String>;
 
         async fn load_cached_folders(&self) -> Result<FfiFolderList, String>;
-        async fn load_cached_messages(&self, mailbox_id: String) -> Result<FfiMessageList, String>;
-        async fn load_thread(
-            &self,
-            thread_id: String,
-            mailbox_ids_csv: String,
-        ) -> Result<FfiMessageList, String>;
 
         async fn search(&self, query: String) -> Result<FfiMessageList, String>;
 
-        async fn move_message(
+        async fn set_thread_flag(
             &self,
-            email_id: String,
-            source_mailbox_id: String,
-            dest_mailbox_id: String,
+            mailbox_id: String,
+            thread_id: String,
+            latest_email_id: String,
+            flag: String,
+            value: bool,
         ) -> Result<(), String>;
 
-        async fn set_flag(&self, email_id: String, flag: String, value: bool)
-            -> Result<(), String>;
+        async fn move_thread(
+            &self,
+            mailbox_id: String,
+            thread_id: String,
+            latest_email_id: String,
+            dest_mailbox_id: String,
+        ) -> Result<(), String>;
 
         async fn send_message(
             &self,
@@ -224,6 +268,15 @@ pub(super) mod ffi {
 
         fn message_count(&self) -> usize;
         fn message_at(&self, index: usize) -> Option<FfiMessageSummary>;
+    }
+
+    extern "Rust" {
+        type FfiThreadList;
+
+        fn thread_count(&self) -> usize;
+        fn thread_at(&self, index: usize) -> Option<FfiThreadSummary>;
+        fn latest_at(&self, index: usize) -> Option<FfiMessageSummary>;
+        fn has_more(&self) -> bool;
     }
 
     extern "Rust" {

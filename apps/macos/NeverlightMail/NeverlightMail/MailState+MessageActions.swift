@@ -1,6 +1,16 @@
 import Foundation
 
 extension MailState {
+    /// A store error that means the session is gone (not a refused action).
+    func errorIndicatesLostSession(_ error: any Error) -> Bool {
+        switch error as? MailStoreError {
+        case .noSession, .accountSessionMissing:
+            return true
+        case .permanentDeleteUnsupported, nil:
+            return false
+        }
+    }
+
     func moveMessage(_ message: MessageInfo, to destination: FolderInfo) async {
         let actionId = "move:\(message.id)"
         guard beginMessageAction(id: actionId) else { return }
@@ -23,7 +33,7 @@ extension MailState {
             )
             if let accountId = await store.accountIdForMailbox(message.mailboxId) {
                 let hasSession = await store.hasSession(accountId)
-                if error is MailStoreError || !hasSession {
+                if errorIndicatesLostSession(error) || !hasSession {
                     await dropSessionAndScheduleReconnect(accountId, reason: "move-failed")
                 }
             }
@@ -50,7 +60,7 @@ extension MailState {
         }
         if selectedMessage?.id == message.id {
             selectedMessage = nil
-            messageBody = nil
+            clearConversation()
         }
         foldersByAccount = await store.foldersSnapshot()
         updateApplicationBadge()
@@ -59,7 +69,7 @@ extension MailState {
             guard await store.isCurrentOperationTicket(ticket) else { return }
             diagnosticsLastSyncAt = Date()
             await applyMutationResult(result, message: message, source: "local-delete")
-            setTransientStatus("Message deleted")
+            setTransientStatus("Moved to Trash")
         } catch {
             guard await store.isCurrentOperationTicket(ticket) else { return }
             await store.rollbackOptimisticDelete(optimistic)
@@ -85,7 +95,7 @@ extension MailState {
             )
             if let accountId = await store.accountIdForMailbox(message.mailboxId) {
                 let hasSession = await store.hasSession(accountId)
-                if error is MailStoreError || !hasSession {
+                if errorIndicatesLostSession(error) || !hasSession {
                     await dropSessionAndScheduleReconnect(accountId, reason: "delete-failed")
                 }
             }

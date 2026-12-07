@@ -62,40 +62,78 @@ extension MailStore {
         return (rank, folder.name.lowercased())
     }
 
+    /// One email (a search hit or a conversation email).
+    nonisolated static func messageInfo(_ m: FfiMessageSummary) -> MessageInfo {
+        let emailId = m.email_id.toString()
+        let mailboxId = m.mailbox_id.toString()
+        let accountId = m.account_id.toString()
+        let from = m.from.toString()
+        return MessageInfo(
+            id: "\(accountId)-\(mailboxId)-\(emailId)",
+            emailId: emailId,
+            subject: m.subject.toString(),
+            from: from,
+            to: m.to.toString(),
+            date: m.date.toString(),
+            isRead: m.is_read,
+            isStarred: m.is_starred,
+            hasAttachments: m.has_attachments,
+            messageCount: 1,
+            unreadCount: m.is_read ? 0 : 1,
+            participants: from,
+            timestamp: m.timestamp,
+            mailboxId: mailboxId,
+            accountId: accountId,
+            threadId: m.thread_id?.toString(),
+            messageId: { let s = m.message_id.toString(); return s.isEmpty ? nil : s }(),
+            inReplyTo: m.in_reply_to?.toString()
+        )
+    }
+
+    /// Thread-list rows, in list order.
+    nonisolated static func convertThreads(_ list: FfiThreadList) -> [MessageInfo] {
+        var result: [MessageInfo] = []
+        for i in 0..<list.thread_count() {
+            guard let t = list.thread_at(i), let m = list.latest_at(i) else { continue }
+            let latest = messageInfo(m)
+            let threadId = t.thread_id.toString()
+            let accountId = t.account_id.toString()
+            let mailboxId = t.mailbox_id.toString()
+            result.append(MessageInfo(
+                id: "\(accountId)-\(mailboxId)-\(threadId)",
+                emailId: latest.emailId,
+                subject: latest.subject,
+                from: latest.from,
+                to: latest.to,
+                date: latest.date,
+                isRead: t.unread_count == 0,
+                isStarred: t.is_starred,
+                hasAttachments: t.has_attachments,
+                messageCount: t.message_count,
+                unreadCount: t.unread_count,
+                participants: t.participants.toString(),
+                timestamp: latest.timestamp,
+                mailboxId: mailboxId,
+                accountId: accountId,
+                threadId: threadId,
+                messageId: latest.messageId,
+                inReplyTo: latest.inReplyTo
+            ))
+        }
+        return result
+    }
+
+    /// Search hits, newest first, one per email.
     nonisolated static func convertMessages(_ list: FfiMessageList) -> [MessageInfo] {
         var byKey: [String: MessageInfo] = [:]
         for i in 0..<list.message_count() {
-            if let m = list.message_at(i) {
-                let emailId = m.email_id.toString()
-                let mailboxId = m.mailbox_id.toString()
-                let accountId = m.account_id.toString()
-                let message = MessageInfo(
-                    id: "\(accountId)-\(mailboxId)-\(emailId)",
-                    emailId: emailId,
-                    subject: m.subject.toString(),
-                    from: m.from.toString(),
-                    to: m.to.toString(),
-                    date: m.date.toString(),
-                    isRead: m.is_read,
-                    isStarred: m.is_starred,
-                    hasAttachments: m.has_attachments,
-                    threadDepth: m.thread_depth,
-                    timestamp: m.timestamp,
-                    mailboxId: mailboxId,
-                    accountId: accountId,
-                    threadId: m.thread_id?.toString(),
-                    messageId: { let s = m.message_id.toString(); return s.isEmpty ? nil : s }(),
-                    inReplyTo: m.in_reply_to?.toString()
-                )
-                let dedupeKey = "\(accountId):\(emailId)"
-                if let existing = byKey[dedupeKey] {
-                    if message.timestamp >= existing.timestamp {
-                        byKey[dedupeKey] = message
-                    }
-                } else {
-                    byKey[dedupeKey] = message
-                }
+            guard let m = list.message_at(i) else { continue }
+            let message = messageInfo(m)
+            let dedupeKey = "\(message.accountId):\(message.emailId)"
+            if let existing = byKey[dedupeKey], existing.timestamp > message.timestamp {
+                continue
             }
+            byKey[dedupeKey] = message
         }
         return byKey.values.sorted { lhs, rhs in
             if lhs.timestamp != rhs.timestamp { return lhs.timestamp > rhs.timestamp }
@@ -103,35 +141,11 @@ extension MailStore {
         }
     }
 
-    /// Convert messages preserving chronological (timestamp ASC) order for thread/conversation display.
-    nonisolated static func convertMessagesChronological(_ list: FfiMessageList) -> [MessageInfo] {
-        var result: [MessageInfo] = []
-        for i in 0..<list.message_count() {
-            if let m = list.message_at(i) {
-                let emailId = m.email_id.toString()
-                let mailboxId = m.mailbox_id.toString()
-                let accountId = m.account_id.toString()
-                result.append(MessageInfo(
-                    id: "\(accountId)-\(mailboxId)-\(emailId)",
-                    emailId: emailId,
-                    subject: m.subject.toString(),
-                    from: m.from.toString(),
-                    to: m.to.toString(),
-                    date: m.date.toString(),
-                    isRead: m.is_read,
-                    isStarred: m.is_starred,
-                    hasAttachments: m.has_attachments,
-                    threadDepth: m.thread_depth,
-                    timestamp: m.timestamp,
-                    mailboxId: mailboxId,
-                    accountId: accountId,
-                    threadId: m.thread_id?.toString(),
-                    messageId: { let s = m.message_id.toString(); return s.isEmpty ? nil : s }(),
-                    inReplyTo: m.in_reply_to?.toString()
-                ))
-            }
+    /// A conversation's emails, oldest first (as the engine returns them).
+    nonisolated static func convertConversation(_ list: FfiMessageList) -> [MessageInfo] {
+        (0..<list.message_count()).compactMap { i in
+            list.message_at(i).map(messageInfo)
         }
-        return result.sorted { $0.timestamp < $1.timestamp }
     }
 
     nonisolated static func convertBodyPayload(_ result: FfiBodyResult) -> MailStoreBodyPayload {

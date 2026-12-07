@@ -12,28 +12,26 @@ extension MailStore {
         return Self.convertBodyPayload(result)
     }
 
-    func setFlag(
-        accountHint: String?,
-        emailId: String,
-        flag: String,
-        value: Bool
-    ) async throws {
-        guard let session = sessionFor(accountHint: accountHint) else {
-            throw MailStoreError.noSession
+    private func session(for message: MessageInfo) throws -> FfiJmapSession {
+        guard let session = sessions[message.accountId] else {
+            throw MailStoreError.accountSessionMissing(message.accountId)
         }
-        try await session.set_flag(emailId, flag, value)
+        return session
     }
 
-    func moveMessage(
-        accountId: String,
-        emailId: String,
-        sourceMailboxId: String,
-        destinationMailboxId: String
-    ) async throws {
-        guard let session = sessions[accountId] else {
-            throw MailStoreError.accountSessionMissing(accountId)
-        }
-        try await session.move_message(emailId, sourceMailboxId, destinationMailboxId)
+    /// Set a flag on a row's thread: read state on all its emails in the
+    /// mailbox, a star on the newest, an unstar on every starred one.
+    func setThreadFlag(message: MessageInfo, flag: String, value: Bool) async throws {
+        try await session(for: message).set_thread_flag(
+            message.mailboxId, message.threadKey, message.emailId, flag, value
+        )
+    }
+
+    /// Move a row's thread (its emails in the row's mailbox).
+    func moveThread(message: MessageInfo, destinationMailboxId: String) async throws {
+        try await session(for: message).move_thread(
+            message.mailboxId, message.threadKey, message.emailId, destinationMailboxId
+        )
     }
 
     func mutateMove(
@@ -42,12 +40,7 @@ extension MailStore {
         applyLocalMutation: Bool = true
     ) async throws -> MailStoreMutationResult {
         let sourceAccountId = accountId(for: message.mailboxId)
-        try await moveMessage(
-            accountId: destination.accountId,
-            emailId: message.emailId,
-            sourceMailboxId: message.mailboxId,
-            destinationMailboxId: destination.mailboxId
-        )
+        try await moveThread(message: message, destinationMailboxId: destination.mailboxId)
         if applyLocalMutation {
             if let sourceAccountId {
                 removeMessageFromMailbox(
@@ -56,11 +49,12 @@ extension MailStore {
                     messageId: message.id
                 )
             }
-            if !message.isRead {
+            if message.unreadCount > 0 {
+                let delta = Int32(clamping: message.unreadCount)
                 if let sourceAccountId {
-                    applyUnreadDelta(accountId: sourceAccountId, mailboxId: message.mailboxId, delta: -1)
+                    applyUnreadDelta(accountId: sourceAccountId, mailboxId: message.mailboxId, delta: -delta)
                 }
-                applyUnreadDelta(accountId: destination.accountId, mailboxId: destination.mailboxId, delta: 1)
+                applyUnreadDelta(accountId: destination.accountId, mailboxId: destination.mailboxId, delta: delta)
             }
         }
         let postcondition = await verifyMessageRemovedPostcondition(
@@ -78,61 +72,31 @@ extension MailStore {
         )
     }
 
+    /// Delete moves the row's thread to Trash. Rows already in Trash (or
+    /// in an account without one) can't be deleted permanently yet.
     func mutateDelete(message: MessageInfo, applyLocalMutation: Bool = true) async throws -> MailStoreMutationResult {
-        if let trash = trashFolder(for: message.mailboxId), message.mailboxId != trash.mailboxId {
-            let moved = try await mutateMove(
-                message: message,
-                destination: trash,
-                applyLocalMutation: applyLocalMutation
-            )
-            return MailStoreMutationResult(
-                action: .delete,
-                sourceAccountId: moved.sourceAccountId,
-                sourceMailboxId: moved.sourceMailboxId,
-                destinationAccountId: moved.destinationAccountId,
-                destinationMailboxId: moved.destinationMailboxId,
-                destinationFolderName: moved.destinationFolderName,
-                postcondition: moved.postcondition
-            )
+        guard let trash = trashFolder(for: message.mailboxId), message.mailboxId != trash.mailboxId else {
+            throw MailStoreError.permanentDeleteUnsupported
         }
-
-        let sourceAccountId = accountId(for: message.mailboxId)
-        try await setFlag(
-            accountHint: sourceAccountId,
-            emailId: message.emailId,
-            flag: "deleted",
-            value: true
-        )
-        if applyLocalMutation {
-            if let sourceAccountId {
-                removeMessageFromMailbox(
-                    accountId: sourceAccountId,
-                    mailboxId: message.mailboxId,
-                    messageId: message.id
-                )
-            }
-            if !message.isRead, let sourceAccountId {
-                applyUnreadDelta(accountId: sourceAccountId, mailboxId: message.mailboxId, delta: -1)
-            }
-        }
-        let postcondition = await verifyMessageRemovedPostcondition(
+        let moved = try await mutateMove(
             message: message,
-            sourceAccountId: sourceAccountId
+            destination: trash,
+            applyLocalMutation: applyLocalMutation
         )
         return MailStoreMutationResult(
             action: .delete,
-            sourceAccountId: sourceAccountId,
-            sourceMailboxId: message.mailboxId,
-            destinationAccountId: nil,
-            destinationMailboxId: nil,
-            destinationFolderName: nil,
-            postcondition: postcondition
+            sourceAccountId: moved.sourceAccountId,
+            sourceMailboxId: moved.sourceMailboxId,
+            destinationAccountId: moved.destinationAccountId,
+            destinationMailboxId: moved.destinationMailboxId,
+            destinationFolderName: moved.destinationFolderName,
+            postcondition: moved.postcondition
         )
     }
 
     func beginOptimisticDelete(message: MessageInfo) -> MailStoreOptimisticDeleteContext {
         let sourceAccountId = accountId(for: message.mailboxId)
-        let unreadAdjusted = !message.isRead && sourceAccountId != nil
+        let unreadAdjusted = message.unreadCount > 0 && sourceAccountId != nil
         if let sourceAccountId {
             removeMessageFromMailbox(
                 accountId: sourceAccountId,
@@ -140,7 +104,11 @@ extension MailStore {
                 messageId: message.id
             )
             if unreadAdjusted {
-                applyUnreadDelta(accountId: sourceAccountId, mailboxId: message.mailboxId, delta: -1)
+                applyUnreadDelta(
+                    accountId: sourceAccountId,
+                    mailboxId: message.mailboxId,
+                    delta: -Int32(clamping: message.unreadCount)
+                )
             }
         }
         return MailStoreOptimisticDeleteContext(
@@ -159,47 +127,35 @@ extension MailStore {
             message: context.message
         )
         if context.unreadAdjusted {
-            applyUnreadDelta(accountId: sourceAccountId, mailboxId: context.sourceMailboxId, delta: 1)
+            applyUnreadDelta(
+                accountId: sourceAccountId,
+                mailboxId: context.sourceMailboxId,
+                delta: Int32(clamping: context.message.unreadCount)
+            )
         }
     }
 
+    /// Mark the row's thread read if anything in it is unread, else unread.
     func mutateToggleRead(message: MessageInfo) async throws -> MailStoreFlagMutationResult {
         let sourceAccountId = accountId(for: message.mailboxId)
-        let newValue = !message.isRead
-        try await setFlag(
-            accountHint: sourceAccountId,
-            emailId: message.emailId,
-            flag: "seen",
-            value: newValue
-        )
-        let updated = MessageInfo(
-            id: message.id,
-            emailId: message.emailId,
-            subject: message.subject,
-            from: message.from,
-            to: message.to,
-            date: message.date,
-            isRead: newValue,
-            isStarred: message.isStarred,
-            hasAttachments: message.hasAttachments,
-            threadDepth: message.threadDepth,
-            timestamp: message.timestamp,
-            mailboxId: message.mailboxId,
-            accountId: message.accountId,
-            threadId: message.threadId,
-            messageId: message.messageId,
-            inReplyTo: message.inReplyTo
-        )
+        let markRead = message.unreadCount > 0
+        try await setThreadFlag(message: message, flag: "seen", value: markRead)
+        var updated = message
+        updated.isRead = markRead
+        // Marking unread touches every email of the thread in the mailbox;
+        // the exact count arrives with the next page load.
+        updated.unreadCount = markRead ? 0 : max(message.unreadCount, 1)
         if let sourceAccountId {
             upsertMessageInMailbox(
                 accountId: sourceAccountId,
                 mailboxId: message.mailboxId,
                 message: updated
             )
+            let delta = Int32(clamping: message.unreadCount)
             applyUnreadDelta(
                 accountId: sourceAccountId,
                 mailboxId: message.mailboxId,
-                delta: newValue ? -1 : 1
+                delta: markRead ? -delta : 1
             )
         }
         return MailStoreFlagMutationResult(
@@ -212,30 +168,9 @@ extension MailStore {
     func mutateToggleStar(message: MessageInfo) async throws -> MailStoreFlagMutationResult {
         let sourceAccountId = accountId(for: message.mailboxId)
         let newValue = !message.isStarred
-        try await setFlag(
-            accountHint: sourceAccountId,
-            emailId: message.emailId,
-            flag: "flagged",
-            value: newValue
-        )
-        let updated = MessageInfo(
-            id: message.id,
-            emailId: message.emailId,
-            subject: message.subject,
-            from: message.from,
-            to: message.to,
-            date: message.date,
-            isRead: message.isRead,
-            isStarred: newValue,
-            hasAttachments: message.hasAttachments,
-            threadDepth: message.threadDepth,
-            timestamp: message.timestamp,
-            mailboxId: message.mailboxId,
-            accountId: message.accountId,
-            threadId: message.threadId,
-            messageId: message.messageId,
-            inReplyTo: message.inReplyTo
-        )
+        try await setThreadFlag(message: message, flag: "flagged", value: newValue)
+        var updated = message
+        updated.isStarred = newValue
         if let sourceAccountId {
             upsertMessageInMailbox(
                 accountId: sourceAccountId,
@@ -250,24 +185,16 @@ extension MailStore {
         )
     }
 
-    func loadThread(accountId: String, threadId: String, mailboxIdsCsv: String) async throws -> [MessageInfo] {
-        guard let session = sessions[accountId] else {
-            throw MailStoreError.noSession
-        }
-        let result = try await session.load_thread(threadId, mailboxIdsCsv)
-        return Self.convertMessagesChronological(result)
+    /// The row's conversation from the cache, oldest first.
+    func cachedConversation(for message: MessageInfo) async throws -> [MessageInfo] {
+        let result = try await session(for: message).cached_conversation(message.threadKey, message.mailboxId)
+        return Self.convertConversation(result)
     }
 
-    func inboxAndSentMailboxIds(accountId: String) -> [String] {
-        guard let folders = foldersByAccount[accountId] else { return [] }
-        var ids: [String] = []
-        if let inbox = folders.first(where: { $0.role == "inbox" || $0.name.uppercased() == "INBOX" }) {
-            ids.append(inbox.mailboxId)
-        }
-        if let sent = folders.first(where: { $0.role == "sent" || ["SENT", "SENT MAIL", "SENT ITEMS"].contains($0.name.uppercased()) }) {
-            ids.append(sent.mailboxId)
-        }
-        return ids
+    /// The row's conversation as the server has it, oldest first.
+    func loadConversation(for message: MessageInfo) async throws -> [MessageInfo] {
+        let result = try await session(for: message).load_conversation(message.threadKey, message.mailboxId)
+        return Self.convertConversation(result)
     }
 
     func search(query: String, accountHint: String?) async throws -> [MessageInfo] {

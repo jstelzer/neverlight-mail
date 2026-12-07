@@ -55,7 +55,8 @@ crates/core/
 │       ├── message_queries.rs   — Message CRUD, save/load/prune/delta
 │       ├── body_queries.rs      — Body cache load/save
 │       ├── flag_queries.rs      — Flag ops, pending-op expiry
-│       ├── search_queries.rs    — FTS search, thread loading
+│       ├── search_queries.rs    — FTS search
+│       ├── thread_queries.rs    — Thread list pages, single rows, conversations
 │       ├── backfill_queries.rs  — Backfill progress tracking
 │       └── folder_queries.rs    — Folder CRUD, sync state, account removal
 ├── tests/

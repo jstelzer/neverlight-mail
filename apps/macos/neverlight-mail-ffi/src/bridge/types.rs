@@ -1,6 +1,8 @@
 use neverlight_mail_core::backfill::BackfillBatchResult;
 use neverlight_mail_core::client::JmapClient;
-use neverlight_mail_core::models::{AttachmentData, BackfillProgress, Folder, MessageSummary};
+use neverlight_mail_core::models::{
+    AttachmentData, BackfillProgress, Folder, MessageSummary, PageEnd, ThreadSummary,
+};
 use neverlight_mail_core::store::CacheHandle;
 
 use super::ffi;
@@ -162,7 +164,46 @@ pub fn to_ffi_summary(m: &MessageSummary) -> ffi::FfiMessageSummary {
         message_id: m.message_id.clone(),
         in_reply_to: m.in_reply_to.clone(),
         reply_to: m.reply_to.clone(),
-        thread_depth: m.thread_depth,
+    }
+}
+
+/// A run of thread-list rows: a page (with whether more follow) or a
+/// single row.
+pub struct FfiThreadList {
+    items: Vec<ThreadSummary>,
+    end: PageEnd,
+}
+
+impl FfiThreadList {
+    pub fn new(items: Vec<ThreadSummary>, end: PageEnd) -> Self {
+        Self { items, end }
+    }
+
+    pub fn thread_count(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn thread_at(&self, index: usize) -> Option<ffi::FfiThreadSummary> {
+        self.items.get(index).map(|t| ffi::FfiThreadSummary {
+            thread_id: t.thread_id.clone(),
+            account_id: t.account_id.clone(),
+            mailbox_id: t.latest.context_mailbox_id.clone(),
+            message_count: t.message_count,
+            unread_count: t.unread_count,
+            is_starred: t.is_starred,
+            has_attachments: t.has_attachments,
+            participants: t.participants.join(", "),
+        })
+    }
+
+    pub fn latest_at(&self, index: usize) -> Option<ffi::FfiMessageSummary> {
+        self.items.get(index).map(|t| to_ffi_summary(&t.latest))
+    }
+
+    /// More rows follow this page; continue after the last row's latest
+    /// timestamp and thread ID.
+    pub fn has_more(&self) -> bool {
+        matches!(self.end, PageEnd::More(_))
     }
 }
 

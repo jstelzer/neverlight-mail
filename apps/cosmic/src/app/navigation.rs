@@ -1,168 +1,72 @@
 use cosmic::app::Task;
 
-use super::{AppModel, Message};
+use super::{AppModel, ListEnd, Message};
 
-fn revalidated_selection(
-    old: Option<usize>,
-    messages_len: usize,
-    visible_indices: &[usize],
-) -> Option<usize> {
-    let mut next = old.filter(|idx| *idx < messages_len);
-
-    if let Some(sel) = next {
-        if !visible_indices.contains(&sel) {
-            next = visible_indices
-                .iter()
-                .copied()
-                .rev()
-                .find(|i| *i < sel)
-                .or_else(|| visible_indices.first().copied());
-        }
+/// The row after moving one step from `selected` in a list of `len` rows.
+fn stepped_selection(selected: Option<usize>, len: usize, step: Step) -> Option<usize> {
+    if len == 0 {
+        return None;
     }
+    Some(match (selected, step) {
+        (None, _) => 0,
+        (Some(i), Step::Down) => (i + 1).min(len - 1),
+        (Some(i), Step::Up) => i.saturating_sub(1),
+    })
+}
 
-    if messages_len == 0 {
-        None
-    } else {
-        next
-    }
+#[derive(Debug, Clone, Copy)]
+enum Step {
+    Up,
+    Down,
 }
 
 impl AppModel {
     pub(super) fn handle_navigation(&mut self, message: Message) -> Task<Message> {
-        match message {
-            Message::SelectionDown => {
-                if self.messages.is_empty() {
-                    return Task::none();
-                }
-                let current_vis_pos = self
-                    .selected_message
-                    .and_then(|sel| self.visible_indices.iter().position(|&ri| ri == sel));
-                let new_vis_pos = match current_vis_pos {
-                    Some(pos) => (pos + 1).min(self.visible_indices.len().saturating_sub(1)),
-                    None => 0,
-                };
-                if let Some(&real_index) = self.visible_indices.get(new_vis_pos) {
-                    self.selected_message = Some(real_index);
-                    return self.dispatch(Message::ViewBody(real_index));
-                }
-            }
-
-            Message::SelectionUp => {
-                if self.messages.is_empty() {
-                    return Task::none();
-                }
-                let current_vis_pos = self
-                    .selected_message
-                    .and_then(|sel| self.visible_indices.iter().position(|&ri| ri == sel));
-                let new_vis_pos = match current_vis_pos {
-                    Some(pos) => pos.saturating_sub(1),
-                    None => 0,
-                };
-                if let Some(&real_index) = self.visible_indices.get(new_vis_pos) {
-                    self.selected_message = Some(real_index);
-                    return self.dispatch(Message::ViewBody(real_index));
-                }
-            }
-
+        let step = match message {
+            Message::SelectionDown => Step::Down,
+            Message::SelectionUp => Step::Up,
             Message::ActivateSelection => {
-                if let Some(index) = self.selected_message {
-                    return self.dispatch(Message::ViewBody(index));
-                }
+                let Some(index) = self.selected_thread else {
+                    return Task::none();
+                };
+                return self.dispatch(Message::OpenThread(index));
             }
-
-            Message::ToggleThreadCollapse => {
-                if let Some(index) = self.selected_message {
-                    if let Some(msg) = self.messages.get(index) {
-                        if let Some(ref tid) = msg.thread_id {
-                            let size = self.thread_sizes.get(tid).copied().unwrap_or(1);
-                            if size > 1 {
-                                if self.collapsed_threads.contains(tid) {
-                                    self.collapsed_threads.remove(tid);
-                                } else {
-                                    self.collapsed_threads.insert(tid.clone());
-                                    if msg.thread_depth > 0 {
-                                        let tid_match = tid.clone();
-                                        if let Some(root_idx) = self.messages.iter().position(|m| {
-                                            m.thread_id.as_deref() == Some(&tid_match)
-                                                && m.thread_depth == 0
-                                        }) {
-                                            self.selected_message = Some(root_idx);
-                                        }
-                                    }
-                                }
-                                self.recompute_visible();
-                            }
-                        }
-                    }
-                }
-            }
-
-            _ => {}
+            _ => return Task::none(),
+        };
+        let Some(index) = stepped_selection(self.selected_thread, self.threads.len(), step) else {
+            return Task::none();
+        };
+        if self.selected_thread == Some(index) {
+            return Task::none();
         }
-        Task::none()
-    }
-
-    /// Rebuild `visible_indices` and `thread_sizes` based on current messages
-    /// and collapsed state.
-    pub(super) fn recompute_visible(&mut self) {
-        self.thread_sizes.clear();
-        for msg in &self.messages {
-            if let Some(ref tid) = msg.thread_id {
-                *self.thread_sizes.entry(tid.clone()).or_insert(0) += 1;
-            }
+        let open = self.dispatch(Message::OpenThread(index));
+        // Reaching the last row loads the next page.
+        if index + 1 == self.threads.len() && matches!(self.list_end, ListEnd::More(_)) {
+            return cosmic::task::batch(vec![open, self.dispatch(Message::LoadMoreThreads)]);
         }
-
-        self.visible_indices.clear();
-        for (i, msg) in self.messages.iter().enumerate() {
-            if msg.thread_depth > 0 {
-                if let Some(ref tid) = msg.thread_id {
-                    if self.collapsed_threads.contains(tid) {
-                        continue;
-                    }
-                }
-            }
-            self.visible_indices.push(i);
-        }
-
-        self.revalidate_selection();
-    }
-
-    fn revalidate_selection(&mut self) {
-        let old = self.selected_message;
-        let next = revalidated_selection(old, self.messages.len(), &self.visible_indices);
-
-        if next != old {
-            self.selected_message = next;
-            self.pending_body = None;
-            self.preview_body.clear();
-            self.preview_markdown.clear();
-            self.preview_editor = cosmic::widget::text_editor::Content::new();
-            self.preview_attachments.clear();
-            self.preview_image_handles.clear();
-            self.conversation.clear();
-            self.conversation_editors.clear();
-            self.active_conversation_id = None;
-        }
+        open
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::revalidated_selection;
+    use super::{stepped_selection, Step};
 
     #[test]
-    fn selection_is_cleared_when_out_of_range() {
-        assert_eq!(revalidated_selection(Some(5), 3, &[0, 1, 2]), None);
+    fn steps_clamp_at_both_ends() {
+        assert_eq!(stepped_selection(Some(0), 3, Step::Up), Some(0));
+        assert_eq!(stepped_selection(Some(2), 3, Step::Down), Some(2));
+        assert_eq!(stepped_selection(Some(1), 3, Step::Down), Some(2));
     }
 
     #[test]
-    fn selection_moves_to_nearest_visible_when_hidden() {
-        assert_eq!(revalidated_selection(Some(3), 5, &[0, 1, 4]), Some(1));
-        assert_eq!(revalidated_selection(Some(0), 5, &[2, 3, 4]), Some(2));
+    fn first_step_selects_the_top_row() {
+        assert_eq!(stepped_selection(None, 3, Step::Down), Some(0));
+        assert_eq!(stepped_selection(None, 3, Step::Up), Some(0));
     }
 
     #[test]
-    fn selection_clears_when_list_empty() {
-        assert_eq!(revalidated_selection(Some(0), 0, &[]), None);
+    fn empty_list_has_no_selection() {
+        assert_eq!(stepped_selection(Some(0), 0, Step::Down), None);
     }
 }

@@ -2,9 +2,11 @@
 
 use std::sync::atomic::Ordering;
 
+use neverlight_mail_core::models::{PageEnd, ThreadCursor, ThreadEmail, ThreadSummary};
+
 use super::{
-    body_error_indicates_stale_message, error_indicates_dead_session, App, BgResult, Focus, Lane,
-    Phase,
+    error_indicates_dead_session, App, BgResult, ConversationEmail, Focus, Lane, ListEnd, Phase,
+    ThreadsSource,
 };
 
 impl App {
@@ -17,51 +19,48 @@ impl App {
                 lane_epoch,
                 result,
             } => self.apply_folders(account_idx, lane_epoch, result),
-            BgResult::Messages {
+            BgResult::Threads {
                 account_idx,
                 lane_epoch,
                 folder_idx,
                 mailbox_id,
+                source,
                 result,
-            } => self.apply_messages(account_idx, lane_epoch, folder_idx, mailbox_id, result),
-            BgResult::CachedMessages {
+            } => self.apply_threads(
                 account_idx,
                 lane_epoch,
                 folder_idx,
                 mailbox_id,
+                source,
                 result,
-            } => {
-                self.apply_cached_messages(account_idx, lane_epoch, folder_idx, mailbox_id, result)
-            }
-            BgResult::Body {
+            ),
+            BgResult::MoreThreads {
+                account_idx,
+                lane_epoch,
+                mailbox_id,
+                after,
+                result,
+            } => self.apply_more_threads(account_idx, lane_epoch, mailbox_id, after, result),
+            BgResult::Conversation {
                 account_id,
                 lane_epoch,
-                mailbox_id,
-                email_id,
+                thread_id,
                 result,
-            } => self.apply_body(account_id, lane_epoch, mailbox_id, email_id, result),
+            } => self.apply_conversation(account_id, lane_epoch, thread_id, result),
             BgResult::FlagOp {
                 account_id,
                 lane_epoch,
-                email_id,
-                was_read,
-                was_starred,
+                thread_id,
+                rollback,
                 result,
-            } => self.apply_flag_op(
-                account_id,
-                lane_epoch,
-                email_id,
-                was_read,
-                was_starred,
-                result,
-            ),
+            } => self.apply_flag_op(account_id, lane_epoch, thread_id, rollback, result),
             BgResult::MoveOp {
                 account_id,
                 lane_epoch,
                 destination_name,
-                message,
+                thread,
                 result,
-            } => self.apply_move_op(account_id, lane_epoch, destination_name, message, result),
+            } => self.apply_move_op(account_id, lane_epoch, destination_name, thread, result),
             BgResult::SearchResults { lane_epoch, result } => {
                 self.apply_search_results(lane_epoch, result)
             }
@@ -125,7 +124,7 @@ impl App {
                         acct.backfill_active = true;
                         self.spawn_backfill(account_idx);
                     }
-                    self.spawn_load_messages();
+                    self.spawn_load_threads();
                 }
             }
             Err(e) => {
@@ -144,72 +143,68 @@ impl App {
         }
     }
 
-    fn apply_messages(
+    /// Whether a list result still matches what is on screen.
+    fn list_result_is_current(
+        &mut self,
+        account_idx: usize,
+        lane_epoch: u64,
+        mailbox_id: &str,
+    ) -> bool {
+        let current = account_idx == self.active_account
+            && lane_epoch == self.lane_epoch(Lane::Folder)
+            && self.selected_mailbox_id().as_deref() == Some(mailbox_id);
+        if !current {
+            self.diagnostics.toc_drift_count = self.diagnostics.toc_drift_count.saturating_add(1);
+        }
+        current
+    }
+
+    fn apply_threads(
         &mut self,
         account_idx: usize,
         lane_epoch: u64,
         folder_idx: usize,
         mailbox_id: String,
-        result: Result<Vec<neverlight_mail_core::models::MessageSummary>, String>,
+        source: ThreadsSource,
+        result: Result<(Vec<ThreadSummary>, PageEnd), String>,
     ) {
-        if account_idx != self.active_account || lane_epoch != self.lane_epoch(Lane::Folder) {
-            self.diagnostics.toc_drift_count = self.diagnostics.toc_drift_count.saturating_add(1);
-            return;
-        }
-        if folder_idx != self.selected_folder {
-            self.diagnostics.toc_drift_count = self.diagnostics.toc_drift_count.saturating_add(1);
-            return;
-        }
-        if self
-            .active()
-            .folders
-            .get(folder_idx)
-            .map(|f| f.mailbox_id.as_str())
-            != Some(mailbox_id.as_str())
+        if folder_idx != self.selected_folder
+            || !self.list_result_is_current(account_idx, lane_epoch, &mailbox_id)
         {
-            self.diagnostics.toc_drift_count = self.diagnostics.toc_drift_count.saturating_add(1);
             return;
         }
-        match result {
-            Ok(mut msgs) => {
-                let account_id = self.accounts[account_idx].config.id.clone();
-                self.fill_missing_account_ids(&mut msgs, &account_id);
-                msgs.sort_by_key(|m| std::cmp::Reverse(m.timestamp));
+        match (source, result) {
+            (ThreadsSource::Cached, Ok((threads, _))) => {
+                // Only fills an empty list; the synced page replaces it.
+                if !self.threads.is_empty() || threads.is_empty() {
+                    return;
+                }
                 let name = &self.active().folders[folder_idx].name;
-                self.status = format!("{name} — {} messages", msgs.len());
+                self.status = format!("{name} — {} cached, syncing…", threads.len());
+                self.replace_threads(threads, ListEnd::End);
+                self.focus = Focus::Messages;
+            }
+            (ThreadsSource::Cached, Err(e)) => {
+                log::warn!("cached thread list for {mailbox_id}: {e}");
+            }
+            (ThreadsSource::Synced, Ok((threads, end))) => {
+                let name = &self.active().folders[folder_idx].name;
+                self.status = format!("{name} — {} conversations", threads.len());
                 self.phase = Phase::Idle;
                 // Unpause backfill after head sync completes
                 if let Some(acct) = self.accounts.get(account_idx) {
                     acct.backfill_pause.store(false, Ordering::Relaxed);
                 }
-                // Reconcile sidebar unread count from actual message flags
-                let unread = msgs.iter().filter(|m| !m.is_read).count() as u32;
-                if let Some(folder) = self.accounts[account_idx].folders.get_mut(folder_idx) {
-                    if folder.unread_count != unread {
-                        log::debug!(
-                            "Reconciling unread for '{}': {} → {}",
-                            folder.name,
-                            folder.unread_count,
-                            unread,
-                        );
-                        folder.unread_count = unread;
-                    }
-                }
-                self.messages = msgs;
-                self.selected_message = 0;
-                self.body_text = None;
-                self.collapsed_threads.clear();
-                self.recompute_visible();
-                // Auto-focus message list when messages arrive
-                if !self.messages.is_empty() {
+                self.replace_threads(threads, end.into());
+                if !self.threads.is_empty() {
                     self.focus = Focus::Messages;
                 }
             }
-            Err(e) => {
+            (ThreadsSource::Synced, Err(e)) => {
                 self.phase = Phase::Error;
                 self.status = format!("Fetch error: {e}");
                 log::error!(
-                    "Message sync failed for '{}': {e} — dropping client",
+                    "Thread sync failed for '{}': {e} — dropping client",
                     self.accounts[account_idx].config.label
                 );
                 let acct = &mut self.accounts[account_idx];
@@ -221,153 +216,138 @@ impl App {
         }
     }
 
-    fn apply_cached_messages(
+    /// Replace the list, keeping the selection on the same thread if it is
+    /// still listed.
+    fn replace_threads(&mut self, threads: Vec<ThreadSummary>, end: ListEnd) {
+        let selected_id = self.selected().map(|t| t.thread_id.clone());
+        self.threads = threads;
+        self.list_end = end;
+        self.selected_thread = selected_id
+            .and_then(|id| self.threads.iter().position(|t| t.thread_id == id))
+            .unwrap_or(0);
+    }
+
+    fn apply_more_threads(
         &mut self,
         account_idx: usize,
         lane_epoch: u64,
-        folder_idx: usize,
         mailbox_id: String,
-        result: Result<Vec<neverlight_mail_core::models::MessageSummary>, String>,
+        after: ThreadCursor,
+        result: Result<(Vec<ThreadSummary>, PageEnd), String>,
     ) {
-        if account_idx != self.active_account || lane_epoch != self.lane_epoch(Lane::Folder) {
-            self.diagnostics.toc_drift_count = self.diagnostics.toc_drift_count.saturating_add(1);
-            return;
-        }
-        if folder_idx != self.selected_folder {
-            self.diagnostics.toc_drift_count = self.diagnostics.toc_drift_count.saturating_add(1);
-            return;
-        }
-        if self
-            .active()
-            .folders
-            .get(folder_idx)
-            .map(|f| f.mailbox_id.as_str())
-            != Some(mailbox_id.as_str())
+        if !self.list_result_is_current(account_idx, lane_epoch, &mailbox_id)
+            || self.threads.last().map(|t| t.cursor()) != Some(after)
         {
-            self.diagnostics.toc_drift_count = self.diagnostics.toc_drift_count.saturating_add(1);
             return;
         }
-        if !self.messages.is_empty() {
-            return;
-        }
-        if let Ok(mut msgs) = result {
-            if !msgs.is_empty() {
-                let account_id = self.accounts[account_idx].config.id.clone();
-                self.fill_missing_account_ids(&mut msgs, &account_id);
-                msgs.sort_by_key(|m| std::cmp::Reverse(m.timestamp));
-                let name = &self.active().folders[folder_idx].name;
-                self.status = format!("{name} — {} cached, syncing…", msgs.len());
-                self.messages = msgs;
-                self.selected_message = 0;
-                self.body_text = None;
-                self.recompute_visible();
-                self.focus = Focus::Messages;
+        match result {
+            Ok((page, end)) => {
+                // A thread that got new mail meanwhile can show up again:
+                // keep the row already listed.
+                let listed: std::collections::HashSet<String> =
+                    self.threads.iter().map(|t| t.thread_id.clone()).collect();
+                self.threads
+                    .extend(page.into_iter().filter(|t| !listed.contains(&t.thread_id)));
+                self.list_end = end.into();
+                self.status = format!("{} conversations", self.threads.len());
+            }
+            Err(e) => {
+                self.list_end = ListEnd::End;
+                self.status = format!("Load more failed: {e}");
             }
         }
     }
 
-    fn apply_body(
+    fn apply_conversation(
         &mut self,
         account_id: String,
         lane_epoch: u64,
-        mailbox_id: String,
-        email_id: String,
-        result: Result<(String, Vec<neverlight_mail_core::models::AttachmentData>), String>,
+        thread_id: String,
+        result: Result<Vec<ConversationEmail>, String>,
     ) {
         if lane_epoch != self.lane_epoch(Lane::Message)
-            || self.selected_message_identity()
-                != Some((account_id.as_str(), mailbox_id.as_str(), email_id.as_str()))
+            || self.open_thread.as_deref() != Some(thread_id.as_str())
         {
             self.diagnostics.toc_drift_count = self.diagnostics.toc_drift_count.saturating_add(1);
             return;
         }
         match result {
-            Ok((body, attachments)) => {
+            Ok(emails) => {
                 self.phase = Phase::Idle;
-                self.body_text = Some(body);
-                self.body_scroll = 0;
-                self.attachment_info = attachments
-                    .iter()
-                    .map(|a| (a.filename.clone(), a.mime_type.clone(), a.data.len()))
-                    .collect();
-                self.image_protos.clear();
-                self.image_index = 0;
-                if let Some(picker) = &self.picker {
-                    for att in &attachments {
-                        if att.is_image() {
-                            if let Ok(img) = image::load_from_memory(&att.data) {
-                                let proto = picker.new_resize_protocol(img);
-                                self.image_protos
-                                    .push(ratatui_image::thread::ThreadProtocol::new(
-                                        self.img_resize_tx.clone(),
-                                        Some(proto),
-                                    ));
-                            }
-                        }
-                    }
-                }
-                if let Some(msg) = self.messages.iter().find(|m| m.email_id == email_id) {
-                    self.status = msg.subject.clone();
-                }
+                self.show_conversation(emails);
             }
             Err(e) => {
-                // Stale message: cached TOC has it but server doesn't.
-                // Evict from the list and trigger a refresh to reconcile.
-                if body_error_indicates_stale_message(&e) {
-                    log::warn!("Evicting stale message {} (body error: {e})", email_id,);
-                    if let Some(pos) = self.messages.iter().position(|m| {
-                        Self::message_identity(m)
-                            == (account_id.as_str(), mailbox_id.as_str(), email_id.as_str())
-                    }) {
-                        self.messages.remove(pos);
-                        if self.selected_message >= self.messages.len() && !self.messages.is_empty()
-                        {
-                            self.selected_message = self.messages.len() - 1;
-                        }
-                        self.recompute_visible();
-                    }
-                    // Evict from cache
-                    let cache = self.cache.clone();
-                    let evict_account_id = account_id.clone();
-                    let evict_email_id = email_id.clone();
-                    tokio::spawn(async move {
-                        if let Err(e) = cache.remove_message(evict_account_id, evict_email_id).await
-                        {
-                            log::warn!("Failed to evict stale message from cache: {e}");
-                        }
-                    });
-                    self.body_text = None;
-                    self.attachment_info.clear();
-                    self.image_protos.clear();
-                    self.image_index = 0;
-                    self.status = "Message no longer exists on server".into();
-                    self.spawn_load_messages();
-                    return;
-                }
                 self.phase = Phase::Error;
-                self.body_text = Some(format!("Error: {e}"));
-                self.attachment_info.clear();
-                self.image_protos.clear();
-                self.image_index = 0;
-                self.status = format!("Body error: {e}");
+                self.status = format!("Conversation error: {e}");
+                if self.body_text.is_none() {
+                    self.body_text = Some(format!("Error: {e}"));
+                }
                 if let Some(account_idx) = self.account_idx_by_id(&account_id) {
                     if self.accounts[account_idx].client.is_none()
                         || error_indicates_dead_session(&e)
                     {
-                        self.drop_client_and_reconnect(account_idx, "body-failed");
+                        self.drop_client_and_reconnect(account_idx, "conversation-failed");
                     }
                 }
             }
         }
+    }
+
+    /// Render a conversation into the body pane, oldest first.
+    fn show_conversation(&mut self, emails: Vec<ConversationEmail>) {
+        let mut text = String::new();
+        for (i, email) in emails.iter().enumerate() {
+            if i > 0 {
+                text.push_str("\n\n────────────────────────────────────────\n\n");
+            }
+            let m = &email.summary;
+            text.push_str(&format!("From: {}\nDate: {}\n", m.from, m.date));
+            if i == 0 {
+                text.push_str(&format!("Subject: {}\n", m.subject));
+            }
+            text.push('\n');
+            text.push_str(&email.body);
+        }
+        let keep_scroll = self.body_text.is_some();
+        self.body_text = Some(text);
+        if !keep_scroll {
+            self.body_scroll = 0;
+        }
+        self.attachment_info = emails
+            .iter()
+            .flat_map(|e| &e.attachments)
+            .map(|a| (a.filename.clone(), a.mime_type.clone(), a.data.len()))
+            .collect();
+        self.image_protos.clear();
+        self.image_index = 0;
+        if let Some(picker) = &self.picker {
+            for att in emails.iter().flat_map(|e| &e.attachments) {
+                if !att.is_image() {
+                    continue;
+                }
+                let Ok(img) = image::load_from_memory(&att.data) else {
+                    continue;
+                };
+                let proto = picker.new_resize_protocol(img);
+                self.image_protos
+                    .push(ratatui_image::thread::ThreadProtocol::new(
+                        self.img_resize_tx.clone(),
+                        Some(proto),
+                    ));
+            }
+        }
+        if let Some(first) = emails.first() {
+            self.status = format!("{} ({} messages)", first.summary.subject, emails.len());
+        }
+        self.conversation = emails;
     }
 
     fn apply_flag_op(
         &mut self,
         account_id: String,
         lane_epoch: u64,
-        email_id: String,
-        was_read: bool,
-        was_starred: bool,
+        thread_id: String,
+        rollback: Vec<ThreadEmail>,
         result: Result<(), String>,
     ) {
         if lane_epoch != self.account_lane_epoch(&account_id, Lane::Flag) {
@@ -375,13 +355,12 @@ impl App {
         }
         if let Err(e) = result {
             self.phase = Phase::Error;
-            if let Some(msg) = self
-                .messages
+            if let Some(thread) = self
+                .threads
                 .iter_mut()
-                .find(|m| m.account_id == account_id && m.email_id == email_id)
+                .find(|t| t.account_id == account_id && t.thread_id == thread_id)
             {
-                msg.is_read = was_read;
-                msg.is_starred = was_starred;
+                thread.apply_flag_changes(&rollback);
             }
             self.status = format!("Flag error: {e}");
             if let Some(account_idx) = self.account_idx_by_id(&account_id) {
@@ -397,7 +376,7 @@ impl App {
         account_id: String,
         lane_epoch: u64,
         destination_name: String,
-        message: Box<Option<(usize, neverlight_mail_core::models::MessageSummary)>>,
+        thread: Box<Option<(usize, ThreadSummary)>>,
         result: Result<(), String>,
     ) {
         if lane_epoch != self.account_lane_epoch(&account_id, Lane::Mutation) {
@@ -410,10 +389,10 @@ impl App {
             }
             Err(e) => {
                 self.phase = Phase::Error;
-                // Re-insert the message on failure
-                if let Some((idx, msg)) = *message {
-                    let insert_at = idx.min(self.messages.len());
-                    self.messages.insert(insert_at, msg);
+                // Re-insert the row on failure
+                if let Some((idx, thread)) = *thread {
+                    let insert_at = idx.min(self.threads.len());
+                    self.threads.insert(insert_at, thread);
                 }
                 self.status = format!("Move error: {e}");
                 if let Some(account_idx) = self.account_idx_by_id(&account_id) {
@@ -440,11 +419,10 @@ impl App {
                 msgs.sort_by_key(|m| std::cmp::Reverse(m.timestamp));
                 self.phase = Phase::Idle;
                 self.status = format!("Search: {} results", msgs.len());
-                self.messages = msgs;
-                self.selected_message = 0;
-                self.body_text = None;
-                self.collapsed_threads.clear();
-                self.recompute_visible();
+                self.threads = msgs.into_iter().map(ThreadSummary::single).collect();
+                self.list_end = ListEnd::End;
+                self.selected_thread = 0;
+                self.close_conversation();
             }
             Err(e) => {
                 self.phase = Phase::Error;
@@ -484,13 +462,11 @@ impl App {
         if let Some(acct) = self.accounts.get(account_idx) {
             acct.backfill_pause.store(true, Ordering::Relaxed);
         }
-        // Refresh the active account's current folder
+        // Refresh the active account: folders (counts), then its threads
         let is_active = account_idx == self.active_account;
         if is_active {
-            self.phase = Phase::Refreshing;
-            self.begin_refresh_watchdog();
             self.status = "State changed — refreshing…".into();
-            self.spawn_load_messages();
+            self.spawn_load_folders();
         }
     }
 

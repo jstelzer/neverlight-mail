@@ -45,7 +45,6 @@ pub struct MessageSummary {
     pub message_id: String,
     pub in_reply_to: Option<String>,
     pub reply_to: Option<String>,
-    pub thread_depth: u32,
 }
 
 /// Where a thread-list page fetch starts on the server.
@@ -106,16 +105,74 @@ pub struct ThreadSummary {
     pub message_count: u32,
     /// Unread emails of the thread in the viewed mailbox.
     pub unread_count: u32,
-    /// Any email in the conversation is starred.
+    /// Any email of the thread in the viewed mailbox is starred.
     pub is_starred: bool,
     /// Any email in the conversation has attachments.
     pub has_attachments: bool,
     /// Distinct senders, newest first, at most `MAX_PARTICIPANTS`.
     pub participants: Vec<String>,
+    /// The thread's emails in the viewed mailbox, newest first: what flag
+    /// and move actions on the row apply to.
+    pub mailbox_emails: Vec<ThreadEmail>,
+}
+
+/// One email of a thread row, with the flags its actions toggle.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThreadEmail {
+    pub email_id: String,
+    pub is_read: bool,
+    pub is_starred: bool,
 }
 
 impl ThreadSummary {
     pub const MAX_PARTICIPANTS: usize = 4;
+
+    /// A row for one email on its own (search results). Its counts and
+    /// actions cover only that email; opening it still shows the whole
+    /// conversation.
+    pub fn single(message: MessageSummary) -> Self {
+        let thread_id = message
+            .thread_id
+            .clone()
+            .unwrap_or_else(|| message.email_id.clone());
+        Self {
+            account_id: message.account_id.clone(),
+            thread_id,
+            message_count: 1,
+            unread_count: u32::from(!message.is_read),
+            is_starred: message.is_starred,
+            has_attachments: message.has_attachments,
+            participants: vec![message.from.clone()],
+            mailbox_emails: vec![ThreadEmail {
+                email_id: message.email_id.clone(),
+                is_read: message.is_read,
+                is_starred: message.is_starred,
+            }],
+            latest: message,
+        }
+    }
+
+    /// Apply new flags for some of `mailbox_emails` (from
+    /// `threads::thread_flag_changes`), keeping the row's aggregates and
+    /// `latest` in step. For optimistic updates and their rollback.
+    pub fn apply_flag_changes(&mut self, changes: &[ThreadEmail]) {
+        for change in changes {
+            if let Some(e) = self
+                .mailbox_emails
+                .iter_mut()
+                .find(|e| e.email_id == change.email_id)
+            {
+                e.is_read = change.is_read;
+                e.is_starred = change.is_starred;
+            }
+            if self.latest.email_id == change.email_id {
+                self.latest.is_read = change.is_read;
+                self.latest.is_starred = change.is_starred;
+            }
+        }
+        self.unread_count = self.mailbox_emails.iter().filter(|e| !e.is_read).count() as u32;
+        self.is_starred = self.mailbox_emails.iter().any(|e| e.is_starred);
+    }
 
     pub fn cursor(&self) -> ThreadCursor {
         ThreadCursor {

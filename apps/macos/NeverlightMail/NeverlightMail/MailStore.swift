@@ -10,6 +10,7 @@ actor MailStore {
     var accounts: [AccountInfo] = []
     var foldersByAccount: [String: [FolderInfo]] = [:]
     var messagesByMailbox: [String: [MessageInfo]] = [:]
+    var hasMoreByMailbox: [String: Bool] = [:]
     var unreadBaseline: [String: UInt32] = [:]
     var reconnectAttempts: [String: UInt32] = [:]
     var lastError: [String: String] = [:]
@@ -43,6 +44,7 @@ actor MailStore {
         accounts = []
         foldersByAccount = [:]
         messagesByMailbox = [:]
+        hasMoreByMailbox = [:]
         unreadBaseline = [:]
         reconnectAttempts = [:]
         lastError = [:]
@@ -439,22 +441,6 @@ actor MailStore {
 
     func mailboxKey(accountId: String, mailboxId: String) -> String {
         "\(accountId)-\(mailboxId)"
-    }
-
-    func unreadCount(from messages: [MessageInfo]) -> UInt32 {
-        let count = messages.reduce(into: 0) { partial, message in
-            if !message.isRead {
-                partial += 1
-            }
-        }
-        return UInt32(clamping: count)
-    }
-
-    func reconcileFolderUnreadCount(accountId: String, mailboxId: String, unreadCount: UInt32) {
-        guard var folders = foldersByAccount[accountId] else { return }
-        guard let idx = folders.firstIndex(where: { $0.mailboxId == mailboxId }) else { return }
-        folders[idx].unreadCount = unreadCount
-        foldersByAccount[accountId] = folders
     }
 
     func sessionFor(accountHint: String?) -> FfiJmapSession? {

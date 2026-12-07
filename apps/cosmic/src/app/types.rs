@@ -9,7 +9,9 @@ use futures::future::AbortHandle;
 
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::config::{AccountConfig, AccountId};
-use neverlight_mail_core::models::{AttachmentData, Folder, MessageSummary};
+use neverlight_mail_core::models::{
+    AttachmentData, Folder, MessageSummary, PageEnd, ThreadCursor, ThreadEmail, ThreadSummary,
+};
 use neverlight_mail_core::setup::SetupModel;
 use neverlight_mail_core::store::CacheHandle;
 
@@ -179,24 +181,70 @@ pub struct MailboxIdentity {
     pub mailbox_id: String,
 }
 
+/// A thread row: a thread as listed in one mailbox.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct MessageIdentity {
+pub struct ThreadIdentity {
     pub account_id: AccountId,
     pub mailbox_id: String,
-    pub email_id: String,
+    pub thread_id: String,
+}
+
+impl ThreadIdentity {
+    pub fn of(thread: &ThreadSummary) -> Self {
+        Self {
+            account_id: thread.account_id.clone(),
+            mailbox_id: thread.latest.context_mailbox_id.clone(),
+            thread_id: thread.thread_id.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingFlagIntent {
-    pub message: MessageIdentity,
+    pub thread: ThreadIdentity,
     pub kind: FlagIntentKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingMoveIntent {
-    pub message: MessageIdentity,
+    pub thread: ThreadIdentity,
     pub source: MailboxIdentity,
     pub dest: MailboxIdentity,
+}
+
+/// How the thread list continues below its last row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ListEnd {
+    More(ThreadCursor),
+    LoadingMore,
+    End,
+}
+
+impl From<PageEnd> for ListEnd {
+    fn from(end: PageEnd) -> Self {
+        match end {
+            PageEnd::More(cursor) => ListEnd::More(cursor),
+            PageEnd::End => ListEnd::End,
+        }
+    }
+}
+
+/// Which page of the list a load is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ListLoad {
+    /// The first page: replaces the list.
+    First,
+    /// The page after this cursor: appends.
+    After(ThreadCursor),
+}
+
+/// Where an opened conversation's email list came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConversationSource {
+    /// The cache, for instant display; the server's version follows.
+    Cache,
+    /// The server (also saved to the cache).
+    Server,
 }
 
 // ---------------------------------------------------------------------------
@@ -276,17 +324,13 @@ pub struct AppModel {
     pub(super) selected_mailbox_id: Option<String>,
     pub(super) selected_folder_evicted: bool,
 
-    pub(super) messages: Vec<MessageSummary>,
-    pub(super) selected_message: Option<usize>,
-    pub(super) messages_offset: u32,
-    pub(super) has_more_messages: bool,
+    /// The list: one row per thread (or per hit, for search results).
+    pub(super) threads: Vec<ThreadSummary>,
+    pub(super) selected_thread: Option<usize>,
+    pub(super) list_end: ListEnd,
 
-    pub(super) preview_body: String,
-    pub(super) preview_markdown: Vec<markdown::Item>,
-    pub(super) preview_editor: text_editor::Content,
+    /// Show bodies as selectable plain text instead of rendered markdown.
     pub(super) preview_selectable: bool,
-    pub(super) preview_attachments: Vec<AttachmentData>,
-    pub(super) preview_image_handles: Vec<Option<image::Handle>>,
 
     /// Conversation view: all messages in the selected thread, bodies loading progressively.
     pub(super) conversation: Vec<ConversationEntry>,
@@ -295,18 +339,12 @@ pub struct AppModel {
     /// The email_id of the "active" message within the conversation (reply/forward target).
     pub(super) active_conversation_id: Option<String>,
 
-    /// Thread IDs that are currently collapsed (children hidden)
-    pub(super) collapsed_threads: HashSet<String>,
-    /// Maps visible row positions → real indices into `messages`
-    pub(super) visible_indices: Vec<usize>,
-    /// Total messages per thread_id (for collapse indicators)
-    pub(super) thread_sizes: HashMap<String, usize>,
-    /// Snapshot of optimistically removed messages for move rollback.
-    pub(super) pending_move_restore: HashMap<MessageIdentity, (MessageSummary, usize)>,
-    /// Latest flag operation epoch per envelope (stale completions are dropped).
-    pub(super) pending_flag_epochs: HashMap<MessageIdentity, u64>,
-    /// Latest move operation epoch per envelope (stale completions are dropped).
-    pub(super) pending_move_epochs: HashMap<MessageIdentity, u64>,
+    /// Snapshot of optimistically removed rows for move rollback.
+    pub(super) pending_move_restore: HashMap<ThreadIdentity, (ThreadSummary, usize)>,
+    /// Latest flag operation epoch per row (stale completions are dropped).
+    pub(super) pending_flag_epochs: HashMap<ThreadIdentity, u64>,
+    /// Latest move operation epoch per row (stale completions are dropped).
+    pub(super) pending_move_epochs: HashMap<ThreadIdentity, u64>,
     /// Abort handles for true in-flight cancellation of superseded lane operations.
     pub(super) search_abort: Option<AbortHandle>,
     pub(super) folder_abort: Option<AbortHandle>,
@@ -336,8 +374,6 @@ pub struct AppModel {
     pub(super) flag_in_flight_accounts: HashSet<AccountId>,
     pub(super) pending_move_intents: HashMap<AccountId, PendingMoveIntent>,
     pub(super) pending_flag_intents: HashMap<AccountId, PendingFlagIntent>,
-    /// Recently notified messages (dedup push events).
-    pub(super) notified_messages: HashSet<MessageIdentity>,
     /// Diagnostics counters.
     pub(super) stale_apply_drop_count: u64,
     pub(super) toc_drift_count: u64,
@@ -380,11 +416,6 @@ pub struct AppModel {
     // DnD state
     pub(super) folder_drag_target: Option<usize>,
 
-    /// Body view deferred until connection is ready
-    pub(super) pending_body: Option<usize>,
-    /// Retry count for deferred body fetches (prevents infinite loops)
-    pub(super) body_defer_retries: u8,
-
     /// Auto-mark-read: suppressed when user manually toggles back to unread
     pub(super) auto_read_suppressed: bool,
 
@@ -402,32 +433,22 @@ pub enum Message {
 
     SelectFolder(usize, usize), // (account_idx, folder_idx)
 
-    ViewBody(usize),
-    BodyDeferred {
-        email_id: String,
-        epoch: u64,
-    },
-    BodyLoaded {
-        email_id: String,
-        epoch: u64,
-        result: Result<(String, String, Vec<AttachmentData>), String>,
-    },
+    /// Select a list row and open its conversation.
+    OpenThread(usize),
     LinkClicked(markdown::Uri),
     CopyBody,
     ToggleSelectableView,
-    PreviewBodyAction(text_editor::Action),
     ConversationBodyAction {
         index: usize,
         action: text_editor::Action,
     },
 
-    SaveAttachment(usize),
     SaveAttachmentComplete(Result<String, String>),
 
-    ThreadLoaded {
+    ConversationLoaded {
         thread_id: String,
-        email_id: String,
         epoch: u64,
+        source: ConversationSource,
         result: Result<Vec<MessageSummary>, String>,
     },
     ConversationBodyLoaded {
@@ -447,25 +468,28 @@ pub enum Message {
         account_id: AccountId,
         result: Result<Vec<Folder>, String>,
     },
-    CachedMessagesLoaded {
+    /// A page of the thread list, from the cache or (for `After`) via
+    /// `threads_page`.
+    ThreadsLoaded {
         account_id: AccountId,
         mailbox_id: String,
-        offset: u32,
+        load: ListLoad,
         epoch: u64,
-        result: Result<Vec<MessageSummary>, String>,
+        result: Result<(Vec<ThreadSummary>, PageEnd), String>,
     },
     SyncFoldersComplete {
         account_id: AccountId,
         epoch: u64,
         result: Result<Vec<Folder>, String>,
     },
+    /// Delta sync then the first page: authoritative.
     SyncMessagesComplete {
         account_id: AccountId,
         mailbox_id: String,
         epoch: u64,
-        result: Result<(), String>,
+        result: Result<(Vec<ThreadSummary>, PageEnd), String>,
     },
-    LoadMoreMessages,
+    LoadMoreThreads,
 
     // Flag/move actions
     ToggleRead(usize),
@@ -476,13 +500,14 @@ pub enum Message {
     RunFlagIntent(PendingFlagIntent),
     RunMoveIntent(PendingMoveIntent),
     FlagOpComplete {
-        message: MessageIdentity,
+        thread: ThreadIdentity,
         epoch: u64,
-        prev_flags: u8,
-        result: Result<u8, String>,
+        /// The changed emails' previous flags, restored on failure
+        rollback: Vec<ThreadEmail>,
+        result: Result<(), String>,
     },
     MoveOpComplete {
-        message: MessageIdentity,
+        thread: ThreadIdentity,
         source: MailboxIdentity,
         epoch: u64,
         result: Result<(), String>,
@@ -491,7 +516,6 @@ pub enum Message {
     SelectionUp,
     SelectionDown,
     ActivateSelection,
-    ToggleThreadCollapse,
 
     // Compose messages
     ComposeNew,
@@ -534,9 +558,9 @@ pub enum Message {
     },
     SearchClear,
 
-    // Message-to-folder drag
-    DragMessageToFolder {
-        message: MessageIdentity,
+    // Thread-to-folder drag
+    DragThreadToFolder {
+        thread: ThreadIdentity,
         source: MailboxIdentity,
         dest: MailboxIdentity,
     },
@@ -546,7 +570,7 @@ pub enum Message {
     PaneResized(pane_grid::ResizeEvent),
     ToggleDiagnostics,
 
-    /// Auto-mark-read: fires 5s after a message is displayed
+    /// Auto-mark-read: fires 5s after a conversation is opened (thread ID)
     AutoMarkRead(String),
 
     // Backfill progress from background history walking

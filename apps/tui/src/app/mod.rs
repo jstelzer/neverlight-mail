@@ -8,7 +8,7 @@ mod search;
 mod sync;
 mod watch;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -19,7 +19,9 @@ use tokio::task::JoinHandle;
 
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::config::AccountConfig;
-use neverlight_mail_core::models::{AttachmentData, Folder, MessageSummary};
+use neverlight_mail_core::models::{
+    AttachmentData, Folder, MessageSummary, PageEnd, ThreadCursor, ThreadEmail, ThreadSummary,
+};
 use neverlight_mail_core::session::JmapSession;
 use neverlight_mail_core::store::CacheHandle;
 use ratatui_image::picker::{Picker, ProtocolType};
@@ -43,13 +45,6 @@ fn error_indicates_dead_session(e: &str) -> bool {
         || lower.contains("eof")
 }
 
-fn body_error_indicates_stale_message(e: &str) -> bool {
-    let lower = e.to_lowercase();
-    lower.contains("not found")
-        || lower.contains("deleted before you requested")
-        || lower.contains("local cache")
-}
-
 // ---------------------------------------------------------------------------
 // Background task results
 // ---------------------------------------------------------------------------
@@ -60,36 +55,37 @@ pub enum BgResult {
         lane_epoch: u64,
         result: Result<Vec<Folder>, String>,
     },
-    Messages {
+    /// The first page of the selected mailbox's thread list.
+    Threads {
         account_idx: usize,
         lane_epoch: u64,
         folder_idx: usize,
         mailbox_id: String,
-        result: Result<Vec<MessageSummary>, String>,
+        source: ThreadsSource,
+        result: Result<(Vec<ThreadSummary>, PageEnd), String>,
     },
-    /// Cached messages arrived (show immediately, JMAP fetch may follow)
-    CachedMessages {
+    /// The next page after `after` ("load more").
+    MoreThreads {
         account_idx: usize,
         lane_epoch: u64,
-        folder_idx: usize,
         mailbox_id: String,
-        result: Result<Vec<MessageSummary>, String>,
+        after: ThreadCursor,
+        result: Result<(Vec<ThreadSummary>, PageEnd), String>,
     },
-    Body {
+    /// An opened conversation with its bodies.
+    Conversation {
         account_id: String,
         lane_epoch: u64,
-        mailbox_id: String,
-        email_id: String,
-        result: Result<(String, Vec<AttachmentData>), String>,
+        thread_id: String,
+        result: Result<Vec<ConversationEmail>, String>,
     },
-    /// Flag operation completed (or failed — revert optimistic update)
+    /// Flag change on a thread row completed (or failed: roll back)
     FlagOp {
         account_id: String,
         lane_epoch: u64,
-        email_id: String,
-        /// Original flags to restore on failure
-        was_read: bool,
-        was_starred: bool,
+        thread_id: String,
+        /// The changed emails' previous flags, restored on failure
+        rollback: Vec<ThreadEmail>,
         result: Result<(), String>,
     },
     /// Move operation completed (or failed — revert optimistic removal)
@@ -97,8 +93,8 @@ pub enum BgResult {
         account_id: String,
         lane_epoch: u64,
         destination_name: String,
-        /// Original message + index for reinsertion on failure
-        message: Box<Option<(usize, MessageSummary)>>,
+        /// Original row + index for reinsertion on failure
+        thread: Box<Option<(usize, ThreadSummary)>>,
         result: Result<(), String>,
     },
     SearchResults {
@@ -138,6 +134,39 @@ pub enum BgResult {
     BackfillComplete {
         account_idx: usize,
     },
+}
+
+/// Where a first page of threads came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThreadsSource {
+    /// Read from the cache for instant display; a synced page follows.
+    Cached,
+    /// After delta sync and any server fetch: authoritative.
+    Synced,
+}
+
+/// One email of an opened conversation, with its body text.
+pub struct ConversationEmail {
+    pub summary: MessageSummary,
+    pub body: String,
+    pub attachments: Vec<AttachmentData>,
+}
+
+/// How the thread list continues below its last row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ListEnd {
+    More(ThreadCursor),
+    LoadingMore,
+    End,
+}
+
+impl From<PageEnd> for ListEnd {
+    fn from(end: PageEnd) -> Self {
+        match end {
+            PageEnd::More(cursor) => ListEnd::More(cursor),
+            PageEnd::End => ListEnd::End,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -183,23 +212,23 @@ pub struct App {
     pub accounts: Vec<AccountState>,
     pub active_account: usize,
     pub cache: CacheHandle,
-    pub messages: Vec<MessageSummary>,
+    /// The list: one row per thread (or per hit, for search results).
+    pub threads: Vec<ThreadSummary>,
+    pub list_end: ListEnd,
+    /// Thread whose conversation the body pane shows.
+    pub open_thread: Option<String>,
+    /// That conversation's emails, oldest first, once loaded.
+    pub conversation: Vec<ConversationEmail>,
     pub body_text: Option<String>,
     pub body_scroll: u16,
     pub selected_folder: usize,
-    pub selected_message: usize,
+    pub selected_thread: usize,
     pub focus: Focus,
     pub status: String,
     pub phase: Phase,
     pub search_active: bool,
     pub search_query: String,
     pub compose: Option<ComposeState>,
-    /// Thread IDs that are collapsed (children hidden)
-    pub collapsed_threads: HashSet<String>,
-    /// Maps visible row index → actual index in self.messages
-    pub visible_indices: Vec<usize>,
-    /// Number of messages per thread_id
-    pub thread_sizes: HashMap<String, usize>,
     pub bg_rx: mpsc::UnboundedReceiver<BgResult>,
     pub(super) bg_tx: mpsc::UnboundedSender<BgResult>,
     /// Layout rects set by ui::render each frame, used for mouse hit-testing.
@@ -215,7 +244,7 @@ pub struct App {
     /// Channel for image resize requests from ThreadProtocol.
     pub img_resize_rx: mpsc::UnboundedReceiver<ResizeRequest>,
     pub(super) img_resize_tx: mpsc::UnboundedSender<ResizeRequest>,
-    /// Attachment summary for the current message (filename, mime_type, size).
+    /// Attachment summary for the open conversation (filename, mime_type, size).
     pub attachment_info: Vec<(String, String, usize)>,
     pub(super) lane_epochs: LaneEpochs,
     pub(super) lane_tasks: LaneTasks,
@@ -341,36 +370,46 @@ impl App {
             .position(|acct| acct.config.id == account_id)
     }
 
-    pub(super) fn account_for_message(&self, msg: &MessageSummary) -> Option<(usize, String)> {
-        if !msg.account_id.is_empty() {
-            let account_id = msg.account_id.clone();
-            self.account_idx_by_id(&account_id)
-                .map(|idx| (idx, account_id))
-        } else {
-            Some((self.active_account, self.active_account_id()))
-        }
+    pub(super) fn selected(&self) -> Option<&ThreadSummary> {
+        self.threads.get(self.selected_thread)
     }
 
-    pub(super) fn fill_missing_account_ids(
-        &self,
-        messages: &mut [MessageSummary],
-        fallback_account_id: &str,
-    ) {
-        for msg in messages {
-            if msg.account_id.is_empty() {
-                msg.account_id = fallback_account_id.to_string();
+    /// The selected row and its account's index.
+    pub(super) fn selected_with_account(&self) -> Option<(usize, ThreadSummary)> {
+        let thread = self.selected()?.clone();
+        let account_idx = self.account_idx_by_id(&thread.account_id)?;
+        Some((account_idx, thread))
+    }
+
+    /// The mailbox of the selected folder in the active account.
+    pub(super) fn selected_mailbox_id(&self) -> Option<String> {
+        self.active()
+            .folders
+            .get(self.selected_folder)
+            .map(|f| f.mailbox_id.clone())
+    }
+
+    /// What reply and forward act on: the newest email of the open
+    /// conversation with its body, or else the selected row's newest email.
+    pub(super) fn reply_target(&self) -> Option<(MessageSummary, Option<String>)> {
+        let selected = self.selected()?;
+        if self.open_thread.as_deref() == Some(selected.thread_id.as_str()) {
+            if let Some(email) = self.conversation.last() {
+                return Some((email.summary.clone(), Some(email.body.clone())));
             }
         }
+        Some((selected.latest.clone(), None))
     }
 
-    pub(super) fn message_identity(msg: &MessageSummary) -> (&str, &str, &str) {
-        (&msg.account_id, &msg.context_mailbox_id, &msg.email_id)
-    }
-
-    pub(super) fn selected_message_identity(&self) -> Option<(&str, &str, &str)> {
-        self.messages
-            .get(self.selected_message)
-            .map(Self::message_identity)
+    /// Clear the body pane.
+    pub(super) fn close_conversation(&mut self) {
+        self.open_thread = None;
+        self.conversation.clear();
+        self.body_text = None;
+        self.body_scroll = 0;
+        self.attachment_info.clear();
+        self.image_protos.clear();
+        self.image_index = 0;
     }
 
     pub fn active_folders(&self) -> &[Folder] {
@@ -404,20 +443,20 @@ impl App {
             accounts: account_states,
             active_account: 0,
             cache,
-            messages: Vec::new(),
+            threads: Vec::new(),
+            list_end: ListEnd::End,
+            open_thread: None,
+            conversation: Vec::new(),
             body_text: None,
             body_scroll: 0,
             selected_folder: 0,
-            selected_message: 0,
+            selected_thread: 0,
             focus: Focus::Folders,
             status: "Starting…".into(),
             phase: Phase::Loading,
             search_active: false,
             search_query: String::new(),
             compose: None,
-            collapsed_threads: HashSet::new(),
-            visible_indices: Vec::new(),
-            thread_sizes: HashMap::new(),
             bg_rx,
             bg_tx,
             layout_rects: LayoutRects::default(),

@@ -79,7 +79,7 @@ impl Flags {
 }
 
 /// Flag mutation operation.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FlagOp {
     SetSeen(bool),
     SetFlagged(bool),

@@ -21,18 +21,17 @@ Shares the same JMAP email engine as [neverlight-mail](../cosmic) (COSMIC deskto
 src/
 ├── main.rs          — Terminal setup/restore, picker init, async event loop (tokio::select!)
 ├── compose.rs       — ComposeState, quote/forward helpers
-├── threading.rs     — Thread collapse/expand logic, visible index computation
 ├── setup.rs         — JMAP account setup TUI (label, URL, username, token, email)
-├── ui.rs            — Three-pane ratatui layout, compose overlay, thread indentation, inline images
+├── ui.rs            — Three-pane ratatui layout (thread rows, conversation), compose overlay, inline images
 └── app/
     ├── mod.rs       — App state, BgResult enum, AccountState, apply() dispatcher
     ├── actions.rs   — Flag/move handlers (toggle read/star, trash, archive)
     ├── compose.rs   — Compose key handling + spawn_send (JMAP EmailSubmission)
     ├── images.rs    — Image picker/protocol detection
     ├── lanes.rs     — Lane epoch management, stale apply protection, refresh watchdog
-    ├── navigation.rs — Keyboard/mouse handlers, thread collapse, focus cycling
+    ├── navigation.rs — Keyboard/mouse handlers, focus cycling, load more at the last row
     ├── search.rs    — FTS5 cache search
-    ├── sync.rs      — Folder/message/body loading (JMAP query_and_get + cache)
+    ├── sync.rs      — Folder, thread-page and conversation loading (core `threads`)
     └── watch.rs     — JMAP EventSource push + reconnect scheduling
 ```
 
@@ -51,9 +50,10 @@ src/
 ```
 JmapSession::connect → JmapClient
   → mailbox::fetch_all(&client) → cache.save_folders → select folder
-  → cache.load_messages (instant) + email::query_and_get(&client) (authoritative)
-  → sort by timestamp desc → select message
-  → cache.load_body || email::get_body(&client) → cache.save_body → render
+  → cache.load_threads (instant) + sync_email_changes → threads_page (authoritative)
+  → one row per thread, newest first; load more continues after the last row's cursor
+  → open row: threads::cached_conversation (instant) → threads::load_conversation
+  → per email: cache.load_body || email::get_body(&client) → cache.save_body → render
 ```
 
 ### ID Types
@@ -64,11 +64,11 @@ All JMAP and cache calls run via `tokio::spawn`, sending results through `BgResu
 
 ### BgResult Variants
 - `Folders` — folder list loaded
-- `Messages` / `CachedMessages` — message list from JMAP / cache
-- `Body` — rendered body text + attachments
-- `FlagOp` — flag toggle confirmation/rollback
-- `MoveOp` — trash/archive confirmation/rollback (JMAP moves are atomic — no postcondition check)
-- `SearchResults` — FTS5 search results
+- `Threads` (source `Cached` / `Synced`) / `MoreThreads` — thread-list pages
+- `Conversation` — a thread's emails with bodies
+- `FlagOp` — thread flag confirmation/rollback (carries the pre-op flags)
+- `MoveOp` — thread trash/archive confirmation/rollback (JMAP moves are atomic — no postcondition check)
+- `SearchResults` — FTS5 search results (one row per hit)
 - `SendResult` — JMAP EmailSubmission confirmation
 - `PushStateChanged` — EventSource state change (triggers refresh)
 - `PushEnded` — EventSource stream ended
@@ -87,10 +87,12 @@ mailbox::fetch_all(&client) -> Result<Vec<Folder>>
 mailbox::find_by_role(&folders, "trash") -> Option<String>
 
 // Messages
-email::query_and_get(&client, &mailbox_id, limit, offset) -> Result<(Vec<MessageSummary>, QueryResult)>
+sync::sync_email_changes(&client, &cache, &account_id) -> Result<EmailChanges>
+threads::threads_page(&client, &cache, &account_id, &mailbox_id, after, limit) -> Result<ThreadPage>
+threads::cached_conversation / load_conversation(..., &thread_id, &viewed_mailbox_id) -> Result<Vec<MessageSummary>>
+threads::set_thread_flag(&client, &cache, &thread, op) -> Result<()>   // row's emails in the mailbox
+threads::move_thread(&client, &cache, &thread, &to_mailbox_id) -> Result<()>
 email::get_body(&client, &email_id) -> Result<(String, String, Vec<AttachmentData>)>
-email::set_flag(&client, &email_id, &FlagOp) -> Result<()>
-email::move_to(&client, &email_id, &from_mailbox, &to_mailbox) -> Result<()>
 
 // Sending (replaces SMTP)
 submit::get_identities(&client) -> Result<Vec<Identity>>
@@ -108,7 +110,7 @@ EventSource (SSE) replaces IMAP IDLE. When the SSE stream ends or errors, `PushE
 
 ## Known Limitations
 
-- No pagination (loads up to 200 messages per folder)
+- Pages of 50 threads (`THREAD_PAGE_SIZE`); older pages load at the last row
 - Compose doesn't support attachments
 - No address book / autocomplete
 - No offline compose — requires active JmapClient

@@ -3,85 +3,30 @@ import Foundation
 extension MailState {
     func applyFolderTOC(
         _ toc: [MessageInfo],
+        hasMore: Bool,
         source: String,
         preserveSelection: Bool,
         opId: String
     ) {
         messages = toc
+        hasMoreThreads = hasMore
         if preserveSelection, let selected = selectedMessage {
             let nextSelectedId = TocReconciler.resolvedSelection(currentSelectedId: selected.id, toc: toc)
             if let nextSelectedId, let canonical = toc.first(where: { $0.id == nextSelectedId }) {
                 selectedMessage = canonical
             } else {
                 selectedMessage = nil
-                messageBody = nil
+                clearConversation()
                 trace(opId, "selected-message-evicted", ["source": source, "messageId": selected.id])
             }
         }
-        status = source == "cache" ? "Cached — \(toc.count) messages" : "Connected — \(toc.count) messages"
+        status = source == "cache" ? "Cached — \(toc.count) conversations" : "Connected — \(toc.count) conversations"
         trace(opId, "\(source)-applied", ["count": String(toc.count)])
     }
 
     func isSelectedMailbox(accountId: String?, mailboxId: String) -> Bool {
         guard let accountId else { return false }
         return selectedFolder?.accountId == accountId && selectedFolder?.mailboxId == mailboxId
-    }
-
-    func bodyErrorIndicatesStaleMessage(_ error: any Error) -> Bool {
-        let normalized = errorMessage(error).lowercased()
-        return normalized.contains("not found")
-            || normalized.contains("deleted before you requested")
-            || normalized.contains("local cache")
-    }
-
-    func reconcileStaleMessageAfterBodyFailure(_ message: MessageInfo, opId: String) async {
-        guard let accountId = await store.accountIdForMailbox(message.mailboxId) else { return }
-        if let selected = selectedFolder,
-           selected.accountId == accountId,
-           selected.mailboxId == message.mailboxId {
-            do {
-                let liveTOC = try await store.fetchMessages(accountId: accountId, mailboxId: message.mailboxId)
-                if TocReconciler.didDrift(cached: messages, live: liveTOC) {
-                    diagnosticsTocDriftCount += 1
-                    trace(opId, "stale-body-reconciled-jmap-over-local", [
-                        "local": String(messages.count),
-                        "live": String(liveTOC.count)
-                    ])
-                }
-                _ = await projectSelectedMailboxTOC(
-                    source: "jmap",
-                    preserveSelection: true,
-                    opId: opId,
-                    expectedFolderId: selected.id
-                )
-                foldersByAccount = await store.foldersSnapshot()
-                updateApplicationBadge()
-                return
-            } catch {
-                trace(opId, "stale-body-reconcile-failed", ["error": errorMessage(error)])
-            }
-        }
-        // Cannot reconcile — evict from local store
-        guard let accountId = await store.accountIdForMailbox(message.mailboxId) else { return }
-        if !message.isRead {
-            await store.applyUnreadDelta(accountId: accountId, mailboxId: message.mailboxId, delta: -1)
-        }
-        await store.removeMessageFromMailbox(
-            accountId: accountId,
-            mailboxId: message.mailboxId,
-            messageId: message.id
-        )
-        if isSelectedMailbox(accountId: accountId, mailboxId: message.mailboxId) {
-            await applyCanonicalMailboxTOC(
-                accountId: accountId,
-                mailboxId: message.mailboxId,
-                source: "stale-evict",
-                preserveSelection: true,
-                opId: opId
-            )
-        }
-        foldersByAccount = await store.foldersSnapshot()
-        updateApplicationBadge()
     }
 
     func presentActionError(title: String, message: String, retry: MessageActionRetry?) {
@@ -161,7 +106,7 @@ extension MailState {
         }
         if selectedMessage?.id == message.id {
             selectedMessage = nil
-            messageBody = nil
+            clearConversation()
         }
         foldersByAccount = await store.foldersSnapshot()
         _ = enforceSelectedFolderCanonicalOrEvict(source: source, opId: beginOperation("selected-folder-revalidate", [
@@ -262,7 +207,13 @@ extension MailState {
         opId: String
     ) async {
         let snapshot = await store.mailboxSnapshot(accountId: accountId, mailboxId: mailboxId)
-        applyFolderTOC(snapshot.messages, source: source, preserveSelection: preserveSelection, opId: opId)
+        applyFolderTOC(
+            snapshot.messages,
+            hasMore: snapshot.hasMore,
+            source: source,
+            preserveSelection: preserveSelection,
+            opId: opId
+        )
     }
 
     @discardableResult
@@ -317,12 +268,13 @@ extension MailState {
                 return
             }
             messages = results
+            hasMoreThreads = false
             if let selected = selectedMessage {
                 if let updated = results.first(where: { $0.id == selected.id }) {
                     selectedMessage = updated
                 } else {
                     selectedMessage = nil
-                    messageBody = nil
+                    clearConversation()
                 }
             }
             status = "Search — \(messages.count) result\(messages.count == 1 ? "" : "s")"
@@ -350,15 +302,16 @@ extension MailState {
         )
     }
 
+    /// The folder reports more unread emails than the listed threads hold.
+    /// Only meaningful once the whole list is loaded.
     func selectedFolderUnreadMismatch() -> (folder: FolderInfo, tocUnread: Int)? {
-        guard let selected = selectedFolder,
+        guard !hasMoreThreads,
+              let selected = selectedFolder,
               let canonical = resolveFolderSelection(selected) else {
             return nil
         }
         let tocUnread = messages.reduce(into: 0) { partial, message in
-            if !message.isRead {
-                partial += 1
-            }
+            partial += Int(message.unreadCount)
         }
         let folderUnread = Int(canonical.unreadCount)
         guard folderUnread > tocUnread else { return nil }
@@ -415,7 +368,7 @@ extension MailState {
                 phase: .error,
                 status: "Error: Selected folder no longer exists on server"
             ))
-            messageBody = nil
+            clearConversation()
             trace(opId, "selected-folder-evicted", ["source": source, "folderId": selected.id])
             return false
         }

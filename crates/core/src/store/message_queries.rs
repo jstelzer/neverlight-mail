@@ -9,8 +9,8 @@ use crate::models::MessageSummary;
 ///   0: email_id, 1: subject, 2: sender, 3: date, 4: timestamp,
 ///   5: is_read, 6: is_starred, 7: has_attachments, 8: thread_id,
 ///   9: flags_server, 10: flags_local, 11: pending_op, 12: context_mailbox_id,
-///   13: message_id, 14: in_reply_to, 15: thread_depth, 16: reply_to,
-///   17: recipient, 18: account_id, 19: mailbox_ids (GROUP_CONCAT)
+///   13: message_id, 14: in_reply_to, 15: reply_to, 16: recipient,
+///   17: account_id, 18: mailbox_ids (GROUP_CONCAT)
 pub(super) fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<MessageSummary> {
     let flags_server: i32 = row.get::<_, Option<i32>>(9)?.unwrap_or(0);
     let flags_local: i32 = row.get::<_, Option<i32>>(10)?.unwrap_or(0);
@@ -25,7 +25,7 @@ pub(super) fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Messag
     let (is_read, is_starred) = flags_from_u8(effective_flags);
 
     let context_mailbox_id: String = row.get::<_, Option<String>>(12)?.unwrap_or_default();
-    let mailbox_ids_csv: Option<String> = row.get(19)?;
+    let mailbox_ids_csv: Option<String> = row.get(18)?;
     let mailbox_ids: Vec<String> = mailbox_ids_csv
         .map(|csv| csv.split(',').map(|s| s.to_string()).collect())
         .unwrap_or_else(|| {
@@ -38,11 +38,11 @@ pub(super) fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Messag
         });
 
     Ok(MessageSummary {
-        account_id: row.get(18)?,
+        account_id: row.get(17)?,
         email_id: row.get(0)?,
         subject: row.get(1)?,
         from: row.get(2)?,
-        to: row.get::<_, Option<String>>(17)?.unwrap_or_default(),
+        to: row.get::<_, Option<String>>(16)?.unwrap_or_default(),
         date: row.get(3)?,
         timestamp: row.get(4)?,
         is_read,
@@ -53,13 +53,12 @@ pub(super) fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Messag
         context_mailbox_id,
         message_id: row.get::<_, Option<String>>(13)?.unwrap_or_default(),
         in_reply_to: row.get(14)?,
-        thread_depth: row.get::<_, Option<u32>>(15)?.unwrap_or(0),
-        reply_to: row.get(16)?,
+        reply_to: row.get(15)?,
     })
 }
 
 /// Inner save-messages logic that operates on an existing transaction.
-/// Used by both `do_save_messages` (standalone) and `do_save_messages_and_set_state` (combined).
+/// Used by `do_save_messages` and the delta and thread-page saves.
 pub(super) fn save_messages_in_tx(
     tx: &rusqlite::Transaction<'_>,
     account_id: &str,
@@ -75,8 +74,8 @@ pub(super) fn save_messages_in_tx(
             "INSERT INTO messages
              (account_id, email_id, mailbox_id, subject, sender, date, timestamp,
               is_read, is_starred, has_attachments, thread_id, flags_server, flags_local,
-              message_id, in_reply_to, thread_depth, reply_to, recipient)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+              message_id, in_reply_to, reply_to, recipient)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
              ON CONFLICT(account_id, email_id) DO UPDATE SET
                  mailbox_id = excluded.mailbox_id,
                  subject = excluded.subject,
@@ -87,7 +86,6 @@ pub(super) fn save_messages_in_tx(
                  thread_id = excluded.thread_id,
                  message_id = excluded.message_id,
                  in_reply_to = excluded.in_reply_to,
-                 thread_depth = excluded.thread_depth,
                  reply_to = excluded.reply_to,
                  recipient = excluded.recipient,
                  -- Only update flags when no pending op is in flight
@@ -133,7 +131,6 @@ pub(super) fn save_messages_in_tx(
                 server_flags as i32,
                 m.message_id,
                 m.in_reply_to,
-                m.thread_depth,
                 m.reply_to,
                 m.to,
             ])
@@ -216,29 +213,6 @@ pub(super) fn do_save_messages(
     Ok(())
 }
 
-/// Atomic: save messages + set sync state + mark mailbox as populated.
-pub(super) fn do_save_messages_and_set_state(
-    conn: &Connection,
-    account_id: &str,
-    mailbox_id: &str,
-    messages: &[MessageSummary],
-    resource: &str,
-    state: &str,
-    populated_mailbox_id: &str,
-) -> Result<(), String> {
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(|e| format!("Cache tx error: {e}"))?;
-    save_messages_in_tx(&tx, account_id, mailbox_id, messages)?;
-    set_state_in_tx(&tx, account_id, resource, state)?;
-    // Mark this mailbox as populated
-    let populated_key = format!("Populated:{populated_mailbox_id}");
-    set_state_in_tx(&tx, account_id, &populated_key, "1")?;
-    tx.commit()
-        .map_err(|e| format!("Cache commit error: {e}"))?;
-    Ok(())
-}
-
 /// Atomic: remove destroyed emails + save created/updated + set state.
 pub(super) fn do_delta_email_batch(
     conn: &Connection,
@@ -284,6 +258,7 @@ pub(super) fn do_delta_email_batch(
     Ok(())
 }
 
+#[cfg(test)]
 pub(super) fn do_load_messages(
     conn: &Connection,
     account_id: &str,
@@ -296,7 +271,7 @@ pub(super) fn do_load_messages(
             "SELECT m.email_id, m.subject, m.sender, m.date, m.timestamp,
                     m.is_read, m.is_starred, m.has_attachments, m.thread_id,
                     m.flags_server, m.flags_local, m.pending_op, ?1 AS context_mailbox_id,
-                    m.message_id, m.in_reply_to, m.thread_depth, m.reply_to, m.recipient,
+                    m.message_id, m.in_reply_to, m.reply_to, m.recipient,
                     m.account_id,
                     (SELECT GROUP_CONCAT(mm2.mailbox_id) FROM message_mailboxes mm2
                      WHERE mm2.account_id = m.account_id AND mm2.email_id = m.email_id) AS mailbox_ids
@@ -345,62 +320,6 @@ pub(super) fn do_remove_message(
     )
     .map_err(|e| format!("Cache remove_message error: {e}"))?;
     Ok(())
-}
-
-/// Remove junction rows for a mailbox that are not in the given set of live email IDs.
-/// Then clean up orphaned messages (no remaining mailbox associations).
-/// Used after a full sync to prune messages that were deleted/moved server-side.
-pub(super) fn do_prune_mailbox(
-    conn: &Connection,
-    account_id: &str,
-    mailbox_id: &str,
-    live_email_ids: &[String],
-) -> Result<u64, String> {
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(|e| format!("Cache tx error: {e}"))?;
-
-    // Step 1: Remove junction rows for stale messages in this mailbox
-    let deleted = if live_email_ids.is_empty() {
-        tx.execute(
-            "DELETE FROM message_mailboxes WHERE account_id = ?1 AND mailbox_id = ?2",
-            rusqlite::params![account_id, mailbox_id],
-        )
-        .map_err(|e| format!("Cache prune error: {e}"))? as u64
-    } else {
-        let placeholders: Vec<String> = (0..live_email_ids.len())
-            .map(|i| format!("?{}", i + 3))
-            .collect();
-        let sql = format!(
-            "DELETE FROM message_mailboxes WHERE account_id = ?1 AND mailbox_id = ?2 AND email_id NOT IN ({})",
-            placeholders.join(", ")
-        );
-
-        let mut params: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
-        params.push(Box::new(account_id.to_string()));
-        params.push(Box::new(mailbox_id.to_string()));
-        for id in live_email_ids {
-            params.push(Box::new(id.clone()));
-        }
-        let param_refs: Vec<&dyn rusqlite::types::ToSql> =
-            params.iter().map(|p| p.as_ref()).collect();
-
-        tx.execute(&sql, param_refs.as_slice())
-            .map_err(|e| format!("Cache prune error: {e}"))? as u64
-    };
-
-    // Step 2: Clean up orphaned messages — those with no remaining mailbox associations
-    tx.execute(
-        "DELETE FROM messages WHERE account_id = ?1 AND email_id NOT IN (
-            SELECT email_id FROM message_mailboxes WHERE account_id = ?1
-        )",
-        rusqlite::params![account_id],
-    )
-    .map_err(|e| format!("Cache orphan cleanup error: {e}"))?;
-
-    tx.commit()
-        .map_err(|e| format!("Cache commit error: {e}"))?;
-    Ok(deleted)
 }
 
 #[cfg(test)]
@@ -464,7 +383,6 @@ mod tests {
             message_id: format!("<{}@example.com>", email_id),
             in_reply_to: None,
             reply_to: None,
-            thread_depth: 0,
         }
     }
 
@@ -527,141 +445,6 @@ mod tests {
         let b_after_remove = do_load_messages(&conn, "b", "mb1", 50, 0).expect("load b removed");
         assert!(a_after_remove.is_empty());
         assert_eq!(b_after_remove.len(), 1);
-    }
-
-    #[test]
-    fn prune_removes_stale_messages() {
-        let conn = setup_conn();
-        do_save_folders(&conn, "a", &[sample_folder("mb1")]).expect("save folder");
-
-        let mut m1 = sample_message("e1", "mb1", "msg 1");
-        m1.timestamp = 100;
-        let mut m2 = sample_message("e2", "mb1", "msg 2");
-        m2.timestamp = 200;
-        let mut m3 = sample_message("e3", "mb1", "msg 3");
-        m3.timestamp = 300;
-        do_save_messages(&conn, "a", "mb1", &[m1, m2, m3]).expect("save");
-
-        let before = do_load_messages(&conn, "a", "mb1", 50, 0).expect("load before");
-        assert_eq!(before.len(), 3);
-
-        // Server now only has e1 and e3 (e2 was deleted)
-        let pruned =
-            do_prune_mailbox(&conn, "a", "mb1", &["e1".into(), "e3".into()]).expect("prune");
-        assert_eq!(pruned, 1);
-
-        let after = do_load_messages(&conn, "a", "mb1", 50, 0).expect("load after");
-        assert_eq!(after.len(), 2);
-        let ids: Vec<&str> = after.iter().map(|m| m.email_id.as_str()).collect();
-        assert!(ids.contains(&"e1"));
-        assert!(ids.contains(&"e3"));
-        assert!(!ids.contains(&"e2"));
-    }
-
-    #[test]
-    fn prune_with_empty_live_set_clears_mailbox() {
-        let conn = setup_conn();
-        do_save_folders(&conn, "a", &[sample_folder("mb1")]).expect("save folder");
-
-        do_save_messages(
-            &conn,
-            "a",
-            "mb1",
-            &[
-                sample_message("e1", "mb1", "msg 1"),
-                sample_message("e2", "mb1", "msg 2"),
-            ],
-        )
-        .expect("save");
-
-        let pruned = do_prune_mailbox(&conn, "a", "mb1", &[]).expect("prune");
-        assert_eq!(pruned, 2);
-
-        let after = do_load_messages(&conn, "a", "mb1", 50, 0).expect("load after");
-        assert!(after.is_empty());
-    }
-
-    #[test]
-    fn prune_does_not_affect_other_mailboxes() {
-        let conn = setup_conn();
-        do_save_folders(
-            &conn,
-            "a",
-            &[
-                sample_folder_named("mb1", "INBOX"),
-                sample_folder_named("mb2", "Sent"),
-            ],
-        )
-        .expect("save folders");
-
-        do_save_messages(
-            &conn,
-            "a",
-            "mb1",
-            &[sample_message("e1", "mb1", "inbox msg")],
-        )
-        .expect("save mb1");
-        do_save_messages(
-            &conn,
-            "a",
-            "mb2",
-            &[sample_message("e2", "mb2", "sent msg")],
-        )
-        .expect("save mb2");
-
-        // Prune mb1 with empty live set — should not touch mb2
-        let pruned = do_prune_mailbox(&conn, "a", "mb1", &[]).expect("prune");
-        assert_eq!(pruned, 1);
-
-        let mb1 = do_load_messages(&conn, "a", "mb1", 50, 0).expect("load mb1");
-        let mb2 = do_load_messages(&conn, "a", "mb2", 50, 0).expect("load mb2");
-        assert!(mb1.is_empty());
-        assert_eq!(mb2.len(), 1);
-    }
-
-    #[test]
-    fn prune_does_not_affect_other_accounts() {
-        let conn = setup_conn();
-        do_save_folders(&conn, "a", &[sample_folder("mb1")]).expect("save folder a");
-        do_save_folders(&conn, "b", &[sample_folder("mb1")]).expect("save folder b");
-
-        do_save_messages(&conn, "a", "mb1", &[sample_message("e1", "mb1", "acct a")])
-            .expect("save a");
-        do_save_messages(&conn, "b", "mb1", &[sample_message("e1", "mb1", "acct b")])
-            .expect("save b");
-
-        // Prune account a — should not touch account b
-        let pruned = do_prune_mailbox(&conn, "a", "mb1", &[]).expect("prune");
-        assert_eq!(pruned, 1);
-
-        let a = do_load_messages(&conn, "a", "mb1", 50, 0).expect("load a");
-        let b = do_load_messages(&conn, "b", "mb1", 50, 0).expect("load b");
-        assert!(a.is_empty());
-        assert_eq!(b.len(), 1);
-    }
-
-    #[test]
-    fn prune_noop_when_all_messages_are_live() {
-        let conn = setup_conn();
-        do_save_folders(&conn, "a", &[sample_folder("mb1")]).expect("save folder");
-
-        do_save_messages(
-            &conn,
-            "a",
-            "mb1",
-            &[
-                sample_message("e1", "mb1", "msg 1"),
-                sample_message("e2", "mb1", "msg 2"),
-            ],
-        )
-        .expect("save");
-
-        let pruned =
-            do_prune_mailbox(&conn, "a", "mb1", &["e1".into(), "e2".into()]).expect("prune");
-        assert_eq!(pruned, 0);
-
-        let after = do_load_messages(&conn, "a", "mb1", 50, 0).expect("load after");
-        assert_eq!(after.len(), 2);
     }
 
     #[test]
@@ -827,40 +610,6 @@ mod tests {
     }
 
     #[test]
-    fn prune_removes_junction_row_not_message() {
-        let conn = setup_conn();
-        do_save_folders(
-            &conn,
-            "a",
-            &[
-                sample_folder_named("mb1", "INBOX"),
-                sample_folder_named("mb2", "Archive"),
-            ],
-        )
-        .expect("save folders");
-
-        let mut msg = sample_message("e1", "mb1", "multi-mailbox msg");
-        msg.mailbox_ids = vec!["mb1".into(), "mb2".into()];
-        do_save_messages(&conn, "a", "mb1", &[msg]).expect("save");
-
-        // Prune mb1 with empty live set — should remove junction row for mb1
-        let pruned = do_prune_mailbox(&conn, "a", "mb1", &[]).expect("prune");
-        assert_eq!(pruned, 1, "should remove one junction row");
-
-        // Message should be gone from mb1
-        let from_mb1 = do_load_messages(&conn, "a", "mb1", 50, 0).expect("load mb1");
-        assert!(
-            from_mb1.is_empty(),
-            "message should no longer appear in mb1"
-        );
-
-        // Message should still be loadable from mb2
-        let from_mb2 = do_load_messages(&conn, "a", "mb2", 50, 0).expect("load mb2");
-        assert_eq!(from_mb2.len(), 1, "message should still appear in mb2");
-        assert_eq!(from_mb2[0].email_id, "e1");
-    }
-
-    #[test]
     fn delta_sync_move_removes_junction_row() {
         let conn = setup_conn();
         do_save_folders(
@@ -903,31 +652,6 @@ mod tests {
     // -- Atomic write + state tests --
 
     #[test]
-    fn save_messages_and_set_state_is_atomic() {
-        let conn = setup_conn();
-        do_save_folders(&conn, "a", &[sample_folder("mb1")]).expect("save folder");
-
-        let msg = sample_message("e1", "mb1", "atomic test");
-        do_save_messages_and_set_state(&conn, "a", "mb1", &[msg], "Email", "s42", "mb1")
-            .expect("atomic save");
-
-        // Both message and state should be present
-        let msgs = do_load_messages(&conn, "a", "mb1", 50, 0).expect("load");
-        assert_eq!(msgs.len(), 1);
-        assert_eq!(msgs[0].subject, "atomic test");
-
-        let state = do_get_state(&conn, "a", "Email").expect("get state");
-        assert_eq!(state.as_deref(), Some("s42"));
-
-        // Populated flag should be set
-        let populated = do_get_state(&conn, "a", "Populated:mb1").expect("get populated");
-        assert!(
-            populated.is_some(),
-            "populated flag should be set after head sync"
-        );
-    }
-
-    #[test]
     fn delta_email_batch_removes_and_saves_atomically() {
         let conn = setup_conn();
         do_save_folders(&conn, "a", &[sample_folder("mb1")]).expect("save folder");
@@ -968,7 +692,6 @@ mod tests {
 
     #[test]
     fn delta_batch_saves_cross_mailbox_messages() {
-        // Simulates sync_emails_delta for Inbox discovering new mail in Sent.
         // Email/changes is account-global, so the delta batch must fan out
         // created/updated messages to ALL their mailboxes, not just the active one.
         let conn = setup_conn();
@@ -982,26 +705,15 @@ mod tests {
         )
         .expect("save folders");
 
-        // Seed Inbox with one message + set Email state
-        do_save_messages_and_set_state(
+        do_save_messages(
             &conn,
             "a",
             "inbox",
             &[sample_message("e1", "inbox", "existing inbox msg")],
-            "Email",
-            "s5",
-            "inbox",
         )
         .expect("seed inbox");
 
-        // Mark Sent as populated (simulates a prior head sync)
-        conn.execute(
-            "INSERT INTO sync_state (account_id, resource, state) VALUES ('a', 'Populated:sent', '1')",
-            [],
-        ).expect("mark sent populated");
-
-        // Delta batch from Inbox sync: new message arrived in Sent, not Inbox.
-        // This is the save_groups pattern from sync_emails_delta.
+        // Delta batch: new message arrived in Sent, not Inbox.
         let mut sent_msg = sample_message("e2", "sent", "new mail in sent");
         sent_msg.mailbox_ids = vec!["sent".into()];
         do_delta_email_batch(
