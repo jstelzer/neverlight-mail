@@ -185,6 +185,8 @@ These are hard-won lessons. Do not re-learn them.
 
 **Push stream lifecycle:** JMAP EventSource (SSE) replaces IMAP IDLE. Each connected account gets a `push_watch_stream` subscription that calls `push::listen()`. When the SSE response ends or errors, the GUI schedules a 5s-delayed `ForceReconnect`.
 
+**History sync:** opt-in per account (`history_sync` in its config). An account that opts in, once connected with folders, gets a `history-sync-{account_id}` subscription that runs `backfill::sync_history` once; it runs again after a reconnect. It pauses while a refresh is in flight and emits no messages.
+
 **Defenses (sync.rs, watch.rs):**
 - `SyncFoldersComplete(Err)` and `SyncMessagesComplete(Err)` drop the client, set `conn_state = Error`, and schedule reconnect — sync failures are treated as connection failures
 - `AccountConnected(Err)` schedules retry with exponential backoff (5s → 15s → 30s → 60s cap) via `AccountState::reconnect_backoff()`. Counter resets on success.

@@ -7,8 +7,11 @@ mod common;
 use std::collections::HashSet;
 
 use common::{connect_client, skip_if_no_env};
+use neverlight_mail_core::backfill::{self, BackfillStep};
 use neverlight_mail_core::client::JmapClient;
-use neverlight_mail_core::models::{Coverage, Folder, PageEnd, ThreadCursor, ThreadSummary};
+use neverlight_mail_core::models::{
+    Coverage, CoverageEnd, Folder, PageEnd, ThreadCursor, ThreadSummary,
+};
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::sync::{self, EmailChanges};
 use neverlight_mail_core::threads;
@@ -238,4 +241,56 @@ async fn email_changes_start_after_first_page() {
         matches!(after, EmailChanges::Applied { .. }),
         "expected Applied, got {after:?}"
     );
+}
+
+#[tokio::test]
+async fn backfill_extends_coverage_until_its_cap() {
+    skip_if_no_env!();
+    let (client, cache, _folders, inbox) = setup().await;
+    let account = client.account_id.clone();
+    let cap = 2 * threads::THREAD_PAGE_SIZE;
+
+    let mut steps = 0;
+    loop {
+        let step = backfill::backfill_batch(&client, &cache, &account, &inbox, Some(cap))
+            .await
+            .expect("backfill batch");
+        if step == BackfillStep::Done {
+            break;
+        }
+        steps += 1;
+        assert!(steps <= 10, "backfill didn't stop at its cap");
+    }
+
+    let cached = cache
+        .count_mailbox_emails(account.clone(), inbox.clone())
+        .await
+        .expect("count");
+    let coverage = cache
+        .get_coverage(account, inbox.clone())
+        .await
+        .expect("coverage");
+    let Coverage::Covered { end, .. } = coverage else {
+        panic!("backfill left the inbox uncovered");
+    };
+    assert!(
+        cached >= cap || end == CoverageEnd::Reached,
+        "stopped at {cached} emails with more on the server"
+    );
+
+    // The first page now comes from what backfill fetched. Ties at the
+    // boundary may order differently, so allow a margin.
+    let limit = threads::THREAD_PAGE_SIZE;
+    let listed = walk(&client, &cache, &inbox, limit, 1).await;
+    let server: HashSet<String> = server_thread_ids(&client, &inbox, limit + 5)
+        .await
+        .into_iter()
+        .collect();
+    for t in &listed {
+        assert!(
+            server.contains(&t.thread_id),
+            "thread {} not in the server's head",
+            t.thread_id
+        );
+    }
 }

@@ -4,7 +4,7 @@ use cosmic::Element;
 
 use neverlight_mail_core::config::{
     new_account_id, AccountCapabilities, AccountConfig, AuthBackend, AuthMethod, FileAccountConfig,
-    MultiAccountFileConfig, DEFAULT_JMAP_SESSION_URL,
+    HistorySync, MultiAccountFileConfig, DEFAULT_JMAP_SESSION_URL,
 };
 use neverlight_mail_core::setup::{self, FieldId, SetupInput, SetupRequest};
 use neverlight_mail_oauth::{AppInfo, OAuthRedirectHandler};
@@ -143,6 +143,18 @@ impl AppModel {
                 .unwrap_or_else(|| setup::store_token(&username, &jmap_url, &token))
         };
 
+        // An edited account keeps its history sync choice.
+        let history_sync = MultiAccountFileConfig::load()
+            .ok()
+            .flatten()
+            .and_then(|m| {
+                m.accounts
+                    .iter()
+                    .find(|a| a.id == account_id)
+                    .map(|a| a.history_sync)
+            })
+            .unwrap_or_default();
+
         let fac = FileAccountConfig {
             id: account_id.clone(),
             label: label.clone(),
@@ -151,7 +163,7 @@ impl AppModel {
             auth: token_backend,
             email_addresses: email_addresses.clone(),
             capabilities: AccountCapabilities::default(),
-            max_messages_per_mailbox: None,
+            history_sync,
         };
 
         let mut multi =
@@ -181,7 +193,7 @@ impl AppModel {
             auth: AuthMethod::AppPassword { token },
             email_addresses,
             capabilities: AccountCapabilities::default(),
-            max_messages_per_mailbox: None,
+            history_sync,
         };
 
         self.finalize_setup(account_id, label, account_config)
@@ -307,10 +319,10 @@ impl AppModel {
                 });
 
         let existing = multi.accounts.iter().find(|a| a.id == account_id);
-        let (caps, max_msgs, emails_resolved) = if let Some(ex) = existing {
+        let (caps, history_sync, emails_resolved) = if let Some(ex) = existing {
             (
                 ex.capabilities.clone(),
-                ex.max_messages_per_mailbox,
+                ex.history_sync,
                 if email_addresses.is_empty() {
                     ex.email_addresses.clone()
                 } else {
@@ -320,7 +332,7 @@ impl AppModel {
         } else {
             (
                 AccountCapabilities::default(),
-                None,
+                HistorySync::Off,
                 email_addresses.clone(),
             )
         };
@@ -339,7 +351,7 @@ impl AppModel {
             },
             email_addresses: emails_resolved,
             capabilities: caps,
-            max_messages_per_mailbox: max_msgs,
+            history_sync,
         };
 
         let account_config = oauth_account_config(&fac, tokens);
@@ -511,7 +523,7 @@ mod tests {
             "auth": {"backend": "keyring"},
             "email_addresses": ["alice@example.com"],
             "capabilities": {"supports_push": true, "supports_submission": true},
-            "max_messages_per_mailbox": 42
+            "history_sync": {"mode": "on", "max_per_mailbox": 42}
         }))
         .unwrap();
         let tokens = OAuthTokenResult {
@@ -526,7 +538,12 @@ mod tests {
         assert_eq!(config.email_addresses, account.email_addresses);
         assert!(config.capabilities.supports_push);
         assert!(config.capabilities.supports_submission);
-        assert_eq!(config.max_messages_per_mailbox, Some(42));
+        assert_eq!(
+            config.history_sync,
+            HistorySync::On {
+                max_per_mailbox: Some(42)
+            }
+        );
         assert_eq!(config.token(), Some("new-access"));
     }
 }

@@ -164,6 +164,20 @@ pub(super) fn do_reset_coverage(conn: &Connection, account_id: &str) -> Result<(
     Ok(())
 }
 
+/// How many emails the cache holds in `mailbox_id`.
+pub(super) fn do_count_mailbox_emails(
+    conn: &Connection,
+    account_id: &str,
+    mailbox_id: &str,
+) -> Result<u32, String> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM message_mailboxes WHERE account_id = ?1 AND mailbox_id = ?2",
+        rusqlite::params![account_id, mailbox_id],
+        |row| row.get(0),
+    )
+    .map_err(|e| format!("count_mailbox_emails error: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -336,14 +350,10 @@ mod tests {
         );
         do_save_thread_page(&conn, ACCOUNT, "inbox", ThreadPageRequest::Head, &p).expect("save");
 
-        let sent_rows: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM message_mailboxes WHERE account_id = ?1 AND mailbox_id = 'sent'",
-                [ACCOUNT],
-                |r| r.get(0),
-            )
-            .expect("count");
-        assert_eq!(sent_rows, 1);
+        let count = |mailbox| do_count_mailbox_emails(&conn, ACCOUNT, mailbox).expect("count");
+        assert_eq!(count("inbox"), 1);
+        assert_eq!(count("sent"), 1);
+        assert_eq!(count("archive"), 0);
     }
 
     #[test]

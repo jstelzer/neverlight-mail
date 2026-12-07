@@ -7,8 +7,8 @@ use super::commands::CacheCmd;
 use super::dispatch;
 use super::schema::{run_migrations, SCHEMA};
 use crate::models::{
-    AttachmentData, BackfillProgress, CachedThreadPage, Coverage, FetchedThreadPage, Folder,
-    MessageSummary, ThreadCursor, ThreadPageRequest, ThreadSummary,
+    AttachmentData, CachedThreadPage, Coverage, FetchedThreadPage, Folder, MessageSummary,
+    ThreadCursor, ThreadPageRequest, ThreadSummary,
 };
 
 // ---------------------------------------------------------------------------
@@ -423,63 +423,15 @@ impl CacheHandle {
         rx.await.map_err(|_| "Cache unavailable".to_string())?
     }
 
-    pub async fn get_backfill_progress(
+    /// How many emails the cache holds in `mailbox_id`.
+    pub async fn count_mailbox_emails(
         &self,
         account_id: String,
         mailbox_id: String,
-    ) -> Result<Option<BackfillProgress>, String> {
+    ) -> Result<u32, String> {
         let (reply, rx) = oneshot::channel();
         self.tx
-            .send(CacheCmd::GetBackfillProgress {
-                account_id,
-                mailbox_id,
-                reply,
-            })
-            .map_err(|_| "Cache unavailable".to_string())?;
-        rx.await.map_err(|_| "Cache unavailable".to_string())?
-    }
-
-    pub async fn set_backfill_progress(
-        &self,
-        account_id: String,
-        mailbox_id: String,
-        position: u32,
-        total: u32,
-        completed: bool,
-    ) -> Result<(), String> {
-        let (reply, rx) = oneshot::channel();
-        self.tx
-            .send(CacheCmd::SetBackfillProgress {
-                account_id,
-                mailbox_id,
-                position,
-                total,
-                completed,
-                reply,
-            })
-            .map_err(|_| "Cache unavailable".to_string())?;
-        rx.await.map_err(|_| "Cache unavailable".to_string())?
-    }
-
-    pub async fn list_backfill_progress(
-        &self,
-        account_id: String,
-    ) -> Result<Vec<BackfillProgress>, String> {
-        let (reply, rx) = oneshot::channel();
-        self.tx
-            .send(CacheCmd::ListBackfillProgress { account_id, reply })
-            .map_err(|_| "Cache unavailable".to_string())?;
-        rx.await.map_err(|_| "Cache unavailable".to_string())?
-    }
-
-    pub async fn reset_backfill_progress(
-        &self,
-        account_id: String,
-        mailbox_id: String,
-    ) -> Result<(), String> {
-        let (reply, rx) = oneshot::channel();
-        self.tx
-            .send(CacheCmd::ResetBackfillProgress {
+            .send(CacheCmd::CountMailboxEmails {
                 account_id,
                 mailbox_id,
                 reply,

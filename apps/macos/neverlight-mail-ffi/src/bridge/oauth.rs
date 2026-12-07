@@ -1,5 +1,6 @@
 use neverlight_mail_core::config::{
-    new_account_id, AccountCapabilities, AuthBackend, FileAccountConfig, MultiAccountFileConfig,
+    new_account_id, AccountCapabilities, AuthBackend, FileAccountConfig, HistorySync,
+    MultiAccountFileConfig,
 };
 use neverlight_mail_core::keyring;
 use neverlight_mail_oauth::{
@@ -136,7 +137,7 @@ pub fn ffi_oauth_save_account(
         },
         email_addresses,
         capabilities: AccountCapabilities::default(),
-        max_messages_per_mailbox: None,
+        history_sync: HistorySync::Off,
     };
 
     let mut multi =

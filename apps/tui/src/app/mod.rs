@@ -122,18 +122,6 @@ pub enum BgResult {
         account_idx: usize,
         result: Result<JmapClient, String>,
     },
-    /// Backfill batch completed for a mailbox
-    BackfillProgress {
-        account_idx: usize,
-        mailbox_id: String,
-        position: u32,
-        total: u32,
-        completed: bool,
-    },
-    /// All mailboxes finished backfilling for an account
-    BackfillComplete {
-        account_idx: usize,
-    },
 }
 
 /// Where a first page of threads came from.
@@ -183,11 +171,7 @@ pub struct AccountState {
     pub last_error: Option<String>,
     /// Monotonic generation counter for watcher identity.
     pub watch_generation: u64,
-    /// Per-mailbox backfill progress: mailbox_id → (position, total).
-    pub backfill_progress: HashMap<String, (u32, u32)>,
-    /// Whether backfill is active for this account.
-    pub backfill_active: bool,
-    /// Pause flag — set during head sync to avoid contention.
+    /// History sync pause flag: set during head sync to avoid contention.
     pub backfill_pause: Arc<AtomicBool>,
 }
 
@@ -252,7 +236,7 @@ pub struct App {
     pub(super) account_lane_tasks: AccountLaneTasks,
     /// At most one delayed reconnect task per account.
     pub(super) reconnect_tasks: HashMap<usize, JoinHandle<()>>,
-    /// At most one backfill task per account.
+    /// At most one history sync task per account.
     pub(super) backfill_tasks: HashMap<usize, JoinHandle<()>>,
     pub diagnostics: Diagnostics,
 }
@@ -429,8 +413,6 @@ impl App {
                 reconnect_attempts: 0,
                 last_error: None,
                 watch_generation: 0,
-                backfill_progress: HashMap::new(),
-                backfill_active: false,
                 backfill_pause: Arc::new(AtomicBool::new(false)),
             };
             account_states.push(state);

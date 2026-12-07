@@ -1,8 +1,8 @@
 use tokio::sync::oneshot;
 
 use crate::models::{
-    AttachmentData, BackfillProgress, CachedThreadPage, Coverage, FetchedThreadPage, Folder,
-    MessageSummary, ThreadCursor, ThreadPageRequest, ThreadSummary,
+    AttachmentData, CachedThreadPage, Coverage, FetchedThreadPage, Folder, MessageSummary,
+    ThreadCursor, ThreadPageRequest, ThreadSummary,
 };
 
 #[allow(clippy::type_complexity)]
@@ -129,27 +129,10 @@ pub(super) enum CacheCmd {
         state: String,
         reply: oneshot::Sender<Result<(), String>>,
     },
-    GetBackfillProgress {
+    CountMailboxEmails {
         account_id: String,
         mailbox_id: String,
-        reply: oneshot::Sender<Result<Option<BackfillProgress>, String>>,
-    },
-    SetBackfillProgress {
-        account_id: String,
-        mailbox_id: String,
-        position: u32,
-        total: u32,
-        completed: bool,
-        reply: oneshot::Sender<Result<(), String>>,
-    },
-    ListBackfillProgress {
-        account_id: String,
-        reply: oneshot::Sender<Result<Vec<BackfillProgress>, String>>,
-    },
-    ResetBackfillProgress {
-        account_id: String,
-        mailbox_id: String,
-        reply: oneshot::Sender<Result<(), String>>,
+        reply: oneshot::Sender<Result<u32, String>>,
     },
     /// Atomic: save folders + set sync state in one transaction.
     SaveFoldersAndSetState {

@@ -1,7 +1,7 @@
-use neverlight_mail_core::backfill::BackfillBatchResult;
 use neverlight_mail_core::client::JmapClient;
+use neverlight_mail_core::config::HistorySync;
 use neverlight_mail_core::models::{
-    AttachmentData, BackfillProgress, Folder, MessageSummary, PageEnd, ThreadSummary,
+    AttachmentData, Folder, MessageSummary, PageEnd, ThreadSummary,
 };
 use neverlight_mail_core::store::CacheHandle;
 
@@ -15,7 +15,7 @@ pub struct FfiJmapSession {
     pub(crate) identity_id: Option<String>,
     pub(crate) drafts_mailbox_id: Option<String>,
     pub(crate) sent_mailbox_id: Option<String>,
-    pub(crate) max_messages_per_mailbox: Option<u32>,
+    pub(crate) history_sync: HistorySync,
     /// Receiver for SSE state-change events from the persistent listener.
     /// Each message is a comma-separated list of changed JMAP types (e.g. "Email,Mailbox").
     pub(crate) push_rx: tokio::sync::Mutex<tokio::sync::mpsc::Receiver<String>>,
@@ -204,39 +204,6 @@ impl FfiThreadList {
     /// timestamp and thread ID.
     pub fn has_more(&self) -> bool {
         matches!(self.end, PageEnd::More(_))
-    }
-}
-
-pub struct FfiBackfillProgressList {
-    items: Vec<BackfillProgress>,
-}
-
-impl FfiBackfillProgressList {
-    pub fn new(items: Vec<BackfillProgress>) -> Self {
-        Self { items }
-    }
-
-    pub fn progress_count(&self) -> usize {
-        self.items.len()
-    }
-
-    pub fn progress_at(&self, index: usize) -> Option<ffi::FfiBackfillProgress> {
-        self.items.get(index).map(|p| ffi::FfiBackfillProgress {
-            mailbox_id: p.mailbox_id.clone(),
-            position: p.position,
-            total: p.total,
-            completed: p.completed,
-        })
-    }
-}
-
-pub fn to_ffi_backfill_result(r: &BackfillBatchResult) -> ffi::FfiBackfillBatchResult {
-    ffi::FfiBackfillBatchResult {
-        mailbox_id: r.mailbox_id.clone(),
-        fetched: r.fetched,
-        position: r.position,
-        total: r.total,
-        completed: r.completed,
     }
 }
 

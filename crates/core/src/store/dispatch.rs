@@ -1,7 +1,6 @@
 use rusqlite::Connection;
 use tokio::sync::mpsc;
 
-use super::backfill_queries;
 use super::body_queries;
 use super::commands::CacheCmd;
 use super::coverage_queries;
@@ -250,46 +249,12 @@ pub(super) fn run_loop(conn: Connection, mut rx: mpsc::UnboundedReceiver<CacheCm
                     &state,
                 ));
             }
-            CacheCmd::GetBackfillProgress {
+            CacheCmd::CountMailboxEmails {
                 account_id,
                 mailbox_id,
                 reply,
             } => {
-                let _ = reply.send(backfill_queries::do_get_backfill_progress(
-                    &conn,
-                    &account_id,
-                    &mailbox_id,
-                ));
-            }
-            CacheCmd::SetBackfillProgress {
-                account_id,
-                mailbox_id,
-                position,
-                total,
-                completed,
-                reply,
-            } => {
-                let _ = reply.send(backfill_queries::do_set_backfill_progress(
-                    &conn,
-                    &account_id,
-                    &mailbox_id,
-                    position,
-                    total,
-                    completed,
-                ));
-            }
-            CacheCmd::ListBackfillProgress { account_id, reply } => {
-                let _ = reply.send(backfill_queries::do_list_backfill_progress(
-                    &conn,
-                    &account_id,
-                ));
-            }
-            CacheCmd::ResetBackfillProgress {
-                account_id,
-                mailbox_id,
-                reply,
-            } => {
-                let _ = reply.send(backfill_queries::do_reset_backfill_progress(
+                let _ = reply.send(coverage_queries::do_count_mailbox_emails(
                     &conn,
                     &account_id,
                     &mailbox_id,

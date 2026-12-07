@@ -8,7 +8,7 @@
 
 use crate::config::{
     new_account_id, AccountCapabilities, AccountId, ConfigNeedsInput, FileAccountConfig,
-    MultiAccountFileConfig, PasswordBackend, DEFAULT_JMAP_SESSION_URL,
+    HistorySync, MultiAccountFileConfig, PasswordBackend, DEFAULT_JMAP_SESSION_URL,
 };
 use crate::keyring;
 
@@ -374,7 +374,7 @@ impl SetupModel {
                     auth: token_backend,
                     email_addresses,
                     capabilities: AccountCapabilities::default(),
-                    max_messages_per_mailbox: None,
+                    history_sync: HistorySync::Off,
                 };
 
                 let mut multi = MultiAccountFileConfig::load().ok().flatten().unwrap_or(
@@ -448,7 +448,7 @@ impl SetupModel {
                     auth: token_backend,
                     email_addresses,
                     capabilities: existing.capabilities.clone(),
-                    max_messages_per_mailbox: existing.max_messages_per_mailbox,
+                    history_sync: existing.history_sync,
                 };
 
                 if let Some(pos) = multi.accounts.iter().position(|a| a.id == *account_id) {

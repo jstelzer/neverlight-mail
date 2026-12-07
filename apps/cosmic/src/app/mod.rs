@@ -23,7 +23,7 @@ use cosmic::widget;
 use cosmic::widget::{pane_grid, text_editor};
 use cosmic::Element;
 
-use neverlight_mail_core::config::{AccountConfig, ConfigNeedsInput, LayoutConfig};
+use neverlight_mail_core::config::{AccountConfig, ConfigNeedsInput, HistorySync, LayoutConfig};
 use neverlight_mail_core::session::JmapSession;
 use neverlight_mail_core::setup::SetupModel;
 use neverlight_mail_core::store::CacheHandle;
@@ -384,41 +384,34 @@ impl cosmic::Application for AppModel {
             }
         }
 
-        // Per-account backfill streams
-        for (i, acct) in self.accounts.iter().enumerate() {
-            if acct.backfill_active {
-                if let (Some(client), Some(cache)) = (&acct.client, &self.cache) {
-                    let mailbox_ids: Vec<String> =
-                        acct.folders.iter().map(|f| f.mailbox_id.clone()).collect();
-                    if !mailbox_ids.is_empty() {
-                        subs.push(Subscription::run_with(
-                            Keyed {
-                                id: format!("backfill-{}", i),
-                                payload: (
-                                    client.clone(),
-                                    cache.clone(),
-                                    acct.config.id.clone(),
-                                    mailbox_ids,
-                                    acct.config.max_messages_per_mailbox,
-                                    acct.backfill_pause.clone(),
-                                ),
-                            },
-                            |k| {
-                                let (client, cache, account_id, mailbox_ids, max, pause) =
-                                    k.payload.clone();
-                                backfill::backfill_stream(
-                                    client,
-                                    cache,
-                                    account_id,
-                                    mailbox_ids,
-                                    max,
-                                    pause,
-                                )
-                            },
-                        ));
-                    }
-                }
+        // History sync, for accounts that opt in
+        for acct in &self.accounts {
+            let HistorySync::On { max_per_mailbox } = acct.config.history_sync else {
+                continue;
+            };
+            let (Some(client), Some(cache)) = (&acct.client, &self.cache) else {
+                continue;
+            };
+            if acct.folders.is_empty() {
+                continue;
             }
+            subs.push(Subscription::run_with(
+                Keyed {
+                    id: format!("history-sync-{}", acct.config.id),
+                    payload: (
+                        client.clone(),
+                        cache.clone(),
+                        acct.config.id.clone(),
+                        neverlight_mail_core::backfill::backfill_order(&acct.folders),
+                        max_per_mailbox,
+                        acct.backfill_pause.clone(),
+                    ),
+                },
+                |k| {
+                    let (client, cache, account_id, mailboxes, max, pause) = k.payload.clone();
+                    backfill::history_sync_stream(client, cache, account_id, mailboxes, max, pause)
+                },
+            ));
         }
 
         // Periodic full sync fallback (5 minutes)
@@ -615,11 +608,6 @@ impl cosmic::Application for AppModel {
                 self.handle_watch(message)
             }
 
-            // Backfill progress
-            Message::BackfillProgress { .. }
-            | Message::BackfillComplete(_)
-            | Message::BackfillTrigger { .. } => self.handle_backfill(message),
-
             // Pane layout
             Message::PaneResized(pane_grid::ResizeEvent { split, ratio }) => {
                 self.panes.resize(split, ratio);
@@ -640,7 +628,7 @@ impl AppModel {
         self.error_surface = None;
     }
 
-    /// Transition refresh to idle and unpause backfill.
+    /// Transition refresh to idle and resume history sync.
     pub(super) fn finish_refresh(&mut self) {
         self.refresh_phase = RefreshPhase::Idle;
         self.refresh_started_at = None;

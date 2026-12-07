@@ -37,6 +37,8 @@ crates/core/
 │   ├── mailbox.rs          — Mailbox/get, Mailbox/changes, Mailbox/set
 │   ├── submit.rs           — EmailSubmission/set (replaces SMTP)
 │   ├── sync.rs             — Delta sync loop: Email/changes + Mailbox/changes
+│   ├── threads.rs          — Thread-list paging, conversations, thread row actions
+│   ├── backfill.rs         — Opt-in history sync: extend coverage downward
 │   ├── push.rs             — EventSource SSE (RFC 8620 §7.3)
 │   ├── parse.rs            — RFC 5322 body extraction via mail-parser
 │   ├── mime.rs             — render_body, render_body_markdown, open_link
@@ -46,7 +48,7 @@ crates/core/
 │   ├── models.rs           — Folder, MessageSummary, AttachmentData
 │   ├── setup.rs            — UI-agnostic setup state machine
 │   └── store/
-│       ├── mod.rs               — Re-exports (CacheHandle, flags_to_u8, DEFAULT_PAGE_SIZE)
+│       ├── mod.rs               — Re-exports (CacheHandle, flags_to_u8)
 │       ├── schema.rs            — DDL + migrations + FTS5
 │       ├── flags.rs             — Flag encode/decode (compact 2-bit encoding)
 │       ├── commands.rs          — CacheCmd enum
@@ -57,7 +59,7 @@ crates/core/
 │       ├── flag_queries.rs      — Flag ops, pending-op expiry
 │       ├── search_queries.rs    — FTS search
 │       ├── thread_queries.rs    — Thread list pages, single rows, conversations
-│       ├── backfill_queries.rs  — Backfill progress tracking
+│       ├── coverage_queries.rs  — Mailbox coverage, thread-page saves
 │       └── folder_queries.rs    — Folder CRUD, sync state, account removal
 ├── tests/
 │   ├── common/mod.rs            — Shared test helpers (connect, skip macro)
@@ -97,6 +99,13 @@ See `docs/cache.md` for the full design. Summary: `CacheHandle` is a `Clone + Se
 2. Config file (`~/.config/neverlight-mail/config.json`) → multi-account with keyring
 3. Returns `Err(ConfigNeedsInput)` if UI input is needed
 
+### History sync is opt-in
+
+Older mail loads as a list is paged (`threads::threads_page`). Background
+history sync (`backfill`) runs only for accounts whose config entry has
+`"history_sync": {"mode": "on"}`, optionally with `"max_per_mailbox": N`.
+Every frontend starts it only then.
+
 `config::resolve_all_accounts_detailed()` returns both successes and per-account failures for UIs that need targeted recovery.
 
 ## Testing
@@ -111,7 +120,7 @@ Source `.envrc` at the repo root for integration tests (`NEVERLIGHT_MAIL_JMAP_TO
 
 Tests include:
 - Unit tests for types, client serialization, session parsing, body extraction
-- Cache tests split by responsibility (message, body, flag, search, backfill, folder queries)
+- Cache tests split by responsibility (message, body, flag, search, coverage, thread, folder queries)
 - MIME rendering tests with real-world email fixtures
 - Integration tests against Fastmail split by behavior (mailbox/query/body, flags/move, sync/push/search, send/identity)
 

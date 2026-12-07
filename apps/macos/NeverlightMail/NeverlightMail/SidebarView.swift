@@ -8,22 +8,15 @@ struct SidebarView: View {
             ForEach(state.accounts) { account in
                 Section {
                     ForEach(state.foldersByAccount[account.id] ?? []) { folder in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Label(folder.name, systemImage: iconForFolder(folder.name))
-                                .badge(folder.unreadCount > 0 ? Int(folder.unreadCount) : 0)
-                            if let progress = state.backfillProgress[folder.mailboxId] {
-                                Text("syncing \(progress.position)/\(progress.total)")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                        Label(folder.name, systemImage: iconForFolder(folder.name))
+                            .badge(folder.unreadCount > 0 ? Int(folder.unreadCount) : 0)
+                            .tag(folder)
+                            .dropDestination(for: MessageInfo.self) { messages, _ in
+                                guard let message = messages.first else { return false }
+                                guard message.mailboxId != folder.mailboxId else { return false }
+                                state.requestMoveMessage(message, to: folder)
+                                return true
                             }
-                        }
-                        .tag(folder)
-                        .dropDestination(for: MessageInfo.self) { messages, _ in
-                            guard let message = messages.first else { return false }
-                            guard message.mailboxId != folder.mailboxId else { return false }
-                            state.requestMoveMessage(message, to: folder)
-                            return true
-                        }
                     }
                 } header: {
                     Text(account.label)
@@ -60,9 +53,6 @@ struct StatusBar: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let backfillStatus = state.backfillStatus {
-                BackfillProgressBar(status: backfillStatus, progress: state.backfillProgress)
-            }
             mainStatusRow
         }
         .background(.bar)
@@ -156,32 +146,6 @@ struct StatusBar: View {
     }
 }
 
-struct BackfillProgressBar: View {
-    let status: String
-    let progress: [String: (position: UInt32, total: UInt32)]
-
-    var body: some View {
-        HStack(spacing: 6) {
-            ProgressView()
-                .controlSize(.mini)
-            Text(status)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            Spacer()
-            if !progress.isEmpty {
-                Text("\(progress.count) active")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.bar.opacity(0.5))
-    }
-}
-
 struct DiagnosticsPanel: View {
     @Bindable var state: MailState
 
@@ -216,7 +180,6 @@ struct DiagnosticsPanel: View {
                 }
                 row("Backfill Active", "\(state.diagnosticsBackfillActive)")
                 row("Backfill Paused", state.diagnosticsBackfillPaused ? "true" : "false")
-                row("Backfill Progress", "\(state.backfillProgress.count) entries")
                 row("Idle Available", state.diagnosticsIdleAvailable ? "true" : "false")
                 row("Idle Running", state.diagnosticsIdleWatcherRunning ? "true" : "false")
                 row("TOC Drift", "\(state.diagnosticsTocDriftCount)")

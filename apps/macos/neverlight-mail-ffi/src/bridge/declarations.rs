@@ -68,21 +68,10 @@ pub(super) mod ffi {
         email: String,
     }
 
-    #[swift_bridge(swift_repr = "struct")]
-    struct FfiBackfillBatchResult {
-        mailbox_id: String,
-        fetched: u32,
-        position: u32,
-        total: u32,
-        completed: bool,
-    }
-
-    #[swift_bridge(swift_repr = "struct")]
-    struct FfiBackfillProgress {
-        mailbox_id: String,
-        position: u32,
-        total: u32,
-        completed: bool,
+    // What a history sync batch left to do for its mailbox.
+    enum FfiBackfillStep {
+        Extended,
+        Done,
     }
 
     #[swift_bridge(swift_repr = "struct")]
@@ -240,12 +229,8 @@ pub(super) mod ffi {
         fn sender_address(&self) -> String;
         async fn wait_for_changes(&self) -> Result<String, String>;
 
-        async fn backfill_batch(
-            &self,
-            mailbox_id: String,
-        ) -> Result<FfiBackfillBatchResult, String>;
-        async fn list_backfill_incomplete(&self) -> Result<FfiBackfillProgressList, String>;
-        async fn reset_backfill(&self, mailbox_id: String) -> Result<(), String>;
+        async fn history_sync_folders(&self) -> Result<FfiFolderList, String>;
+        async fn backfill_batch(&self, mailbox_id: String) -> Result<FfiBackfillStep, String>;
     }
 
     extern "Rust" {
@@ -284,13 +269,6 @@ pub(super) mod ffi {
 
         fn account_count(&self) -> usize;
         fn account_at(&self, index: usize) -> Option<FfiAccountInfo>;
-    }
-
-    extern "Rust" {
-        type FfiBackfillProgressList;
-
-        fn progress_count(&self) -> usize;
-        fn progress_at(&self, index: usize) -> Option<FfiBackfillProgress>;
     }
 
     extern "Rust" {

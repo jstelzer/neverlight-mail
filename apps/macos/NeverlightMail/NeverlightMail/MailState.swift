@@ -134,7 +134,6 @@ final class MailState {
     var diagnosticsReconnectCount: Int = 0
     var diagnosticsBackfillActive: Int = 0
     var diagnosticsBackfillPaused: Bool = false
-    var backfillProgress: [String: (position: UInt32, total: UInt32)] = [:]
     var backfillTasks: [String: Task<Void, Never>] = [:]
     var diagnosticsLastRefreshAt: Date?
     var diagnosticsLastSyncAt: Date?
@@ -338,9 +337,8 @@ final class MailState {
 
     // MARK: - Backfill
 
-    var backfillStatus: String?
-    var backfillTotalFetched: UInt32 = 0
-
+    /// Starts history sync for every account. Only accounts that opt in
+    /// (`history_sync` in the config) sync anything.
     func startBackfillForAllAccounts() {
         for account in accounts {
             startBackfill(accountId: account.id)
@@ -366,31 +364,13 @@ final class MailState {
         switch event.kind {
         case let .started(mailboxCount):
             trace(opId, "started", ["mailboxes": String(mailboxCount)])
-            backfillStatus = "Syncing history — \(mailboxCount) folders"
-        case let .batch(mailboxId, fetched, position, total, completed):
-            let folderName = folderName(for: mailboxId) ?? mailboxId
-            if completed {
-                backfillProgress.removeValue(forKey: mailboxId)
-                trace(opId, "folder-done", ["folder": folderName, "total": String(total)])
-            } else {
-                backfillProgress[mailboxId] = (position: position, total: total)
-                backfillTotalFetched += fetched
-                backfillStatus = "Syncing \(folderName) — \(position)/\(total)"
-            }
-        case let .roundComplete(remaining, totalFetched):
-            trace(opId, "round", ["remaining": String(remaining), "fetched": String(totalFetched)])
-            if remaining == 0 {
-                backfillStatus = nil
-            } else {
-                backfillStatus = "Syncing history — \(remaining) folders remaining"
-            }
+        case let .folderDone(mailboxId):
+            trace(opId, "folder-done", ["folder": folderName(for: mailboxId) ?? mailboxId])
         case let .error(mailboxId, message):
-            let folderName = self.folderName(for: mailboxId) ?? mailboxId
-            trace(opId, "error", ["folder": folderName, "error": message])
+            let folder = mailboxId.map { folderName(for: $0) ?? $0 } ?? "-"
+            trace(opId, "error", ["folder": folder, "error": message])
         case .finished:
-            trace(opId, "finished", ["totalFetched": String(backfillTotalFetched)])
-            backfillStatus = nil
-            backfillTotalFetched = 0
+            trace(opId, "finished")
             diagnosticsBackfillActive = backfillTasks.count
         case .paused:
             trace(opId, "paused")
@@ -407,9 +387,6 @@ final class MailState {
         }
         backfillTasks.removeAll()
         Task { await store.cancelBackfillTasks() }
-        backfillProgress = [:]
-        backfillStatus = nil
-        backfillTotalFetched = 0
         diagnosticsBackfillActive = 0
         diagnosticsBackfillPaused = false
     }

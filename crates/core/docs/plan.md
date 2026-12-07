@@ -404,8 +404,21 @@ FFI takes today. Bodies still load lazily per message, as now.
    `load_messages`, `load_thread(csv)`, the TUI's `threading.rs`, and COSMIC's
    collapse state. The `thread_depth` column stays in the schema, unused.
    The macOS list keeps `MessageInfo` as its row type, carrying thread counts.
-4. 5f: rebase backfill onto `before` paging, add the config flag, remove
-   `backfill_progress`.
+4. ~~5f: rebase backfill onto `before` paging, add the config flag, remove
+   `backfill_progress`.~~ Done 2026-12-07. `config::HistorySync`
+   (`"history_sync": {"mode": "on", "max_per_mailbox": N}`, absent = off)
+   replaces `max_messages_per_mailbox`, which is no longer read.
+   `backfill_batch` fetches the next `OlderThan` page below the coverage
+   mark (stepping past a stalled second like `threads_page`) and returns
+   `Extended` or `Done`; the cap counts cached emails in the mailbox
+   (`count_mailbox_emails`). `backfill::sync_history` walks the mailboxes
+   one at a time in `backfill_order` (Inbox, Sent, the rest); TUI and COSMIC
+   run it, macOS loops over `backfill_batch` through the FFI
+   (`history_sync_folders` is empty unless the account opts in). The
+   `backfill_progress` table is dropped. The per-folder progress text and
+   COSMIC's "Sync full history" button are removed (no progress chrome in
+   the MVP). The TUI now pauses only the account it is refreshing, and a
+   COSMIC account edit keeps its `history_sync`.
 5. Update `cache.md` (tables, sync interaction, invariants) to match.
 
 ### Tests required

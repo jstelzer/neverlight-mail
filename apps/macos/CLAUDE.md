@@ -101,6 +101,11 @@ email::get_body(&client, &email_id) -> Result<(String, String, Vec<AttachmentDat
 threads::set_thread_flag(&client, &cache, &thread, op) -> Result<()>
 threads::move_thread(&client, &cache, &thread, &to_mailbox) -> Result<()>
 
+// History sync, opt-in per account (FFI: history_sync_folders returns the
+// folders in order, empty unless the account opts in; backfill_batch → Extended | Done)
+backfill::backfill_order(&folders) -> Vec<String>
+backfill::backfill_batch(&client, &cache, &account_id, &mailbox_id, max_per_mailbox) -> Result<BackfillStep>
+
 // Sending
 submit::get_identities(&client) -> Result<Vec<Identity>>
 submit::send(&client, &SendRequest) -> Result<String>

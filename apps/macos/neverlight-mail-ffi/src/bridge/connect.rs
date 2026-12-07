@@ -113,7 +113,7 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, S
         .ok_or_else(|| format!("Account '{}' not found", account_id))?;
 
     let email_address = account.email_addresses.first().cloned().unwrap_or_default();
-    let max_messages_per_mailbox = account.max_messages_per_mailbox;
+    let history_sync = account.history_sync;
     let (_session, client) = match JmapSession::connect(&account).await {
         Ok(pair) => pair,
         Err(e) if is_oauth_reauth_error(&e) => {
@@ -200,7 +200,7 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, S
         identity_id,
         drafts_mailbox_id,
         sent_mailbox_id,
-        max_messages_per_mailbox,
+        history_sync,
         push_rx: tokio::sync::Mutex::new(push_rx),
     })
 }

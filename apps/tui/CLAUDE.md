@@ -56,6 +56,8 @@ JmapSession::connect → JmapClient
   → per email: cache.load_body || email::get_body(&client) → cache.save_body → render
 ```
 
+History sync is opt-in (`history_sync` in the account's config). For an account that opts in, each folder load starts `backfill::sync_history` in a task unless one is running. It pauses while the active account's thread list syncs.
+
 ### ID Types
 All identifiers are strings. `email_id: String` (JMAP Email ID), `mailbox_id: String` (JMAP Mailbox ID), `thread_id: Option<String>` (JMAP Thread ID), `account_id: String` (local UUID). No u64 hashes anywhere.
 

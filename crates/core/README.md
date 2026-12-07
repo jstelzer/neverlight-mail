@@ -21,7 +21,7 @@ neverlight-mail-core = "0.1.0"
 | `mailbox`   | Mailbox/get, Mailbox/changes, Mailbox/set (create, rename, destroy) |
 | `submit`    | EmailSubmission/set (sending via JMAP, replaces SMTP)            |
 | `sync`      | Account-global delta sync via Email/changes + Mailbox/changes    |
-| `backfill`  | Background backfill of older messages into cache                 |
+| `backfill`  | Opt-in history sync: page older threads into the cache           |
 | `push`      | EventSource SSE notifications (RFC 8620 §7.3)                   |
 | `parse`     | RFC 5322 body extraction via mail-parser                         |
 | `mime`      | Body rendering (plaintext, markdown), link opening               |
@@ -31,7 +31,7 @@ neverlight-mail-core = "0.1.0"
 | `models`    | `Folder`, `MessageSummary`, `AttachmentData`                     |
 | `types`     | `EmailId`, `MailboxId`, `Flags`, `FlagOp`, `State`, `SyncEvent` |
 | `setup`     | UI-agnostic account setup state machine                          |
-| `store/`    | SQLite cache: message/folder/body/flag/search/backfill queries, async facade, FTS5 |
+| `store/`    | SQLite cache: message/folder/body/flag/search/coverage/thread queries, async facade, FTS5 |
 
 ## Re-exports
 

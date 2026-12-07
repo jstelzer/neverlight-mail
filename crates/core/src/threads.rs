@@ -80,7 +80,10 @@ pub async fn threads_page(
 /// at least `limit` threads share the boundary second. Step past that second
 /// (strict `before`) so paging makes progress; threads sharing that second
 /// beyond the first page of them are skipped.
-fn next_request(coverage: &Coverage, last: Option<ThreadPageRequest>) -> ThreadPageRequest {
+pub(crate) fn next_request(
+    coverage: &Coverage,
+    last: Option<ThreadPageRequest>,
+) -> ThreadPageRequest {
     let Coverage::Covered {
         oldest: Some(mark),
         end: CoverageEnd::MoreOnServer,
@@ -100,7 +103,7 @@ fn next_request(coverage: &Coverage, last: Option<ThreadPageRequest>) -> ThreadP
     request
 }
 
-async fn fetch_page(
+pub(crate) async fn fetch_page(
     client: &JmapClient,
     cache: &CacheHandle,
     account_id: &str,

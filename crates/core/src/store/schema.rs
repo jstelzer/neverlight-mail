@@ -139,8 +139,8 @@ pub(super) fn run_migrations(conn: &Connection) {
     // Multi-mailbox junction table: a message can be in multiple mailboxes.
     migrate_message_mailboxes(conn);
 
-    // Backfill progress tracking for background history walking.
-    migrate_backfill_progress(conn);
+    // Backfill positions are replaced by mailbox coverage.
+    drop_backfill_progress(conn);
 
     // Pending-op expiry timestamp column.
     migrate_pending_op_at(conn);
@@ -283,20 +283,11 @@ fn migrate_message_mailboxes(conn: &Connection) {
     }
 }
 
-/// Create backfill_progress table for tracking per-mailbox background history walking.
-fn migrate_backfill_progress(conn: &Connection) {
-    if let Err(e) = conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS backfill_progress (
-            account_id TEXT NOT NULL,
-            mailbox_id TEXT NOT NULL,
-            position   INTEGER NOT NULL DEFAULT 0,
-            total      INTEGER NOT NULL DEFAULT 0,
-            completed  INTEGER NOT NULL DEFAULT 0,
-            updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-            PRIMARY KEY (account_id, mailbox_id)
-        )",
-    ) {
-        log::warn!("backfill_progress migration failed: {}", e);
+/// Drop `backfill_progress`: backfill now extends `mailbox_coverage` instead
+/// of walking server positions.
+fn drop_backfill_progress(conn: &Connection) {
+    if let Err(e) = conn.execute_batch("DROP TABLE IF EXISTS backfill_progress") {
+        log::warn!("dropping backfill_progress failed: {}", e);
     }
 }
 

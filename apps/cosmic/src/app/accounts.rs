@@ -304,7 +304,7 @@ impl AppModel {
                 auth: AuthBackend::Keyring,
                 email_addresses: a.config.email_addresses.clone(),
                 capabilities: a.config.capabilities.clone(),
-                max_messages_per_mailbox: a.config.max_messages_per_mailbox,
+                history_sync: a.config.history_sync,
             })
             .collect();
 

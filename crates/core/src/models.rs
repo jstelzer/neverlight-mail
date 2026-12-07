@@ -232,16 +232,6 @@ pub struct CachedThreadPage {
     pub end: CachedPageEnd,
 }
 
-/// Per-mailbox backfill progress for background history walking.
-#[derive(Debug, Clone)]
-pub struct BackfillProgress {
-    pub account_id: String,
-    pub mailbox_id: String,
-    pub position: u32,
-    pub total: u32,
-    pub completed: bool,
-}
-
 /// Decoded attachment data for display and saving.
 #[derive(Debug, Clone)]
 pub struct AttachmentData {

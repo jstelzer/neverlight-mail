@@ -1,10 +1,12 @@
+use neverlight_mail_core::backfill::BackfillStep;
+use neverlight_mail_core::config::HistorySync;
 use neverlight_mail_core::models::{CachedPageEnd, PageEnd, ThreadCursor, ThreadSummary};
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::{backfill, email, mailbox, submit, sync, threads, FlagOp};
 
 use super::types::{
-    to_ffi_backfill_result, FfiBackfillProgressList, FfiBodyResult, FfiFolderList, FfiJmapSession,
-    FfiMessageList, FfiOutgoingAttachments, FfiThreadList,
+    FfiBodyResult, FfiFolderList, FfiJmapSession, FfiMessageList, FfiOutgoingAttachments,
+    FfiThreadList,
 };
 
 /// How a cache-only page continues: without the server, a page that needs a
@@ -343,46 +345,43 @@ impl FfiJmapSession {
         }
     }
 
+    /// The folders to sync history for, Inbox and Sent first. Empty unless
+    /// the account opts in (`history_sync`).
+    pub async fn history_sync_folders(&self) -> Result<FfiFolderList, String> {
+        if self.history_sync.is_off() {
+            return Ok(FfiFolderList::new(Vec::new()));
+        }
+        let folders = self.cache()?.load_folders(self.account_id.clone()).await?;
+        let order = backfill::backfill_order(&folders);
+        let ordered = order
+            .iter()
+            .filter_map(|id| folders.iter().find(|f| &f.mailbox_id == id).cloned())
+            .collect();
+        Ok(FfiFolderList::new(ordered))
+    }
+
+    /// One history sync batch for `mailbox_id`: the next page of older
+    /// threads below its coverage.
     pub async fn backfill_batch(
         &self,
         mailbox_id: String,
-    ) -> Result<super::ffi::FfiBackfillBatchResult, String> {
-        let cache = self
-            .cache
-            .as_ref()
-            .ok_or_else(|| "Cache not available".to_string())?;
-        let result = backfill::backfill_batch(
+    ) -> Result<super::ffi::FfiBackfillStep, String> {
+        use super::ffi::FfiBackfillStep;
+        let HistorySync::On { max_per_mailbox } = self.history_sync else {
+            return Ok(FfiBackfillStep::Done);
+        };
+        let step = backfill::backfill_batch(
             &self.client,
-            cache,
+            self.cache()?,
             &self.account_id,
             &mailbox_id,
-            50,
-            self.max_messages_per_mailbox,
+            max_per_mailbox,
         )
         .await
         .map_err(|e| e.to_string())?;
-        Ok(to_ffi_backfill_result(&result))
-    }
-
-    pub async fn list_backfill_incomplete(&self) -> Result<FfiBackfillProgressList, String> {
-        let cache = self
-            .cache
-            .as_ref()
-            .ok_or_else(|| "Cache not available".to_string())?;
-        let all = cache
-            .list_backfill_progress(self.account_id.clone())
-            .await?;
-        let incomplete: Vec<_> = all.into_iter().filter(|p| !p.completed).collect();
-        Ok(FfiBackfillProgressList::new(incomplete))
-    }
-
-    pub async fn reset_backfill(&self, mailbox_id: String) -> Result<(), String> {
-        let cache = self
-            .cache
-            .as_ref()
-            .ok_or_else(|| "Cache not available".to_string())?;
-        cache
-            .reset_backfill_progress(self.account_id.clone(), mailbox_id)
-            .await
+        Ok(match step {
+            BackfillStep::Extended => FfiBackfillStep::Extended,
+            BackfillStep::Done => FfiBackfillStep::Done,
+        })
     }
 }

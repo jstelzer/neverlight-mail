@@ -8,7 +8,7 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 
 use neverlight_mail_core::config::{
     new_account_id, AccountCapabilities, AuthBackend, ConfigNeedsInput, FileAccountConfig,
-    MultiAccountFileConfig,
+    HistorySync, MultiAccountFileConfig,
 };
 use neverlight_mail_core::setup::{FieldId, SetupInput, SetupModel, SetupTransition};
 use neverlight_mail_oauth::{AppInfo, OAuthRedirectHandler};
@@ -215,10 +215,10 @@ fn run_oauth_flow(
 
     // Preserve existing config fields (capabilities, email addresses, etc.) for reauth
     let existing = multi.accounts.iter().find(|a| a.id == account_id);
-    let (caps, max_msgs, emails_resolved) = if let Some(ex) = existing {
+    let (caps, history_sync, emails_resolved) = if let Some(ex) = existing {
         (
             ex.capabilities.clone(),
-            ex.max_messages_per_mailbox,
+            ex.history_sync,
             if email_addresses.is_empty() {
                 ex.email_addresses.clone()
             } else {
@@ -226,7 +226,11 @@ fn run_oauth_flow(
             },
         )
     } else {
-        (AccountCapabilities::default(), None, email_addresses)
+        (
+            AccountCapabilities::default(),
+            HistorySync::Off,
+            email_addresses,
+        )
     };
 
     let fac = FileAccountConfig {
@@ -243,7 +247,7 @@ fn run_oauth_flow(
         },
         email_addresses: emails_resolved,
         capabilities: caps,
-        max_messages_per_mailbox: max_msgs,
+        history_sync,
     };
 
     if let Some(pos) = multi.accounts.iter().position(|a| a.id == fac.id) {

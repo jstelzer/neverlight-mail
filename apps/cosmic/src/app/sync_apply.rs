@@ -343,10 +343,6 @@ impl AppModel {
         self.accounts[idx].folders = folders;
         self.accounts[idx].rebuild_folder_map();
         self.accounts[idx].conn_state = ConnectionState::Connected;
-        // Activate backfill if not already running
-        if !self.accounts[idx].backfill_active && self.accounts[idx].client.is_some() {
-            self.accounts[idx].backfill_active = true;
-        }
         self.clear_error_surface();
         self.last_refresh_at = Some(Instant::now());
         self.status_message = format!(
@@ -504,7 +500,7 @@ impl AppModel {
         if let Some(idx) = self.active_account {
             if let Some(acct) = self.accounts.get_mut(idx) {
                 acct.conn_state = ConnectionState::Connected;
-                // Unpause backfill now that head sync is done
+                // Resume history sync now the head is synced
                 acct.backfill_pause
                     .store(false, std::sync::atomic::Ordering::Relaxed);
             }
@@ -714,7 +710,7 @@ impl AppModel {
             }
         }
         if !tasks.is_empty() {
-            // Pause backfill during head sync to avoid contention
+            // Pause history sync during head sync to avoid contention
             for acct in &self.accounts {
                 acct.backfill_pause
                     .store(true, std::sync::atomic::Ordering::Relaxed);

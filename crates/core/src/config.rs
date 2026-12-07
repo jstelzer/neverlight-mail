@@ -59,9 +59,33 @@ pub struct FileAccountConfig {
     pub email_addresses: Vec<String>,
     #[serde(default)]
     pub capabilities: AccountCapabilities,
-    /// Maximum messages to backfill per mailbox. None = unlimited.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_messages_per_mailbox: Option<u32>,
+    /// Whether to sync older mail in the background. Off unless set.
+    #[serde(default, skip_serializing_if = "HistorySync::is_off")]
+    pub history_sync: HistorySync,
+}
+
+/// Background history sync for an account (`backfill`). Without it, older
+/// mail loads only as a list is paged.
+///
+/// On disk: `"history_sync": {"mode": "on", "max_per_mailbox": 5000}`, or
+/// absent for `Off`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum HistorySync {
+    #[default]
+    Off,
+    On {
+        /// Stop once the cache holds this many emails of a mailbox.
+        /// `None` syncs every mailbox to its oldest email.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_per_mailbox: Option<u32>,
+    },
+}
+
+impl HistorySync {
+    pub fn is_off(&self) -> bool {
+        *self == HistorySync::Off
+    }
 }
 
 /// On-disk auth credential storage. Backward-compatible: existing configs with
@@ -133,8 +157,7 @@ pub struct AccountConfig {
     pub auth: AuthMethod,
     pub email_addresses: Vec<String>,
     pub capabilities: AccountCapabilities,
-    /// Maximum messages to backfill per mailbox. None = unlimited.
-    pub max_messages_per_mailbox: Option<u32>,
+    pub history_sync: HistorySync,
 }
 
 impl AccountConfig {
@@ -157,7 +180,7 @@ impl AccountConfig {
             auth: AuthMethod::AppPassword { token },
             email_addresses: fac.email_addresses.clone(),
             capabilities: fac.capabilities.clone(),
-            max_messages_per_mailbox: fac.max_messages_per_mailbox,
+            history_sync: fac.history_sync,
         }
     }
 
@@ -185,7 +208,7 @@ impl AccountConfig {
             },
             email_addresses: fac.email_addresses.clone(),
             capabilities: fac.capabilities.clone(),
-            max_messages_per_mailbox: fac.max_messages_per_mailbox,
+            history_sync: fac.history_sync,
         }
     }
 }
@@ -443,7 +466,7 @@ fn account_from_env() -> Option<AccountConfig> {
         auth: AuthMethod::AppPassword { token },
         email_addresses: Vec::new(),
         capabilities: AccountCapabilities::default(),
-        max_messages_per_mailbox: None,
+        history_sync: HistorySync::Off,
     })
 }
 
@@ -620,37 +643,46 @@ mod tests {
     }
 
     #[test]
-    fn config_round_trips_max_messages() {
-        // With the field set
-        let json = r#"{
-            "id": "test-id",
-            "label": "Test",
-            "jmap_url": "https://api.fastmail.com/jmap/session",
-            "username": "test@fastmail.com",
-            "auth": {"backend": "keyring"},
-            "email_addresses": [],
-            "max_messages_per_mailbox": 5000
-        }"#;
-        let fac: FileAccountConfig = serde_json::from_str(json).unwrap();
-        assert_eq!(fac.max_messages_per_mailbox, Some(5000));
+    fn config_round_trips_history_sync() {
+        let account = |extra: &str| {
+            format!(
+                r#"{{
+                    "id": "test-id",
+                    "label": "Test",
+                    "jmap_url": "https://api.fastmail.com/jmap/session",
+                    "username": "test@fastmail.com",
+                    "auth": {{"backend": "keyring"}},
+                    "email_addresses": []{extra}
+                }}"#
+            )
+        };
+        let parse = |json: &str| serde_json::from_str::<FileAccountConfig>(json).unwrap();
 
-        let serialized = serde_json::to_string(&fac).unwrap();
-        let reparsed: FileAccountConfig = serde_json::from_str(&serialized).unwrap();
-        assert_eq!(reparsed.max_messages_per_mailbox, Some(5000));
+        let capped = parse(&account(
+            r#", "history_sync": {"mode": "on", "max_per_mailbox": 5000}"#,
+        ));
+        assert_eq!(
+            capped.history_sync,
+            HistorySync::On {
+                max_per_mailbox: Some(5000)
+            }
+        );
+        let reparsed = parse(&serde_json::to_string(&capped).unwrap());
+        assert_eq!(reparsed.history_sync, capped.history_sync);
 
-        // Without the field (defaults to None, omitted on serialization)
-        let json_no_field = r#"{
-            "id": "test-id",
-            "label": "Test",
-            "jmap_url": "https://api.fastmail.com/jmap/session",
-            "username": "test@fastmail.com",
-            "auth": {"backend": "keyring"},
-            "email_addresses": []
-        }"#;
-        let fac2: FileAccountConfig = serde_json::from_str(json_no_field).unwrap();
-        assert_eq!(fac2.max_messages_per_mailbox, None);
+        let all = parse(&account(r#", "history_sync": {"mode": "on"}"#));
+        assert_eq!(
+            all.history_sync,
+            HistorySync::On {
+                max_per_mailbox: None
+            }
+        );
 
-        let serialized2 = serde_json::to_string(&fac2).unwrap();
-        assert!(!serialized2.contains("max_messages_per_mailbox"));
+        // Absent means off, and off is left out when saved.
+        let off = parse(&account(""));
+        assert_eq!(off.history_sync, HistorySync::Off);
+        assert!(!serde_json::to_string(&off)
+            .unwrap()
+            .contains("history_sync"));
     }
 }

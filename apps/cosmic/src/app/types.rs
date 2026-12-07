@@ -263,11 +263,7 @@ pub struct AccountState {
     pub reconnect_attempts: u32,
     /// Last error message for diagnostics display.
     pub last_error: Option<String>,
-    /// Per-mailbox backfill progress: mailbox_id → (position, total).
-    pub backfill_progress: HashMap<String, (u32, u32)>,
-    /// Whether backfill subscription is active for this account.
-    pub backfill_active: bool,
-    /// Pause flag: set during head sync to avoid contention.
+    /// History sync pause flag: set during head sync to avoid contention.
     pub backfill_pause: Arc<AtomicBool>,
 }
 
@@ -282,8 +278,6 @@ impl AccountState {
             collapsed: false,
             reconnect_attempts: 0,
             last_error: None,
-            backfill_progress: HashMap::new(),
-            backfill_active: false,
             backfill_pause: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -573,20 +567,6 @@ pub enum Message {
     /// Auto-mark-read: fires 5s after a conversation is opened (thread ID)
     AutoMarkRead(String),
 
-    // Backfill progress from background history walking
-    BackfillProgress {
-        account_id: AccountId,
-        mailbox_id: String,
-        position: u32,
-        total: u32,
-        completed: bool,
-    },
-    BackfillComplete(AccountId),
-    BackfillTrigger {
-        account_id: AccountId,
-        mailbox_id: String,
-    },
-
     ForceReconnect(AccountId),
     Refresh,
     Noop,
@@ -650,7 +630,7 @@ mod tests {
             },
             email_addresses: vec!["user@example.com".into()],
             capabilities: neverlight_mail_core::config::AccountCapabilities::default(),
-            max_messages_per_mailbox: None,
+            history_sync: neverlight_mail_core::config::HistorySync::Off,
         }
     }
 

@@ -234,7 +234,6 @@ extension MailState {
         lines.append("refreshing=\(diagnosticsIsRefreshing)")
         lines.append("backfillActive=\(diagnosticsBackfillActive)")
         lines.append("backfillPaused=\(diagnosticsBackfillPaused)")
-        lines.append("backfillProgressEntries=\(backfillProgress.count)")
         lines.append("idleAvailable=\(diagnosticsIdleAvailable)")
         lines.append("idleRunning=\(diagnosticsIdleWatcherRunning)")
         lines.append("refreshStuck=\(diagnosticsRefreshStuck)")

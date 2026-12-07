@@ -1,116 +1,194 @@
-//! Background history walking: fetch older messages in batches.
+//! Opt-in history sync: extend a mailbox's coverage toward its oldest email.
 //!
-//! Backfill is purely additive — only `save_messages`, never `prune_mailbox`.
-//! Resumable across restarts via the `backfill_progress` table.
+//! Each batch fetches the next page of older threads below the coverage mark
+//! (`before` paging, Phase 5a), the same fetch `threads::threads_page` makes
+//! when a list runs past the cache. There is no position state: coverage is
+//! the progress, so moves and deletes between batches leave no gaps.
+//!
+//! Frontends run it only for accounts with `HistorySync::On`: `sync_history`
+//! walks every mailbox, or a frontend calls `backfill_batch` itself in
+//! `backfill_order`.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use crate::client::{JmapClient, JmapError};
-use crate::email;
+use crate::models::{Coverage, CoverageEnd, Folder};
 use crate::store::CacheHandle;
+use crate::threads::{self, THREAD_PAGE_SIZE};
 
-/// Result of a single backfill batch for one mailbox.
-#[derive(Debug, Clone)]
-pub struct BackfillBatchResult {
-    pub mailbox_id: String,
-    pub fetched: u32,
-    pub position: u32,
-    pub total: u32,
-    pub completed: bool,
+/// What a batch left to do for its mailbox.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackfillStep {
+    /// Coverage moved down; the mailbox may have more.
+    Extended,
+    /// Nothing more to fetch: the cache reaches the mailbox's oldest email,
+    /// or already holds `max_per_mailbox` emails of it.
+    Done,
 }
 
-/// Fetch one batch of older messages for a mailbox.
+/// Mailboxes in the order history sync walks them: Inbox, then Sent, then
+/// the rest in folder order.
+pub fn backfill_order(folders: &[Folder]) -> Vec<String> {
+    let rank = |f: &Folder| match f.role.as_deref() {
+        Some("inbox") => 0,
+        Some("sent") => 1,
+        _ => 2,
+    };
+    let mut ordered: Vec<&Folder> = folders.iter().collect();
+    ordered.sort_by_key(|f| rank(f));
+    ordered.into_iter().map(|f| f.mailbox_id.clone()).collect()
+}
+
+fn cache_err(e: String) -> JmapError {
+    JmapError::CacheError(e)
+}
+
+fn reached_end(coverage: &Coverage) -> bool {
+    matches!(
+        coverage,
+        Coverage::Covered {
+            end: CoverageEnd::Reached,
+            ..
+        }
+    )
+}
+
+/// Fetch one page of older threads for `mailbox_id`, extending its coverage.
 ///
-/// Reads the current backfill position from cache, queries the server for the
-/// next page of messages, saves them (additive only), and updates progress.
-///
-/// `page_size` is also used as the starting offset (skip the head page).
+/// An uncovered mailbox gets its head page first. `max_per_mailbox` caps how
+/// many of the mailbox's emails the cache holds before history sync stops;
+/// a page can overshoot it, since pages are whole threads.
 pub async fn backfill_batch(
     client: &JmapClient,
     cache: &CacheHandle,
     account_id: &str,
     mailbox_id: &str,
-    page_size: u32,
-    max_messages: Option<u32>,
-) -> Result<BackfillBatchResult, JmapError> {
-    // Read current progress — default to page_size (skip head page)
-    let progress = cache
-        .get_backfill_progress(account_id.to_string(), mailbox_id.to_string())
+    max_per_mailbox: Option<u32>,
+) -> Result<BackfillStep, JmapError> {
+    let coverage = cache
+        .get_coverage(account_id.to_string(), mailbox_id.to_string())
         .await
-        .map_err(JmapError::RequestError)?;
-
-    let position = progress.as_ref().map(|p| p.position).unwrap_or(page_size);
-
-    // Check max_messages limit
-    if let Some(max) = max_messages {
-        if position >= max {
-            let total = progress.map(|p| p.total).unwrap_or(0);
-            cache
-                .set_backfill_progress(
-                    account_id.to_string(),
-                    mailbox_id.to_string(),
-                    position,
-                    total,
-                    true,
-                )
-                .await
-                .map_err(JmapError::RequestError)?;
-            return Ok(BackfillBatchResult {
-                mailbox_id: mailbox_id.to_string(),
-                fetched: 0,
-                position,
-                total,
-                completed: true,
-            });
+        .map_err(cache_err)?;
+    if reached_end(&coverage) {
+        return Ok(BackfillStep::Done);
+    }
+    if let Some(max) = max_per_mailbox {
+        let cached = cache
+            .count_mailbox_emails(account_id.to_string(), mailbox_id.to_string())
+            .await
+            .map_err(cache_err)?;
+        if cached >= max {
+            return Ok(BackfillStep::Done);
         }
     }
 
-    // Query + get the next batch
-    let (mut messages, query_result) =
-        email::query_and_get(client, mailbox_id, page_size, position).await?;
-    let fetched = messages.len() as u32;
-    let total = query_result.total;
-
-    log::debug!(
-        "backfill_batch: mailbox={} position={} fetched={} total={}",
+    let request = threads::next_request(&coverage, None);
+    threads::fetch_page(
+        client,
+        cache,
+        account_id,
         mailbox_id,
-        position,
-        fetched,
-        total
-    );
+        request,
+        THREAD_PAGE_SIZE,
+    )
+    .await?;
 
-    // Set account_id on all messages before caching
-    for m in &mut messages {
-        m.account_id = account_id.to_string();
-    }
-
-    // Additive save — never prune
-    if !messages.is_empty() {
-        cache
-            .save_messages(account_id.to_string(), mailbox_id.to_string(), messages)
-            .await
-            .map_err(JmapError::RequestError)?;
-    }
-
-    let new_position = position + fetched;
-    let completed = fetched == 0
-        || new_position >= total
-        || max_messages.is_some_and(|max| new_position >= max);
-
-    cache
-        .set_backfill_progress(
-            account_id.to_string(),
-            mailbox_id.to_string(),
-            new_position,
-            total,
-            completed,
-        )
+    let after = cache
+        .get_coverage(account_id.to_string(), mailbox_id.to_string())
         .await
-        .map_err(JmapError::RequestError)?;
+        .map_err(cache_err)?;
+    if after == coverage {
+        // A full page shared the boundary second; step past it.
+        let retry = threads::next_request(&after, Some(request));
+        threads::fetch_page(
+            client,
+            cache,
+            account_id,
+            mailbox_id,
+            retry,
+            THREAD_PAGE_SIZE,
+        )
+        .await?;
+    }
+    log::debug!("backfill: {mailbox_id} extended to {after:?}");
+    Ok(BackfillStep::Extended)
+}
 
-    Ok(BackfillBatchResult {
-        mailbox_id: mailbox_id.to_string(),
-        fetched,
-        position: new_position,
-        total,
-        completed,
-    })
+/// Wait between batches, so history sync stays in the background.
+const BATCH_INTERVAL: Duration = Duration::from_secs(2);
+
+/// Sync history for `mailboxes`, one at a time in the given order (see
+/// `backfill_order`), until each is done. A mailbox whose batch fails is
+/// left for the next run. While `pause` is set (a head refresh is running),
+/// no batch starts.
+pub async fn sync_history(
+    client: &JmapClient,
+    cache: &CacheHandle,
+    account_id: &str,
+    mailboxes: &[String],
+    max_per_mailbox: Option<u32>,
+    pause: &AtomicBool,
+) {
+    for mailbox_id in mailboxes {
+        loop {
+            while pause.load(Ordering::Relaxed) {
+                tokio::time::sleep(BATCH_INTERVAL).await;
+            }
+            match backfill_batch(client, cache, account_id, mailbox_id, max_per_mailbox).await {
+                Ok(BackfillStep::Extended) => tokio::time::sleep(BATCH_INTERVAL).await,
+                Ok(BackfillStep::Done) => break,
+                Err(e) => {
+                    log::warn!("history sync for {mailbox_id} failed: {e}");
+                    break;
+                }
+            }
+        }
+    }
+    log::info!("history sync finished for account {account_id}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(mailbox_id: &str, role: Option<&str>) -> Folder {
+        Folder {
+            name: mailbox_id.into(),
+            path: mailbox_id.into(),
+            unread_count: 0,
+            total_count: 0,
+            mailbox_id: mailbox_id.into(),
+            role: role.map(str::to_string),
+            sort_order: 0,
+        }
+    }
+
+    #[test]
+    fn inbox_and_sent_go_first_and_the_rest_keep_their_order() {
+        let folders = [
+            folder("archive", Some("archive")),
+            folder("lists", None),
+            folder("sent", Some("sent")),
+            folder("inbox", Some("inbox")),
+            folder("trash", Some("trash")),
+        ];
+        assert_eq!(
+            backfill_order(&folders),
+            ["inbox", "sent", "archive", "lists", "trash"]
+        );
+    }
+
+    #[test]
+    fn only_a_mailbox_covered_to_its_end_is_finished() {
+        assert!(!reached_end(&Coverage::Uncovered));
+        assert!(!reached_end(&Coverage::Covered {
+            oldest: None,
+            end: CoverageEnd::MoreOnServer,
+        }));
+        assert!(reached_end(&Coverage::Covered {
+            oldest: None,
+            end: CoverageEnd::Reached,
+        }));
+    }
 }
