@@ -355,15 +355,14 @@ final class MailState {
                 self.handleBackfillEvent(event, opId: opId)
             }
             self.backfillTasks.removeValue(forKey: accountId)
-            self.diagnosticsBackfillActive = await self.store.backfillTaskCount()
         }
-        diagnosticsBackfillActive = backfillTasks.count
     }
 
     func handleBackfillEvent(_ event: MailStore.BackfillEvent, opId: String) {
         switch event.kind {
         case let .started(mailboxCount):
             trace(opId, "started", ["mailboxes": String(mailboxCount)])
+            diagnosticsBackfillActive += 1
         case let .folderDone(mailboxId):
             trace(opId, "folder-done", ["folder": folderName(for: mailboxId) ?? mailboxId])
         case let .error(mailboxId, message):
@@ -371,7 +370,7 @@ final class MailState {
             trace(opId, "error", ["folder": folder, "error": message])
         case .finished:
             trace(opId, "finished")
-            diagnosticsBackfillActive = backfillTasks.count
+            diagnosticsBackfillActive = max(0, diagnosticsBackfillActive - 1)
         case .paused:
             trace(opId, "paused")
             diagnosticsBackfillPaused = true

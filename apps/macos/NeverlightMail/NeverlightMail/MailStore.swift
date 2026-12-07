@@ -394,14 +394,6 @@ actor MailStore {
         backfillPaused = false
     }
 
-    func isBackfillRunning() -> Bool {
-        !backfillTasks.isEmpty
-    }
-
-    func backfillTaskCount() -> Int {
-        backfillTasks.count
-    }
-
     // MARK: - Private Helpers
 
     func accountId(for mailboxId: String) -> String? {
