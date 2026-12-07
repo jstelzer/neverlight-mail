@@ -3,10 +3,11 @@ use std::path::PathBuf;
 fn main() {
     let out_dir = PathBuf::from("./generated");
 
-    let bridges = vec!["src/bridge/mod.rs"];
+    let bridges = vec!["src/bridge/declarations.rs"];
     for path in &bridges {
         println!("cargo:rerun-if-changed={}", path);
     }
+    println!("cargo:rerun-if-changed=src/bridge/mod.rs");
     println!("cargo:rerun-if-changed=src/bridge/types.rs");
     println!("cargo:rerun-if-changed=src/bridge/connect.rs");
     println!("cargo:rerun-if-changed=src/bridge/session.rs");

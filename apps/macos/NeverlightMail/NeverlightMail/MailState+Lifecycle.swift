@@ -248,14 +248,16 @@ extension MailState {
 
             status = "Saving account..."
             try ffi_oauth_save_account(
-                setupJmapUrl,
-                setupUsername,
-                setupEmail,
-                setupLabel,
-                oauthStart.issuer.toString(),
-                oauthStart.client_id.toString(),
-                oauthStart.resource.toString(),
-                oauthStart.token_endpoint.toString(),
+                FfiNewOAuthAccount(
+                    jmap_url: setupJmapUrl.intoRustString(),
+                    username: setupUsername.intoRustString(),
+                    email: setupEmail.intoRustString(),
+                    label: setupLabel.intoRustString(),
+                    issuer: oauthStart.issuer,
+                    client_id: oauthStart.client_id,
+                    resource: oauthStart.resource,
+                    token_endpoint: oauthStart.token_endpoint
+                ),
                 tokens.refresh_token.toString()
             )
 

@@ -28,6 +28,10 @@ clippy:
 test:
     cargo test --locked --workspace --exclude neverlight-mail-ffi
 
+# Clippy for the FFI crate (warnings are errors); part of `apple`
+clippy-ffi:
+    cargo clippy --locked -p neverlight-mail-ffi --all-targets -- -D warnings
+
 # Unit tests only for the FFI crate (Swift side: just mac xcode-test-debug)
 test-ffi:
     cargo test --locked -p neverlight-mail-ffi
@@ -47,7 +51,7 @@ mac *args:
 
 # Apple targets (macOS hosts only)
 [macos]
-apple: apple-preflight test-ffi
+apple: apple-preflight clippy-ffi test-ffi
     #!/usr/bin/env bash
     set -euo pipefail
     export XCODE_SIGNING="${XCODE_SIGNING-CODE_SIGNING_ALLOWED=NO}"

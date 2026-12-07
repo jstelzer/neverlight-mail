@@ -92,16 +92,19 @@ fn token_result(token_set: TokenSet) -> Result<ffi::FfiTokenResult, String> {
 }
 
 pub fn ffi_oauth_save_account(
-    jmap_url: String,
-    username: String,
-    email: String,
-    label: String,
-    issuer: String,
-    client_id: String,
-    resource: String,
-    token_endpoint: String,
+    account: ffi::FfiNewOAuthAccount,
     refresh_token: String,
 ) -> Result<(), String> {
+    let ffi::FfiNewOAuthAccount {
+        jmap_url,
+        username,
+        email,
+        label,
+        issuer,
+        client_id,
+        resource,
+        token_endpoint,
+    } = account;
     let account_id = new_account_id();
 
     // Store refresh token in keyring

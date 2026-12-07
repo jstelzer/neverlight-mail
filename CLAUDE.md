@@ -64,6 +64,7 @@ Dependency flow: `html-safe-md`, `oauth` -> `core` -> the three frontends
 ```sh
 just all            # everything this host can build + test (what CI runs)
 just check          # fmt --check, clippy -D warnings, workspace tests (minus FFI)
+just clippy-ffi     # FFI crate clippy -D warnings (macOS; part of `just all`)
 just test-ffi       # FFI crate unit tests
 just mac build      # FFI release build -> copy .a + Swift bindings -> xcodegen
 just mac xcode-build-debug
@@ -73,6 +74,11 @@ just tui run
 
 - Build output for every crate, including the FFI static lib, lands in
   the root `target/`. `apps/macos/justfile` reads it via `target_dir`.
+- The swift-bridge declaration lives alone in
+  `neverlight-mail-ffi/src/bridge/declarations.rs`; `build.rs` generates the
+  Swift/C bindings from that file. The macro drops attributes on `mod ffi`, so
+  the one lint exception for its generated glue (`#[expect(clippy::unnecessary_cast)]`)
+  sits on `mod declarations;` in `bridge/mod.rs`.
 - The Xcode project is generated (`apps/macos/NeverlightMail/project.yml`);
   never edit `.xcodeproj` by hand.
 
