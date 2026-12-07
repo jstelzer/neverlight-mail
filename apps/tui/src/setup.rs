@@ -143,7 +143,7 @@ fn run_oauth_flow(
 
             let app_info = AppInfo {
                 client_name: "Neverlight Mail TUI".into(),
-                client_uri: "https://github.com/jstelzer/neverlight-mail-tui".into(),
+                client_uri: "https://github.com/jstelzer/neverlight-mail".into(),
                 software_id: "neverlight-mail-tui".into(),
                 software_version: env!("CARGO_PKG_VERSION").into(),
                 redirect_uri: redirect_uri.clone(),
