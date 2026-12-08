@@ -3,6 +3,21 @@ import XCTest
 
 @MainActor
 final class MailStateBehaviorTests: XCTestCase {
+    /// Poll until `condition` holds or `timeout` passes. Waits on async work
+    /// without a fixed sleep, which flakes on a loaded CI runner.
+    private func waitUntil(
+        timeout: Duration = .seconds(5),
+        _ condition: () async -> Bool
+    ) async -> Bool {
+        let clock = ContinuousClock()
+        let deadline = clock.now + timeout
+        while clock.now < deadline {
+            if await condition() { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return await condition()
+    }
+
     func testRequestRefreshAndWaitReturnsWhenThrottled() async {
         let state = MailState()
         await state._debugSetRefreshState(
@@ -42,8 +57,7 @@ final class MailStateBehaviorTests: XCTestCase {
         XCTAssertFalse(doneAfterOneCompletion)
 
         await state._debugIncrementRefreshCompletion()
-        try? await Task.sleep(for: .milliseconds(80))
-        let doneAfterTwoCompletions = await completion.isDone()
+        let doneAfterTwoCompletions = await waitUntil { await completion.isDone() }
         XCTAssertTrue(doneAfterTwoCompletions)
     }
 
@@ -52,8 +66,14 @@ final class MailStateBehaviorTests: XCTestCase {
         state._debugSetRefreshWatchdogThreshold(seconds: 0.05)
         await state._debugTriggerRefreshWatchdog(opId: "refresh-watchdog-test")
 
-        // Wait for watchdog to fire + force-clear + recovery refresh to complete
-        try? await Task.sleep(for: .milliseconds(200))
+        // Wait for the watchdog to fire, force-clear, and the recovery refresh
+        // to finish.
+        let recovered = await waitUntil {
+            state.diagnosticsRefreshStuckCount == 1
+                && !state.diagnosticsRefreshStuck
+                && !state.diagnosticsIsRefreshing
+        }
+        XCTAssertTrue(recovered, "watchdog didn't fire and recover within the deadline")
         // Stuck was detected (count incremented) and auto-cleared by recovery refresh
         XCTAssertEqual(state.diagnosticsRefreshStuckCount, 1)
         XCTAssertFalse(state.diagnosticsRefreshStuck, "Stuck auto-clears after force-clear recovery refresh")
