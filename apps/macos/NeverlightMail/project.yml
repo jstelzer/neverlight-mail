@@ -16,6 +16,9 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.neverlight.mail
+        # Overridden by `just mac dist-macos` from the release tag.
+        MARKETING_VERSION: "0.0.0"
+        CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: 38HTR6NG9Q
         CODE_SIGN_IDENTITY: "Apple Development"
@@ -40,6 +43,8 @@ targets:
     info:
       path: NeverlightMail/Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: com.neverlight.mail.message
             UTTypeDescription: Neverlight Mail Message

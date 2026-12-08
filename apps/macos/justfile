@@ -123,6 +123,86 @@ icon:
     fi
     echo "✓ App icon generated"
 
+# --- Release ---
+
+# Signed, notarized DMG in ../../target/dist/. VERSION is the release tag
+# (e.g. v0.1.0). Needs the Developer ID Application identity in a keychain
+# on the search list, the "Neverlight Mail Developer ID" profile installed,
+# and an App Store Connect API key in ASC_KEY_PATH / ASC_KEY_ID /
+# ASC_ISSUER_ID (CI sets all of this up from repository secrets).
+# Build, sign and notarize the macOS release DMG
+dist-macos version: build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    : "${ASC_KEY_PATH:?set ASC_KEY_PATH to the App Store Connect API key (.p8)}"
+    : "${ASC_KEY_ID:?set ASC_KEY_ID}"
+    : "${ASC_ISSUER_ID:?set ASC_ISSUER_ID}"
+    team="38HTR6NG9Q"
+    profile="Neverlight Mail Developer ID"
+    version="{{version}}"; marketing="${version#v}"
+    build_number="${GITHUB_RUN_NUMBER:-$(git rev-list --count HEAD)}"
+    dist="$(cd {{target_dir}} && pwd)/dist"
+    work="${dist}/macos-work"
+    name="NeverlightMail-${version}-macos-arm64"
+    rm -rf "${work}" "${dist}/${name}.dmg" "${dist}/${name}.dmg.sha256"
+    mkdir -p "${work}"
+
+    # Hardened runtime and secure timestamps are required for notarization.
+    # Apple Silicon only: the Rust FFI library is built for arm64.
+    xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail \
+        -configuration Release \
+        -destination 'generic/platform=macOS' \
+        ARCHS=arm64 \
+        -archivePath "${work}/NeverlightMail.xcarchive" \
+        CODE_SIGN_STYLE=Manual \
+        CODE_SIGN_IDENTITY="Developer ID Application" \
+        DEVELOPMENT_TEAM="${team}" \
+        PROVISIONING_PROFILE_SPECIFIER="${profile}" \
+        ENABLE_HARDENED_RUNTIME=YES \
+        OTHER_CODE_SIGN_FLAGS=--timestamp \
+        MARKETING_VERSION="${marketing}" \
+        CURRENT_PROJECT_VERSION="${build_number}" \
+        archive 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\."
+
+    cat > "${work}/export.plist" <<PLIST
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0"><dict>
+      <key>method</key><string>developer-id</string>
+      <key>teamID</key><string>${team}</string>
+      <key>signingStyle</key><string>manual</string>
+      <key>signingCertificate</key><string>Developer ID Application</string>
+      <key>provisioningProfiles</key><dict>
+        <key>{{bundle_id}}</key><string>${profile}</string>
+      </dict>
+    </dict></plist>
+    PLIST
+    xcodebuild -exportArchive \
+        -archivePath "${work}/NeverlightMail.xcarchive" \
+        -exportOptionsPlist "${work}/export.plist" \
+        -exportPath "${work}/export"
+    app="${work}/export/NeverlightMail.app"
+    codesign --verify --deep --strict --verbose=2 "${app}"
+
+    # DMG: the app plus an Applications link to drag it onto.
+    mkdir -p "${work}/dmg"
+    cp -R "${app}" "${work}/dmg/"
+    ln -s /Applications "${work}/dmg/Applications"
+    hdiutil create -volname "Neverlight Mail" -srcfolder "${work}/dmg" \
+        -fs HFS+ -format UDZO -ov "${dist}/${name}.dmg"
+    codesign --sign "Developer ID Application: Jason Stelzer (${team})" --timestamp "${dist}/${name}.dmg"
+
+    xcrun notarytool submit "${dist}/${name}.dmg" \
+        --key "${ASC_KEY_PATH}" --key-id "${ASC_KEY_ID}" --issuer "${ASC_ISSUER_ID}" \
+        --wait --timeout 30m
+    xcrun stapler staple "${dist}/${name}.dmg"
+    spctl --assess --type open --context context:primary-signature --verbose=2 "${dist}/${name}.dmg"
+
+    (cd "${dist}" && shasum -a 256 "${name}.dmg" > "${name}.dmg.sha256")
+    rm -rf "${work}"
+    echo "${dist}/${name}.dmg"
+
 # Headless Xcode build (release, ad-hoc signed)
 xcode-build: build
     #!/usr/bin/env bash
