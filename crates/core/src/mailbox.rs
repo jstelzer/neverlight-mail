@@ -104,6 +104,7 @@ pub fn parse_mailboxes_from_list(list: &[Value]) -> Result<Vec<Folder>, JmapErro
                 sort_order: mb.sort_order,
                 total_count: mb.total_emails,
                 unread_count: mb.unread_emails,
+                parent_id: mb.parent_id.clone(),
             }
         })
         .collect();
@@ -111,17 +112,75 @@ pub fn parse_mailboxes_from_list(list: &[Value]) -> Result<Vec<Folder>, JmapErro
     Ok(sort_folders(folders))
 }
 
-/// Sort folders: inbox first, then by role priority, then sort_order, then name.
-fn sort_folders(mut folders: Vec<Folder>) -> Vec<Folder> {
+/// Order folders as a tree: each folder is followed by its children.
+/// Siblings go by role (inbox, drafts, sent, archive, trash, junk, other
+/// roles, no role), then the server's sort order, then name. A folder whose
+/// parent isn't in the list is treated as top-level, so nothing is dropped.
+pub fn sort_folders(mut folders: Vec<Folder>) -> Vec<Folder> {
     folders.sort_by(|a, b| {
-        let a_priority = role_priority(a.role.as_deref());
-        let b_priority = role_priority(b.role.as_deref());
-        a_priority
-            .cmp(&b_priority)
+        role_priority(a.role.as_deref())
+            .cmp(&role_priority(b.role.as_deref()))
             .then(a.sort_order.cmp(&b.sort_order))
             .then(a.name.cmp(&b.name))
     });
+
+    let ids: std::collections::HashSet<&str> =
+        folders.iter().map(|f| f.mailbox_id.as_str()).collect();
+    let is_root = |f: &Folder| f.parent_id.as_deref().is_none_or(|p| !ids.contains(p));
+
+    // Depth-first from the roots, siblings in the order sorted above.
+    let mut order: Vec<usize> = Vec::with_capacity(folders.len());
+    let mut placed = vec![false; folders.len()];
+    let mut stack: Vec<usize> = (0..folders.len())
+        .filter(|&i| is_root(&folders[i]))
+        .rev()
+        .collect();
+    while let Some(i) = stack.pop() {
+        if std::mem::replace(&mut placed[i], true) {
+            continue;
+        }
+        order.push(i);
+        let id = folders[i].mailbox_id.as_str();
+        stack.extend(
+            (0..folders.len())
+                .filter(|&c| folders[c].parent_id.as_deref() == Some(id))
+                .rev(),
+        );
+    }
+    // A parent cycle leaves folders unreachable from any root; keep them.
+    order.extend((0..folders.len()).filter(|&i| !placed[i]));
+
+    let mut slots: Vec<Option<Folder>> = folders.into_iter().map(Some).collect();
+    order.into_iter().filter_map(|i| slots[i].take()).collect()
+}
+
+/// Each folder's depth in the tree (0 for top-level), in list order.
+/// Parents outside the list don't count, matching `sort_folders`.
+pub fn folder_depths(folders: &[Folder]) -> Vec<usize> {
+    let ids: std::collections::HashSet<&str> =
+        folders.iter().map(|f| f.mailbox_id.as_str()).collect();
+    let parent_of: std::collections::HashMap<&str, &str> = folders
+        .iter()
+        .filter_map(|f| {
+            let parent = f.parent_id.as_deref()?;
+            ids.contains(parent)
+                .then_some((f.mailbox_id.as_str(), parent))
+        })
+        .collect();
     folders
+        .iter()
+        .map(|f| {
+            // Walk up; a folder in a parent cycle counts as top-level.
+            let mut chain = vec![f.mailbox_id.as_str()];
+            while let Some(&parent) = parent_of.get(chain[chain.len() - 1]) {
+                if chain.contains(&parent) {
+                    return 0;
+                }
+                chain.push(parent);
+            }
+            chain.len() - 1
+        })
+        .collect()
 }
 
 /// Priority for sorting: lower = earlier. Inbox first, then standard roles, then custom.
@@ -437,6 +496,67 @@ mod tests {
         assert_eq!(inbox.unread_count, 5);
     }
 
+    fn folder(id: &str, parent: Option<&str>, role: Option<&str>, sort_order: u32) -> Folder {
+        Folder {
+            name: id.into(),
+            path: id.into(),
+            unread_count: 0,
+            total_count: 0,
+            mailbox_id: id.into(),
+            role: role.map(Into::into),
+            sort_order,
+            parent_id: parent.map(Into::into),
+        }
+    }
+
+    fn ids(folders: &[Folder]) -> Vec<&str> {
+        folders.iter().map(|f| f.mailbox_id.as_str()).collect()
+    }
+
+    #[test]
+    fn children_follow_their_parent_in_sibling_order() {
+        let folders = sort_folders(vec![
+            folder("gmail-drafts", Some("gmail"), None, 0),
+            folder("gmail", None, None, 0),
+            folder("archives", None, None, 0),
+            folder("2025", Some("archives"), None, 0),
+            folder("drafts", None, Some("drafts"), 0),
+            folder("inbox", None, Some("inbox"), 0),
+            folder("all-mail", Some("gmail"), None, 0),
+        ]);
+        assert_eq!(
+            ids(&folders),
+            [
+                "inbox",
+                "drafts",
+                "archives",
+                "2025",
+                "gmail",
+                "all-mail",
+                "gmail-drafts"
+            ]
+        );
+        assert_eq!(folder_depths(&folders), [0, 0, 0, 1, 0, 1, 1]);
+    }
+
+    #[test]
+    fn a_folder_whose_parent_is_missing_is_top_level() {
+        let folders = sort_folders(vec![folder("child", Some("gone"), None, 0)]);
+        assert_eq!(ids(&folders), ["child"]);
+        assert_eq!(folder_depths(&folders), [0]);
+    }
+
+    #[test]
+    fn a_parent_cycle_keeps_every_folder() {
+        let folders = sort_folders(vec![
+            folder("a", Some("b"), None, 0),
+            folder("b", Some("a"), None, 0),
+            folder("inbox", None, Some("inbox"), 0),
+        ]);
+        assert_eq!(ids(&folders), ["inbox", "a", "b"]);
+        assert_eq!(folder_depths(&folders), [0, 0, 0]);
+    }
+
     #[test]
     fn sorts_by_role_priority() {
         let list = sample_mailbox_list();
@@ -459,6 +579,7 @@ mod tests {
             .find(|f| f.mailbox_id == "mb-proj-alpha")
             .unwrap();
         assert_eq!(alpha.path, "Projects/Alpha");
+        assert_eq!(alpha.parent_id.as_deref(), Some("mb-projects"));
         assert_eq!(alpha.name, "Alpha");
 
         let projects = folders

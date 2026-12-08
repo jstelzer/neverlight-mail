@@ -343,6 +343,7 @@ mod tests {
 
     fn sample_folder(mailbox_id: &str) -> Folder {
         Folder {
+            parent_id: None,
             name: "INBOX".into(),
             path: "INBOX".into(),
             unread_count: 0,
@@ -355,6 +356,7 @@ mod tests {
 
     fn sample_folder_named(mailbox_id: &str, name: &str) -> Folder {
         Folder {
+            parent_id: None,
             name: name.into(),
             path: name.into(),
             unread_count: 0,

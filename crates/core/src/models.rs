@@ -17,6 +17,9 @@ pub struct Folder {
     /// Sort order hint from the server.
     #[serde(default)]
     pub sort_order: u32,
+    /// The parent mailbox's ID; `None` for a top-level mailbox.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
 }
 
 /// Summary of a message for the list view (no body).

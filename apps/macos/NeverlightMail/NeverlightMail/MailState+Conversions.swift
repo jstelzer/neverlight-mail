@@ -23,35 +23,7 @@ extension MailState {
     }
 
     nonisolated static func convertFolders(_ list: FfiFolderList, accountId: String) -> [FolderInfo] {
-        var result: [FolderInfo] = []
-        for i in 0..<list.folder_count() {
-            if let f = list.folder_at(i) {
-                result.append(FolderInfo(
-                    name: f.name.toString(),
-                    path: f.path.toString(),
-                    unreadCount: f.unread_count,
-                    totalCount: f.total_count,
-                    mailboxId: f.mailbox_id.toString(),
-                    accountId: accountId,
-                    role: f.role?.toString(),
-                    sortOrder: f.sort_order
-                ))
-            }
-        }
-        return result.sorted { folderSortKey($0.name) < folderSortKey($1.name) }
-    }
-
-    nonisolated static func folderSortKey(_ name: String) -> (Int, String) {
-        let priority: [String: Int] = [
-            "INBOX": 0,
-            "DRAFTS": 1,
-            "SENT": 2, "SENT MAIL": 2, "SENT ITEMS": 2,
-            "ARCHIVE": 3,
-            "JUNK": 4, "SPAM": 4,
-            "TRASH": 5, "DELETED ITEMS": 5,
-        ]
-        let rank = priority[name.uppercased()] ?? 99
-        return (rank, name.lowercased())
+        MailStore.convertFolders(list, accountId: accountId)
     }
 
     nonisolated static func convertBody(_ result: MailStoreBodyPayload) -> MessageBody {

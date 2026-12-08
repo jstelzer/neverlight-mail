@@ -7,16 +7,12 @@ struct SidebarView: View {
         List(selection: $state.selectedFolder) {
             ForEach(state.accounts) { account in
                 Section {
-                    ForEach(state.foldersByAccount[account.id] ?? []) { folder in
-                        Label(folder.name, systemImage: iconForFolder(folder.name))
-                            .badge(folder.unreadCount > 0 ? Int(folder.unreadCount) : 0)
-                            .tag(folder)
-                            .dropDestination(for: MessageInfo.self) { messages, _ in
-                                guard let message = messages.first else { return false }
-                                guard message.mailboxId != folder.mailboxId else { return false }
-                                state.requestMoveMessage(message, to: folder)
-                                return true
-                            }
+                    // Nested folders sit under their parent, collapsed.
+                    OutlineGroup(
+                        FolderNode.tree(state.foldersByAccount[account.id] ?? []),
+                        children: \.children
+                    ) { node in
+                        folderRow(node.folder)
                     }
                 } header: {
                     Text(account.label)
@@ -46,14 +42,28 @@ struct SidebarView: View {
         }
     }
 
-    private func iconForFolder(_ name: String) -> String {
-        switch name.uppercased() {
-        case "INBOX": return "tray.fill"
-        case "SENT", "SENT MAIL", "SENT ITEMS": return "paperplane"
-        case "DRAFTS": return "doc.text"
-        case "TRASH", "DELETED ITEMS": return "trash"
-        case "JUNK", "SPAM": return "xmark.bin"
-        case "ARCHIVE": return "archivebox"
+    private func folderRow(_ folder: FolderInfo) -> some View {
+        Label(folder.name, systemImage: iconForFolder(folder))
+            .badge(folder.unreadCount > 0 ? Int(folder.unreadCount) : 0)
+            .tag(folder)
+            .dropDestination(for: MessageInfo.self) { messages, _ in
+                guard let message = messages.first else { return false }
+                guard message.mailboxId != folder.mailboxId else { return false }
+                state.requestMoveMessage(message, to: folder)
+                return true
+            }
+    }
+
+    /// By the server's role, so only the real Drafts, Sent, etc. get their
+    /// icon; a leftover folder that shares a name looks like any folder.
+    private func iconForFolder(_ folder: FolderInfo) -> String {
+        switch folder.role {
+        case "inbox": return "tray.fill"
+        case "sent": return "paperplane"
+        case "drafts": return "doc.text"
+        case "trash": return "trash"
+        case "junk": return "xmark.bin"
+        case "archive": return "archivebox"
         default: return "folder"
         }
     }

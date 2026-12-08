@@ -32,7 +32,9 @@ The database opens with `journal_mode=WAL` and `busy_timeout=5000`.
 ### `folders`
 
 Mailbox metadata, keyed by `(account_id, path)` with a unique
-`(account_id, mailbox_id)`. A full folder save upserts every folder and
+`(account_id, mailbox_id)`. `parent_id` holds the parent mailbox's ID (NULL
+at the top level); `load_folders` returns the same tree order as a live
+fetch (`mailbox::sort_folders`: roles first, children after their parent). A full folder save upserts every folder and
 removes the ones the server no longer has; a delta (`Mailbox/changes`)
 upserts created/updated folders and removes destroyed ones. Removing a
 folder removes its membership rows, its coverage, and any email left in no

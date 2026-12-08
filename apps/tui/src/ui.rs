@@ -53,14 +53,18 @@ fn render_folders(frame: &mut Frame, app: &App, area: Rect) {
     let conn_area = chunks[1];
 
     // -- Folder list --
-    let items: Vec<ListItem> = app
-        .active_folders()
+    let folders = app.active_folders();
+    let depths = neverlight_mail_core::mailbox::folder_depths(folders);
+    let items: Vec<ListItem> = folders
         .iter()
-        .map(|f| {
+        .zip(depths)
+        .map(|(f, depth)| {
+            // Children sit under their parent, indented by depth.
+            let indent = "  ".repeat(depth);
             let label = if f.unread_count > 0 {
-                format!("{} ({})", f.name, f.unread_count)
+                format!("{indent}{} ({})", f.name, f.unread_count)
             } else {
-                f.name.clone()
+                format!("{indent}{}", f.name)
             };
             ListItem::new(label)
         })

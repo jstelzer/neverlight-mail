@@ -119,12 +119,15 @@ pub fn view<'a>(
                         }
                     }
                 } else {
+                    let depths = neverlight_mail_core::mailbox::folder_depths(&acct.folders);
                     for (folder_idx, folder) in acct.folders.iter().enumerate() {
                         let global_idx = global_folder_offset + folder_idx;
+                        // Children sit under their parent, indented by depth.
+                        let indent = "    ".repeat(depths[folder_idx]);
                         let label = if folder.unread_count > 0 {
-                            format!("  {} ({})", folder.name, folder.unread_count)
+                            format!("  {indent}{} ({})", folder.name, folder.unread_count)
                         } else {
-                            format!("  {}", folder.name)
+                            format!("  {indent}{}", folder.name)
                         };
 
                         let is_selected = is_active_account && selected_folder == Some(folder_idx);

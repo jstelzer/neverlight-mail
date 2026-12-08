@@ -29,38 +29,15 @@ extension MailStore {
                     mailboxId: f.mailbox_id.toString(),
                     accountId: accountId,
                     role: f.role?.toString(),
-                    sortOrder: f.sort_order
+                    sortOrder: f.sort_order,
+                    parentId: f.parent_id?.toString()
                 ))
             }
         }
-        return result.sorted { folderSortKey($0) < folderSortKey($1) }
+        // Core sends folders in tree order (parents before their children).
+        return result
     }
 
-    nonisolated static func folderSortKey(_ folder: FolderInfo) -> (Int, String) {
-        if let role = folder.role {
-            let rolePriority: [String: Int] = [
-                "inbox": 0,
-                "drafts": 1,
-                "sent": 2,
-                "archive": 3,
-                "junk": 4,
-                "trash": 5,
-            ]
-            if let rank = rolePriority[role] {
-                return (rank, folder.name.lowercased())
-            }
-        }
-        let namePriority: [String: Int] = [
-            "INBOX": 0,
-            "DRAFTS": 1,
-            "SENT": 2, "SENT MAIL": 2, "SENT ITEMS": 2,
-            "ARCHIVE": 3,
-            "JUNK": 4, "SPAM": 4,
-            "TRASH": 5, "DELETED ITEMS": 5,
-        ]
-        let rank = namePriority[folder.name.uppercased()] ?? 99
-        return (rank, folder.name.lowercased())
-    }
 
     /// One email (a search hit or a conversation email).
     nonisolated static func messageInfo(_ m: FfiMessageSummary) -> MessageInfo {

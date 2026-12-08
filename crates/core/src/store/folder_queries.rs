@@ -12,15 +12,16 @@ fn save_folders_in_tx(
 ) -> Result<(), String> {
     let mut stmt = tx
         .prepare(
-            "INSERT INTO folders (account_id, path, name, mailbox_id, role, sort_order, unread_count, total_count)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            "INSERT INTO folders (account_id, path, name, mailbox_id, role, sort_order, unread_count, total_count, parent_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(account_id, mailbox_id) DO UPDATE SET
                  path = excluded.path,
                  name = excluded.name,
                  role = excluded.role,
                  sort_order = excluded.sort_order,
                  unread_count = excluded.unread_count,
-                 total_count = excluded.total_count",
+                 total_count = excluded.total_count,
+                 parent_id = excluded.parent_id",
         )
         .map_err(|e| format!("Cache prepare error: {e}"))?;
 
@@ -34,6 +35,7 @@ fn save_folders_in_tx(
             f.sort_order,
             f.unread_count,
             f.total_count,
+            f.parent_id,
         ])
         .map_err(|e| format!("Cache insert error: {e}"))?;
     }
@@ -199,15 +201,16 @@ fn upsert_folders_in_tx(
 ) -> Result<(), String> {
     let mut stmt = tx
         .prepare(
-            "INSERT INTO folders (account_id, path, name, mailbox_id, role, sort_order, unread_count, total_count)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            "INSERT INTO folders (account_id, path, name, mailbox_id, role, sort_order, unread_count, total_count, parent_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(account_id, mailbox_id) DO UPDATE SET
                  path = excluded.path,
                  name = excluded.name,
                  role = excluded.role,
                  sort_order = excluded.sort_order,
                  unread_count = excluded.unread_count,
-                 total_count = excluded.total_count",
+                 total_count = excluded.total_count,
+                 parent_id = excluded.parent_id",
         )
         .map_err(|e| format!("Cache prepare error: {e}"))?;
 
@@ -221,6 +224,7 @@ fn upsert_folders_in_tx(
             f.sort_order,
             f.unread_count,
             f.total_count,
+            f.parent_id,
         ])
         .map_err(|e| format!("Cache upsert error: {e}"))?;
     }
@@ -301,15 +305,16 @@ pub(super) fn do_upsert_folders(
 
     let mut stmt = tx
         .prepare(
-            "INSERT INTO folders (account_id, path, name, mailbox_id, role, sort_order, unread_count, total_count)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            "INSERT INTO folders (account_id, path, name, mailbox_id, role, sort_order, unread_count, total_count, parent_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(account_id, path) DO UPDATE SET
                  name = excluded.name,
                  mailbox_id = excluded.mailbox_id,
                  role = excluded.role,
                  sort_order = excluded.sort_order,
                  unread_count = excluded.unread_count,
-                 total_count = excluded.total_count",
+                 total_count = excluded.total_count,
+                 parent_id = excluded.parent_id",
         )
         .map_err(|e| format!("Cache prepare error: {e}"))?;
 
@@ -323,6 +328,7 @@ pub(super) fn do_upsert_folders(
             f.sort_order,
             f.unread_count,
             f.total_count,
+            f.parent_id,
         ])
         .map_err(|e| format!("Cache upsert error: {e}"))?;
     }
@@ -402,7 +408,7 @@ pub(super) fn do_remove_folders_by_id(
 pub(super) fn do_load_folders(conn: &Connection, account_id: &str) -> Result<Vec<Folder>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT path, name, mailbox_id, role, sort_order, unread_count, total_count FROM folders
+            "SELECT path, name, mailbox_id, role, sort_order, unread_count, total_count, parent_id FROM folders
              WHERE account_id = ?1",
         )
         .map_err(|e| format!("Cache prepare error: {e}"))?;
@@ -417,6 +423,7 @@ pub(super) fn do_load_folders(conn: &Connection, account_id: &str) -> Result<Vec
                 sort_order: row.get(4)?,
                 unread_count: row.get(5)?,
                 total_count: row.get(6)?,
+                parent_id: row.get(7)?,
             })
         })
         .map_err(|e| format!("Cache query error: {e}"))?;
@@ -426,20 +433,8 @@ pub(super) fn do_load_folders(conn: &Connection, account_id: &str) -> Result<Vec
         folders.push(row.map_err(|e| format!("Cache row error: {e}"))?);
     }
 
-    // Sort: INBOX first, then by sort_order, then alphabetical
-    folders.sort_by(|a, b| {
-        let a_inbox = a.role.as_deref() == Some("inbox");
-        let b_inbox = b.role.as_deref() == Some("inbox");
-        if a_inbox && !b_inbox {
-            std::cmp::Ordering::Less
-        } else if !a_inbox && b_inbox {
-            std::cmp::Ordering::Greater
-        } else {
-            a.sort_order.cmp(&b.sort_order).then(a.path.cmp(&b.path))
-        }
-    });
-
-    Ok(folders)
+    // The same tree order as a live fetch.
+    Ok(crate::mailbox::sort_folders(folders))
 }
 
 pub(super) fn do_remove_account(conn: &Connection, account_id: &str) -> Result<(), String> {
@@ -519,6 +514,7 @@ mod tests {
 
     fn sample_folder(mailbox_id: &str) -> Folder {
         Folder {
+            parent_id: None,
             name: "INBOX".into(),
             path: "INBOX".into(),
             unread_count: 0,
@@ -594,6 +590,29 @@ mod tests {
     }
 
     #[test]
+    fn parent_ids_round_trip_and_children_load_after_their_parent() {
+        let conn = setup_conn();
+        let mut child = sample_folder_named("mb-child", "Drafts");
+        child.path = "[Gmail]/Drafts".into();
+        child.parent_id = Some("mb-gmail".into());
+        do_save_folders(
+            &conn,
+            "a",
+            &[
+                child,
+                sample_folder_named("mb-gmail", "[Gmail]"),
+                sample_folder_named("mb-z", "Zeta"),
+            ],
+        )
+        .expect("save folders");
+
+        let folders = do_load_folders(&conn, "a").expect("load folders");
+        let order: Vec<_> = folders.iter().map(|f| f.mailbox_id.as_str()).collect();
+        assert_eq!(order, ["mb-z", "mb-gmail", "mb-child"]);
+        assert_eq!(folders[2].parent_id.as_deref(), Some("mb-gmail"));
+    }
+
+    #[test]
     fn load_folders_sorts_inbox_first_then_by_sort_order_then_alpha() {
         let conn = setup_conn();
 
@@ -602,6 +621,7 @@ mod tests {
             "a",
             &[
                 Folder {
+                    parent_id: None,
                     name: "Zeta".into(),
                     path: "Zeta".into(),
                     mailbox_id: "mb3".into(),
@@ -611,6 +631,7 @@ mod tests {
                     total_count: 0,
                 },
                 Folder {
+                    parent_id: None,
                     name: "Alpha".into(),
                     path: "Alpha".into(),
                     mailbox_id: "mb2".into(),
@@ -620,6 +641,7 @@ mod tests {
                     total_count: 0,
                 },
                 Folder {
+                    parent_id: None,
                     name: "Drafts".into(),
                     path: "Drafts".into(),
                     mailbox_id: "mb4".into(),
@@ -629,6 +651,7 @@ mod tests {
                     total_count: 0,
                 },
                 Folder {
+                    parent_id: None,
                     name: "Inbox".into(),
                     path: "Inbox".into(),
                     mailbox_id: "mb1".into(),
@@ -655,6 +678,7 @@ mod tests {
 
     fn sample_folder_named(mailbox_id: &str, name: &str) -> Folder {
         Folder {
+            parent_id: None,
             name: name.into(),
             path: name.into(),
             unread_count: 0,

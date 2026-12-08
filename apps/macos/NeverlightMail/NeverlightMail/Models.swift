@@ -73,6 +73,8 @@ struct FolderInfo: Identifiable, Hashable, Sendable {
     let accountId: String
     let role: String?
     let sortOrder: UInt32
+    /// The parent folder's mailbox ID; nil for a top-level folder.
+    var parentId: String? = nil
 
     static func == (lhs: FolderInfo, rhs: FolderInfo) -> Bool {
         lhs.accountId == rhs.accountId && lhs.mailboxId == rhs.mailboxId
@@ -218,5 +220,44 @@ extension MessageInfo {
         return received.formatted(
             .dateTime.weekday(.abbreviated).month(.abbreviated).day().year().hour().minute()
         )
+    }
+}
+
+// MARK: - Folder tree
+
+/// A folder and the folders nested under it, for the sidebar outline.
+struct FolderNode: Identifiable {
+    let folder: FolderInfo
+    /// nil for a folder with no children (no disclosure triangle).
+    let children: [FolderNode]?
+    var id: String { folder.id }
+
+    /// Nest folders under their parents, keeping list order (core sends tree
+    /// order). A folder whose parent isn't listed, or that sits in a parent
+    /// cycle, is top-level, so every folder appears once.
+    static func tree(_ folders: [FolderInfo]) -> [FolderNode] {
+        let ids = Set(folders.map(\.mailboxId))
+        var childrenOf: [String: [FolderInfo]] = [:]
+        for folder in folders {
+            guard let parent = folder.parentId, ids.contains(parent) else { continue }
+            childrenOf[parent, default: []].append(folder)
+        }
+
+        var placed = Set<String>()
+        func node(_ folder: FolderInfo) -> FolderNode {
+            placed.insert(folder.mailboxId)
+            let kids = (childrenOf[folder.mailboxId] ?? [])
+                .filter { !placed.contains($0.mailboxId) }
+                .map(node)
+            return FolderNode(folder: folder, children: kids.isEmpty ? nil : kids)
+        }
+
+        var roots = folders
+            .filter { folder in folder.parentId.map { !ids.contains($0) } ?? true }
+            .map(node)
+        roots += folders
+            .filter { !placed.contains($0.mailboxId) }
+            .map { FolderNode(folder: $0, children: nil) }
+        return roots
     }
 }

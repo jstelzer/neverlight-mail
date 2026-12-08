@@ -321,6 +321,7 @@ mod tests {
 
     fn folder(mailbox_id: &str, name: &str) -> Folder {
         Folder {
+            parent_id: None,
             mailbox_id: mailbox_id.to_string(),
             path: name.to_string(),
             name: name.to_string(),

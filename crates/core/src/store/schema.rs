@@ -147,6 +147,9 @@ pub(super) fn run_migrations(conn: &Connection) {
 
     // Per-mailbox cache coverage for thread-list paging.
     migrate_mailbox_coverage(conn);
+
+    // Folder hierarchy: each folder's parent mailbox.
+    migrate_folder_parent_id(conn);
 }
 
 /// One-shot FTS5 index rebuild. Runs once after triggers are created to
@@ -335,6 +338,32 @@ fn migrate_pending_op_at(conn: &Connection) {
          INSERT INTO _pending_op_at_v1 VALUES (1);",
     ) {
         log::warn!("pending_op_at migration failed: {}", e);
+    }
+}
+
+/// Add `folders.parent_id`. Cached folders have no parent yet, so drop the
+/// `Mailbox` state: the next sync fetches every mailbox and fills it in.
+fn migrate_folder_parent_id(conn: &Connection) {
+    let already_done: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='_folder_parent_id_v1')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or(false);
+
+    if already_done {
+        return;
+    }
+
+    log::info!("Adding parent_id column to folders");
+    if let Err(e) = conn.execute_batch(
+        "ALTER TABLE folders ADD COLUMN parent_id TEXT;
+         DELETE FROM sync_state WHERE resource = 'Mailbox';
+         CREATE TABLE IF NOT EXISTS _folder_parent_id_v1 (migrated INTEGER DEFAULT 1);
+         INSERT INTO _folder_parent_id_v1 VALUES (1);",
+    ) {
+        log::warn!("folder parent_id migration failed: {}", e);
     }
 }
 

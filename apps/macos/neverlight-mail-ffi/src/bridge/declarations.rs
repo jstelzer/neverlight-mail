@@ -15,6 +15,7 @@ pub(super) mod ffi {
         mailbox_id: String,
         role: Option<String>,
         sort_order: u32,
+        parent_id: Option<String>,
     }
 
     #[swift_bridge(swift_repr = "struct")]

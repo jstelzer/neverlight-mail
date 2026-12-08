@@ -220,5 +220,6 @@ pub fn to_ffi_folder(f: &Folder) -> ffi::FfiFolder {
         mailbox_id: f.mailbox_id.clone(),
         role: f.role.clone(),
         sort_order: f.sort_order,
+        parent_id: f.parent_id.clone(),
     }
 }
