@@ -1,0 +1,69 @@
+name: Release
+
+# Push a tag like v0.1.0 to build release artifacts and attach them to a
+# GitHub Release for that tag (created if it doesn't exist yet).
+on:
+  push:
+    tags: ['v*']
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux tarball
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write # create the release and upload assets
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libdbus-1-dev \
+            libexpat1-dev \
+            libfontconfig-dev \
+            libfreetype-dev \
+            libinput-dev \
+            libseat-dev \
+            libudev-dev \
+            libwayland-dev \
+            libxkbcommon-dev \
+            pkg-config
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install && rustc --version
+
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.12.3
+
+      # No cache: release builds start clean.
+
+      # Don't ship what doesn't pass.
+      - run: just check
+
+      - name: Build tarball
+        run: just dist-linux "$GITHUB_REF_NAME"
+
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          assets=(target/dist/*.tar.gz target/dist/*.tar.gz.sha256)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" "${assets[@]}" --verify-tag --generate-notes \
+              --title "$TAG" --repo "$GITHUB_REPOSITORY"
+          fi

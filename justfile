@@ -55,6 +55,43 @@ test-integration *args:
     export NEVERLIGHT_MAIL_JMAP_TOKEN NEVERLIGHT_MAIL_USER
     exec cargo test -p neverlight-mail-core --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging {{args}}
 
+# The COSMIC and terminal clients, desktop entry, icons and install script,
+# in target/dist/. VERSION is the release tag (e.g. v0.1.0). Linux only (GNU
+# tar). Built against this host's glibc: runs on distros as new or newer.
+# Build the Linux release tarball
+dist-linux version:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    arch="$(uname -m)"
+    name="neverlight-mail-{{version}}-linux-${arch}"
+    dist="target/dist"
+    stage="${dist}/${name}"
+    res="apps/cosmic/resources"
+    app_id="com.neverlight.email"
+
+    cargo build --locked --release -p neverlight-mail -p neverlight-mail-tui
+
+    rm -rf "${stage}" "${dist}/${name}.tar.gz" "${dist}/${name}.tar.gz.sha256"
+    install -Dm755 target/release/neverlight-mail "${stage}/bin/neverlight-mail"
+    install -Dm755 target/release/neverlight-mail-tui "${stage}/bin/neverlight-mail-tui"
+    install -Dm644 "${res}/${app_id}.desktop" "${stage}/share/applications/${app_id}.desktop"
+    install -Dm644 "${res}/${app_id}.metainfo.xml" "${stage}/share/metainfo/${app_id}.metainfo.xml"
+    for size in 16 32 48 64 128 256 512; do
+        icon="share/icons/hicolor/${size}x${size}/apps/${app_id}.png"
+        install -Dm644 "${res}/icons/hicolor/${size}x${size}/apps/${app_id}.png" "${stage}/${icon}"
+    done
+    install -Dm644 apps/cosmic/LICENSE "${stage}/LICENSE-MIT"
+    install -Dm644 apps/cosmic/LICENSE-APACHE "${stage}/LICENSE-APACHE"
+    install -Dm755 dist/linux/install.sh "${stage}/install.sh"
+    install -Dm644 dist/linux/README "${stage}/README"
+
+    # Reproducible archive: fixed order, owner and timestamps (the commit's).
+    mtime="$(git log -1 --format=%ct)"
+    tar --sort=name --mtime="@${mtime}" --owner=0 --group=0 --numeric-owner \
+        -C "${dist}" -cf - "${name}" | gzip -n > "${dist}/${name}.tar.gz"
+    (cd "${dist}" && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
+    echo "${dist}/${name}.tar.gz"
+
 cosmic *args:
     just -f apps/cosmic/justfile {{args}}
 

@@ -1,0 +1,23 @@
+Neverlight Mail for Linux
+=========================
+
+A privacy-first JMAP mail client.
+
+  bin/neverlight-mail       COSMIC desktop client
+  bin/neverlight-mail-tui   terminal client
+
+Install into ~/.local (desktop entry and icons included):
+
+  ./install.sh
+
+Elsewhere, e.g. system-wide:
+
+  PREFIX=/usr/local sudo -E ./install.sh
+
+Remove with ./install.sh --uninstall (same PREFIX).
+
+Built on Ubuntu 24.04: needs glibc 2.39 or newer, plus Wayland,
+xkbcommon, fontconfig, freetype, dbus, libinput, libseat and udev
+(present on any desktop install).
+
+Source: https://github.com/jstelzer/neverlight-mail
