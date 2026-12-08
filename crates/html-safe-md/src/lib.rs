@@ -27,8 +27,11 @@
 //! ```
 
 mod pipeline;
+mod reflow;
 
 use std::collections::HashSet;
+
+use reflow::unwrap_hard_wrapped;
 
 use pipeline::{
     clean_html, post_process_md, post_process_plain, prep_block_breaks, shorten_bare_urls,
@@ -164,7 +167,7 @@ pub fn render_email_with(
 ) -> String {
     if let Some(plain) = text_plain {
         if !is_junk_plain(plain) {
-            return shorten_bare_urls(plain);
+            return shorten_bare_urls(&unwrap_hard_wrapped(plain));
         }
     }
 
@@ -173,7 +176,7 @@ pub fn render_email_with(
     }
 
     if let Some(plain) = text_plain {
-        return shorten_bare_urls(plain);
+        return shorten_bare_urls(&unwrap_hard_wrapped(plain));
     }
 
     "[No displayable content]".to_string()

@@ -184,7 +184,8 @@ fn migrate_fts_rebuild(conn: &Connection) {
 ///
 /// - v2: layout tables, leaked CSS and tracking URLs stripped.
 /// - v3: table rows on one line, long bare URLs shown as their host.
-const BODY_RENDER_VERSION: u32 = 3;
+/// - v4: hard-wrapped plain text rejoined into paragraphs.
+const BODY_RENDER_VERSION: u32 = 4;
 
 /// One-shot per `BODY_RENDER_VERSION`: NULL out cached body columns so the
 /// cache-first path misses and the body is rendered again. A marker table
