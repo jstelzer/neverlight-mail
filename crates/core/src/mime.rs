@@ -228,12 +228,27 @@ mod tests {
         );
     }
 
+    /// Markdown as displayed: link targets removed, link text kept.
+    fn visible_text(md: &str) -> String {
+        let mut out = String::with_capacity(md.len());
+        let mut rest = md;
+        while let Some(start) = rest.find("](") {
+            out.push_str(&rest[..=start]);
+            let target = &rest[start + 2..];
+            rest = target.find(')').map_or("", |end| &target[end + 1..]);
+        }
+        out.push_str(rest);
+        out
+    }
+
     #[test]
-    fn dentist_html_strips_long_tracking_urls() {
+    fn dentist_html_never_shows_tracking_urls() {
         let result = render_body_markdown(None, Some(DENTIST_HTML));
+        // Links keep their targets (clicking still works); the tracker URL
+        // is never shown as text.
         assert!(
-            !result.contains("mandrillapp.com/track/click"),
-            "tracking redirect URLs should be stripped"
+            !visible_text(&result).contains("mandrillapp.com/track/click"),
+            "tracking redirect URLs should not be visible:\n{result}"
         );
     }
 
@@ -282,7 +297,7 @@ mod tests {
 
     #[test]
     fn dentist_html_output_is_reasonable_size() {
-        let result = render_body_markdown(None, Some(DENTIST_HTML));
+        let result = visible_text(&render_body_markdown(None, Some(DENTIST_HTML)));
         assert!(
             result.len() < 2_000,
             "output too large ({} bytes) — cruft leaking through",

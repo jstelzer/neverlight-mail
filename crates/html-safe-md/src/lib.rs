@@ -43,7 +43,8 @@ const DEFAULT_MAX_HTML_BYTES: usize = 512 * 1024;
 /// Max markdown output length in chars.
 const DEFAULT_MAX_MD_CHARS: usize = 200_000;
 
-/// URLs longer than this in markdown links get dropped (link text kept).
+/// In plain-text output, reference-style link definitions with URLs longer
+/// than this are dropped: a terminal would print them across several lines.
 const MAX_URL_LEN: usize = 200;
 
 /// Tags that produce meaningful markdown. Everything else is stripped.
@@ -307,6 +308,14 @@ mod tests {
             md,
             format!("[Docs]({TRACKER}) and [dxJkJ404.na2.hubspotlinks.com/…]({TRACKER})")
         );
+    }
+
+    #[test]
+    fn long_html_links_keep_their_targets() {
+        let url = format!("https://click.example.com/track?{}", "x".repeat(400));
+        let html = format!(r#"<p>Read <a href="{url}">the report</a> today.</p>"#);
+        let md = sanitize_html(&html);
+        assert!(md.contains(&format!("[the report]({url})")), "{md}");
     }
 
     #[test]

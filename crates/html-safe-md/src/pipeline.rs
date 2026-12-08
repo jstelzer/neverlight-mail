@@ -194,7 +194,8 @@ pub(crate) fn clean_html(html: &str, config: &Config) -> String {
 
 /// Post-process markdown output from html2md.
 ///
-/// - Drops markdown links where the URL exceeds MAX_URL_LEN (keeps link text)
+/// - Keeps every link's target, however long: the link text is what shows,
+///   and `shorten_bare_urls` shortens link text that is itself a URL
 /// - Removes unnecessary backslash-escapes on underscores
 /// - Collapses 3+ consecutive blank lines to 2
 pub(crate) fn post_process_md(md: &str) -> String {
@@ -239,15 +240,11 @@ pub(crate) fn post_process_md(md: &str) -> String {
                         url.push(c);
                     }
                 }
-                if url.len() > MAX_URL_LEN {
-                    out.push_str(&text);
-                } else {
-                    out.push('[');
-                    out.push_str(&text);
-                    out.push_str("](");
-                    out.push_str(&url);
-                    out.push(')');
-                }
+                out.push('[');
+                out.push_str(&text);
+                out.push_str("](");
+                out.push_str(&url);
+                out.push(')');
                 found_link = true;
             }
             if !found_link {
