@@ -58,6 +58,13 @@ extension MailState {
         await connect()
     }
 
+    /// Sign an OAuth account in again from Settings, without waiting for its
+    /// token to fail.
+    func reauthorizeFromSettings(_ accountId: String) {
+        guard loadOAuthReauth(accountId: accountId) else { return }
+        requestOAuthReauth()
+    }
+
     /// Open account setup from Settings. On iOS the settings sheet closes
     /// first; ContentView opens setup once it has.
     func addAccountFromSettings() {

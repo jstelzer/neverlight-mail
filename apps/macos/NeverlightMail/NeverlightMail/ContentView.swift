@@ -50,7 +50,7 @@ struct ContentView: View {
                 state.needsOAuthReauth = false
             }
         } message: {
-            Text("OAuth session expired for \(state.reauthUsername). Sign in again to reconnect.")
+            Text("OAuth session expired for \(state.reauthLabel). Sign in again to reconnect.")
         }
         #if os(iOS)
         .alert(state.actionErrorTitle, isPresented: $state.showActionError) {

@@ -273,21 +273,43 @@ extension MailState {
     }
 
     @discardableResult
+    /// Handle an `OAUTH_REAUTH:<account id>:…` error: prompt to sign in again.
+    /// Only the account ID is read from the string (the URLs after it contain
+    /// ':'); the rest comes from the account's config entry.
     func parseOAuthReauth(_ msg: String, opId: String) -> Bool {
         guard msg.hasPrefix("OAUTH_REAUTH:") else { return false }
-        let parts = msg.split(separator: ":").map(String.init)
-        guard parts.count >= 8 else { return false }
-        reauthAccountId = parts[1]
-        reauthUsername = parts[2]
-        reauthJmapUrl = parts[3]
-        reauthIssuer = parts[4]
-        reauthClientId = parts[5]
-        reauthResource = parts[6]
-        reauthTokenEndpoint = parts[7]
-        status = "Re-authorization needed for \(reauthUsername)"
+        let parts = msg.split(separator: ":", maxSplits: 2).map(String.init)
+        guard parts.count >= 2, loadOAuthReauth(accountId: parts[1]) else { return false }
+        status = "Re-authorization needed for \(reauthLabel)"
         needsOAuthReauth = true
-        trace(opId, "oauth-reauth-needed", ["accountId": reauthAccountId, "username": reauthUsername])
+        trace(opId, "oauth-reauth-needed", ["accountId": reauthAccountId])
         return true
+    }
+
+    /// Fill the re-auth fields for an OAuth account. False if it isn't one.
+    func loadOAuthReauth(accountId: String) -> Bool {
+        let info: FfiOAuthReauthInfo
+        do {
+            info = try ffi_oauth_reauth_info(accountId)
+        } catch {
+            status = "Can't re-authorize: \(errorMessage(error))"
+            return false
+        }
+        reauthAccountId = info.account_id.toString()
+        reauthUsername = info.username.toString()
+        reauthJmapUrl = info.jmap_url.toString()
+        reauthIssuer = info.issuer.toString()
+        reauthClientId = info.client_id.toString()
+        reauthResource = info.resource.toString()
+        reauthTokenEndpoint = info.token_endpoint.toString()
+        return true
+    }
+
+    /// Who a re-auth is for: the username, or the account's label when the
+    /// account has none (OAuth setup doesn't ask for one).
+    var reauthLabel: String {
+        if !reauthUsername.isEmpty { return reauthUsername }
+        return accounts.first { $0.id == reauthAccountId }?.label ?? "this account"
     }
 
     func submitOAuthReauth() async {

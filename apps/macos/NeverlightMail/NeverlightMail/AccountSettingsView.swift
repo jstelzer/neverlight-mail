@@ -206,8 +206,15 @@ private struct AccountSettingsForm: View {
                 case .token:
                     SecureField("New token", text: $token)
                 case .oauth:
-                    Text("Signed in through the browser. You'll be asked to sign in again when that expires.")
-                        .foregroundStyle(.secondary)
+                    HStack {
+                        Text("Signed in through the browser.")
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button(state.isOAuthInProgress ? "Signing In…" : "Sign In Again") {
+                            state.reauthorizeFromSettings(account.id)
+                        }
+                        .disabled(state.isOAuthInProgress)
+                    }
                 }
             } header: {
                 Text("Authentication")

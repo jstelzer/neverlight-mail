@@ -98,6 +98,18 @@ pub(super) mod ffi {
         On,
     }
 
+    // What re-authorizing an OAuth account needs, from its config entry.
+    #[swift_bridge(swift_repr = "struct")]
+    struct FfiOAuthReauthInfo {
+        account_id: String,
+        username: String,
+        jmap_url: String,
+        issuer: String,
+        client_id: String,
+        resource: String,
+        token_endpoint: String,
+    }
+
     // An account as its config file has it, for the settings screen.
     // `email_addresses` is ", "-joined; `max_per_mailbox` applies only when
     // `history_sync` is On (None: no cap).
@@ -166,6 +178,7 @@ pub(super) mod ffi {
             token: String,
         ) -> Result<(), String>;
         async fn ffi_remove_account(account_id: String) -> Result<(), String>;
+        fn ffi_oauth_reauth_info(account_id: String) -> Result<FfiOAuthReauthInfo, String>;
         async fn ffi_load_cached_folders(account_id: String) -> Result<FfiFolderList, String>;
         fn ffi_thread_page_size() -> u32;
 

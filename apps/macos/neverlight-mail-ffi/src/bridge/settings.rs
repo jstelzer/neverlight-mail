@@ -7,7 +7,7 @@ use neverlight_mail_core::setup::{
 };
 use neverlight_mail_core::store::CacheHandle;
 
-use super::ffi::{FfiAccountSettings, FfiAuthKind, FfiHistorySyncMode};
+use super::ffi::{FfiAccountSettings, FfiAuthKind, FfiHistorySyncMode, FfiOAuthReauthInfo};
 
 pub struct FfiAccountSettingsList {
     items: Vec<FileAccountConfig>,
@@ -83,6 +83,36 @@ pub fn ffi_save_account_settings(
         SetupTransition::Finished(SetupOutcome::Cancelled) => Err("Edit cancelled".into()),
         SetupTransition::Continue => Err(model.error.unwrap_or_else(|| "Save failed".into())),
     }
+}
+
+/// What re-authorizing an OAuth account needs, from its config entry.
+/// Typed, so URLs (which contain ':') never go through a delimited string.
+pub fn ffi_oauth_reauth_info(account_id: String) -> Result<FfiOAuthReauthInfo, String> {
+    let multi = config::MultiAccountFileConfig::load()?.ok_or("No config file")?;
+    let account = multi
+        .accounts
+        .into_iter()
+        .find(|a| a.id == account_id)
+        .ok_or_else(|| format!("Account '{account_id}' not found"))?;
+    let AuthBackend::OAuth {
+        issuer,
+        client_id,
+        resource,
+        token_endpoint,
+        ..
+    } = account.auth
+    else {
+        return Err("This account signs in with a token, not OAuth".into());
+    };
+    Ok(FfiOAuthReauthInfo {
+        account_id: account.id,
+        username: account.username,
+        jmap_url: account.jmap_url,
+        issuer,
+        client_id,
+        resource,
+        token_endpoint,
+    })
 }
 
 /// Remove an account: its config entry, stored credential, and cached mail.
