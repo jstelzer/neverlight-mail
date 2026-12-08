@@ -167,6 +167,21 @@ mod tests {
         assert!(result.contains("63.44"));
         assert!(result.contains("Families Plan"));
 
+        // A table row reads as one line, not a paragraph per cell.
+        for row in ["Subtotal $59.85", "Tax (6%) $3.59", "Total $63.44"] {
+            assert!(
+                result.lines().any(|l| l.trim() == row),
+                "row {row:?} split across lines:\n{result}"
+            );
+        }
+
+        // The memory-bomb fixture: output stays proportionate to the content.
+        assert!(
+            result.len() < 4_000,
+            "output grew to {} bytes",
+            result.len()
+        );
+
         // Should NOT produce markdown table syntax from layout tables
         let pipe_count = result.matches('|').count();
         assert!(

@@ -8,47 +8,180 @@ use std::collections::HashSet;
 
 use crate::{ALLOWED_TAGS, Config, MAX_URL_LEN};
 
-/// Inject `<br>` after block-level closing tags that ammonia will strip.
+/// Block tags ammonia strips whose end should still end the line.
+fn is_block(tag: &str) -> bool {
+    matches!(
+        tag,
+        "table"
+            | "div"
+            | "section"
+            | "article"
+            | "footer"
+            | "header"
+            | "nav"
+            | "aside"
+            | "main"
+            | "center"
+    )
+}
+
+/// How far past a cell's start to look for its end when deciding whether it
+/// is a short data cell. Bounds the lookahead, so nested layout tables stay
+/// linear.
+const DATA_CELL_LOOKAHEAD: usize = 2048;
+
+/// Longest text a data cell can hold and still have its paragraph unwrapped.
+const DATA_CELL_MAX_TEXT: usize = 120;
+
+/// Mark where stripped layout tags separated content, before ammonia
+/// removes them.
 ///
-/// When ammonia removes `<td>`, `<div>`, `<th>`, etc., text from adjacent
-/// cells/blocks collapses into one line. Inserting a break before stripping
-/// preserves the visual separation the original layout intended.
+/// Without this, text from adjacent cells and blocks collapses into one
+/// line. A row's cells are joined by spaces ("Subtotal $59.85") and each row
+/// starts a new line; a block end ends the line. Markers go inside cells,
+/// because the HTML parser moves anything between rows out of the table.
+/// Layout mail nests blocks deeply, so a run of block ends with no text
+/// between them adds a single break, not one per tag. A short cell holding
+/// one paragraph is a data cell: its `<p>` is dropped so the row stays one
+/// line. Long cells keep their paragraphs (a newsletter's body is one cell).
 pub(crate) fn prep_block_breaks(html: &str) -> String {
     let mut out = String::with_capacity(html.len() + 1024);
     let mut rest = html;
-    while let Some(pos) = rest.find("</") {
-        out.push_str(&rest[..pos]);
-        let after = &rest[pos + 2..];
-        if let Some(end) = after.find('>') {
-            let tag = after[..end].trim().to_ascii_lowercase();
-            let is_block = matches!(
-                tag.as_str(),
-                "td" | "th"
-                    | "div"
-                    | "tr"
-                    | "table"
-                    | "section"
-                    | "article"
-                    | "footer"
-                    | "header"
-                    | "nav"
-                    | "aside"
-                    | "main"
-                    | "center"
-            );
-            out.push_str(&rest[pos..pos + 2 + end + 1]);
-            if is_block {
-                out.push_str("<br>");
-            }
-            rest = &after[end + 1..];
-        } else {
-            // Malformed — push the rest and bail
+    // The last thing emitted is a break with no text after it.
+    let mut at_break = false;
+    // A row opened and its first cell hasn't yet.
+    let mut row_pending = false;
+    // Inside a data cell, whose paragraph tags are dropped.
+    let mut in_data_cell = false;
+    while let Some(pos) = rest.find('<') {
+        let text = &rest[..pos];
+        if has_text(text) {
+            at_break = false;
+        }
+        out.push_str(text);
+        let Some(len) = rest[pos..].find('>') else {
+            // Malformed: keep the rest as is.
             out.push_str(&rest[pos..]);
             rest = "";
+            break;
+        };
+        let tag_src = &rest[pos..=pos + len];
+        let inner = tag_src[1..tag_src.len() - 1].trim();
+        let closing = inner.starts_with('/');
+        let name = inner
+            .trim_start_matches('/')
+            .split(|c: char| c.is_whitespace() || c == '/')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        match (closing, name.as_str()) {
+            (true, "td" | "th") => {
+                in_data_cell = false;
+                out.push(' ');
+                out.push_str(tag_src);
+            }
+            (_, "p") if in_data_cell => {}
+            (false, "tr") => {
+                row_pending = true;
+                out.push_str(tag_src);
+            }
+            (false, "td" | "th") => {
+                in_data_cell = is_data_cell(&rest[pos + len + 1..]);
+                out.push_str(tag_src);
+                if std::mem::take(&mut row_pending) && !at_break {
+                    out.push_str("<br>");
+                    at_break = true;
+                }
+            }
+            (true, tag) if is_block(tag) => {
+                out.push_str(tag_src);
+                if !at_break {
+                    out.push_str("<br>");
+                    at_break = true;
+                }
+            }
+            _ => out.push_str(tag_src),
         }
+        rest = &rest[pos + len + 1..];
     }
     out.push_str(rest);
     out
+}
+
+/// Whether the cell starting at `cell` (just after its opening tag) is a
+/// short data cell: it ends within the lookahead, holds no nested table or
+/// other block, at most one paragraph, and little text.
+fn is_data_cell(cell: &str) -> bool {
+    let window = &cell[..floor_char_boundary(cell, DATA_CELL_LOOKAHEAD)];
+    let lower = window.to_ascii_lowercase();
+    let Some(end) = ["</td", "</th"].iter().filter_map(|t| lower.find(t)).min() else {
+        return false;
+    };
+    let body = &lower[..end];
+    let blocks = [
+        "<table",
+        "<div",
+        "<ul",
+        "<ol",
+        "<h1",
+        "<h2",
+        "<h3",
+        "<h4",
+        "<h5",
+        "<h6",
+        "<blockquote",
+        "<pre",
+    ];
+    if blocks.iter().any(|b| body.contains(b)) {
+        return false;
+    }
+    let paragraphs = body.matches("<p>").count() + body.matches("<p ").count();
+    paragraphs <= 1 && visible_len(&window[..end]) <= DATA_CELL_MAX_TEXT
+}
+
+/// The largest index at or below `index` that falls on a char boundary.
+fn floor_char_boundary(s: &str, index: usize) -> usize {
+    if index >= s.len() {
+        return s.len();
+    }
+    (0..=index)
+        .rev()
+        .find(|&i| s.is_char_boundary(i))
+        .unwrap_or(0)
+}
+
+/// Characters of text outside tags, ignoring surrounding whitespace.
+fn visible_len(fragment: &str) -> usize {
+    let mut in_tag = false;
+    let mut text = String::new();
+    for c in fragment.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => text.push(c),
+            _ => {}
+        }
+    }
+    text.split_whitespace().map(|w| w.chars().count() + 1).sum()
+}
+
+/// Whether an HTML fragment has visible text outside its tags. Non-breaking
+/// spaces (spacer cells) don't count.
+fn has_text(fragment: &str) -> bool {
+    let mut in_tag = false;
+    let mut text = String::new();
+    for c in fragment.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => text.push(c),
+            _ => {}
+        }
+    }
+    text.replace("&nbsp;", "")
+        .replace("&#160;", "")
+        .chars()
+        .any(|c| !c.is_whitespace() && c != '\u{a0}')
 }
 
 /// Strip HTML down to semantic content using an allowlist.
@@ -136,7 +269,41 @@ pub(crate) fn post_process_md(md: &str) -> String {
         }
     }
 
-    collapse_blank_lines(&out)
+    collapse_blank_lines(&strip_indentation(&out))
+}
+
+/// Drop leading whitespace left over from the source HTML's indentation, and
+/// blank out whitespace-only lines. Fenced code and list items keep theirs:
+/// it is their structure.
+fn strip_indentation(md: &str) -> String {
+    let mut in_fence = false;
+    let lines: Vec<&str> = md
+        .lines()
+        .map(|line| {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("```") {
+                in_fence = !in_fence;
+                return line;
+            }
+            if in_fence || is_list_item(trimmed) {
+                return line;
+            }
+            if trimmed.trim_end().is_empty() {
+                ""
+            } else {
+                trimmed
+            }
+        })
+        .collect();
+    lines.join("\n")
+}
+
+fn is_list_item(line: &str) -> bool {
+    if line.starts_with("* ") || line.starts_with("- ") || line.starts_with("+ ") {
+        return true;
+    }
+    let digits = line.chars().take_while(char::is_ascii_digit).count();
+    digits > 0 && line[digits..].starts_with(". ")
 }
 
 /// Post-process plain text output from html2text.

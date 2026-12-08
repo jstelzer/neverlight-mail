@@ -249,6 +249,79 @@ mod tests {
     }
 
     #[test]
+    fn table_row_cells_share_a_line() {
+        let html = r#"
+            <table>
+              <tr><td>Subtotal</td><td>$59.85</td></tr>
+              <tr><td>Tax (6%)</td><td>$3.59</td></tr>
+            </table>
+        "#;
+        let result = sanitize_html(html);
+        let lines: Vec<&str> = result
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect();
+        assert_eq!(lines, ["Subtotal $59.85", "Tax (6%) $3.59"]);
+    }
+
+    #[test]
+    fn short_paragraph_cells_share_a_line() {
+        let html = r#"<table><tr>
+            <td><p style="x">Subtotal</p></td>
+            <td><p style="x">$59.85</p></td>
+        </tr></table>"#;
+        let result = sanitize_html(html);
+        assert_eq!(result.trim(), "Subtotal $59.85");
+    }
+
+    #[test]
+    fn long_layout_cells_keep_their_paragraphs() {
+        let body = "Words that make a real paragraph of newsletter text. ".repeat(4);
+        let html =
+            format!("<table><tr><td><p>{body}</p><p>Second paragraph.</p></td></tr></table>");
+        let result = sanitize_html(&html);
+        assert!(result.contains("\n\nSecond paragraph."), "{result:?}");
+    }
+
+    #[test]
+    fn nested_blocks_add_one_break_not_one_per_tag() {
+        let html = "<div><div><div><table><tr><td>First</td></tr></table></div></div></div>\
+                    <div><div><p>Second</p></div></div>";
+        let result = sanitize_html(html);
+        assert!(result.contains("First"), "{result:?}");
+        let between = &result[result.find("First").unwrap()..result.find("Second").unwrap()];
+        assert!(
+            between.matches('\n').count() <= 2,
+            "stacked breaks between blocks: {between:?}"
+        );
+    }
+
+    #[test]
+    fn spacer_cells_do_not_add_breaks() {
+        let html = "<div>Top</div><table><tr><td>&nbsp;</td></tr></table><div>Bottom</div>";
+        let result = sanitize_html(html);
+        let between = &result[result.find("Top").unwrap()..result.find("Bottom").unwrap()];
+        assert!(between.matches('\n').count() <= 2, "{between:?}");
+    }
+
+    #[test]
+    fn source_indentation_is_dropped_but_lists_keep_theirs() {
+        let html = "<div>   Indented text</div><ul><li>One<ul><li>Nested</li></ul></li></ul>";
+        let result = sanitize_html(html);
+        assert!(
+            result.lines().any(|l| l.trim_end() == "Indented text"),
+            "{result:?}"
+        );
+        assert!(
+            result
+                .lines()
+                .any(|l| l.starts_with(' ') && l.trim_start().starts_with("* Nested")),
+            "{result:?}"
+        );
+    }
+
+    #[test]
     fn preserves_links() {
         let html = r#"<p>Click <a href="https://example.com">here</a></p>"#;
         let result = sanitize_html(html);
