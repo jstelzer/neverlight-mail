@@ -2,17 +2,16 @@ import SwiftUI
 
 struct SidebarView: View {
     @Bindable var state: MailState
+    /// Folder IDs whose children are shown. Collapsed by default.
+    @State private var expanded: Set<String> = []
 
     var body: some View {
         List(selection: $state.selectedFolder) {
             ForEach(state.accounts) { account in
                 Section {
                     // Nested folders sit under their parent, collapsed.
-                    OutlineGroup(
-                        FolderNode.tree(state.foldersByAccount[account.id] ?? []),
-                        children: \.children
-                    ) { node in
-                        folderRow(node.folder)
+                    ForEach(FolderNode.tree(state.foldersByAccount[account.id] ?? [])) { node in
+                        FolderTreeRow(node: node, expanded: $expanded, state: state)
                     }
                 } header: {
                     Text(account.label)
@@ -39,32 +38,6 @@ struct SidebarView: View {
             if let folder = newFolder {
                 state.requestFolderSelection(folder)
             }
-        }
-    }
-
-    private func folderRow(_ folder: FolderInfo) -> some View {
-        Label(folder.name, systemImage: iconForFolder(folder))
-            .badge(folder.unreadCount > 0 ? Int(folder.unreadCount) : 0)
-            .tag(folder)
-            .dropDestination(for: MessageInfo.self) { messages, _ in
-                guard let message = messages.first else { return false }
-                guard message.mailboxId != folder.mailboxId else { return false }
-                state.requestMoveMessage(message, to: folder)
-                return true
-            }
-    }
-
-    /// By the server's role, so only the real Drafts, Sent, etc. get their
-    /// icon; a leftover folder that shares a name looks like any folder.
-    private func iconForFolder(_ folder: FolderInfo) -> String {
-        switch folder.role {
-        case "inbox": return "tray.fill"
-        case "sent": return "paperplane"
-        case "drafts": return "doc.text"
-        case "trash": return "trash"
-        case "junk": return "xmark.bin"
-        case "archive": return "archivebox"
-        default: return "folder"
         }
     }
 }
@@ -292,5 +265,63 @@ struct DiagnosticsPanel: View {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm:ss"
         return formatter.string(from: date)
+    }
+}
+
+/// A folder row and, under a disclosure triangle, its children. Collapsed,
+/// it counts the unread mail of the whole subtree so none is hidden.
+private struct FolderTreeRow: View {
+    let node: FolderNode
+    @Binding var expanded: Set<String>
+    let state: MailState
+
+    var body: some View {
+        if let children = node.children {
+            DisclosureGroup(isExpanded: isExpanded) {
+                ForEach(children) { child in
+                    FolderTreeRow(node: child, expanded: $expanded, state: state)
+                }
+            } label: {
+                row(unread: expanded.contains(node.id) ? node.folder.unreadCount : node.subtreeUnread)
+            }
+        } else {
+            row(unread: node.folder.unreadCount)
+        }
+    }
+
+    private var isExpanded: Binding<Bool> {
+        Binding(
+            get: { expanded.contains(node.id) },
+            set: { open in
+                if open { expanded.insert(node.id) } else { expanded.remove(node.id) }
+            }
+        )
+    }
+
+    private func row(unread: UInt32) -> some View {
+        let folder = node.folder
+        return Label(folder.name, systemImage: iconForFolder(folder))
+            .badge(unread > 0 ? Int(unread) : 0)
+            .tag(folder)
+            .dropDestination(for: MessageInfo.self) { messages, _ in
+                guard let message = messages.first else { return false }
+                guard message.mailboxId != folder.mailboxId else { return false }
+                state.requestMoveMessage(message, to: folder)
+                return true
+            }
+    }
+}
+
+/// By the server's role, so only the real Drafts, Sent, etc. get their
+/// icon; a leftover folder that shares a name looks like any folder.
+private func iconForFolder(_ folder: FolderInfo) -> String {
+    switch folder.role {
+    case "inbox": return "tray.fill"
+    case "sent": return "paperplane"
+    case "drafts": return "doc.text"
+    case "trash": return "trash"
+    case "junk": return "xmark.bin"
+    case "archive": return "archivebox"
+    default: return "folder"
     }
 }

@@ -232,6 +232,12 @@ struct FolderNode: Identifiable {
     let children: [FolderNode]?
     var id: String { folder.id }
 
+    /// Unread mail in this folder and every folder under it: what a
+    /// collapsed parent shows.
+    var subtreeUnread: UInt32 {
+        (children ?? []).reduce(folder.unreadCount) { $0 + $1.subtreeUnread }
+    }
+
     /// Nest folders under their parents, keeping list order (core sends tree
     /// order). A folder whose parent isn't listed, or that sits in a parent
     /// cycle, is top-level, so every folder appears once.

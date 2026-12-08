@@ -2,11 +2,11 @@ import XCTest
 @testable import NeverlightMail
 
 final class FolderTreeTests: XCTestCase {
-    private func folder(_ id: String, parent: String? = nil) -> FolderInfo {
+    private func folder(_ id: String, parent: String? = nil, unread: UInt32 = 0) -> FolderInfo {
         FolderInfo(
             name: id,
             path: id,
-            unreadCount: 0,
+            unreadCount: unread,
             totalCount: 0,
             mailboxId: id,
             accountId: "a1",
@@ -52,5 +52,15 @@ final class FolderTreeTests: XCTestCase {
             folder("b", parent: "a"),
         ])
         XCTAssertEqual(shape(tree), ["inbox", "a", "b"])
+    }
+
+    func testSubtreeUnreadCountsEveryNestedFolder() {
+        let tree = FolderNode.tree([
+            folder("gmail", unread: 1),
+            folder("starred", parent: "gmail", unread: 2),
+            folder("old", parent: "starred", unread: 4),
+            folder("inbox", unread: 8),
+        ])
+        XCTAssertEqual(tree.map(\.subtreeUnread), [7, 8])
     }
 }
