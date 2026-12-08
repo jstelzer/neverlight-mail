@@ -30,7 +30,9 @@ mod pipeline;
 
 use std::collections::HashSet;
 
-use pipeline::{clean_html, post_process_md, post_process_plain, prep_block_breaks};
+use pipeline::{
+    clean_html, post_process_md, post_process_plain, prep_block_breaks, shorten_bare_urls,
+};
 
 /// Max HTML input size before truncation (512 KB).
 const DEFAULT_MAX_HTML_BYTES: usize = 512 * 1024;
@@ -120,7 +122,7 @@ pub fn sanitize_html_with(html: &str, config: &Config) -> String {
     let prepped = prep_block_breaks(html);
     let clean = clean_html(&prepped, config);
     let md = html2md::parse_html(&clean);
-    let mut md = post_process_md(&md);
+    let mut md = shorten_bare_urls(&post_process_md(&md));
     md.truncate(config.max_md_chars);
     md
 }
@@ -162,7 +164,7 @@ pub fn render_email_with(
 ) -> String {
     if let Some(plain) = text_plain {
         if !is_junk_plain(plain) {
-            return plain.to_string();
+            return shorten_bare_urls(plain);
         }
     }
 
@@ -171,7 +173,7 @@ pub fn render_email_with(
     }
 
     if let Some(plain) = text_plain {
-        return plain.to_string();
+        return shorten_bare_urls(plain);
     }
 
     "[No displayable content]".to_string()
@@ -263,6 +265,51 @@ mod tests {
             .filter(|l| !l.is_empty())
             .collect();
         assert_eq!(lines, ["Subtotal $59.85", "Tax (6%) $3.59"]);
+    }
+
+    const TRACKER: &str = "https://dxJkJ404.na2.hubspotlinks.com/Ctc/W7+113/dxJkJ404/VX2LpH4s3H9jN5h6kz_8VDrZW5QKV2t5Y3Sn5N22w0_M3lcr6W6N1vHY6lZ3kLW90tK";
+
+    #[test]
+    fn long_bare_urls_show_their_domain() {
+        let plain =
+            format!("Open the quickstart\n({TRACKER} )\n\nVisit https://example.com/shop today.\n");
+        let md = render_email(Some(&plain), None);
+        assert!(
+            md.contains(&format!("([dxJkJ404.na2.hubspotlinks.com/…]({TRACKER}) )")),
+            "{md}"
+        );
+        assert!(md.contains("Visit https://example.com/shop today."), "{md}");
+    }
+
+    #[test]
+    fn url_punctuation_and_parens() {
+        let md = shorten_bare_urls(&format!("See {TRACKER}. Or (<{TRACKER}>)."));
+        assert_eq!(
+            md,
+            format!(
+                "See [dxJkJ404.na2.hubspotlinks.com/…]({TRACKER}). Or ([dxJkJ404.na2.hubspotlinks.com/…]({TRACKER}))."
+            )
+        );
+        let wiki = "https://en.wikipedia.org/wiki/Shell_cordovan_(leather)_and_more_words_here";
+        assert_eq!(
+            shorten_bare_urls(wiki),
+            "[en.wikipedia.org/…](https://en.wikipedia.org/wiki/Shell_cordovan_%28leather%29_and_more_words_here)"
+        );
+    }
+
+    #[test]
+    fn existing_links_keep_their_targets_and_lose_url_text() {
+        let md = shorten_bare_urls(&format!("[Docs]({TRACKER}) and [{TRACKER}]({TRACKER})"));
+        assert_eq!(
+            md,
+            format!("[Docs]({TRACKER}) and [dxJkJ404.na2.hubspotlinks.com/…]({TRACKER})")
+        );
+    }
+
+    #[test]
+    fn fenced_code_is_untouched() {
+        let md = format!("```\ncurl {TRACKER}\n```\n");
+        assert_eq!(shorten_bare_urls(&md), md);
     }
 
     #[test]
