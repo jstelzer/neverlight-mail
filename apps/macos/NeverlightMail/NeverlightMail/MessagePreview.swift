@@ -80,10 +80,8 @@ struct MessagePreview: View {
             if entry.loaded {
                 if let body = entry.body {
                     if !body.markdown.isEmpty {
-                        Text(LocalizedStringKey(body.markdown))
+                        MarkdownBody(markdown: body.markdown)
                             .font(.body)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
                     } else {
                         Text(body.plain)
                             .font(.body)
