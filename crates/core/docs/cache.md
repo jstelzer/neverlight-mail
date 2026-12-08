@@ -51,6 +51,10 @@ in `message_mailboxes`, not here. Two columns are legacy: `mailbox_id`
 and are filled when a body is first fetched. `load_body` returns `None` for
 an email never opened; the caller fetches from the server and calls
 `save_body`. Re-saving a summary keeps a cached body.
+The columns hold html-safe-md's output, so when the converter changes,
+bump `BODY_RENDER_VERSION` in `schema.rs`: the next start drops cached
+bodies once (marker table `_body_cache_v<N>`), and each is re-fetched and
+re-rendered when next opened.
 
 ### `message_mailboxes`
 
@@ -284,7 +288,7 @@ or when the cache holds `max_per_mailbox` of its emails
 | Body independence | `upsert_preserves_cached_body` | `message_queries.rs` |
 | FTS | `fts_triggers_work`, `fts_finds_updated_subject`, `fts_removes_deleted_message`, `search_prefix_matching` | `schema.rs`, `search_queries.rs` |
 | Folder cascade | `folder_removal_cascades_to_messages_and_attachments`, `remove_folders_by_id_cascades`, `remove_folders_by_id_does_not_affect_others`, `upsert_folders_does_not_delete_unmentioned`, `save_folders_updates_existing_mailbox_when_path_changes` | `message_queries.rs`, `folder_queries.rs` |
-| Folder order, state | `load_folders_sorts_inbox_first_then_by_sort_order_then_alpha`, `state_get_set_round_trip`, `email_state_migration_cleans_stale_keys` | `folder_queries.rs`, `schema.rs` |
+| Folder order, state | `load_folders_sorts_inbox_first_then_by_sort_order_then_alpha`, `state_get_set_round_trip`, `email_state_migration_cleans_stale_keys`, `body_cache_is_dropped_once_per_render_version` | `folder_queries.rs`, `schema.rs` |
 | Flag round-trip | `flag_encoding_round_trips_all_combinations` | `flag_queries.rs` |
 | History sync order | `inbox_and_sent_go_first_and_the_rest_keep_their_order`, `only_a_mailbox_covered_to_its_end_is_finished` | `backfill.rs` |
 

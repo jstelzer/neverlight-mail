@@ -128,7 +128,7 @@ pub(super) fn run_migrations(conn: &Connection) {
     migrate_fts_rebuild(conn);
 
     // Invalidate cached rendered bodies so they re-render through the updated
-    // html-safe-md pipeline. Only runs once: skips if bodies are already NULL.
+    // html-safe-md pipeline. Once per BODY_RENDER_VERSION.
     migrate_invalidate_body_cache(conn);
 
     // Migrate Email state from per-mailbox to account-global.
@@ -178,45 +178,37 @@ fn migrate_fts_rebuild(conn: &Connection) {
     }
 }
 
-/// One-shot migration: NULL out cached body columns to force re-rendering.
+/// Version of the body rendering (html-safe-md) whose output is cached.
+/// Bump it when the converter's output changes: cached bodies from older
+/// versions are dropped once, and re-fetched and re-rendered on next view.
 ///
-/// The rendering pipeline (html-safe-md) changed — cached bodies from older
-/// runs contain layout table decoration, leaked CSS, and raw tracking URLs.
-/// Setting them to NULL causes the cache-first path to miss, triggering a
-/// fresh render on next view.
+/// - v2: layout tables, leaked CSS and tracking URLs stripped.
+/// - v3: table rows on one line, long bare URLs shown as their host.
+const BODY_RENDER_VERSION: u32 = 3;
+
+/// One-shot per `BODY_RENDER_VERSION`: NULL out cached body columns so the
+/// cache-first path misses and the body is rendered again. A marker table
+/// records the version done; with no cached bodies, only the marker is set.
 fn migrate_invalidate_body_cache(conn: &Connection) {
-    // Check if there's anything to invalidate
-    let has_stale: bool = conn
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM messages WHERE body_rendered IS NOT NULL OR body_markdown IS NOT NULL)",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap_or(false);
-
-    if !has_stale {
-        return;
-    }
-
-    // Use a marker table to ensure this only runs once
+    let marker = format!("_body_cache_v{BODY_RENDER_VERSION}");
     let already_done: bool = conn
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='_body_cache_v2')",
-            [],
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+            [&marker],
             |row| row.get(0),
         )
         .unwrap_or(false);
-
     if already_done {
         return;
     }
 
-    log::info!("Invalidating cached email bodies for re-rendering (pipeline update)");
-    if let Err(e) = conn.execute_batch(
-        "UPDATE messages SET body_rendered = NULL, body_markdown = NULL;
-         CREATE TABLE IF NOT EXISTS _body_cache_v2 (migrated INTEGER DEFAULT 1);
-         INSERT INTO _body_cache_v2 VALUES (1);",
-    ) {
+    log::info!("Invalidating cached email bodies for re-rendering (render v{BODY_RENDER_VERSION})");
+    if let Err(e) = conn.execute_batch(&format!(
+        "UPDATE messages SET body_rendered = NULL, body_markdown = NULL
+             WHERE body_rendered IS NOT NULL OR body_markdown IS NOT NULL;
+         CREATE TABLE IF NOT EXISTS {marker} (migrated INTEGER DEFAULT 1);
+         INSERT INTO {marker} VALUES (1);"
+    )) {
         log::warn!("Body cache invalidation failed: {}", e);
     }
 }
@@ -418,6 +410,44 @@ mod tests {
             )
             .expect("query fts");
         assert_eq!(hits, 1);
+    }
+
+    #[test]
+    fn body_cache_is_dropped_once_per_render_version() {
+        let conn = Connection::open_in_memory().expect("open in-memory db");
+        conn.execute_batch(SCHEMA).expect("create schema");
+        conn.execute(
+            "INSERT INTO folders (account_id, path, name, mailbox_id, unread_count, total_count) VALUES ('a', 'INBOX', 'INBOX', 'mb1', 0, 1)",
+            [],
+        ).expect("insert folder");
+        let body_count = |conn: &Connection| -> i64 {
+            conn.query_row(
+                "SELECT COUNT(*) FROM messages WHERE body_markdown IS NOT NULL",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count bodies")
+        };
+        let insert = |conn: &Connection, id: &str| {
+            conn.execute(
+                "INSERT INTO messages (account_id, email_id, mailbox_id, subject, sender, date, timestamp, body_rendered, body_markdown)
+                 VALUES ('a', ?1, 'mb1', 's', 'f', 'd', 1, 'old', 'old')",
+                [id],
+            )
+            .expect("insert message");
+        };
+
+        insert(&conn, "e1");
+        run_migrations(&conn);
+        assert_eq!(
+            body_count(&conn),
+            0,
+            "bodies from an older render are dropped"
+        );
+
+        insert(&conn, "e2");
+        run_migrations(&conn);
+        assert_eq!(body_count(&conn), 1, "bodies rendered since are kept");
     }
 
     #[test]
