@@ -140,61 +140,87 @@ enum MarkdownBlocks {
     }
 }
 
-/// A message body drawn block by block: headings, rules, lists and quotes
-/// get real layout instead of showing their markdown syntax.
+/// A message body drawn from its markdown blocks: headings, rules, lists
+/// and quotes are styled instead of showing their syntax. The blocks are
+/// joined into one Text, so a selection can run across paragraphs.
 struct MarkdownBody: View {
-    let blocks: [MarkdownBlock]
+    private let text: AttributedString
 
     init(markdown: String) {
-        blocks = MarkdownBlocks.parse(markdown)
+        text = Self.render(MarkdownBlocks.parse(markdown))
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                view(for: block)
-            }
-        }
-        .textSelection(.enabled)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        Text(text)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder
-    private func view(for block: MarkdownBlock) -> some View {
+    // Attributes are set by key type: the `text.font = …` shorthand forms a
+    // key path that Swift 6 rejects as non-Sendable.
+    private typealias FontKey = AttributeScopes.SwiftUIAttributes.FontAttribute
+    private typealias ColorKey = AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute
+
+    /// Characters drawn for a rule.
+    private static let ruleWidth = 20
+
+    static func render(_ blocks: [MarkdownBlock]) -> AttributedString {
+        var out = AttributedString()
+        for (index, block) in blocks.enumerated() {
+            if index > 0 {
+                // Consecutive list items sit on adjacent lines; other blocks
+                // are separated by a blank line.
+                let bothItems = isListItem(blocks[index - 1]) && isListItem(block)
+                out += AttributedString(bothItems ? "\n" : "\n\n")
+            }
+            out += render(block)
+        }
+        return out
+    }
+
+    private static func isListItem(_ block: MarkdownBlock) -> Bool {
+        if case .listItem = block { return true }
+        return false
+    }
+
+    private static func render(_ block: MarkdownBlock) -> AttributedString {
         switch block {
         case .paragraph(let text):
-            Text(inline(text))
+            return inline(text)
         case .heading(let level, let text):
-            Text(inline(text))
-                .font(level == 1 ? .title2 : level == 2 ? .title3 : .headline)
-                .fontWeight(.semibold)
+            var heading = inline(text)
+            let font: Font = level == 1 ? .title2 : level == 2 ? .title3 : .headline
+            heading[FontKey.self] = font.weight(.semibold)
+            return heading
         case .rule:
-            Divider()
+            var rule = AttributedString(String(repeating: "─", count: ruleWidth))
+            rule[ColorKey.self] = .secondary
+            return rule
         case .quote(let text):
-            Text(inline(text))
-                .foregroundStyle(.secondary)
-                .padding(.leading, 10)
-                .overlay(alignment: .leading) {
-                    Rectangle().fill(.quaternary).frame(width: 3)
-                }
-        case .listItem(let depth, let marker, let text):
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(marker).foregroundStyle(.secondary)
-                Text(inline(text))
+            var quote = AttributedString()
+            for (index, line) in text.components(separatedBy: "\n").enumerated() {
+                if index > 0 { quote += AttributedString("\n") }
+                var bar = AttributedString("▎ ")
+                bar[ColorKey.self] = .secondary
+                var body = inline(line)
+                body[ColorKey.self] = .secondary
+                quote += bar + body
             }
-            .padding(.leading, CGFloat(depth) * 16)
+            return quote
+        case .listItem(let depth, let marker, let text):
+            var prefix = AttributedString(String(repeating: "    ", count: depth) + marker + " ")
+            prefix[ColorKey.self] = .secondary
+            return prefix + inline(text)
         case .code(let text):
-            Text(text)
-                .font(.system(.body, design: .monospaced))
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+            var code = AttributedString(text)
+            code[FontKey.self] = .system(.body, design: .monospaced)
+            return code
         }
     }
 
     /// Inline markdown (bold, italics, links, code), keeping line breaks.
     /// Text that doesn't parse shows as written.
-    private func inline(_ text: String) -> AttributedString {
+    private static func inline(_ text: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(
             interpretedSyntax: .inlineOnlyPreservingWhitespace,
             failurePolicy: .returnPartiallyParsedIfPossible

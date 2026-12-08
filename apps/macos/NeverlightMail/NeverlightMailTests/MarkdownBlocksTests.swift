@@ -51,3 +51,15 @@ final class MarkdownBlocksTests: XCTestCase {
         XCTAssertEqual(MarkdownBlocks.parse("#hashtag"), [.paragraph("#hashtag")])
     }
 }
+
+final class MarkdownBodyRenderTests: XCTestCase {
+    func testBlocksJoinIntoOneSelectableText() {
+        let text = MarkdownBody.render(
+            MarkdownBlocks.parse("Intro **bold**\n\n* One\n* Two\n\n---\n\n> quoted")
+        )
+        XCTAssertEqual(
+            String(text.characters),
+            "Intro bold\n\n• One\n• Two\n\n" + String(repeating: "─", count: 20) + "\n\n▎ quoted"
+        )
+    }
+}
