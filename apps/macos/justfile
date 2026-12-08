@@ -12,6 +12,7 @@ lib_name        := "libneverlight_mail_ffi.a"
 # Extra xcodebuild signing settings for the macOS recipes. Empty locally (sign
 # with your team). CI has no Apple account: XCODE_SIGNING="CODE_SIGNING_ALLOWED=NO"
 xcode_signing   := env("XCODE_SIGNING", "")
+bundle_id       := "com.neverlight.mail"
 
 # Default: full prep (bridge + bindings + xcodegen)
 default: build
@@ -214,8 +215,13 @@ open-build-dir:
         -showBuildSettings 2>/dev/null \
         | grep -m1 'BUILT_PRODUCTS_DIR' | awk '{print $3}' )/.."
 
+# `open` only brings a running copy forward, so quit it first to launch the new build.
+# Quit a running copy of the app
+quit-running:
+    @osascript -e 'if application id "{{bundle_id}}" is running then tell application id "{{bundle_id}}" to quit'
+
 # Launch the built app (release)
-open: xcode-build
+open: xcode-build quit-running
     @open "$( xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
         -scheme NeverlightMail \
         -configuration Release \
@@ -223,7 +229,7 @@ open: xcode-build
         | grep -m1 'BUILT_PRODUCTS_DIR' | awk '{print $3}' )/NeverlightMail.app"
 
 # Launch the built app (debug)
-open-debug: xcode-build-debug
+open-debug: xcode-build-debug quit-running
     @open "$( xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
         -scheme NeverlightMail \
         -configuration Debug \
