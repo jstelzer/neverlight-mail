@@ -1,0 +1,57 @@
+{
+  "using": [
+    "urn:ietf:params:jmap:core",
+    "urn:stalwart:jmap"
+  ],
+  "methodCalls": [
+    [
+      "x:Bootstrap/set",
+      {
+        "update": {
+          "singleton": {
+            "blobStore": {
+              "@type": "Default"
+            },
+            "dataStore": {
+              "@type": "RocksDb",
+              "blobSize": 4096,
+              "bufferSize": 134217728,
+              "path": "/var/lib/stalwart/",
+              "poolWorkers": null,
+              "cacheSize": null
+            },
+            "directory": {
+              "@type": "Internal"
+            },
+            "dnsServer": {
+              "@type": "Manual"
+            },
+            "generateDkimKeys": true,
+            "inMemoryStore": {
+              "@type": "Default"
+            },
+            "requestTlsCertificate": false,
+            "searchStore": {
+              "@type": "Default"
+            },
+            "tracer": {
+              "@type": "Stdout",
+              "buffered": true,
+              "enable": true,
+              "eventsPolicy": "exclude",
+              "level": "info",
+              "ansi": false,
+              "events": {},
+              "lossy": false,
+              "multiline": false
+            },
+            "defaultHostname": "mail.neverlight.test",
+            "defaultDomain": "neverlight.test",
+            "publishMx": false
+          }
+        }
+      },
+      "set"
+    ]
+  ]
+}

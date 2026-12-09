@@ -66,6 +66,7 @@ just all            # everything this host can build + test (what CI runs)
 just check          # file sizes, fmt --check, clippy -D warnings, workspace tests (minus FFI)
 just clippy-ffi     # FFI crate clippy -D warnings (macOS; part of `just all`)
 just test-ffi       # FFI crate unit tests
+just test-stalwart  # core integration tests against a throwaway Stalwart server (Docker Compose)
 just mac build      # FFI release build -> copy .a + Swift bindings -> xcodegen
 just mac xcode-build-debug
 just cosmic run

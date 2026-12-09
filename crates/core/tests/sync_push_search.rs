@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{connect_client, skip_if_no_env, test_cache, FASTMAIL_SESSION_URL};
+use common::{connect_client, session_url, skip_if_no_env, test_cache};
 use neverlight_mail_core::{email, mailbox, push, sync};
 
 #[tokio::test]
@@ -52,7 +52,7 @@ async fn session_provides_event_source_url() {
 
     assert!(
         client.event_source_url.is_some(),
-        "Fastmail should provide an eventSourceUrl"
+        "the server should provide an eventSourceUrl"
     );
 
     let template = client.event_source_url.as_ref().unwrap();
@@ -72,13 +72,13 @@ async fn session_provides_event_source_url() {
 }
 
 #[tokio::test]
-async fn fastmail_advertises_push_and_submission() {
+async fn server_advertises_push_and_submission() {
     skip_if_no_env!();
     let token = std::env::var("NEVERLIGHT_MAIL_JMAP_TOKEN").unwrap();
     let user = std::env::var("NEVERLIGHT_MAIL_USER").unwrap();
 
     let http = reqwest::Client::new();
-    let req = http.get(FASTMAIL_SESSION_URL);
+    let req = http.get(session_url());
     let req = if token.starts_with("fmu1-") {
         req.bearer_auth(&token)
     } else {
@@ -102,12 +102,12 @@ async fn fastmail_advertises_push_and_submission() {
         .is_some();
     assert!(
         has_websocket || has_event_source,
-        "Fastmail should advertise push via websocket ({has_websocket}) or eventSourceUrl ({has_event_source})"
+        "the server should advertise push via websocket ({has_websocket}) or eventSourceUrl ({has_event_source})"
     );
 
     assert!(
         capabilities.contains_key("urn:ietf:params:jmap:submission"),
-        "Fastmail should advertise urn:ietf:params:jmap:submission"
+        "the server should advertise urn:ietf:params:jmap:submission"
     );
 
     let (_session_parsed, client) = connect_client().await;
@@ -116,7 +116,7 @@ async fn fastmail_advertises_push_and_submission() {
         "JmapClient should have event_source_url"
     );
 
-    eprintln!("Fastmail session capabilities:");
+    eprintln!("Session capabilities ({}):", session_url());
     for key in capabilities.keys() {
         eprintln!("  {key}");
     }

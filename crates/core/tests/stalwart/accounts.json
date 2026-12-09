@@ -1,0 +1,4 @@
+{
+  "alice": {"@type": "User", "name": "alice", "credentials": {"0": {"@type": "Password", "secret": "alice-test-pass"}}},
+  "bob": {"@type": "User", "name": "bob", "credentials": {"0": {"@type": "Password", "secret": "bob-test-pass"}}}
+}

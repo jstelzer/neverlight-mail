@@ -1,0 +1,28 @@
+# Ephemeral Stalwart JMAP server for the core integration tests.
+# Driven by `just stalwart-up` / `just test-stalwart` / `just stalwart-down`
+# in the workspace justfile; don't start it by hand. Every run starts empty:
+# `stalwart-down` removes the volumes.
+#
+# First start has no config.json, so Stalwart comes up in bootstrap mode;
+# the recipe replays bootstrap.json (what the setup wizard submits), restarts
+# it, then creates the accounts in accounts.json.
+name: neverlight-stalwart
+
+services:
+  stalwart:
+    image: stalwartlabs/stalwart:v1.2.4@sha256:df7bab393cf4cf35c66358cec777d8329049b523ec0a3846f79741f9136b4518
+    environment:
+      # Test-only admin on a loopback-only, throwaway server.
+      STALWART_RECOVERY_ADMIN: "admin:recovery-test-pass"
+      # Session URLs (apiUrl, eventSourceUrl, ...) are built from this.
+      STALWART_PUBLIC_URL: "http://127.0.0.1:${NL_STALWART_PORT:-18080}"
+    ports:
+      # Plain-HTTP JMAP (and, in bootstrap mode, setup). Loopback only.
+      - "127.0.0.1:${NL_STALWART_PORT:-18080}:8080"
+    volumes:
+      - etc:/etc/stalwart
+      - data:/var/lib/stalwart
+
+volumes:
+  etc:
+  data:

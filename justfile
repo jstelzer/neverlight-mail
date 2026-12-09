@@ -107,6 +107,73 @@ test-integration *args:
     export NEVERLIGHT_MAIL_JMAP_TOKEN NEVERLIGHT_MAIL_USER
     exec cargo test -p neverlight-mail-core --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging {{args}}
 
+stalwart_dir := "crates/core/tests/stalwart"
+stalwart_port := env("NL_STALWART_PORT", "18080")
+
+# Start an empty Stalwart JMAP server (Docker Compose) with the test
+# accounts in crates/core/tests/stalwart/accounts.json, on 127.0.0.1:18080
+# (NL_STALWART_PORT overrides). Replaces any server already running.
+stalwart-up: stalwart-down
+    #!/usr/bin/env bash
+    set -euo pipefail
+    url="http://127.0.0.1:{{stalwart_port}}"
+    compose=(docker compose -f {{stalwart_dir}}/compose.yaml)
+    admin=(-u admin:recovery-test-pass)
+    api() { curl -sSf "${admin[@]}" -H 'Content-Type: application/json' "${url}/jmap/" -d @-; }
+    wait_for() {
+        for _ in $(seq 60); do "$@" >/dev/null 2>&1 && return 0; sleep 1; done
+        echo "Stalwart didn't come up; logs:" >&2
+        "${compose[@]}" logs --tail 40 >&2
+        exit 1
+    }
+    domain_id() {
+        api <<< '{"using":["urn:ietf:params:jmap:core","urn:stalwart:jmap"],"methodCalls":[["x:Domain/query",{"filter":{"name":"neverlight.test"}},"d"]]}' |
+            jq -er '.methodResponses[0][1].ids[0]'
+    }
+
+    "${compose[@]}" up -d --quiet-pull
+    # Bootstrap mode: no config.json yet, only the setup listener.
+    wait_for curl -s -o /dev/null "${url}/"
+    api < {{stalwart_dir}}/bootstrap.json | jq -e '.methodResponses[0][1].updated.singleton' >/dev/null
+    "${compose[@]}" restart
+    wait_for domain_id
+    domain=$(domain_id)
+    jq --arg d "${domain}" \
+        '{using:["urn:ietf:params:jmap:core","urn:stalwart:jmap"],methodCalls:[["x:Account/set",{create: map_values(. + {domainId:$d})},"a"]]}' \
+        {{stalwart_dir}}/accounts.json | api | jq -e '.methodResponses[0][1] | (.notCreated == null) and (.created | length > 0)' >/dev/null
+
+    # Seed alice's inbox (seed.json): standard JMAP, as alice.
+    as_alice() { curl -sSf -u alice@neverlight.test:alice-test-pass -H 'Content-Type: application/json' "${url}/jmap/" -d @-; }
+    mail_using='["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail"]'
+    account=$(curl -sSf -u alice@neverlight.test:alice-test-pass "${url}/jmap/session" |
+        jq -er '.primaryAccounts["urn:ietf:params:jmap:mail"]')
+    inbox=$(jq -n --argjson u "${mail_using}" --arg a "${account}" \
+        '{using:$u,methodCalls:[["Mailbox/query",{accountId:$a,filter:{role:"inbox"}},"m"]]}' |
+        as_alice | jq -er '.methodResponses[0][1].ids[0]')
+    jq --argjson u "${mail_using}" --arg a "${account}" --arg inbox "${inbox}" '{using:$u,methodCalls:[["Email/set",{accountId:$a,create: map_values(
+            del(.body) + {mailboxIds: {($inbox): true}, bodyValues: {b: {value: .body}}, textBody: [{partId: "b", type: "text/plain"}]}
+        )},"s"]]}' {{stalwart_dir}}/seed.json | as_alice | jq -e '.methodResponses[0][1] | (.notCreated == null) and (.created | length > 0)' >/dev/null
+    echo "Stalwart up at ${url}/jmap/session (accounts: $(jq -r 'keys | join(", ")' {{stalwart_dir}}/accounts.json); alice's inbox seeded)"
+
+# Stop the Stalwart test server and delete its data
+stalwart-down:
+    docker compose -f {{stalwart_dir}}/compose.yaml down -v --remove-orphans
+
+# The core integration tests against a fresh Stalwart server, as alice.
+# The server is removed afterwards.
+test-stalwart *args: stalwart-up
+    #!/usr/bin/env bash
+    set -euo pipefail
+    trap 'just stalwart-down >/dev/null 2>&1' EXIT
+    export NEVERLIGHT_MAIL_SESSION_URL="http://127.0.0.1:{{stalwart_port}}/jmap/session"
+    export NEVERLIGHT_MAIL_USER="alice@neverlight.test"
+    export NEVERLIGHT_MAIL_JMAP_TOKEN="alice-test-pass"
+    # One at a time: the tests share alice's newest message, and Stalwart
+    # refuses concurrent changes to one message ("Another process modified
+    # this message") where Fastmail merges them.
+    export RUST_TEST_THREADS=1
+    cargo test -p neverlight-mail-core --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging {{args}}
+
 # The COSMIC and terminal clients, desktop entry, icons and install script,
 # in target/dist/. VERSION is the release tag (e.g. v0.1.0). Linux only (GNU
 # tar). Built against this host's glibc: runs on distros as new or newer.

@@ -1,16 +1,24 @@
 #![allow(dead_code)]
-//! Shared helpers for integration tests against a live JMAP server (Fastmail).
+//! Shared helpers for integration tests against a live JMAP server.
 //!
 //! Requires environment variables:
-//!   NEVERLIGHT_MAIL_JMAP_TOKEN — Fastmail API token (fmu1-...) or app password (mu1-...)
-//!   NEVERLIGHT_MAIL_USER       — Account email address
+//!   NEVERLIGHT_MAIL_JMAP_TOKEN  — Fastmail API token (fmu1-...), or a password for basic auth
+//!   NEVERLIGHT_MAIL_USER        — Account email address
+//!   NEVERLIGHT_MAIL_SESSION_URL — JMAP session URL (optional; defaults to Fastmail)
 //!
-//! Source from `.envrc` in the crate root.
+//! `just test-integration` runs them against Fastmail; `just test-stalwart`
+//! against a throwaway local Stalwart server.
 
 use neverlight_mail_core::session::JmapSession;
 use neverlight_mail_core::store::CacheHandle;
 
-pub const FASTMAIL_SESSION_URL: &str = "https://api.fastmail.com/jmap/session";
+const FASTMAIL_SESSION_URL: &str = "https://api.fastmail.com/jmap/session";
+
+/// The server under test: `NEVERLIGHT_MAIL_SESSION_URL`, else Fastmail.
+pub fn session_url() -> String {
+    std::env::var("NEVERLIGHT_MAIL_SESSION_URL")
+        .unwrap_or_else(|_| FASTMAIL_SESSION_URL.to_string())
+}
 
 macro_rules! skip_if_no_env {
     () => {
@@ -29,12 +37,14 @@ pub async fn connect_client() -> (JmapSession, neverlight_mail_core::client::Jma
     let token = std::env::var("NEVERLIGHT_MAIL_JMAP_TOKEN").expect("NEVERLIGHT_MAIL_JMAP_TOKEN");
     let user = std::env::var("NEVERLIGHT_MAIL_USER").expect("NEVERLIGHT_MAIL_USER");
 
+    let url = session_url();
+
     if token.starts_with("fmu1-") {
-        JmapSession::connect_with_token(FASTMAIL_SESSION_URL, &token)
+        JmapSession::connect_with_token(&url, &token)
             .await
             .expect("Bearer auth failed")
     } else {
-        JmapSession::connect_with_basic(FASTMAIL_SESSION_URL, &user, &token)
+        JmapSession::connect_with_basic(&url, &user, &token)
             .await
             .expect("Basic auth failed")
     }

@@ -1,0 +1,51 @@
+{
+  "thread-1": {
+    "from": [{"name": "Bob", "email": "bob@neverlight.test"}],
+    "to": [{"name": "Alice", "email": "alice@neverlight.test"}],
+    "subject": "Lunch on Friday?",
+    "messageId": ["lunch-1@neverlight.test"],
+    "receivedAt": "2026-12-01T12:00:00Z",
+    "keywords": {"$seen": true},
+    "body": "Are you free for lunch on Friday?"
+  },
+  "thread-2": {
+    "from": [{"name": "Alice", "email": "alice@neverlight.test"}],
+    "to": [{"name": "Bob", "email": "bob@neverlight.test"}],
+    "subject": "Re: Lunch on Friday?",
+    "messageId": ["lunch-2@neverlight.test"],
+    "inReplyTo": ["lunch-1@neverlight.test"],
+    "references": ["lunch-1@neverlight.test"],
+    "receivedAt": "2026-12-01T13:00:00Z",
+    "keywords": {"$seen": true},
+    "body": "Friday works. Noon?"
+  },
+  "thread-3": {
+    "from": [{"name": "Bob", "email": "bob@neverlight.test"}],
+    "to": [{"name": "Alice", "email": "alice@neverlight.test"}],
+    "subject": "Re: Lunch on Friday?",
+    "messageId": ["lunch-3@neverlight.test"],
+    "inReplyTo": ["lunch-2@neverlight.test"],
+    "references": ["lunch-1@neverlight.test", "lunch-2@neverlight.test"],
+    "receivedAt": "2026-12-01T14:00:00Z",
+    "keywords": {},
+    "body": "Noon it is."
+  },
+  "release": {
+    "from": [{"name": "Bob", "email": "bob@neverlight.test"}],
+    "to": [{"name": "Alice", "email": "alice@neverlight.test"}],
+    "subject": "neverlight-mail-core release notes",
+    "messageId": ["release@neverlight.test"],
+    "receivedAt": "2026-12-02T09:00:00Z",
+    "keywords": {},
+    "body": "The neverlight-mail-core engine now pages threads from the cache."
+  },
+  "flagged": {
+    "from": [{"name": "Bob", "email": "bob@neverlight.test"}],
+    "to": [{"name": "Alice", "email": "alice@neverlight.test"}],
+    "subject": "Keys for the cabin",
+    "messageId": ["cabin@neverlight.test"],
+    "receivedAt": "2026-12-03T18:30:00Z",
+    "keywords": {"$seen": true, "$flagged": true},
+    "body": "The spare key is under the blue pot."
+  }
+}
