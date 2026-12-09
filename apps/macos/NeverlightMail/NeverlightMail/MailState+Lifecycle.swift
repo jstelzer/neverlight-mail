@@ -52,11 +52,11 @@ extension MailState {
             diagnosticsSessionCount = count
             let totalFolders = foldersByAccount.values.reduce(0) { $0 + $1.count }
             // A rejected credential prompts for sign-in or a new token.
-            let promptedForCredential = result.errors.contains { error in
-                parseCredentialPrompt(error, opId: op)
+            let promptedForCredential = result.errors.contains { failure in
+                promptForCredential(failure.error, opId: op)
             }
 
-            if let lastError = result.errors.last, !promptedForCredential {
+            if let lastError = result.errors.last?.message, !promptedForCredential {
                 status = lastError
                 mailboxPhase = .error
                 trace(op, "partial-failure", ["error": lastError])
@@ -78,13 +78,13 @@ extension MailState {
             hasPerformedInitialConnect = true
         } catch {
             let msg = errorMessage(error)
-            if msg == "SETUP_NEEDED" {
+            if case .NeedsSetup = error as? FfiError {
                 status = "Account setup required"
                 needsSetup = true
                 trace(op, "setup-needed")
                 return
             }
-            if parseCredentialPrompt(msg, opId: op) {
+            if promptForCredential(error as? FfiError, opId: op) {
                 return
             }
             status = "Error: \(msg)"
@@ -260,45 +260,27 @@ extension MailState {
         )
     }
 
-    /// Handle a rejected-credential sentinel anywhere in an error (per-account
-    /// errors carry a "Failed to connect <label>: " prefix): prompt to sign in
-    /// again for OAuth, or for a new token. False if there is none.
-    func parseCredentialPrompt(_ error: String, opId: String) -> Bool {
-        if let range = error.range(of: "OAUTH_REAUTH:") {
-            return parseOAuthReauth(String(error[range.lowerBound...]), opId: opId)
+    /// Prompt for what a rejected credential needs: sign in again (OAuth) or
+    /// a new token. False for any other error.
+    func promptForCredential(_ error: FfiError?, opId: String) -> Bool {
+        switch error {
+        case .TokenNeeded(let accountId, let username, let jmapUrl):
+            tokenPromptAccountId = accountId.toString()
+            tokenPromptUsername = username.toString()
+            tokenPromptJmapUrl = jmapUrl.toString()
+            status = "Token required for \(tokenPromptUsername)"
+            needsToken = true
+            trace(opId, "token-needed", ["accountId": tokenPromptAccountId])
+            return true
+        case .OAuthReauth(let accountId):
+            guard loadOAuthReauth(accountId: accountId.toString()) else { return false }
+            status = "Re-authorization needed for \(reauthLabel)"
+            needsOAuthReauth = true
+            trace(opId, "oauth-reauth-needed", ["accountId": reauthAccountId])
+            return true
+        default:
+            return false
         }
-        if let range = error.range(of: "TOKEN_NEEDED:") {
-            return parseTokenNeeded(String(error[range.lowerBound...]), opId: opId)
-        }
-        return false
-    }
-
-    /// Handle `TOKEN_NEEDED:<account id>:<username>:<session URL>`. The URL
-    /// contains ':', so it is everything after the third separator.
-    func parseTokenNeeded(_ msg: String, opId: String) -> Bool {
-        let parts = msg.split(separator: ":", maxSplits: 3).map(String.init)
-        guard parts.count == 4 else { return false }
-        tokenPromptAccountId = parts[1]
-        tokenPromptUsername = parts[2]
-        tokenPromptJmapUrl = parts[3]
-        status = "Token required for \(parts[2])"
-        needsToken = true
-        trace(opId, "token-needed", ["accountId": parts[1], "username": parts[2]])
-        return true
-    }
-
-    @discardableResult
-    /// Handle an `OAUTH_REAUTH:<account id>:…` error: prompt to sign in again.
-    /// Only the account ID is read from the string (the URLs after it contain
-    /// ':'); the rest comes from the account's config entry.
-    func parseOAuthReauth(_ msg: String, opId: String) -> Bool {
-        guard msg.hasPrefix("OAUTH_REAUTH:") else { return false }
-        let parts = msg.split(separator: ":", maxSplits: 2).map(String.init)
-        guard parts.count >= 2, loadOAuthReauth(accountId: parts[1]) else { return false }
-        status = "Re-authorization needed for \(reauthLabel)"
-        needsOAuthReauth = true
-        trace(opId, "oauth-reauth-needed", ["accountId": reauthAccountId])
-        return true
     }
 
     /// Fill the re-auth fields for an OAuth account. False if it isn't one.

@@ -1,4 +1,5 @@
 mod connect;
+mod error;
 mod oauth;
 mod session;
 mod settings;

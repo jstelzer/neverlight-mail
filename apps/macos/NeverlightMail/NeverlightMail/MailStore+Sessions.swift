@@ -23,7 +23,7 @@ extension MailStore {
             )
         }
 
-        var errors: [String] = []
+        var errors: [AccountConnectFailure] = []
         for (index, account) in accounts.enumerated() {
             do {
                 let sess = try await ffi_connect_account(account.id)
@@ -51,7 +51,10 @@ extension MailStore {
                 let liveFolders = Self.convertFolders(folderList, accountId: account.id)
                 foldersByAccount[account.id] = liveFolders
             } catch {
-                errors.append("Failed to connect \(account.label): \(storeErrorMessage(error))")
+                errors.append(AccountConnectFailure(
+                    message: "Failed to connect \(account.label): \(storeErrorMessage(error))",
+                    error: error as? FfiError
+                ))
             }
         }
 

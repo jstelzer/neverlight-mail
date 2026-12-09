@@ -18,26 +18,29 @@ final class MailStateBehaviorTests: XCTestCase {
         return await condition()
     }
 
-    func testTokenNeededInAccountErrorPromptsWithWholeSessionURL() {
+    func testTokenNeededPromptsForTheAccount() {
         let state = MailState()
-        let error = "Failed to connect neverlight: "
-            + "TOKEN_NEEDED:acct-1:me@example.com:https://api.fastmail.com/jmap/session"
+        let error = FfiError.TokenNeeded(
+            account_id: "acct-1".intoRustString(),
+            username: "me@example.com".intoRustString(),
+            jmap_url: "https://api.fastmail.com/jmap/session".intoRustString()
+        )
 
-        XCTAssertTrue(state.parseCredentialPrompt(error, opId: "t"))
+        XCTAssertTrue(state.promptForCredential(error, opId: "t"))
         XCTAssertTrue(state.needsToken)
         XCTAssertEqual(state.tokenPromptAccountId, "acct-1")
         XCTAssertEqual(state.tokenPromptUsername, "me@example.com")
         XCTAssertEqual(state.tokenPromptJmapUrl, "https://api.fastmail.com/jmap/session")
     }
 
-    func testOtherAccountErrorsDoNotPrompt() {
+    func testOtherErrorsDoNotPrompt() {
         let state = MailState()
-        XCTAssertFalse(state.parseCredentialPrompt(
-            "Failed to connect neverlight: JMAP session HTTP 503 Service Unavailable",
-            opId: "t"
-        ))
+        let offline = FfiError.RetryLater(message: "Couldn't reach the server".intoRustString())
+        XCTAssertFalse(state.promptForCredential(offline, opId: "t"))
+        XCTAssertFalse(state.promptForCredential(nil, opId: "t"))
         XCTAssertFalse(state.needsToken)
         XCTAssertFalse(state.needsOAuthReauth)
+        XCTAssertEqual(errorMessage(offline), "Couldn't reach the server")
     }
 
     func testRequestRefreshAndWaitReturnsWhenThrottled() async {

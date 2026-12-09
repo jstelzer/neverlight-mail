@@ -8,56 +8,11 @@ use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::{keyring, mailbox, submit};
 
 use super::ffi;
+use super::ffi::FfiError;
 use super::types::{FfiAccountList, FfiFolderList, FfiJmapSession};
 
-fn format_config_error(e: ConfigNeedsInput) -> String {
-    match e {
-        ConfigNeedsInput::FullSetup => "SETUP_NEEDED".to_string(),
-        ConfigNeedsInput::TokenOnly {
-            account_id,
-            username,
-            jmap_url,
-            ..
-        } => format!("TOKEN_NEEDED:{}:{}:{}", account_id, username, jmap_url),
-        ConfigNeedsInput::OAuthReauth {
-            account_id,
-            username,
-            jmap_url,
-            ..
-        } => {
-            // Look up OAuth metadata from config file for re-auth
-            let (issuer, client_id, resource, token_endpoint) =
-                lookup_oauth_metadata(&account_id).unwrap_or_default();
-            format!(
-                "OAUTH_REAUTH:{}:{}:{}:{}:{}:{}:{}",
-                account_id, username, jmap_url, issuer, client_id, resource, token_endpoint,
-            )
-        }
-    }
-}
-
-fn lookup_oauth_metadata(account_id: &str) -> Option<(String, String, String, String)> {
-    let multi = config::MultiAccountFileConfig::load().ok()??;
-    let fac = multi.accounts.iter().find(|a| a.id == account_id)?;
-    match &fac.auth {
-        config::AuthBackend::OAuth {
-            issuer,
-            client_id,
-            resource,
-            token_endpoint,
-            ..
-        } => Some((
-            issuer.clone(),
-            client_id.clone(),
-            resource.clone(),
-            token_endpoint.clone(),
-        )),
-        _ => None,
-    }
-}
-
-pub fn ffi_resolve_accounts() -> Result<FfiAccountList, String> {
-    let accounts = config::resolve_all_accounts().map_err(format_config_error)?;
+pub fn ffi_resolve_accounts() -> Result<FfiAccountList, FfiError> {
+    let accounts = config::resolve_all_accounts()?;
     Ok(FfiAccountList::new(
         accounts
             .into_iter()
@@ -72,8 +27,8 @@ pub fn ffi_resolve_accounts() -> Result<FfiAccountList, String> {
     ))
 }
 
-pub fn ffi_store_token(username: String, jmap_url: String, token: String) -> Result<(), String> {
-    keyring::set_password(&username, &jmap_url, &token)
+pub fn ffi_store_token(username: String, jmap_url: String, token: String) -> Result<(), FfiError> {
+    Ok(keyring::set_password(&username, &jmap_url, &token)?)
 }
 
 pub fn ffi_setup_submit(
@@ -82,7 +37,7 @@ pub fn ffi_setup_submit(
     token: String,
     email: String,
     label: String,
-) -> Result<(), String> {
+) -> Result<(), FfiError> {
     use neverlight_mail_core::setup::FieldId;
 
     let needs = ConfigNeedsInput::FullSetup;
@@ -95,18 +50,21 @@ pub fn ffi_setup_submit(
     model.update(SetupInput::SetField(FieldId::Label, label));
 
     if let Some(err) = model.validate() {
-        return Err(err);
+        return Err(err.into());
     }
 
     match model.update(SetupInput::Submit) {
         SetupTransition::Finished(SetupOutcome::Configured) => Ok(()),
-        SetupTransition::Finished(SetupOutcome::Cancelled) => Err("Setup cancelled".to_string()),
-        SetupTransition::Continue => Err(model.error.unwrap_or_else(|| "Setup failed".to_string())),
+        SetupTransition::Finished(SetupOutcome::Cancelled) => Err("Setup cancelled".into()),
+        SetupTransition::Continue => Err(model
+            .error
+            .unwrap_or_else(|| "Setup failed".to_string())
+            .into()),
     }
 }
 
-pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, String> {
-    let accounts = config::resolve_all_accounts().map_err(format_config_error)?;
+pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, FfiError> {
+    let accounts = config::resolve_all_accounts()?;
 
     let account = accounts
         .into_iter()
@@ -114,15 +72,15 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, S
         .ok_or_else(|| format!("Account '{}' not found", account_id))?;
 
     let history_sync = account.history_sync;
-    // A rejected credential becomes the same sentinel startup uses, so Swift
-    // prompts for sign-in (OAuth) or a new token.
+    // A rejected credential becomes the same prompt startup uses: sign in
+    // again (OAuth) or a new token.
     let (_session, client) = match JmapSession::connect(&account).await {
         Ok(pair) => pair,
         Err(e) => {
             let failure = Failure::from(e);
             return Err(match needs_input_after_connect_error(&account, &failure) {
-                Some(needs) => format_config_error(needs),
-                None => failure.message,
+                Some(needs) => needs.into(),
+                None => failure.into(),
             });
         }
     };
@@ -197,13 +155,10 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, S
     })
 }
 
-pub async fn ffi_load_cached_folders(account_id: String) -> Result<FfiFolderList, String> {
+pub async fn ffi_load_cached_folders(account_id: String) -> Result<FfiFolderList, FfiError> {
     let cache =
         CacheHandle::open("neverlight-mail").map_err(|e| format!("Cache not available: {e}"))?;
-    let folders = cache
-        .load_folders(account_id)
-        .await
-        .map_err(|e| e.to_string())?;
+    let folders = cache.load_folders(account_id).await?;
     Ok(FfiFolderList::new(folders))
 }
 

@@ -1,3 +1,5 @@
+import Foundation
+
 // Generated swift-bridge wrapper classes are pointer-backed FFI handles.
 // We explicitly treat them as sendable across callback boundaries.
 extension FfiJmapSession: @unchecked Sendable {}
@@ -15,3 +17,22 @@ extension FfiOAuthCallback: @unchecked Sendable {}
 // Shared enums are plain values, but the generated type doesn't declare it.
 extension FfiBackfillStep: @unchecked Sendable {}
 extension FfiIssuerParameter: @unchecked Sendable {}
+extension FfiError: @unchecked Sendable {}
+
+// Every bridge call throws FfiError. Its text is the description, so
+// errorMessage() and localizedDescription show it; decide from the case.
+extension FfiError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .NeedsSetup:
+            return "Account setup required"
+        case .TokenNeeded(_, let username, _):
+            return "Token required for \(username.toString())"
+        case .OAuthReauth:
+            return "Sign in again to continue"
+        case .Reconnect(let message), .RetryLater(let message), .Resync(let message),
+             .Failed(let message):
+            return message.toString()
+        }
+    }
+}

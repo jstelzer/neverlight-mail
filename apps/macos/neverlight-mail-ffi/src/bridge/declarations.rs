@@ -180,92 +180,130 @@ pub(super) mod ffi {
         token_endpoint: String,
     }
 
+    // Every bridge call's failure. Swift decides from the case, never from
+    // the text: a rejected credential prompts for sign-in or a token, the
+    // rest carry a message to show and say what to do about it (#14).
+    enum FfiError {
+        // No usable account configuration: run setup.
+        NeedsSetup,
+        // The server rejected this token account's credential.
+        TokenNeeded {
+            account_id: String,
+            username: String,
+            jmap_url: String,
+        },
+        // The server rejected this OAuth account's grant: sign in again.
+        OAuthReauth {
+            account_id: String,
+        },
+        // The connection or session is unusable: reconnect.
+        Reconnect {
+            message: String,
+        },
+        // The server asked to wait, or couldn't be reached: try later.
+        RetryLater {
+            message: String,
+        },
+        // Local state is stale: resync.
+        Resync {
+            message: String,
+        },
+        // Retrying won't help.
+        Failed {
+            message: String,
+        },
+    }
+
     extern "Rust" {
         type FfiJmapSession;
 
-        fn ffi_resolve_accounts() -> Result<FfiAccountList, String>;
-        fn ffi_store_token(username: String, jmap_url: String, token: String)
-            -> Result<(), String>;
+        fn ffi_resolve_accounts() -> Result<FfiAccountList, FfiError>;
+        fn ffi_store_token(
+            username: String,
+            jmap_url: String,
+            token: String,
+        ) -> Result<(), FfiError>;
         fn ffi_setup_submit(
             jmap_url: String,
             username: String,
             token: String,
             email: String,
             label: String,
-        ) -> Result<(), String>;
-        async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, String>;
+        ) -> Result<(), FfiError>;
+        async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, FfiError>;
 
-        fn ffi_account_settings() -> Result<FfiAccountSettingsList, String>;
+        fn ffi_account_settings() -> Result<FfiAccountSettingsList, FfiError>;
         fn ffi_save_account_settings(
             settings: FfiAccountSettings,
             token: String,
-        ) -> Result<(), String>;
-        async fn ffi_remove_account(account_id: String) -> Result<(), String>;
-        fn ffi_oauth_reauth_info(account_id: String) -> Result<FfiOAuthReauthInfo, String>;
-        async fn ffi_load_cached_folders(account_id: String) -> Result<FfiFolderList, String>;
+        ) -> Result<(), FfiError>;
+        async fn ffi_remove_account(account_id: String) -> Result<(), FfiError>;
+        fn ffi_oauth_reauth_info(account_id: String) -> Result<FfiOAuthReauthInfo, FfiError>;
+        async fn ffi_load_cached_folders(account_id: String) -> Result<FfiFolderList, FfiError>;
         fn ffi_thread_page_size() -> u32;
 
         async fn ffi_oauth_start(
             jmap_url: String,
             redirect_uri: String,
-        ) -> Result<FfiOAuthStartResult, String>;
+        ) -> Result<FfiOAuthStartResult, FfiError>;
 
-        async fn ffi_oauth_complete(response: FfiOAuthCallback) -> Result<FfiTokenResult, String>;
+        async fn ffi_oauth_complete(response: FfiOAuthCallback)
+            -> Result<FfiTokenResult, FfiError>;
 
         async fn ffi_oauth_save_account(
             account: FfiNewOAuthAccount,
             access_token: String,
             refresh_token: String,
-        ) -> Result<(), String>;
+        ) -> Result<(), FfiError>;
 
         async fn ffi_oauth_reauth_start(
             jmap_url: String,
             client_id: String,
             resource: String,
             redirect_uri: String,
-        ) -> Result<FfiOAuthStartResult, String>;
+        ) -> Result<FfiOAuthStartResult, FfiError>;
 
         fn ffi_oauth_reauth_account(
             account_id: String,
             refresh_token: String,
-        ) -> Result<(), String>;
+        ) -> Result<(), FfiError>;
 
-        async fn fetch_folders(&self) -> Result<FfiFolderList, String>;
-        async fn sync_email_changes(&self) -> Result<(), String>;
+        async fn fetch_folders(&self) -> Result<FfiFolderList, FfiError>;
+        async fn sync_email_changes(&self) -> Result<(), FfiError>;
 
         async fn threads_first_page(
             &self,
             mailbox_id: String,
             limit: u32,
-        ) -> Result<FfiThreadList, String>;
+        ) -> Result<FfiThreadList, FfiError>;
         async fn threads_page_after(
             &self,
             mailbox_id: String,
             after_timestamp: i64,
             after_thread_id: String,
-        ) -> Result<FfiThreadList, String>;
+        ) -> Result<FfiThreadList, FfiError>;
         async fn cached_threads(
             &self,
             mailbox_id: String,
             limit: u32,
-        ) -> Result<FfiThreadList, String>;
+        ) -> Result<FfiThreadList, FfiError>;
 
         async fn cached_conversation(
             &self,
             thread_id: String,
             mailbox_id: String,
-        ) -> Result<FfiMessageList, String>;
+        ) -> Result<FfiMessageList, FfiError>;
         async fn load_conversation(
             &self,
             thread_id: String,
             mailbox_id: String,
-        ) -> Result<FfiMessageList, String>;
+        ) -> Result<FfiMessageList, FfiError>;
 
-        async fn fetch_body(&self, email_id: String) -> Result<FfiBodyResult, String>;
+        async fn fetch_body(&self, email_id: String) -> Result<FfiBodyResult, FfiError>;
 
-        async fn load_cached_folders(&self) -> Result<FfiFolderList, String>;
+        async fn load_cached_folders(&self) -> Result<FfiFolderList, FfiError>;
 
-        async fn search(&self, query: String) -> Result<FfiMessageList, String>;
+        async fn search(&self, query: String) -> Result<FfiMessageList, FfiError>;
 
         async fn set_thread_flag(
             &self,
@@ -274,7 +312,7 @@ pub(super) mod ffi {
             latest_email_id: String,
             flag: String,
             value: bool,
-        ) -> Result<(), String>;
+        ) -> Result<(), FfiError>;
 
         async fn move_thread(
             &self,
@@ -282,28 +320,28 @@ pub(super) mod ffi {
             thread_id: String,
             latest_email_id: String,
             dest_mailbox_id: String,
-        ) -> Result<(), String>;
+        ) -> Result<(), FfiError>;
 
         async fn send_message(
             &self,
             headers: FfiMessageHeaders,
             body: String,
-        ) -> Result<(), String>;
+        ) -> Result<(), FfiError>;
 
         async fn send_message_with_attachments(
             &self,
             headers: FfiMessageHeaders,
             body: String,
             attachments: &FfiOutgoingAttachments,
-        ) -> Result<(), String>;
+        ) -> Result<(), FfiError>;
 
         fn sender_address(&self) -> String;
         fn sender_choices(&self) -> Vec<String>;
         fn reply_sender(&self, recipients: String) -> String;
-        async fn wait_for_changes(&self) -> Result<String, String>;
+        async fn wait_for_changes(&self) -> Result<String, FfiError>;
 
-        async fn history_sync_folders(&self) -> Result<FfiFolderList, String>;
-        async fn backfill_batch(&self, mailbox_id: String) -> Result<FfiBackfillStep, String>;
+        async fn history_sync_folders(&self) -> Result<FfiFolderList, FfiError>;
+        async fn backfill_batch(&self, mailbox_id: String) -> Result<FfiBackfillStep, FfiError>;
     }
 
     extern "Rust" {

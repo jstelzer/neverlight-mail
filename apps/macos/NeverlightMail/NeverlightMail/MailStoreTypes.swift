@@ -28,7 +28,14 @@ struct MailStoreConnectResult: Sendable {
     let accounts: [AccountInfo]
     let foldersByAccount: [String: [FolderInfo]]
     let selectedFolder: FolderInfo?
-    let errors: [String]
+    let errors: [AccountConnectFailure]
+}
+
+/// One account that didn't connect: what to show, and the bridge's error
+/// when it gave one (a rejected credential prompts from its case).
+struct AccountConnectFailure: Sendable {
+    let message: String
+    let error: FfiError?
 }
 
 struct MailStoreAttachmentPayload: Sendable {

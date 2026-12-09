@@ -12,6 +12,7 @@ use neverlight_mail_oauth::{
 };
 
 use super::ffi;
+use super::ffi::FfiError;
 
 fn pct_encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len() * 3);
@@ -33,7 +34,7 @@ fn pct_encode(s: &str) -> String {
 pub async fn ffi_oauth_start(
     jmap_url: String,
     redirect_uri: String,
-) -> Result<ffi::FfiOAuthStartResult, String> {
+) -> Result<ffi::FfiOAuthStartResult, FfiError> {
     let app_info = AppInfo {
         client_name: "Neverlight Mail".to_string(),
         client_uri: "https://neverlight.com".to_string(),
@@ -41,9 +42,7 @@ pub async fn ffi_oauth_start(
         software_version: env!("CARGO_PKG_VERSION").to_string(),
         redirect_uri: redirect_uri.clone(),
     };
-    let flow = OAuthFlow::discover_and_register(&jmap_url, &app_info, OAUTH_SCOPE)
-        .await
-        .map_err(|e| e.to_string())?;
+    let flow = OAuthFlow::discover_and_register(&jmap_url, &app_info, OAUTH_SCOPE).await?;
 
     let auth_url = flow.authorization_url();
 
@@ -64,7 +63,7 @@ pub async fn ffi_oauth_start(
 /// desktop flow) and exchange its code, with the resource (RFC 8707).
 pub async fn ffi_oauth_complete(
     response: ffi::FfiOAuthCallback,
-) -> Result<ffi::FfiTokenResult, String> {
+) -> Result<ffi::FfiTokenResult, FfiError> {
     let ffi::FfiOAuthCallback {
         callback_url,
         redirect_uri,
@@ -77,14 +76,14 @@ pub async fn ffi_oauth_complete(
         pkce_verifier,
     } = response;
     let Some(redirect) = Redirect::from_url(&callback_url) else {
-        return Err("The sign-in page came back without a code or an error".to_string());
+        return Err("The sign-in page came back without a code or an error".into());
     };
     let expected = ExpectedRedirect {
         state: &state,
         issuer: &issuer,
         issuer_parameter: issuer_parameter.into(),
     };
-    let code = accept_redirect(&redirect, &expected).map_err(|e| e.to_string())?;
+    let code = accept_redirect(&redirect, &expected)?;
     let token_set = exchange_code(
         &token_endpoint,
         &client_id,
@@ -93,8 +92,7 @@ pub async fn ffi_oauth_complete(
         &pkce_verifier,
         &resource,
     )
-    .await
-    .map_err(|e| e.to_string())?;
+    .await?;
 
     token_result(token_set)
 }
@@ -120,9 +118,9 @@ impl From<ffi::FfiIssuerParameter> for IssuerParameter {
 /// Convert an exchanged token set for Swift. Must not panic: a panic would
 /// unwind across the FFI boundary and abort the app. Without a refresh token
 /// the account can't reconnect, so it's an error, not something to save.
-fn token_result(token_set: TokenSet) -> Result<ffi::FfiTokenResult, String> {
+fn token_result(token_set: TokenSet) -> Result<ffi::FfiTokenResult, FfiError> {
     let Some(refresh_token) = token_set.refresh_token else {
-        return Err("Server did not issue a refresh token".to_string());
+        return Err("Server did not issue a refresh token".into());
     };
     Ok(ffi::FfiTokenResult {
         access_token: token_set.access_token,
@@ -137,7 +135,7 @@ pub async fn ffi_oauth_save_account(
     account: ffi::FfiNewOAuthAccount,
     access_token: String,
     refresh_token: String,
-) -> Result<(), String> {
+) -> Result<(), FfiError> {
     let ffi::FfiNewOAuthAccount {
         jmap_url,
         username,
@@ -149,9 +147,7 @@ pub async fn ffi_oauth_save_account(
         token_endpoint,
     } = account;
     let (jmap_url, username) = (jmap_url.trim().to_string(), username.trim().to_string());
-    let identity = ServerIdentity::fetch_with_token(&jmap_url, &access_token)
-        .await
-        .map_err(|e| e.to_string())?;
+    let identity = ServerIdentity::fetch_with_token(&jmap_url, &access_token).await?;
 
     let mut multi = MultiAccountFileConfig::load()?.unwrap_or_default();
     let new = NewAccount {
@@ -184,7 +180,7 @@ pub async fn ffi_oauth_save_account(
     };
     keyring::set_oauth_refresh(&fac.id, &refresh_token)?;
     multi.accounts.push(fac);
-    multi.save()
+    Ok(multi.save()?)
 }
 
 pub async fn ffi_oauth_reauth_start(
@@ -192,11 +188,8 @@ pub async fn ffi_oauth_reauth_start(
     client_id: String,
     resource: String,
     redirect_uri: String,
-) -> Result<ffi::FfiOAuthStartResult, String> {
-    let metadata = discover_oauth_metadata(&jmap_url)
-        .await
-        .map_err(|e| e.to_string())?
-        .metadata;
+) -> Result<ffi::FfiOAuthStartResult, FfiError> {
+    let metadata = discover_oauth_metadata(&jmap_url).await?.metadata;
 
     // Unguessable, like the sign-in flow's (it guards the redirect).
     let state = generate_code_verifier();
@@ -228,8 +221,8 @@ pub async fn ffi_oauth_reauth_start(
     })
 }
 
-pub fn ffi_oauth_reauth_account(account_id: String, refresh_token: String) -> Result<(), String> {
-    keyring::set_oauth_refresh(&account_id, &refresh_token)
+pub fn ffi_oauth_reauth_account(account_id: String, refresh_token: String) -> Result<(), FfiError> {
+    Ok(keyring::set_oauth_refresh(&account_id, &refresh_token)?)
 }
 
 #[cfg(test)]
@@ -257,6 +250,9 @@ mod tests {
         let Err(e) = token_result(token_set(None)) else {
             panic!("expected an error when the server issues no refresh token");
         };
-        assert_eq!(e, "Server did not issue a refresh token");
+        assert!(
+            matches!(e, FfiError::Failed { ref message } if message == "Server did not issue a refresh token"),
+            "{e:?}"
+        );
     }
 }

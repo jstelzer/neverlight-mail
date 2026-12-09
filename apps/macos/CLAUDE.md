@@ -152,8 +152,7 @@ Cache calls use the same string IDs: `save_messages(account_id, mailbox_id, msgs
 - **No bundled config** — first launch shows setup form, config written to Application Support
 - **Settings** — macOS `Settings` scene (Cmd+,) and an iOS sheet (sidebar gear) share `AccountSettingsView`; `MailState` is owned by the App so both scenes see it. Adding an account opens the existing setup sheet (on iOS after the settings sheet closes)
 - **Setup flow via core** — `ffi_setup_submit` drives `SetupModel` state machine, validates + persists
-- **Sentinel error strings** — `SETUP_NEEDED` / `TOKEN_NEEDED:id:user` for structured error handling across the FFI boundary
-- **RustString error fix** — `errorMessage()` helper extracts `.toString()` from swift-bridge errors
+- **Typed bridge errors** — every bridge call throws `FfiError` (#14): `NeedsSetup`, `TokenNeeded`, `OAuthReauth` (prompt from the case), and `Reconnect` / `RetryLater` / `Resync` / `Failed` with a message. Decide from the case, never the text; `FfiError: LocalizedError`, so `errorMessage()` shows it
 
 ## State Machine Invariants
 
@@ -196,14 +195,14 @@ Files with `#if os(macOS)` / `#else` / `#endif`:
 
 - `#[swift_bridge(swift_repr = "struct")]` → transparent (fields visible to Swift)
 - Opaque types → pointer-based, methods in same `extern "Rust"` block
-- `async fn -> Result<T, String>` → Swift `async throws`
+- `async fn -> Result<T, FfiError>` → Swift `async throws` (a shared enum error needs `extension FfiError: Error`; ours is `LocalizedError` in `BridgeSendable.swift`)
 - `Vec<u8>` return → `RustVec<UInt8>` (use `.as_ptr()` + `.count` for `Data` init)
 - `&str` return → `RustStr` (use `.toString()`)
 - `Vec<TransparentStruct>` not supported → use opaque list wrappers
 - `Vec<String>` does NOT work inside transparent struct fields — use flat args instead
 - `Option<u64>` and `Option<String>` work in transparent struct fields
 - Multiple opaque types need separate `extern "Rust"` blocks
-- **Error rendering:** `RustString` conforms to `Error` but prints type name — use `errorMessage()` to extract `.toString()`
+- **Error rendering:** bridge calls throw `FfiError` (its `errorDescription` is the message); `errorMessage()` also still unwraps a `RustString` error
 - Build script: `swift_bridge_build::parse_bridges(vec!["src/bridge.rs"]).write_all_concatenated(out_dir, crate_name)`
 - The `async` feature provides a global tokio runtime — no manual setup needed
 

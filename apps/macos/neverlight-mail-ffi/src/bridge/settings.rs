@@ -7,6 +7,7 @@ use neverlight_mail_core::setup::{
 };
 use neverlight_mail_core::store::CacheHandle;
 
+use super::ffi::FfiError;
 use super::ffi::{FfiAccountSettings, FfiAuthKind, FfiHistorySyncMode, FfiOAuthReauthInfo};
 
 pub struct FfiAccountSettingsList {
@@ -53,7 +54,7 @@ fn history_sync(settings: &FfiAccountSettings) -> HistorySync {
 }
 
 /// Every configured account, in config order. Empty without a config file.
-pub fn ffi_account_settings() -> Result<FfiAccountSettingsList, String> {
+pub fn ffi_account_settings() -> Result<FfiAccountSettingsList, FfiError> {
     let items = config::MultiAccountFileConfig::load()?
         .map(|multi| multi.accounts)
         .unwrap_or_default();
@@ -66,7 +67,7 @@ pub fn ffi_account_settings() -> Result<FfiAccountSettingsList, String> {
 pub fn ffi_save_account_settings(
     settings: FfiAccountSettings,
     token: String,
-) -> Result<(), String> {
+) -> Result<(), FfiError> {
     let mut model = SetupModel::for_edit(
         settings.id.clone(),
         SetupFields {
@@ -81,13 +82,15 @@ pub fn ffi_save_account_settings(
     match model.update(SetupInput::Submit) {
         SetupTransition::Finished(SetupOutcome::Configured) => Ok(()),
         SetupTransition::Finished(SetupOutcome::Cancelled) => Err("Edit cancelled".into()),
-        SetupTransition::Continue => Err(model.error.unwrap_or_else(|| "Save failed".into())),
+        SetupTransition::Continue => {
+            Err(model.error.unwrap_or_else(|| "Save failed".into()).into())
+        }
     }
 }
 
 /// What re-authorizing an OAuth account needs, from its config entry.
 /// Typed, so URLs (which contain ':') never go through a delimited string.
-pub fn ffi_oauth_reauth_info(account_id: String) -> Result<FfiOAuthReauthInfo, String> {
+pub fn ffi_oauth_reauth_info(account_id: String) -> Result<FfiOAuthReauthInfo, FfiError> {
     let multi = config::MultiAccountFileConfig::load()?.ok_or("No config file")?;
     let account = multi
         .accounts
@@ -116,14 +119,11 @@ pub fn ffi_oauth_reauth_info(account_id: String) -> Result<FfiOAuthReauthInfo, S
 }
 
 /// Remove an account: its config entry, stored credential, and cached mail.
-pub async fn ffi_remove_account(account_id: String) -> Result<(), String> {
+pub async fn ffi_remove_account(account_id: String) -> Result<(), FfiError> {
     config::remove_account(&account_id)?;
     let cache =
         CacheHandle::open("neverlight-mail").map_err(|e| format!("Cache not available: {e}"))?;
-    cache
-        .remove_account(account_id)
-        .await
-        .map_err(|e| e.to_string())
+    Ok(cache.remove_account(account_id).await?)
 }
 
 #[cfg(test)]
