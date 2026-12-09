@@ -212,8 +212,9 @@ pub(super) mod ffi {
 
         async fn ffi_oauth_complete(response: FfiOAuthCallback) -> Result<FfiTokenResult, String>;
 
-        fn ffi_oauth_save_account(
+        async fn ffi_oauth_save_account(
             account: FfiNewOAuthAccount,
+            access_token: String,
             refresh_token: String,
         ) -> Result<(), String>;
 

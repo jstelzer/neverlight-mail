@@ -3,6 +3,7 @@
 //! Handles `.well-known/jmap` discovery, capability negotiation,
 //! and construction of `JmapClient` from session data.
 
+use crate::account_identity::ServerIdentity;
 use crate::client::JmapClient;
 use crate::config::AccountConfig;
 
@@ -15,6 +16,8 @@ pub const OAUTH_SCOPE: &str = "urn:ietf:params:oauth:scope:mail";
 /// Parsed JMAP Session object (RFC 8620 §2).
 #[derive(Debug, Clone)]
 pub struct JmapSession {
+    /// Who the server says the signed-in user is (RFC 8620 §2 `username`).
+    pub username: String,
     pub api_url: String,
     pub upload_url: String,
     pub download_url: String,
@@ -113,12 +116,14 @@ impl JmapSession {
         }
     }
 
-    /// Compare discovered capabilities against config; update the file if stale.
+    /// Compare discovered capabilities against config; update the file if
+    /// stale. Also records who the server says the account is (#26).
     fn maybe_heal_capabilities(
         config: &AccountConfig,
         pair: (Self, JmapClient),
     ) -> Result<(Self, JmapClient), String> {
         let (ref session, _) = pair;
+        crate::account_identity::record(&config.id, &ServerIdentity::of(session));
         let stale_push = config.capabilities.supports_push != session.supports_push;
         let stale_submission =
             config.capabilities.supports_submission != session.supports_submission;
@@ -291,6 +296,7 @@ impl JmapSession {
         let (supports_push, supports_submission) = detect_capabilities(capabilities, json);
 
         Ok(JmapSession {
+            username: json["username"].as_str().unwrap_or_default().to_string(),
             api_url,
             upload_url,
             download_url,

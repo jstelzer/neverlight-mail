@@ -63,16 +63,14 @@ impl AppModel {
             return Task::none();
         };
 
-        let removed = self.accounts.remove(idx);
-        if let Err(e) = self.save_multi_account_config() {
-            self.accounts.insert(idx, removed);
+        // Removes only this entry, and its credential (app password or
+        // OAuth refresh token); the other accounts' entries stay as they are.
+        if let Err(e) = neverlight_mail_core::config::remove_account(id) {
             self.set_status_error(format!("Failed to remove account from config: {e}"));
             return Task::none();
         }
-
+        let removed = self.accounts.remove(idx);
         let removed_id = removed.config.id.clone();
-        let removed_username = removed.config.username.clone();
-        let removed_jmap_url = removed.config.jmap_url.clone();
 
         // Keep compose account index valid.
         if self.accounts.is_empty() {
@@ -94,13 +92,6 @@ impl AppModel {
                 self.active_account = Some(active - 1);
                 self.revalidate_selected_folder();
             }
-        }
-
-        // Clean up keyring token
-        if let Err(e) =
-            neverlight_mail_core::keyring::delete_password(&removed_username, &removed_jmap_url)
-        {
-            log::warn!("Failed to delete token from keyring: {}", e);
         }
 
         self.status_message = "Account removed".into();
@@ -286,31 +277,6 @@ impl AppModel {
             _ => {}
         }
         Task::none()
-    }
-
-    /// Save the current account list to the multi-account config file.
-    pub(super) fn save_multi_account_config(&self) -> Result<(), String> {
-        use neverlight_mail_core::config::{
-            AuthBackend, FileAccountConfig, MultiAccountFileConfig,
-        };
-
-        let accounts: Vec<FileAccountConfig> = self
-            .accounts
-            .iter()
-            .map(|a| FileAccountConfig {
-                id: a.config.id.clone(),
-                label: a.config.label.clone(),
-                jmap_url: a.config.jmap_url.clone(),
-                username: a.config.username.clone(),
-                auth: AuthBackend::Keyring,
-                email_addresses: a.config.email_addresses.clone(),
-                capabilities: a.config.capabilities.clone(),
-                history_sync: a.config.history_sync,
-            })
-            .collect();
-
-        let config = MultiAccountFileConfig { accounts };
-        config.save()
     }
 }
 

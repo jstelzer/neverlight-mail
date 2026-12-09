@@ -14,6 +14,7 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::{session_url, skip_if_no_env};
+use neverlight_mail_core::account_identity::ServerIdentity;
 use neverlight_mail_core::mailbox;
 use neverlight_mail_core::session::{JmapSession, OAUTH_SCOPE};
 use neverlight_mail_oauth::{
@@ -73,9 +74,17 @@ async fn signs_in_then_refreshes() {
     assert_eq!(tokens.scope, OAUTH_SCOPE, "granted scope");
     let refresh_token = tokens.refresh_token.clone().expect("a refresh token");
 
-    let (_session, client) = JmapSession::connect_with_token(&url, &tokens.access_token)
+    let (session, client) = JmapSession::connect_with_token(&url, &tokens.access_token)
         .await
         .expect("JMAP session with the access token");
+    let identity = ServerIdentity::fetch_with_token(&url, &tokens.access_token)
+        .await
+        .expect("server identity");
+    assert_eq!(
+        identity.username, sign_in.user,
+        "the session names the signed-in user"
+    );
+    assert_eq!(identity.account_id, session.account_id);
     let folders = mailbox::fetch_all(&client).await.expect("mailboxes");
     assert!(!folders.is_empty(), "should see the user's mailboxes");
 

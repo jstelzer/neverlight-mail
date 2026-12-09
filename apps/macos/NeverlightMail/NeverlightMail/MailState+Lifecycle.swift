@@ -211,7 +211,7 @@ extension MailState {
             let tokens = try await completeOAuth(oauthStart, callbackURL: callbackURL, redirectUri: redirectUri)
 
             status = "Saving account..."
-            try ffi_oauth_save_account(
+            try await ffi_oauth_save_account(
                 FfiNewOAuthAccount(
                     jmap_url: setupJmapUrl.intoRustString(),
                     username: setupUsername.intoRustString(),
@@ -222,6 +222,7 @@ extension MailState {
                     resource: oauthStart.resource,
                     token_endpoint: oauthStart.token_endpoint
                 ),
+                tokens.access_token.toString(),
                 tokens.refresh_token.toString()
             )
 

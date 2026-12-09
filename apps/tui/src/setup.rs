@@ -6,11 +6,14 @@ use crossterm::ExecutableCommand;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 
+use neverlight_mail_core::account_identity::{ensure_new, NewAccount, ServerIdentity};
 use neverlight_mail_core::config::{
     new_account_id, AccountCapabilities, AuthBackend, ConfigNeedsInput, FileAccountConfig,
     HistorySync, MultiAccountFileConfig,
 };
-use neverlight_mail_core::setup::{FieldId, SetupInput, SetupModel, SetupTransition};
+use neverlight_mail_core::setup::{
+    parse_email_list, FieldId, SetupInput, SetupModel, SetupTransition,
+};
 use neverlight_mail_oauth::{AppInfo, OAuthRedirectHandler};
 
 pub use neverlight_mail_core::setup::SetupOutcome as SetupResult;
@@ -132,7 +135,7 @@ fn run_oauth_flow(
     // Hand this worker thread's tasks off and drive the flow on the existing runtime.
     let handle = tokio::runtime::Handle::current();
     let jmap_url_owned = jmap_url.to_string();
-    let (flow, _access_token, refresh_token) = tokio::task::block_in_place(|| {
+    let (flow, identity, refresh_token) = tokio::task::block_in_place(|| {
         handle.block_on(async move {
             let redirect = neverlight_mail_oauth::LocalServerRedirect::bind("Neverlight Mail TUI")
                 .await
@@ -173,7 +176,13 @@ fn run_oauth_flow(
 
             eprintln!("Authorization successful!");
 
-            anyhow::Ok((flow, token_set.access_token, refresh_token))
+            // Who the server says this is, to refuse a duplicate (#26).
+            let identity =
+                ServerIdentity::fetch_with_token(&jmap_url_owned, &token_set.access_token)
+                    .await
+                    .map_err(|e| anyhow::anyhow!("Couldn't open the account: {e}"))?;
+
+            anyhow::Ok((flow, identity, refresh_token))
         })
     })?;
 
@@ -184,18 +193,25 @@ fn run_oauth_flow(
     } else {
         model.label.trim().to_string()
     };
-    let email_addresses: Vec<String> = model
-        .email
-        .split(',')
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
-    let account_id = model
-        .account_id()
-        .map(|id| id.to_string())
-        .unwrap_or_else(new_account_id);
+    let email_addresses = parse_email_list(&model.email);
+    let mut multi = MultiAccountFileConfig::load()
+        .map_err(|e| anyhow::anyhow!(e))?
+        .unwrap_or_default();
+    // A new account must not be one already configured; checked before the
+    // refresh token is stored, so a refused duplicate stores nothing.
+    let account_id = match model.account_id() {
+        Some(id) => id.to_string(),
+        None => {
+            let new = NewAccount {
+                jmap_url,
+                username: &username,
+                identity: Some(&identity),
+            };
+            ensure_new(&multi.accounts, &new).map_err(|e| anyhow::anyhow!(e))?;
+            new_account_id()
+        }
+    };
 
-    // Store refresh token in keyring
     let refresh_token_plaintext =
         match neverlight_mail_core::keyring::set_oauth_refresh(&account_id, &refresh_token) {
             Ok(()) => None,
@@ -204,14 +220,6 @@ fn run_oauth_flow(
                 Some(refresh_token.clone())
             }
         };
-
-    let mut multi =
-        MultiAccountFileConfig::load()
-            .ok()
-            .flatten()
-            .unwrap_or(MultiAccountFileConfig {
-                accounts: Vec::new(),
-            });
 
     // Preserve existing config fields (capabilities, email addresses, etc.) for reauth
     let existing = multi.accounts.iter().find(|a| a.id == account_id);
@@ -248,6 +256,7 @@ fn run_oauth_flow(
         email_addresses: emails_resolved,
         capabilities: caps,
         history_sync,
+        server_identity: Some(identity),
     };
 
     if let Some(pos) = multi.accounts.iter().position(|a| a.id == fac.id) {

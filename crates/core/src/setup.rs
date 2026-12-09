@@ -6,6 +6,7 @@
 //!
 //! JMAP-only: no IMAP/SMTP fields.
 
+use crate::account_identity::{ensure_new, NewAccount};
 use crate::config::{
     new_account_id, AccountCapabilities, AccountConfig, AccountId, AuthMethod, ConfigNeedsInput,
     FileAccountConfig, HistorySync, MultiAccountFileConfig, PasswordBackend,
@@ -370,34 +371,31 @@ impl SetupModel {
                 } else {
                     self.label.trim().to_string()
                 };
-                let account_id = new_account_id();
-
-                let token_backend = store_token(&username, &jmap_url, &self.token);
-
+                let mut multi = MultiAccountFileConfig::load()
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default();
+                // Before the token is stored: a refused duplicate stores nothing.
+                let new = NewAccount {
+                    jmap_url: &jmap_url,
+                    username: &username,
+                    identity: None,
+                };
+                if let Err(e) = ensure_new(&multi.accounts, &new) {
+                    self.error = Some(e);
+                    return SetupTransition::Continue;
+                }
                 let fac = FileAccountConfig {
-                    id: account_id,
+                    id: new_account_id(),
                     label,
+                    auth: store_token(&username, &jmap_url, &self.token),
                     jmap_url,
                     username,
-                    auth: token_backend,
                     email_addresses,
                     capabilities: AccountCapabilities::default(),
                     history_sync: self.history_sync,
+                    server_identity: None,
                 };
-
-                let mut multi = MultiAccountFileConfig::load().ok().flatten().unwrap_or(
-                    MultiAccountFileConfig {
-                        accounts: Vec::new(),
-                    },
-                );
-                if multi
-                    .accounts
-                    .iter()
-                    .any(|a| a.jmap_url == fac.jmap_url && a.username == fac.username)
-                {
-                    self.error = Some("Account already exists for this server/username".into());
-                    return SetupTransition::Continue;
-                }
                 multi.accounts.push(fac);
                 if let Err(e) = multi.save() {
                     self.error = Some(format!("Failed to save config: {e}"));
@@ -411,11 +409,10 @@ impl SetupModel {
                 let username = self.username.trim().to_string();
                 let email_addresses = parse_email_list(&self.email);
 
-                let mut multi = MultiAccountFileConfig::load().ok().flatten().unwrap_or(
-                    MultiAccountFileConfig {
-                        accounts: Vec::new(),
-                    },
-                );
+                let mut multi = MultiAccountFileConfig::load()
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default();
 
                 let existing = match multi.accounts.iter().find(|a| a.id == *account_id) {
                     Some(a) => a,
@@ -454,6 +451,7 @@ impl SetupModel {
                     email_addresses,
                     capabilities: existing.capabilities.clone(),
                     history_sync: self.history_sync,
+                    server_identity: existing.server_identity.clone(),
                 };
 
                 if let Some(pos) = multi.accounts.iter().position(|a| a.id == *account_id) {
@@ -672,7 +670,7 @@ fn validate_jmap_url(url: &str) -> Option<String> {
 
 /// Split a comma-separated email string into a list, trimming whitespace
 /// and dropping empty entries.
-fn parse_email_list(input: &str) -> Vec<String> {
+pub fn parse_email_list(input: &str) -> Vec<String> {
     input
         .split(',')
         .map(|s| s.trim().to_string())
@@ -696,6 +694,7 @@ mod tests {
             email_addresses: vec!["me@example.com".into()],
             capabilities: AccountCapabilities::default(),
             history_sync: HistorySync::Off,
+            server_identity: None,
         }
     }
 

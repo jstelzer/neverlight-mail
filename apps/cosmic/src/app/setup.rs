@@ -2,6 +2,7 @@ use cosmic::app::Task;
 use cosmic::widget;
 use cosmic::Element;
 
+use neverlight_mail_core::account_identity::{ensure_new, NewAccount, ServerIdentity};
 use neverlight_mail_core::config::{
     new_account_id, AccountCapabilities, AccountConfig, AuthBackend, AuthMethod, FileAccountConfig,
     HistorySync, MultiAccountFileConfig, DEFAULT_JMAP_SESSION_URL,
@@ -113,48 +114,38 @@ impl AppModel {
             self.setup().label.trim().to_string()
         };
 
-        let email_addresses: Vec<String> = self
-            .setup()
-            .email
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect();
+        let email_addresses = setup::parse_email_list(&self.setup().email);
+        let mut multi = MultiAccountFileConfig::load()
+            .ok()
+            .flatten()
+            .unwrap_or_default();
 
         let account_id = match &self.setup().request {
             SetupRequest::Edit { account_id }
             | SetupRequest::TokenOnly { account_id, .. }
             | SetupRequest::Reauth { account_id, .. } => account_id.clone(),
-            SetupRequest::Full => new_account_id(),
+            SetupRequest::Full => {
+                // Before the token is stored: a refused duplicate stores nothing.
+                let new = NewAccount {
+                    jmap_url: &jmap_url,
+                    username: &username,
+                    identity: None,
+                };
+                if let Err(e) = ensure_new(&multi.accounts, &new) {
+                    self.setup_mut().error = Some(e);
+                    return Task::none();
+                }
+                new_account_id()
+            }
         };
 
-        let token_backend = if is_token_only || !token.is_empty() {
-            setup::store_token(&username, &jmap_url, &token)
-        } else {
-            MultiAccountFileConfig::load()
-                .ok()
-                .flatten()
-                .and_then(|m| {
-                    m.accounts
-                        .iter()
-                        .find(|a| a.id == account_id)
-                        .map(|a| a.auth.clone())
-                })
-                .unwrap_or_else(|| setup::store_token(&username, &jmap_url, &token))
+        // An edited account keeps its credential, history sync and identity.
+        let existing = multi.accounts.iter().find(|a| a.id == account_id);
+        let history_sync = existing.map(|a| a.history_sync).unwrap_or_default();
+        let token_backend = match existing {
+            Some(a) if !is_token_only && token.is_empty() => a.auth.clone(),
+            _ => setup::store_token(&username, &jmap_url, &token),
         };
-
-        // An edited account keeps its history sync choice.
-        let history_sync = MultiAccountFileConfig::load()
-            .ok()
-            .flatten()
-            .and_then(|m| {
-                m.accounts
-                    .iter()
-                    .find(|a| a.id == account_id)
-                    .map(|a| a.history_sync)
-            })
-            .unwrap_or_default();
-
         let fac = FileAccountConfig {
             id: account_id.clone(),
             label: label.clone(),
@@ -164,15 +155,8 @@ impl AppModel {
             email_addresses: email_addresses.clone(),
             capabilities: AccountCapabilities::default(),
             history_sync,
+            server_identity: existing.and_then(|a| a.server_identity.clone()),
         };
-
-        let mut multi =
-            MultiAccountFileConfig::load()
-                .ok()
-                .flatten()
-                .unwrap_or(MultiAccountFileConfig {
-                    accounts: Vec::new(),
-                });
 
         if let Some(pos) = multi.accounts.iter().position(|a| a.id == account_id) {
             multi.accounts[pos] = fac;
@@ -211,6 +195,11 @@ impl AppModel {
         self.oauth_phase = OAuthSetupPhase::Discovering;
         self.oauth_error = None;
         self.setup_mut().error = None;
+        // The typed username, when this adds an account (not re-authorizing).
+        let adding = match self.setup().request {
+            SetupRequest::Full => Some(self.setup().username.trim().to_string()),
+            _ => None,
+        };
 
         cosmic::task::future(async move {
             let result: Result<OAuthTokenResult, String> = async {
@@ -241,6 +230,24 @@ impl AppModel {
                 let refresh_token = token_set
                     .refresh_token
                     .ok_or_else(|| "OAuth server did not return a refresh token".to_string())?;
+
+                // Refuse an account that's already configured (#26), before
+                // anything is stored. The identity is recorded on connect.
+                if let Some(username) = &adding {
+                    let identity =
+                        ServerIdentity::fetch_with_token(&jmap_url, &token_set.access_token)
+                            .await?;
+                    let multi = MultiAccountFileConfig::load()
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default();
+                    let new = NewAccount {
+                        jmap_url: &jmap_url,
+                        username,
+                        identity: Some(&identity),
+                    };
+                    ensure_new(&multi.accounts, &new)?;
+                }
 
                 Ok(OAuthTokenResult {
                     issuer: flow.issuer().to_string(),
@@ -282,13 +289,7 @@ impl AppModel {
         } else {
             self.setup().label.trim().to_string()
         };
-        let email_addresses: Vec<String> = self
-            .setup()
-            .email
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect();
+        let email_addresses = setup::parse_email_list(&self.setup().email);
 
         let account_id = match &self.setup().request {
             SetupRequest::Edit { account_id }
@@ -310,15 +311,13 @@ impl AppModel {
         };
 
         // For reauth, preserve existing config fields (capabilities, emails, etc.)
-        let mut multi =
-            MultiAccountFileConfig::load()
-                .ok()
-                .flatten()
-                .unwrap_or(MultiAccountFileConfig {
-                    accounts: Vec::new(),
-                });
+        let mut multi = MultiAccountFileConfig::load()
+            .ok()
+            .flatten()
+            .unwrap_or_default();
 
         let existing = multi.accounts.iter().find(|a| a.id == account_id);
+        let server_identity = existing.and_then(|ex| ex.server_identity.clone());
         let (caps, history_sync, emails_resolved) = if let Some(ex) = existing {
             (
                 ex.capabilities.clone(),
@@ -352,6 +351,7 @@ impl AppModel {
             email_addresses: emails_resolved,
             capabilities: caps,
             history_sync,
+            server_identity,
         };
 
         let account_config = oauth_account_config(&fac, tokens);

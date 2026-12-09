@@ -137,6 +137,7 @@ mod tests {
             email_addresses: vec!["me@example.com".into(), "*@example.org".into()],
             capabilities: Default::default(),
             history_sync,
+            server_identity: None,
         }
     }
 

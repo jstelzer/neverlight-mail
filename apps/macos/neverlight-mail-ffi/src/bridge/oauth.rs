@@ -1,9 +1,11 @@
+use neverlight_mail_core::account_identity::{ensure_new, NewAccount, ServerIdentity};
 use neverlight_mail_core::config::{
     new_account_id, AccountCapabilities, AuthBackend, FileAccountConfig, HistorySync,
     MultiAccountFileConfig,
 };
 use neverlight_mail_core::keyring;
 use neverlight_mail_core::session::OAUTH_SCOPE;
+use neverlight_mail_core::setup::parse_email_list;
 use neverlight_mail_oauth::{
     accept_redirect, discover_oauth_metadata, exchange_code, generate_code_verifier,
     pkce_challenge_s256, AppInfo, ExpectedRedirect, IssuerParameter, OAuthFlow, Redirect, TokenSet,
@@ -128,8 +130,12 @@ fn token_result(token_set: TokenSet) -> Result<ffi::FfiTokenResult, String> {
     })
 }
 
-pub fn ffi_oauth_save_account(
+/// Save a newly authorized account. The access token is used once, to ask
+/// the server who the account is: a duplicate of a configured account is
+/// refused (#26) before anything is stored.
+pub async fn ffi_oauth_save_account(
     account: ffi::FfiNewOAuthAccount,
+    access_token: String,
     refresh_token: String,
 ) -> Result<(), String> {
     let ffi::FfiNewOAuthAccount {
@@ -142,25 +148,26 @@ pub fn ffi_oauth_save_account(
         resource,
         token_endpoint,
     } = account;
-    let account_id = new_account_id();
+    let (jmap_url, username) = (jmap_url.trim().to_string(), username.trim().to_string());
+    let identity = ServerIdentity::fetch_with_token(&jmap_url, &access_token).await?;
 
-    let label = if label.trim().is_empty() {
-        username.clone()
-    } else {
-        label.trim().to_string()
+    let mut multi = MultiAccountFileConfig::load()?.unwrap_or_default();
+    let new = NewAccount {
+        jmap_url: &jmap_url,
+        username: &username,
+        identity: Some(&identity),
     };
+    ensure_new(&multi.accounts, &new)?;
 
-    let email_addresses: Vec<String> = email
-        .split(',')
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
-
+    let label = match label.trim() {
+        "" => username.clone(),
+        label => label.to_string(),
+    };
     let fac = FileAccountConfig {
-        id: account_id,
+        id: new_account_id(),
         label,
-        jmap_url: jmap_url.trim().to_string(),
-        username: username.trim().to_string(),
+        jmap_url,
+        username,
         auth: AuthBackend::OAuth {
             issuer,
             client_id,
@@ -168,31 +175,12 @@ pub fn ffi_oauth_save_account(
             token_endpoint,
             refresh_token_plaintext: None,
         },
-        email_addresses,
+        email_addresses: parse_email_list(&email),
         capabilities: AccountCapabilities::default(),
         history_sync: HistorySync::Off,
+        server_identity: Some(identity),
     };
-
-    let mut multi =
-        MultiAccountFileConfig::load()
-            .ok()
-            .flatten()
-            .unwrap_or(MultiAccountFileConfig {
-                accounts: Vec::new(),
-            });
-
-    if multi
-        .accounts
-        .iter()
-        .any(|a| a.jmap_url == fac.jmap_url && a.username == fac.username)
-    {
-        return Err("Account already exists for this server/username".into());
-    }
-
-    // Only once it's known to be new, so a refused duplicate leaves no
-    // orphaned keychain entry.
     keyring::set_oauth_refresh(&fac.id, &refresh_token)?;
-
     multi.accounts.push(fac);
     multi.save()
 }

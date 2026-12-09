@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
+use crate::account_identity::ServerIdentity;
 use crate::keyring;
 
 // ---------------------------------------------------------------------------
@@ -20,10 +21,6 @@ pub fn new_account_id() -> AccountId {
 
 /// Synthetic ID for env-var-based accounts (stable across restarts).
 pub const ENV_ACCOUNT_ID: &str = "env-account";
-
-// ---------------------------------------------------------------------------
-// Capabilities discovered during account setup
-// ---------------------------------------------------------------------------
 
 /// Capabilities discovered during account setup.
 /// Stored alongside the account so we don't need to re-probe on every launch.
@@ -62,6 +59,9 @@ pub struct FileAccountConfig {
     /// Whether to sync older mail in the background. Off unless set.
     #[serde(default, skip_serializing_if = "HistorySync::is_off")]
     pub history_sync: HistorySync,
+    /// Who the server says this account is, once known (setup or a connect).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_identity: Option<ServerIdentity>,
 }
 
 /// Background history sync for an account (`backfill`). Without it, older
@@ -119,7 +119,7 @@ pub type PasswordBackend = AuthBackend;
 // Multi-account file config
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct MultiAccountFileConfig {
     pub accounts: Vec<FileAccountConfig>,
 }
@@ -172,16 +172,7 @@ impl AccountConfig {
 
     /// Build an AccountConfig from a FileAccountConfig + resolved app-password token.
     pub fn from_file_account(fac: &FileAccountConfig, token: String) -> Self {
-        AccountConfig {
-            id: fac.id.clone(),
-            label: fac.label.clone(),
-            jmap_url: fac.jmap_url.clone(),
-            username: fac.username.clone(),
-            auth: AuthMethod::AppPassword { token },
-            email_addresses: fac.email_addresses.clone(),
-            capabilities: fac.capabilities.clone(),
-            history_sync: fac.history_sync,
-        }
+        Self::with_auth(fac, AuthMethod::AppPassword { token })
     }
 
     /// Build an AccountConfig from a FileAccountConfig + resolved OAuth credentials.
@@ -193,29 +184,30 @@ impl AccountConfig {
         refresh_token: String,
         resource: String,
     ) -> Self {
+        let auth = AuthMethod::OAuth {
+            issuer,
+            client_id,
+            token_endpoint,
+            refresh_token,
+            access_token: None,
+            resource,
+        };
+        Self::with_auth(fac, auth)
+    }
+
+    fn with_auth(fac: &FileAccountConfig, auth: AuthMethod) -> Self {
         AccountConfig {
             id: fac.id.clone(),
             label: fac.label.clone(),
             jmap_url: fac.jmap_url.clone(),
             username: fac.username.clone(),
-            auth: AuthMethod::OAuth {
-                issuer,
-                client_id,
-                token_endpoint,
-                refresh_token,
-                access_token: None,
-                resource,
-            },
+            auth,
             email_addresses: fac.email_addresses.clone(),
             capabilities: fac.capabilities.clone(),
             history_sync: fac.history_sync,
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// What the dialog needs to show when credentials can't be resolved
-// ---------------------------------------------------------------------------
 
 /// What the dialog needs to show when credentials can't be resolved automatically.
 #[derive(Debug, Clone)]
@@ -583,6 +575,7 @@ mod tests {
             email_addresses: Vec::new(),
             capabilities: AccountCapabilities::default(),
             history_sync: HistorySync::Off,
+            server_identity: None,
         };
         let mut multi = MultiAccountFileConfig {
             accounts: vec![account("a"), account("b"), account("c")],
