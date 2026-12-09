@@ -13,7 +13,7 @@ neverlight-mail-core.workspace = true
 neverlight-mail-oauth.workspace = true
 
 # COSMIC UI framework
-libcosmic = { git = "https://github.com/pop-os/libcosmic.git", rev = "93eb5d71aa748795465b2ec2e8f3f2f845c967ae", features = [
+libcosmic = { git = "https://github.com/pop-os/libcosmic.git", rev = "772881a0d21aa7b445e503d3dbe67ab8ceacc2d2", features = [
     "tokio",
     "winit",
     "wgpu",
