@@ -63,7 +63,7 @@ Dependency flow: `html-safe-md`, `oauth` -> `core` -> the three frontends
 
 ```sh
 just all            # everything this host can build + test (what CI runs)
-just check          # fmt --check, clippy -D warnings, workspace tests (minus FFI)
+just check          # file sizes, fmt --check, clippy -D warnings, workspace tests (minus FFI)
 just clippy-ffi     # FFI crate clippy -D warnings (macOS; part of `just all`)
 just test-ffi       # FFI crate unit tests
 just mac build      # FFI release build -> copy .a + Swift bindings -> xcodegen

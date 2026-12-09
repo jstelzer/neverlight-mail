@@ -13,8 +13,60 @@ default: check
 # Build and test every target this host can build (what CI runs)
 all: check apple
 
-# fmt check, clippy (warnings are errors), workspace tests
-check: fmt clippy test
+# file sizes, fmt check, clippy (warnings are errors), workspace tests
+check: file-size fmt clippy test
+
+# Fail on a tracked .rs file over 500 lines or .swift file over 400
+# (docs/code-conventions.md). Files that were already over when the check
+# arrived are exempt at their size that day: they may shrink, not grow, and
+# come off the list in the change that splits them (#19).
+file-size:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    exempt='
+    crates/core/src/submit.rs 956
+    crates/core/src/store/thread_queries.rs 853
+    crates/core/src/store/folder_queries.rs 848
+    crates/core/src/setup.rs 825
+    crates/core/src/store/message_queries.rs 746
+    crates/core/src/config.rs 736
+    crates/core/src/mailbox.rs 645
+    crates/core/src/email/query.rs 601
+    crates/core/src/store/handle.rs 542
+    crates/core/src/store/schema.rs 501
+    apps/cosmic/src/app/sync_apply.rs 747
+    apps/cosmic/src/app/mod.rs 662
+    apps/cosmic/src/app/types.rs 659
+    apps/cosmic/src/app/compose.rs 570
+    apps/cosmic/src/app/setup.rs 549
+    apps/tui/src/app/apply.rs 560
+    crates/html-safe-md/src/lib.rs 553
+    crates/html-safe-md/src/pipeline.rs 530
+    apps/macos/NeverlightMail/NeverlightMail/MailStore.swift 449
+    apps/macos/NeverlightMail/NeverlightMail/MailState.swift 444
+    apps/macos/NeverlightMail/NeverlightMail/MailState+Lifecycle.swift 412
+    '
+    git ls-files -- '*.rs' '*.swift' ':!:apps/macos/NeverlightMail/BridgeImport*/**' |
+        while IFS= read -r f; do printf '%s %s\n' "$(wc -l < "$f" | tr -d ' ')" "$f"; done |
+        EXEMPT="$exempt" awk '
+            BEGIN {
+                n = split(ENVIRON["EXEMPT"], rows, "\n")
+                for (i = 1; i <= n; i++) if (split(rows[i], kv, " ") == 2) cap[kv[1]] = kv[2]
+            }
+            {
+                lines = $1; path = $2
+                limit = (path ~ /\.swift$/) ? 400 : 500
+                if (path in cap) {
+                    seen[path] = 1
+                    if (lines <= limit) { printf "%s: %d lines, under the %d limit now: remove it from the file-size exempt list\n", path, lines, limit; bad = 1 }
+                    else if (lines > cap[path]) { printf "%s: grew from %d to %d lines; exempt files may only shrink (split it, #19)\n", path, cap[path], lines; bad = 1 }
+                } else if (lines > limit) { printf "%s: %d lines, over the %d limit; split it (docs/code-conventions.md)\n", path, lines, limit; bad = 1 }
+            }
+            END {
+                for (p in cap) if (!(p in seen)) { printf "%s: on the file-size exempt list but not tracked; remove it\n", p; bad = 1 }
+                if (bad) exit 1
+                print "file sizes ok"
+            }'
 
 fmt:
     cargo fmt --all -- --check

@@ -213,7 +213,7 @@ Don't create a module until it has a reason to exist. A function that's only cal
 
 ### File Size Limits
 
-**Target: ≤ 400 lines per file.** If a file grows past 500 lines, split it.
+**Target: ≤ 400 lines per file.** If a file grows past 500 lines, split it. `just file-size` (part of `just check`) enforces the 500.
 
 Rust is more verbose than Swift — type definitions, trait impls, and `#[cfg(test)]` blocks take real estate. The limit is 400, not 300, to account for this.
 
@@ -357,7 +357,7 @@ The Swift frontend follows the same core principles as Rust: enums over boolean 
 
 ### File Size Limits
 
-**Target: ≤ 300 lines per file.** If a file grows past 400 lines, split it.
+**Target: ≤ 300 lines per file.** If a file grows past 400 lines, split it. `just file-size` (part of `just check`) enforces the 400.
 
 Split using **extensions in separate files**:
 
