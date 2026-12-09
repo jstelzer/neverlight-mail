@@ -90,7 +90,8 @@ test-ffi:
 
 # Core integration tests against a real JMAP server. Credentials come from
 # NEVERLIGHT_MAIL_JMAP_TOKEN / NEVERLIGHT_MAIL_USER if set, else from 1Password
-# (`op`). Sending tests also need NEVERLIGHT_MAIL_TEST_SEND=true.
+# (`op`). Sending tests also need NEVERLIGHT_MAIL_TEST_SEND=true, and
+# NEVERLIGHT_MAIL_TEST_RECIPIENT to send anywhere but yourself.
 test-integration *args:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -177,6 +178,10 @@ test-stalwart *args: stalwart-up
     export NEVERLIGHT_MAIL_SESSION_URL="http://127.0.0.1:{{stalwart_port}}/jmap/session"
     export NEVERLIGHT_MAIL_USER="alice@neverlight.test"
     export NEVERLIGHT_MAIL_JMAP_TOKEN="alice-test-pass"
+    # Sending stays inside the container: bob is a local account.
+    export NEVERLIGHT_MAIL_TEST_SEND=true
+    export NEVERLIGHT_MAIL_TEST_RECIPIENT="bob@neverlight.test"
+    export NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN="bob-test-pass"
     # One at a time: the tests share alice's newest message, and Stalwart
     # refuses concurrent changes to one message ("Another process modified
     # this message") where Fastmail merges them.

@@ -2,9 +2,9 @@
 
 mod common;
 
-use common::{connect_client, skip_if_no_env};
+use common::{connect_as, connect_client, skip_if_no_env};
 use neverlight_mail_core::address::Recipient;
-use neverlight_mail_core::{mailbox, submit};
+use neverlight_mail_core::{email, mailbox, submit};
 
 #[tokio::test]
 async fn fetches_identities() {
@@ -62,42 +62,51 @@ async fn send_test_email() {
     eprintln!("Sent test email: id={email_id}");
 }
 
+/// Send from the signed-in user to `NEVERLIGHT_MAIL_TEST_RECIPIENT`. With
+/// `NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN` (the recipient's password or token)
+/// it also signs in as the recipient and waits for the message to arrive.
+///
+/// Nothing is sent unless both NEVERLIGHT_MAIL_TEST_SEND=true and a recipient
+/// are set. `just test-stalwart` sets them to a local account
+/// (bob@neverlight.test), so delivery never leaves the container.
 #[tokio::test]
-async fn send_to_external_address() {
+async fn send_to_recipient() {
     skip_if_no_env!();
     if std::env::var("NEVERLIGHT_MAIL_TEST_SEND").as_deref() != Ok("true") {
         eprintln!("SKIP: NEVERLIGHT_MAIL_TEST_SEND not set to 'true'");
         return;
     }
+    let Ok(recipient) = std::env::var("NEVERLIGHT_MAIL_TEST_RECIPIENT") else {
+        eprintln!("SKIP: NEVERLIGHT_MAIL_TEST_RECIPIENT not set");
+        return;
+    };
 
     let (_session, client) = connect_client().await;
+    let user = std::env::var("NEVERLIGHT_MAIL_USER").expect("NEVERLIGHT_MAIL_USER");
 
     let folders = mailbox::fetch_all(&client).await.expect("fetch_all");
     let drafts_id = mailbox::find_by_role(&folders, "drafts").expect("no drafts");
     let sent_id = mailbox::find_by_role(&folders, "sent").expect("no sent");
 
     let identities = submit::get_identities(&client).await.expect("identities");
-    eprintln!("Available identities:");
-    for id in &identities {
-        eprintln!("  {} — {} <{}>", id.id, id.name, id.email);
-    }
+    let identity = submit::find_identity_for_address(&identities, &user)
+        .unwrap_or_else(|| identities.first().expect("no identities"));
 
-    let from_addr = "mental@neverlight.com";
-    let identity =
-        submit::find_identity_for_address(&identities, from_addr).expect("no matching identity");
-    eprintln!(
-        "Using identity: {} <{}> (for {})",
-        identity.name, identity.email, from_addr
-    );
+    // Unique, so the recipient finds this message and not an earlier run's.
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let subject = format!("[neverlight-mail-core test] delivery {nonce}");
 
-    let to = vec![Recipient::new("jason.stelzer@gmail.com")];
+    let to = [Recipient::new(recipient.clone())];
     let req = submit::SendRequest {
         identity_id: &identity.id,
-        from: from_addr,
+        from: &identity.email,
         to: &to,
         cc: &[],
-        subject: "[neverlight-mail-core] External send test",
-        text_body: "Testing JMAP EmailSubmission to an external (gmail) address.\n\nIf you got this, it works.",
+        subject: &subject,
+        text_body: "Automated delivery test from the neverlight-mail-core integration tests.",
         html_body: None,
         drafts_mailbox_id: &drafts_id,
         sent_mailbox_id: &sent_id,
@@ -105,15 +114,34 @@ async fn send_to_external_address() {
         references: None,
         attachments: &[],
     };
+    eprintln!("Sending {subject:?} from {} to {recipient}", identity.email);
+    let email_id = submit::send(&client, &req).await.expect("send failed");
+    assert!(!email_id.is_empty(), "should return created email ID");
 
-    eprintln!("Sending: from={}, to={:?}", from_addr, to);
-    match submit::send(&client, &req).await {
-        Ok(email_id) => {
-            eprintln!("SUCCESS: email_id={email_id}");
-            assert!(!email_id.is_empty());
+    let Ok(recipient_token) = std::env::var("NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN") else {
+        eprintln!("Not checking delivery: NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN not set");
+        return;
+    };
+    let (_session, inbox_client) = connect_as(&recipient, &recipient_token).await;
+    let filter = email::SearchFilter {
+        subject: Some(subject.clone()),
+        ..Default::default()
+    };
+    for _ in 0..40 {
+        let (found, _) = email::search(&inbox_client, &filter, 5)
+            .await
+            .expect("recipient search failed");
+        if let Some(m) = found.iter().find(|m| m.subject == subject) {
+            assert!(
+                m.from.contains(&identity.email),
+                "delivered message should be from {}, got {}",
+                identity.email,
+                m.from
+            );
+            eprintln!("Delivered to {recipient}: {} from {}", m.email_id, m.from);
+            return;
         }
-        Err(e) => {
-            panic!("Send to external address failed: {e}");
-        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     }
+    panic!("{subject:?} did not reach {recipient} within 10s");
 }

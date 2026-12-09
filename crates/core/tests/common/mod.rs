@@ -6,6 +6,8 @@
 //!   NEVERLIGHT_MAIL_USER        — Account email address
 //!   NEVERLIGHT_MAIL_SESSION_URL — JMAP session URL (optional; defaults to Fastmail)
 //!
+//! Sending tests also need NEVERLIGHT_MAIL_TEST_SEND=true; see send_identity.rs.
+//!
 //! `just test-integration` runs them against Fastmail; `just test-stalwart`
 //! against a throwaway local Stalwart server.
 
@@ -32,19 +34,27 @@ macro_rules! skip_if_no_env {
 }
 pub(crate) use skip_if_no_env;
 
-/// Connect using the appropriate auth method based on token prefix.
+/// Connect as `NEVERLIGHT_MAIL_USER`.
 pub async fn connect_client() -> (JmapSession, neverlight_mail_core::client::JmapClient) {
     let token = std::env::var("NEVERLIGHT_MAIL_JMAP_TOKEN").expect("NEVERLIGHT_MAIL_JMAP_TOKEN");
     let user = std::env::var("NEVERLIGHT_MAIL_USER").expect("NEVERLIGHT_MAIL_USER");
+    connect_as(&user, &token).await
+}
 
+/// Connect as `user`: bearer for a Fastmail API token (`fmu1-`), else basic
+/// auth with `token` as the password.
+pub async fn connect_as(
+    user: &str,
+    token: &str,
+) -> (JmapSession, neverlight_mail_core::client::JmapClient) {
     let url = session_url();
 
     if token.starts_with("fmu1-") {
-        JmapSession::connect_with_token(&url, &token)
+        JmapSession::connect_with_token(&url, token)
             .await
             .expect("Bearer auth failed")
     } else {
-        JmapSession::connect_with_basic(&url, &user, &token)
+        JmapSession::connect_with_basic(&url, user, token)
             .await
             .expect("Basic auth failed")
     }

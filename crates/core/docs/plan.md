@@ -461,6 +461,8 @@ NEVERLIGHT_MAIL_USER=user@fastmail.com  # Account email
 
 # Optional gates
 NEVERLIGHT_MAIL_TEST_SEND=true          # Enable send tests (creates real emails)
+NEVERLIGHT_MAIL_TEST_RECIPIENT=...      # send_to_recipient: where to send
+NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN=.. # optional: sign in as the recipient to confirm delivery
 ```
 
 Source from `.envrc` at repo root.
