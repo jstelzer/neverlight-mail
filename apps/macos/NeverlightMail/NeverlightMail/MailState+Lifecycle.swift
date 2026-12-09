@@ -51,21 +51,16 @@ extension MailState {
             let count = await store.sessionCount()
             diagnosticsSessionCount = count
             let totalFolders = foldersByAccount.values.reduce(0) { $0 + $1.count }
-            // Check per-account errors for OAuth re-auth sentinel
-            for error in result.errors {
-                if let range = error.range(of: "OAUTH_REAUTH:") {
-                    let sentinel = String(error[range.lowerBound...])
-                    if parseOAuthReauth(sentinel, opId: op) {
-                        break
-                    }
-                }
+            // A rejected credential prompts for sign-in or a new token.
+            let promptedForCredential = result.errors.contains { error in
+                parseCredentialPrompt(error, opId: op)
             }
 
-            if let lastError = result.errors.last, !needsOAuthReauth {
+            if let lastError = result.errors.last, !promptedForCredential {
                 status = lastError
                 mailboxPhase = .error
                 trace(op, "partial-failure", ["error": lastError])
-            } else if !needsOAuthReauth {
+            } else if !promptedForCredential {
                 status = "Connected — \(count) account\(count == 1 ? "" : "s"), \(totalFolders) folders"
                 mailboxPhase = .idle
                 trace(op, "connected", ["sessions": String(count), "folders": String(totalFolders)])
@@ -89,19 +84,7 @@ extension MailState {
                 trace(op, "setup-needed")
                 return
             }
-            if msg.hasPrefix("TOKEN_NEEDED:") {
-                let parts = msg.split(separator: ":").map(String.init)
-                if parts.count >= 4 {
-                    tokenPromptAccountId = parts[1]
-                    tokenPromptUsername = parts[2]
-                    tokenPromptJmapUrl = parts[3]
-                    status = "Token required for \(parts[2])"
-                    needsToken = true
-                    trace(op, "token-needed", ["accountId": parts[1], "username": parts[2]])
-                    return
-                }
-            }
-            if parseOAuthReauth(msg, opId: op) {
+            if parseCredentialPrompt(msg, opId: op) {
                 return
             }
             status = "Error: \(msg)"
@@ -270,6 +253,33 @@ extension MailState {
         } catch {
             status = "OAuth failed: \(errorMessage(error))"
         }
+    }
+
+    /// Handle a rejected-credential sentinel anywhere in an error (per-account
+    /// errors carry a "Failed to connect <label>: " prefix): prompt to sign in
+    /// again for OAuth, or for a new token. False if there is none.
+    func parseCredentialPrompt(_ error: String, opId: String) -> Bool {
+        if let range = error.range(of: "OAUTH_REAUTH:") {
+            return parseOAuthReauth(String(error[range.lowerBound...]), opId: opId)
+        }
+        if let range = error.range(of: "TOKEN_NEEDED:") {
+            return parseTokenNeeded(String(error[range.lowerBound...]), opId: opId)
+        }
+        return false
+    }
+
+    /// Handle `TOKEN_NEEDED:<account id>:<username>:<session URL>`. The URL
+    /// contains ':', so it is everything after the third separator.
+    func parseTokenNeeded(_ msg: String, opId: String) -> Bool {
+        let parts = msg.split(separator: ":", maxSplits: 3).map(String.init)
+        guard parts.count == 4 else { return false }
+        tokenPromptAccountId = parts[1]
+        tokenPromptUsername = parts[2]
+        tokenPromptJmapUrl = parts[3]
+        status = "Token required for \(parts[2])"
+        needsToken = true
+        trace(opId, "token-needed", ["accountId": parts[1], "username": parts[2]])
+        return true
     }
 
     @discardableResult

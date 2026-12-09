@@ -1,7 +1,7 @@
-use neverlight_mail_core::config::{self, AuthMethod, ConfigNeedsInput};
+use neverlight_mail_core::config::{self, ConfigNeedsInput};
 use neverlight_mail_core::session::JmapSession;
 use neverlight_mail_core::setup::{
-    is_oauth_reauth_error, SetupInput, SetupModel, SetupOutcome, SetupTransition,
+    needs_input_after_connect_error, SetupInput, SetupModel, SetupOutcome, SetupTransition,
 };
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::{keyring, mailbox, submit};
@@ -113,31 +113,16 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, S
         .ok_or_else(|| format!("Account '{}' not found", account_id))?;
 
     let history_sync = account.history_sync;
+    // A rejected credential becomes the same sentinel startup uses, so Swift
+    // prompts for sign-in (OAuth) or a new token.
     let (_session, client) = match JmapSession::connect(&account).await {
         Ok(pair) => pair,
-        Err(e) if is_oauth_reauth_error(&e) => {
-            if let AuthMethod::OAuth {
-                issuer,
-                client_id,
-                resource,
-                token_endpoint,
-                ..
-            } = &account.auth
-            {
-                return Err(format!(
-                    "OAUTH_REAUTH:{}:{}:{}:{}:{}:{}:{}",
-                    account.id,
-                    account.username,
-                    account.jmap_url,
-                    issuer,
-                    client_id,
-                    resource,
-                    token_endpoint,
-                ));
-            }
-            return Err(e);
+        Err(e) => {
+            return Err(match needs_input_after_connect_error(&account, &e) {
+                Some(needs) => format_config_error(needs),
+                None => e,
+            })
         }
-        Err(e) => return Err(e),
     };
 
     // The configured address, else the server's first concrete identity.

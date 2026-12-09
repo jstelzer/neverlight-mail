@@ -18,6 +18,28 @@ final class MailStateBehaviorTests: XCTestCase {
         return await condition()
     }
 
+    func testTokenNeededInAccountErrorPromptsWithWholeSessionURL() {
+        let state = MailState()
+        let error = "Failed to connect neverlight: "
+            + "TOKEN_NEEDED:acct-1:me@example.com:https://api.fastmail.com/jmap/session"
+
+        XCTAssertTrue(state.parseCredentialPrompt(error, opId: "t"))
+        XCTAssertTrue(state.needsToken)
+        XCTAssertEqual(state.tokenPromptAccountId, "acct-1")
+        XCTAssertEqual(state.tokenPromptUsername, "me@example.com")
+        XCTAssertEqual(state.tokenPromptJmapUrl, "https://api.fastmail.com/jmap/session")
+    }
+
+    func testOtherAccountErrorsDoNotPrompt() {
+        let state = MailState()
+        XCTAssertFalse(state.parseCredentialPrompt(
+            "Failed to connect neverlight: JMAP session HTTP 503 Service Unavailable",
+            opId: "t"
+        ))
+        XCTAssertFalse(state.needsToken)
+        XCTAssertFalse(state.needsOAuthReauth)
+    }
+
     func testRequestRefreshAndWaitReturnsWhenThrottled() async {
         let state = MailState()
         await state._debugSetRefreshState(
