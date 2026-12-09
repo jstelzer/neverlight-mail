@@ -501,13 +501,10 @@ pub(super) fn do_set_state(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::schema::{run_migrations, SCHEMA};
+    use crate::store::schema::migrated_in_memory;
 
     fn setup_conn() -> rusqlite::Connection {
-        let conn = rusqlite::Connection::open_in_memory().expect("open in-memory db");
-        conn.execute_batch(SCHEMA).expect("create schema");
-        run_migrations(&conn);
-        conn
+        migrated_in_memory()
     }
 
     fn sample_folder(mailbox_id: &str) -> Folder {

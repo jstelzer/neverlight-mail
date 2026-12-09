@@ -1,12 +1,12 @@
 use super::error::{sqlite, CacheError};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 use tokio::sync::{mpsc, oneshot};
 
 use super::commands::CacheCmd;
 use super::dispatch;
-use super::schema::{run_migrations, SCHEMA};
+use super::schema::{migrate, move_aside};
 use crate::models::{
     AttachmentData, CachedThreadPage, Coverage, FetchedThreadPage, Folder, MessageSummary,
     ThreadCursor, ThreadPageRequest, ThreadSummary,
@@ -30,31 +30,50 @@ impl CacheHandle {
             .map_err(|e| CacheError::Open(format!("Failed to create cache dir: {e}")))?;
 
         let db_file = db_path.join(format!("cache-{app_id}.db"));
-        let conn = Connection::open(&db_file).map_err(sqlite("Failed to open cache db"))?;
+        let conn = match Self::open_file(&db_file) {
+            Ok(conn) => conn,
+            // The cache can be rebuilt from the server: keep the old file for
+            // a look, and start an empty one.
+            Err(e @ (CacheError::Migration { .. } | CacheError::NewerSchema { .. })) => {
+                let aside = move_aside(&db_file)?;
+                log::error!(
+                    "{e}; moved the cache to {} and starting fresh",
+                    aside.display()
+                );
+                Self::open_file(&db_file)?
+            }
+            Err(e) => return Err(e),
+        };
         Self::start(conn)
+    }
+
+    fn open_file(db_file: &Path) -> Result<Connection, CacheError> {
+        let mut conn = Connection::open(db_file).map_err(sqlite("Failed to open cache db"))?;
+        Self::prepare(&mut conn)?;
+        Ok(conn)
     }
 
     /// Open an empty, throwaway cache that lives only as long as the handle.
     /// For tests and for running without a persistent cache.
     pub fn open_in_memory() -> Result<Self, CacheError> {
-        let conn =
+        let mut conn =
             Connection::open_in_memory().map_err(sqlite("Failed to open in-memory cache"))?;
+        Self::prepare(&mut conn)?;
         Self::start(conn)
     }
 
-    fn start(conn: Connection) -> Result<Self, CacheError> {
+    /// Pragmas, then the schema migrations.
+    fn prepare(conn: &mut Connection) -> Result<(), CacheError> {
         conn.execute_batch(
             "PRAGMA foreign_keys = ON;\
              PRAGMA journal_mode = WAL;\
              PRAGMA busy_timeout = 5000;",
         )
         .map_err(sqlite("Failed to set cache pragmas"))?;
+        migrate(conn)
+    }
 
-        conn.execute_batch(SCHEMA)
-            .map_err(sqlite("Failed to init cache schema"))?;
-
-        run_migrations(&conn);
-
+    fn start(conn: Connection) -> Result<Self, CacheError> {
         let (tx, rx) = mpsc::unbounded_channel();
 
         std::thread::Builder::new()

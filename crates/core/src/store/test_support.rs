@@ -3,17 +3,13 @@
 use rusqlite::Connection;
 
 use super::folder_queries::do_save_folders;
-use super::schema::{run_migrations, SCHEMA};
+use super::schema::migrated_in_memory;
 use crate::models::{Folder, MessageSummary};
 
 pub(super) const ACCOUNT: &str = "acct";
 
 pub(super) fn setup_conn() -> Connection {
-    let conn = Connection::open_in_memory().expect("open in-memory db");
-    conn.execute_batch("PRAGMA foreign_keys = ON;")
-        .expect("foreign keys");
-    conn.execute_batch(SCHEMA).expect("create schema");
-    run_migrations(&conn);
+    let conn = migrated_in_memory();
     do_save_folders(
         &conn,
         ACCOUNT,

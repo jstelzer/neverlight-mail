@@ -52,9 +52,23 @@ and are filled when a body is first fetched. `load_body` returns `None` for
 an email never opened; the caller fetches from the server and calls
 `save_body`. Re-saving a summary keeps a cached body.
 The columns hold html-safe-md's output, so when the converter changes,
-bump `BODY_RENDER_VERSION` in `schema.rs`: the next start drops cached
-bodies once (marker table `_body_cache_v<N>`), and each is re-fetched and
-re-rendered when next opened.
+append a migration step in `schema.rs` that calls `invalidate_bodies`: the
+next start drops cached bodies once, and each is re-fetched and re-rendered
+when next opened.
+
+### Migrations
+
+`schema::STEPS` lists every change to the schema, oldest first, and
+`PRAGMA user_version` counts the steps applied. Each runs once, in order, in
+its own transaction, and a failure is returned (`CacheError::Migration`)
+instead of logged. Step 1 (`baseline`) brings a fresh or pre-versioning cache
+to the old schema, using the old marker tables to skip what was done, then
+drops them. Only ever append a step.
+
+When a migration fails, or the cache comes from a newer app
+(`CacheError::NewerSchema`), `CacheHandle::open` renames the file to
+`cache-<app>.db.broken-<unix time>` and starts an empty cache: everything in
+it can be fetched again. (Drafts, #10, will change that: they can't be.)
 
 ### `message_mailboxes`
 
@@ -286,9 +300,10 @@ or when the cache holds `max_per_mailbox` of its emails
 | Atomic deltas | `delta_email_batch_removes_and_saves_atomically`, `delta_batch_saves_cross_mailbox_messages` | `message_queries.rs` |
 | Pending ops | `pending_op_preserved_during_sync_upsert`, `clear_pending_op_applies_server_flags`, `revert_pending_op_restores_server_flags`, `expire_pending_ops_reverts_old_ops`, `expire_pending_ops_preserves_fresh_ops`, `update_flags_sets_pending_op_at`, `clear_pending_op_clears_pending_op_at` | `message_queries.rs`, `flag_queries.rs` |
 | Body independence | `upsert_preserves_cached_body` | `message_queries.rs` |
+| Migrations | `a_fresh_cache_gets_every_step`, `a_failing_step_leaves_the_cache_at_the_step_before`, `a_cache_from_a_newer_app_is_refused` | `schema.rs` |
 | FTS | `fts_triggers_work`, `fts_finds_updated_subject`, `fts_removes_deleted_message`, `search_prefix_matching` | `schema.rs`, `search_queries.rs` |
 | Folder cascade | `folder_removal_cascades_to_messages_and_attachments`, `remove_folders_by_id_cascades`, `remove_folders_by_id_does_not_affect_others`, `upsert_folders_does_not_delete_unmentioned`, `save_folders_updates_existing_mailbox_when_path_changes` | `message_queries.rs`, `folder_queries.rs` |
-| Folder order, state | `load_folders_sorts_inbox_first_then_by_sort_order_then_alpha`, `state_get_set_round_trip`, `email_state_migration_cleans_stale_keys`, `body_cache_is_dropped_once_per_render_version` | `folder_queries.rs`, `schema.rs` |
+| Folder order, state | `load_folders_sorts_inbox_first_then_by_sort_order_then_alpha`, `state_get_set_round_trip`, `an_unversioned_cache_keeps_its_data_and_loses_its_markers`, `bodies_from_an_older_render_are_dropped` | `folder_queries.rs`, `schema.rs` |
 | Flag round-trip | `flag_encoding_round_trips_all_combinations` | `flag_queries.rs` |
 | History sync order | `inbox_and_sent_go_first_and_the_rest_keep_their_order`, `only_a_mailbox_covered_to_its_end_is_finished` | `backfill.rs` |
 

@@ -53,11 +53,11 @@ crates/core/
 │   ├── setup/credentials.rs — What a failed connect asks of the user
 │   └── store/
 │       ├── mod.rs               — Re-exports (CacheHandle, flags_to_u8)
-│       ├── schema.rs            — DDL + migrations + FTS5
+│       ├── schema.rs            — DDL, versioned migrations (user_version), FTS5
 │       ├── flags.rs             — Flag encode/decode (compact 2-bit encoding)
 │       ├── commands.rs          — CacheCmd enum
 │       ├── handle.rs            — CacheHandle async facade
-│       ├── error.rs             — CacheError (Sqlite with context, Closed, Open, Invalid)
+│       ├── error.rs             — CacheError (Sqlite with context, Closed, Open, Migration, NewerSchema, Invalid)
 │       ├── dispatch.rs          — Background thread run_loop
 │       ├── message_queries.rs   — Message CRUD, save/load/prune/delta
 │       ├── body_queries.rs      — Body cache load/save

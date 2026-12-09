@@ -106,15 +106,12 @@ mod tests {
     use crate::store::flags::flags_to_u8;
     use crate::store::folder_queries::do_save_folders;
     use crate::store::message_queries::{do_load_messages, do_save_messages};
-    use crate::store::schema::{run_migrations, SCHEMA};
+    use crate::store::schema::migrated_in_memory;
 
     use crate::models::{Folder, MessageSummary};
 
     fn setup_conn() -> Connection {
-        let conn = Connection::open_in_memory().expect("open in-memory db");
-        conn.execute_batch(SCHEMA).expect("create schema");
-        run_migrations(&conn);
-        conn
+        migrated_in_memory()
     }
 
     fn sample_folder(mailbox_id: &str) -> Folder {

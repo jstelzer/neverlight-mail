@@ -331,13 +331,10 @@ mod tests {
     use crate::store::flag_queries::do_update_flags;
     use crate::store::flags::flags_to_u8;
     use crate::store::folder_queries::{do_get_state, do_save_folders};
-    use crate::store::schema::{run_migrations, SCHEMA};
+    use crate::store::schema::migrated_in_memory;
 
     fn setup_conn() -> Connection {
-        let conn = Connection::open_in_memory().expect("open in-memory db");
-        conn.execute_batch(SCHEMA).expect("create schema");
-        run_migrations(&conn);
-        conn
+        migrated_in_memory()
     }
 
     fn sample_folder(mailbox_id: &str) -> Folder {
