@@ -164,7 +164,16 @@ stalwart-down:
 test-stalwart *args: stalwart-up
     #!/usr/bin/env bash
     set -euo pipefail
-    trap 'just stalwart-down >/dev/null 2>&1' EXIT
+    # On failure, show the server's side before it's removed.
+    finish() {
+        local status=$?
+        if [[ ${status} -ne 0 ]]; then
+            docker compose -f {{stalwart_dir}}/compose.yaml logs --no-color --tail 200 >&2 || true
+        fi
+        just stalwart-down >/dev/null 2>&1
+        exit "${status}"
+    }
+    trap finish EXIT
     export NEVERLIGHT_MAIL_SESSION_URL="http://127.0.0.1:{{stalwart_port}}/jmap/session"
     export NEVERLIGHT_MAIL_USER="alice@neverlight.test"
     export NEVERLIGHT_MAIL_JMAP_TOKEN="alice-test-pass"

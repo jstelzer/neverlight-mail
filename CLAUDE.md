@@ -51,9 +51,10 @@ Dependency flow: `html-safe-md`, `oauth` -> `core` -> the three frontends
   because a new stable can bring clippy lints that fail `-D warnings`. iOS
   targets aren't listed (Linux doesn't need them); add them with
   `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`.
-- **Tools:** `mise.toml` + `mise.lock` pin `just`, plus (macOS only)
-  `xcodegen`, `ripgrep` (the macOS justfile pipes xcodebuild through `rg`) and
-  `jq`. Run `mise install`. Bump with `mise lock --platform
+- **Tools:** `mise.toml` + `mise.lock` pin `just` and `jq` (the Stalwart
+  recipes), plus (macOS only) `xcodegen` and `ripgrep` (the macOS justfile
+  pipes xcodebuild through `rg`). The Stalwart recipes also need Docker with
+  Compose. Run `mise install`. Bump with `mise lock --platform
   linux-x64,macos-arm64` after editing `mise.toml`.
 - **Machine-specific:** `mise.local.toml` (gitignored), e.g. `[env]
   DEVELOPER_DIR = "/Applications/Xcode-beta.app/Contents/Developer"` when the
@@ -92,7 +93,9 @@ Both jobs install Rust with `rustup toolchain install` (from
 `rust-toolchain.toml`) and tools with `jdx/mise-action` (from `mise.lock`).
 
 - `.github/workflows/linux.yml` (ubuntu-24.04): the Rust workspace (fmt,
-  clippy `-D warnings`, tests). Apple targets are reported as skipped.
+  clippy `-D warnings`, tests). Apple targets are reported as skipped. A
+  second job, `stalwart`, runs `just test-stalwart`: the core integration
+  suites against a throwaway Stalwart server in Docker, no secrets.
 - `.github/workflows/apple.yml` (`xcode-27` runner, Xcode pinned through
   `DEVELOPER_DIR`): the Rust workspace built on macOS, plus FFI tests, the
   macOS app (release build + Swift tests), and iOS simulator + device builds.

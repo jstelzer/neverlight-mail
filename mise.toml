@@ -10,8 +10,10 @@ lockfile = true
 [tools]
 just = "1.59.0"
 
+# jq: the Stalwart test recipes (all hosts) and deploy-ios.
+jq = "1.8.2"
+
 # apps/macos: xcodegen generates the Xcode project; the justfile filters
-# xcodebuild output through rg; deploy-ios uses jq.
+# xcodebuild output through rg.
 xcodegen = { version = "2.49.0", os = ["macos"] }
 ripgrep  = { version = "16.0.0", os = ["macos"] }
-jq       = { version = "1.8.2",  os = ["macos"] }
