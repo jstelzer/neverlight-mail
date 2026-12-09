@@ -3,6 +3,7 @@ use neverlight_mail_core::config::{
     MultiAccountFileConfig,
 };
 use neverlight_mail_core::keyring;
+use neverlight_mail_core::session::OAUTH_SCOPE;
 use neverlight_mail_oauth::{
     discover_oauth_metadata, exchange_code, generate_code_verifier, pkce_challenge_s256, AppInfo,
     OAuthFlow, TokenSet,
@@ -38,13 +39,9 @@ pub async fn ffi_oauth_start(
         software_version: env!("CARGO_PKG_VERSION").to_string(),
         redirect_uri: redirect_uri.clone(),
     };
-    let flow = OAuthFlow::discover_and_register(
-        &jmap_url,
-        &app_info,
-        "urn:ietf:params:jmap:mail urn:ietf:params:jmap:submission",
-    )
-    .await
-    .map_err(|e| e.to_string())?;
+    let flow = OAuthFlow::discover_and_register(&jmap_url, &app_info, OAUTH_SCOPE)
+        .await
+        .map_err(|e| e.to_string())?;
 
     let auth_url = flow.authorization_url();
 
@@ -189,7 +186,7 @@ pub async fn ffi_oauth_reauth_start(
         pct_encode(&redirect_uri),
         pct_encode(&state),
         pct_encode(&pkce_challenge),
-        pct_encode("urn:ietf:params:jmap:mail urn:ietf:params:jmap:submission"),
+        pct_encode(OAUTH_SCOPE),
         pct_encode(&resource),
     );
 

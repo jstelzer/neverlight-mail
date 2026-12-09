@@ -6,6 +6,12 @@
 use crate::client::JmapClient;
 use crate::config::AccountConfig;
 
+/// The OAuth scope for mail access (draft-ietf-mailmaint-oauth-public), used
+/// when signing in and when refreshing. `urn:ietf:params:jmap:*` strings are
+/// JMAP capability names, not scopes: Fastmail tolerates them, Stalwart
+/// lists only this one.
+pub const OAUTH_SCOPE: &str = "urn:ietf:params:oauth:scope:mail";
+
 /// Parsed JMAP Session object (RFC 8620 §2).
 #[derive(Debug, Clone)]
 pub struct JmapSession {
@@ -70,7 +76,7 @@ impl JmapSession {
                     token_endpoint,
                     client_id,
                     &fresh_refresh_token,
-                    "urn:ietf:params:oauth:scope:mail",
+                    OAUTH_SCOPE,
                     resource,
                 )
                 .await

@@ -231,7 +231,7 @@ impl AppModel {
                 let flow = neverlight_mail_oauth::OAuthFlow::discover_and_register(
                     &jmap_url,
                     &app_info,
-                    "urn:ietf:params:oauth:scope:mail",
+                    neverlight_mail_core::session::OAUTH_SCOPE,
                 )
                 .await
                 .map_err(|e| e.to_string())?;

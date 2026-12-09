@@ -152,7 +152,7 @@ fn run_oauth_flow(
             let flow = neverlight_mail_oauth::OAuthFlow::discover_and_register(
                 &jmap_url_owned,
                 &app_info,
-                "urn:ietf:params:oauth:scope:mail",
+                neverlight_mail_core::session::OAUTH_SCOPE,
             )
             .await
             .map_err(|e| anyhow::anyhow!("Discovery failed: {e}"))?;
