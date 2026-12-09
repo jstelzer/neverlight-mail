@@ -203,6 +203,69 @@ dist-macos version: build
     rm -rf "${work}"
     echo "${dist}/${name}.dmg"
 
+# Needs the Apple Distribution identity, the "Neverlight Mail App Store"
+# profile and the same API key variables as dist-macos. The version must be
+# numeric (v1.2.3); App Store Connect rejects anything else.
+# Archive the iOS app, sign it for App Store Connect, upload it to TestFlight
+testflight version: build-ios
+    #!/usr/bin/env bash
+    set -euo pipefail
+    : "${ASC_KEY_PATH:?set ASC_KEY_PATH to the App Store Connect API key (.p8)}"
+    : "${ASC_KEY_ID:?set ASC_KEY_ID}"
+    : "${ASC_ISSUER_ID:?set ASC_ISSUER_ID}"
+    team="38HTR6NG9Q"
+    profile="Neverlight Mail App Store"
+    version="{{version}}"; marketing="${version#v}"
+    if [[ ! "${marketing}" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+        echo "testflight: version must look like v1.2.3, got ${version}" >&2
+        exit 1
+    fi
+    # Must grow for every upload of a version: the commit count does on main.
+    build_number="$(git rev-list --count HEAD)"
+    work="$(cd {{target_dir}} && pwd)/dist/ios-work"
+    rm -rf "${work}"
+    mkdir -p "${work}"
+
+    xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        -scheme NeverlightMail-iOS \
+        -configuration Release \
+        -destination 'generic/platform=iOS' \
+        -archivePath "${work}/NeverlightMail-iOS.xcarchive" \
+        CODE_SIGN_STYLE=Manual \
+        CODE_SIGN_IDENTITY="Apple Distribution" \
+        DEVELOPMENT_TEAM="${team}" \
+        PROVISIONING_PROFILE_SPECIFIER="${profile}" \
+        MARKETING_VERSION="${marketing}" \
+        CURRENT_PROJECT_VERSION="${build_number}" \
+        archive 2>&1 | rg -v "appintentsmetadataprocessor.*Metadata extraction skipped\\. No AppIntents\\.framework dependency found\\.|appintentsnltrainingprocessor.*No AppShortcuts found - Skipping\\."
+
+    # destination=upload sends the signed build straight to App Store Connect.
+    cat > "${work}/export.plist" <<PLIST
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0"><dict>
+      <key>method</key><string>app-store-connect</string>
+      <key>destination</key><string>upload</string>
+      <key>teamID</key><string>${team}</string>
+      <key>signingStyle</key><string>manual</string>
+      <key>signingCertificate</key><string>Apple Distribution</string>
+      <key>provisioningProfiles</key><dict>
+        <key>{{bundle_id}}</key><string>${profile}</string>
+      </dict>
+      <key>manageAppVersionAndBuildNumber</key><false/>
+      <key>uploadSymbols</key><true/>
+    </dict></plist>
+    PLIST
+    xcodebuild -exportArchive \
+        -archivePath "${work}/NeverlightMail-iOS.xcarchive" \
+        -exportOptionsPlist "${work}/export.plist" \
+        -exportPath "${work}/export" \
+        -authenticationKeyPath "${ASC_KEY_PATH}" \
+        -authenticationKeyID "${ASC_KEY_ID}" \
+        -authenticationKeyIssuerID "${ASC_ISSUER_ID}"
+    rm -rf "${work}"
+    echo "Uploaded ${marketing} (${build_number}) to App Store Connect"
+
 # Headless Xcode build (release, ad-hoc signed)
 xcode-build: build
     #!/usr/bin/env bash

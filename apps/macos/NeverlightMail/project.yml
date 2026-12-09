@@ -12,7 +12,10 @@ targets:
     platform: macOS
     sources:
       - NeverlightMail
-      - BridgeImport
+      # Linked through OTHER_LDFLAGS; as a source it would be copied into the bundle.
+      - path: BridgeImport
+        excludes:
+          - "*.a"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.neverlight.mail
@@ -40,8 +43,9 @@ targets:
         ENABLE_APP_INTENTS_METADATA_GENERATION: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ALLOW_ENTITLEMENTS_MODIFICATION: YES
+    # Each target generates its own Info.plist, outside the shared sources.
     info:
-      path: NeverlightMail/Info.plist
+      path: Support/macOS/Info.plist
       properties:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
@@ -63,10 +67,16 @@ targets:
     platform: iOS
     sources:
       - NeverlightMail
-      - BridgeImport-iOS
+      # Linked through OTHER_LDFLAGS; as a source it would be copied into the bundle.
+      - path: BridgeImport-iOS
+        excludes:
+          - "*.a"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.neverlight.mail
+        # Overridden by the release recipes from the tag and run number.
+        MARKETING_VERSION: "0.0.0"
+        CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: 38HTR6NG9Q
         CODE_SIGN_IDENTITY: "Apple Development"
@@ -94,8 +104,12 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortraitUpsideDown"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
     info:
-      path: NeverlightMail/Info.plist
+      path: Support/iOS/Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Only standard HTTPS/TLS: exempt from export compliance documentation.
+        ITSAppUsesNonExemptEncryption: false
         UIBackgroundModes:
           - fetch
         BGTaskSchedulerPermittedIdentifiers:
