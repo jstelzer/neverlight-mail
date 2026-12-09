@@ -41,7 +41,7 @@ async fn try_jmap_discovery(
 ) -> Result<AccountCapabilities, String> {
     let url = format!("https://{}/.well-known/jmap", domain);
 
-    let client = reqwest::Client::builder()
+    let client = neverlight_mail_oauth::http_client_builder()
         .redirect(reqwest::redirect::Policy::limited(3))
         .timeout(std::time::Duration::from_secs(10))
         .build()

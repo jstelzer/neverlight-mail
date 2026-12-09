@@ -76,6 +76,7 @@ fmt-fix:
 
 clippy:
     cargo clippy --locked --workspace --exclude neverlight-mail-ffi --all-targets -- -D warnings
+    cargo clippy --locked -p neverlight-mail-core --features test-ca --all-targets -- -D warnings
 
 test:
     cargo test --locked --workspace --exclude neverlight-mail-ffi
@@ -106,14 +107,18 @@ test-integration *args:
         NEVERLIGHT_MAIL_USER="$(from_1password NEVERLIGHT_MAIL_USER op://Private/fastmail/username)"
     fi
     export NEVERLIGHT_MAIL_JMAP_TOKEN NEVERLIGHT_MAIL_USER
-    exec cargo test -p neverlight-mail-core --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging {{args}}
+    exec cargo test -p neverlight-mail-core --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging --test oauth_signin {{args}}
 
 stalwart_dir := "crates/core/tests/stalwart"
 stalwart_port := env("NL_STALWART_PORT", "18080")
+stalwart_tls_port := env("NL_STALWART_TLS_PORT", "18443")
+stalwart_ca := justfile_directory() / "target/stalwart/ca.pem"
 
 # Start an empty Stalwart JMAP server (Docker Compose) with the test
-# accounts in crates/core/tests/stalwart/accounts.json, on 127.0.0.1:18080
-# (NL_STALWART_PORT overrides). Replaces any server already running.
+# accounts in crates/core/tests/stalwart/accounts.json. JMAP over HTTPS on
+# 127.0.0.1:18443 (NL_STALWART_TLS_PORT) with a certificate from a per-run
+# test CA, written to target/stalwart/ca.pem; plain HTTP for setup and admin
+# on 127.0.0.1:18080 (NL_STALWART_PORT). Replaces any server already running.
 stalwart-up: stalwart-down
     #!/usr/bin/env bash
     set -euo pipefail
@@ -154,7 +159,35 @@ stalwart-up: stalwart-down
     jq --argjson u "${mail_using}" --arg a "${account}" --arg inbox "${inbox}" '{using:$u,methodCalls:[["Email/set",{accountId:$a,create: map_values(
             del(.body) + {mailboxIds: {($inbox): true}, bodyValues: {b: {value: .body}}, textBody: [{partId: "b", type: "text/plain"}]}
         )},"s"]]}' {{stalwart_dir}}/seed.json | as_alice | jq -e '.methodResponses[0][1] | (.notCreated == null) and (.created | length > 0)' >/dev/null
-    echo "Stalwart up at ${url}/jmap/session (accounts: $(jq -r 'keys | join(", ")' {{stalwart_dir}}/accounts.json); alice's inbox seeded)"
+
+    # TLS: a throwaway CA (kept for the tests) and a certificate for
+    # 127.0.0.1 it signs, made in the container (it has openssl), installed
+    # as Stalwart's default certificate. It takes effect on restart.
+    mkdir -p "$(dirname {{stalwart_ca}})"
+    tls=$(mktemp -d)
+    "${compose[@]}" exec -T stalwart sh -ec '
+        d=$(mktemp -d); cd "$d"
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \
+            -subj "/CN=neverlight-mail test CA" -keyout ca.key -out ca.pem \
+            -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign 2>/dev/null
+        openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+            -subj "/CN=127.0.0.1" -keyout server.key -out server.csr 2>/dev/null
+        printf "subjectAltName=IP:127.0.0.1,DNS:localhost\nextendedKeyUsage=serverAuth\nbasicConstraints=critical,CA:FALSE\n" > ext
+        openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 \
+            -extfile ext -out server.pem 2>/dev/null
+        tar cf - ca.pem server.pem server.key
+        cd /; rm -rf "$d"' | tar xf - -C "${tls}"
+    cp "${tls}/ca.pem" {{stalwart_ca}}
+    cert=$(jq -n --rawfile c "${tls}/server.pem" --rawfile k "${tls}/server.key" \
+        '{using:["urn:ietf:params:jmap:core","urn:stalwart:jmap"],methodCalls:[["x:Certificate/set",{create:{c:{certificate:{"@type":"Text",value:$c},privateKey:{"@type":"Text",secret:$k}}}},"c"]]}' |
+        api | jq -er '.methodResponses[0][1].created.c.id')
+    rm -rf "${tls}"
+    jq -n --arg c "${cert}" '{using:["urn:ietf:params:jmap:core","urn:stalwart:jmap"],methodCalls:[["x:SystemSettings/set",{update:{singleton:{defaultCertificateId:$c}}},"s"]]}' |
+        api | jq -e '.methodResponses[0][1].updated | has("singleton")' >/dev/null
+    "${compose[@]}" restart
+    tls_url="https://127.0.0.1:{{stalwart_tls_port}}"
+    wait_for curl -sSf --cacert {{stalwart_ca}} -o /dev/null "${tls_url}/jmap/session"
+    echo "Stalwart up at ${tls_url}/jmap/session (CA: target/stalwart/ca.pem; accounts: $(jq -r 'keys | join(", ")' {{stalwart_dir}}/accounts.json); alice's inbox seeded)"
 
 # Stop the Stalwart test server and delete its data
 stalwart-down:
@@ -175,7 +208,12 @@ test-stalwart *args: stalwart-up
         exit "${status}"
     }
     trap finish EXIT
-    export NEVERLIGHT_MAIL_SESSION_URL="http://127.0.0.1:{{stalwart_port}}/jmap/session"
+    export NEVERLIGHT_MAIL_SESSION_URL="https://127.0.0.1:{{stalwart_tls_port}}/jmap/session"
+    # Trusted only by builds with the test-ca feature (below).
+    NEVERLIGHT_MAIL_TEST_CA_PEM=$(cat {{stalwart_ca}})
+    export NEVERLIGHT_MAIL_TEST_CA_PEM
+    # oauth_signin signs in through Stalwart's sign-in API.
+    export NEVERLIGHT_MAIL_OAUTH_SIGNIN=stalwart
     export NEVERLIGHT_MAIL_USER="alice@neverlight.test"
     export NEVERLIGHT_MAIL_JMAP_TOKEN="alice-test-pass"
     # Sending stays inside the container: bob is a local account.
@@ -186,7 +224,7 @@ test-stalwart *args: stalwart-up
     # refuses concurrent changes to one message ("Another process modified
     # this message") where Fastmail merges them.
     export RUST_TEST_THREADS=1
-    cargo test -p neverlight-mail-core --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging {{args}}
+    cargo test -p neverlight-mail-core --features test-ca --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging --test oauth_signin {{args}}
 
 # The COSMIC and terminal clients, desktop entry, icons and install script,
 # in target/dist/. VERSION is the release tag (e.g. v0.1.0). Linux only (GNU

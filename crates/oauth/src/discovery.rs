@@ -14,7 +14,7 @@ use crate::types::{Discovered, OAuthError, OAuthMetadata};
 ///    from it.
 /// 3. GET `{issuer}/.well-known/oauth-authorization-server` -> `OAuthMetadata`
 pub async fn discover_oauth_metadata(resource_url: &str) -> Result<Discovered, OAuthError> {
-    let http = reqwest::Client::builder()
+    let http = crate::http_client_builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(std::time::Duration::from_secs(15))
         .build()?;

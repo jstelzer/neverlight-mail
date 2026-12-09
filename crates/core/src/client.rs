@@ -100,7 +100,7 @@ impl JmapClient {
             reqwest::header::HeaderValue::from_static("application/json"),
         );
 
-        let http = reqwest::Client::builder()
+        let http = neverlight_mail_oauth::http_client_builder()
             .default_headers(headers)
             .timeout(std::time::Duration::from_secs(60))
             .build()?;

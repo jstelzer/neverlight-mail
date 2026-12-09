@@ -14,6 +14,7 @@
 mod discovery;
 mod exchange;
 mod flow;
+mod http;
 mod pkce;
 mod redirect;
 mod registration;
@@ -22,6 +23,7 @@ mod types;
 pub use discovery::discover_oauth_metadata;
 pub use exchange::{exchange_code, refresh_access_token};
 pub use flow::OAuthFlow;
+pub use http::http_client_builder;
 pub use pkce::{generate_code_verifier, pkce_challenge_s256};
 pub use redirect::{LocalServerRedirect, OAuthRedirectHandler};
 pub use types::{AppInfo, ClientRegistration, Discovered, OAuthError, OAuthMetadata, TokenSet};

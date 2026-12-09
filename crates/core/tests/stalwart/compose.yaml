@@ -5,7 +5,8 @@
 #
 # First start has no config.json, so Stalwart comes up in bootstrap mode;
 # the recipe replays bootstrap.json (what the setup wizard submits), restarts
-# it, then creates the accounts in accounts.json.
+# it, creates the accounts in accounts.json, installs a per-run test
+# certificate for 127.0.0.1 (CA in target/stalwart/ca.pem) and restarts it.
 name: neverlight-stalwart
 
 services:
@@ -14,11 +15,14 @@ services:
     environment:
       # Test-only admin on a loopback-only, throwaway server.
       STALWART_RECOVERY_ADMIN: "admin:recovery-test-pass"
-      # Session URLs (apiUrl, eventSourceUrl, ...) are built from this.
-      STALWART_PUBLIC_URL: "http://127.0.0.1:${NL_STALWART_PORT:-18080}"
+      # Session URLs (apiUrl, eventSourceUrl, ...) and OAuth metadata are
+      # built from this. HTTPS: the OAuth metadata names https:// resources.
+      STALWART_PUBLIC_URL: "https://127.0.0.1:${NL_STALWART_TLS_PORT:-18443}"
     ports:
-      # Plain-HTTP JMAP (and, in bootstrap mode, setup). Loopback only.
+      # Plain HTTP: setup (bootstrap mode) and the recipe's admin calls.
       - "127.0.0.1:${NL_STALWART_PORT:-18080}:8080"
+      # HTTPS (implicit TLS) with the test certificate: what the tests use.
+      - "127.0.0.1:${NL_STALWART_TLS_PORT:-18443}:443"
     volumes:
       - etc:/etc/stalwart
       - data:/var/lib/stalwart

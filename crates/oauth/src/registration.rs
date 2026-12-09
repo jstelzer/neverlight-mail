@@ -22,7 +22,7 @@ pub async fn register_client(
         "software_version": &app_info.software_version,
     });
 
-    let http = reqwest::Client::builder()
+    let http = crate::http_client_builder()
         .timeout(std::time::Duration::from_secs(15))
         .build()?;
 

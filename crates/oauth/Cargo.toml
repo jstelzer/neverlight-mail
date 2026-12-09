@@ -7,6 +7,10 @@ license = "MIT OR Apache-2.0"
 description = "OAuth 2.0 for public mail clients (draft-ietf-mailmaint-oauth-public)"
 repository = "https://github.com/jstelzer/neverlight-mail"
 
+[features]
+# Trust the CA in NEVERLIGHT_MAIL_TEST_CA_PEM (see src/http.rs). Tests only.
+test-ca = []
+
 [dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 serde = { version = "1", features = ["derive"] }

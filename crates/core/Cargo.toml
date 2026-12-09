@@ -7,6 +7,10 @@ license = "MIT OR Apache-2.0"
 description = "JMAP-native headless email engine"
 repository = "https://github.com/jstelzer/neverlight-mail"
 
+[features]
+# Trust the CA in NEVERLIGHT_MAIL_TEST_CA_PEM: just test-stalwart. Tests only.
+test-ca = ["neverlight-mail-oauth/test-ca"]
+
 [dependencies]
 # JMAP HTTP transport
 reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-features = false }

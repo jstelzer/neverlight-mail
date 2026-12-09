@@ -30,6 +30,7 @@ crates/oauth/
     ├── pkce.rs            — RFC 7636 S256 code verifier + challenge
     ├── exchange.rs        — RFC 6749 authorization code exchange + token refresh
     ├── redirect.rs        — Local HTTP server for desktop/TUI OAuth callbacks
+    ├── http.rs            — http_client_builder: where every HTTP client starts
     └── flow.rs            — OAuthFlow state machine orchestrating the full flow
 ```
 
@@ -54,6 +55,12 @@ This crate must never depend on `libcosmic`, `iced`, or any GUI framework.
 ### No config knowledge
 
 This crate does not read config files or environment variables. It accepts parameters and returns tokens. Config resolution is the consumer's responsibility.
+
+One exception, for tests only: with the `test-ca` feature, `http_client_builder` also trusts the CA in `NEVERLIGHT_MAIL_TEST_CA_PEM` (`just test-stalwart`'s throwaway server). Without the feature that code isn't compiled; shipped builds never enable it.
+
+### One place to build HTTP clients
+
+Every HTTP client in the workspace (this crate and core) starts from `http_client_builder()`, so TLS trust is decided in one place. Don't call `reqwest::Client::builder()` or `Client::new()` directly.
 
 ## Dependencies
 

@@ -48,7 +48,7 @@ async fn send_token_request(
     token_endpoint: &str,
     params: &[(&str, &str)],
 ) -> Result<TokenSet, OAuthError> {
-    let http = reqwest::Client::builder()
+    let http = crate::http_client_builder()
         .timeout(std::time::Duration::from_secs(30))
         .build()?;
 

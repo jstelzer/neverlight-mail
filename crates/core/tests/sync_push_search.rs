@@ -77,7 +77,9 @@ async fn server_advertises_push_and_submission() {
     let token = std::env::var("NEVERLIGHT_MAIL_JMAP_TOKEN").unwrap();
     let user = std::env::var("NEVERLIGHT_MAIL_USER").unwrap();
 
-    let http = reqwest::Client::new();
+    let http = neverlight_mail_oauth::http_client_builder()
+        .build()
+        .expect("HTTP client");
     let req = http.get(session_url());
     let req = if token.starts_with("fmu1-") {
         req.bearer_auth(&token)

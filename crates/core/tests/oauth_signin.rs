@@ -1,0 +1,285 @@
+//! Integration tests: OAuth sign-in against a live server: discovery,
+//! dynamic registration, the PKCE code flow through the loopback redirect,
+//! the token exchange, JMAP with the access token, and refresh.
+//!
+//! Discovery runs against any server under test (Fastmail by default). The
+//! sign-in needs someone to sign in on the server's page. With
+//! `NEVERLIGHT_MAIL_OAUTH_SIGNIN=stalwart` the test does that itself, through
+//! the API Stalwart's own sign-in page calls (`/api/auth`), as
+//! `NEVERLIGHT_MAIL_USER` with password `NEVERLIGHT_MAIL_JMAP_TOKEN`.
+//! `just test-stalwart` sets it; nothing can do that for Fastmail.
+
+mod common;
+
+use std::time::{Duration, Instant};
+
+use common::{session_url, skip_if_no_env};
+use neverlight_mail_core::mailbox;
+use neverlight_mail_core::session::{JmapSession, OAUTH_SCOPE};
+use neverlight_mail_oauth::{
+    discover_oauth_metadata, http_client_builder, refresh_access_token, AppInfo,
+    LocalServerRedirect, OAuthError, OAuthFlow, OAuthRedirectHandler,
+};
+
+#[tokio::test]
+async fn discovers_the_authorization_server_for_the_session_url() {
+    skip_if_no_env!();
+    let url = session_url();
+
+    let found = discover_oauth_metadata(&url).await.expect("discovery");
+    let md = &found.metadata;
+    eprintln!(
+        "{url}: resource {}, issuer {}, scopes {:?}",
+        found.resource, md.issuer, md.scopes_supported
+    );
+
+    assert_eq!(
+        found.resource.trim_end_matches('/'),
+        url.trim_end_matches('/'),
+        "the metadata should name the session URL as the resource"
+    );
+    for endpoint in [
+        &md.issuer,
+        &md.authorization_endpoint,
+        &md.token_endpoint,
+        &md.registration_endpoint,
+    ] {
+        assert!(endpoint.starts_with("https://"), "{endpoint} isn't https");
+    }
+    assert!(
+        md.scopes_supported.iter().any(|s| s == OAUTH_SCOPE),
+        "the server doesn't list {OAUTH_SCOPE}: {:?}",
+        md.scopes_supported
+    );
+}
+
+#[tokio::test]
+async fn signs_in_then_refreshes() {
+    let Some(sign_in) = StalwartSignIn::from_env(Consent::Allow).await else {
+        return;
+    };
+    let url = session_url();
+
+    let flow = OAuthFlow::discover_and_register(&url, &app_info(&sign_in), OAUTH_SCOPE)
+        .await
+        .expect("discover and register");
+    assert_eq!(
+        flow.resource(),
+        url,
+        "the resource sent should be the session URL"
+    );
+
+    let tokens = flow.authorize(&sign_in).await.expect("authorize");
+    assert_eq!(tokens.scope, OAUTH_SCOPE, "granted scope");
+    let refresh_token = tokens.refresh_token.clone().expect("a refresh token");
+
+    let (_session, client) = JmapSession::connect_with_token(&url, &tokens.access_token)
+        .await
+        .expect("JMAP session with the access token");
+    let folders = mailbox::fetch_all(&client).await.expect("mailboxes");
+    assert!(!folders.is_empty(), "should see the user's mailboxes");
+
+    let refreshed = refresh_access_token(
+        flow.token_endpoint(),
+        flow.client_id(),
+        &refresh_token,
+        OAUTH_SCOPE,
+        flow.resource(),
+    )
+    .await
+    .expect("refresh");
+    assert_ne!(refreshed.access_token, tokens.access_token, "a new token");
+
+    let (_session, client) = JmapSession::connect_with_token(&url, &refreshed.access_token)
+        .await
+        .expect("JMAP session with the refreshed token");
+    mailbox::fetch_all(&client)
+        .await
+        .expect("mailboxes with the refreshed token");
+}
+
+#[tokio::test]
+async fn denied_consent_ends_the_flow() {
+    let Some(sign_in) = StalwartSignIn::from_env(Consent::Deny).await else {
+        return;
+    };
+    let url = session_url();
+
+    let flow = OAuthFlow::discover_and_register(&url, &app_info(&sign_in), OAUTH_SCOPE)
+        .await
+        .expect("discover and register");
+
+    let started = Instant::now();
+    let result = flow.authorize(&sign_in).await;
+    let Err(OAuthError::Authorization { error, .. }) = result else {
+        panic!("expected the server's error on the redirect, got {result:?}");
+    };
+    assert_eq!(error, "access_denied");
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "the error should end the flow, not its timeout"
+    );
+}
+
+fn app_info(sign_in: &StalwartSignIn) -> AppInfo {
+    AppInfo {
+        client_name: "Neverlight Mail (integration test)".into(),
+        client_uri: "https://neverlight.com".into(),
+        software_id: "com.neverlight.email".into(),
+        software_version: env!("CARGO_PKG_VERSION").into(),
+        redirect_uri: sign_in.redirect_uri(),
+    }
+}
+
+/// What the user answers on the consent screen.
+#[derive(Clone, Copy)]
+enum Consent {
+    Allow,
+    Deny,
+}
+
+/// Stands in for the browser: signs in on Stalwart's page through its API,
+/// answers the consent screen, and follows the redirect to the real loopback
+/// listener, as the browser would.
+struct StalwartSignIn {
+    redirect: LocalServerRedirect,
+    user: String,
+    password: String,
+    consent: Consent,
+}
+
+impl StalwartSignIn {
+    async fn from_env(consent: Consent) -> Option<Self> {
+        if std::env::var("NEVERLIGHT_MAIL_OAUTH_SIGNIN").as_deref() != Ok("stalwart") {
+            eprintln!("SKIP: NEVERLIGHT_MAIL_OAUTH_SIGNIN not set to 'stalwart'");
+            return None;
+        }
+        let user = std::env::var("NEVERLIGHT_MAIL_USER").expect("NEVERLIGHT_MAIL_USER");
+        let password =
+            std::env::var("NEVERLIGHT_MAIL_JMAP_TOKEN").expect("NEVERLIGHT_MAIL_JMAP_TOKEN");
+        let redirect = LocalServerRedirect::bind("Neverlight Mail (integration test)")
+            .await
+            .expect("bind the redirect listener");
+        Some(Self {
+            redirect,
+            user,
+            password,
+            consent,
+        })
+    }
+}
+
+impl OAuthRedirectHandler for StalwartSignIn {
+    fn redirect_uri(&self) -> String {
+        self.redirect.redirect_uri()
+    }
+
+    fn open_browser(&self, url: &str) -> Result<(), OAuthError> {
+        let (url, user, password, consent) = (
+            url.to_string(),
+            self.user.clone(),
+            self.password.clone(),
+            self.consent,
+        );
+        let redirect_uri = self.redirect.redirect_uri();
+        tokio::spawn(async move {
+            // A failed sign-in still reaches the listener, as an error, so
+            // the flow ends with it instead of waiting out its timeout.
+            let callback = match stalwart_sign_in(&url, &user, &password, consent).await {
+                Ok(location) => location,
+                Err(why) => error_callback(&redirect_uri, &why),
+            };
+            if let Err(e) = reqwest::get(&callback).await {
+                eprintln!("Couldn't deliver the redirect to the listener: {e}");
+            }
+        });
+        Ok(())
+    }
+
+    async fn wait_for_redirect(&self) -> Result<(String, String), OAuthError> {
+        self.redirect.wait_for_redirect().await
+    }
+}
+
+/// Sign in and answer consent through `/api/auth`; returns where the server
+/// sends the browser next (the redirect URI with a code, or an error).
+async fn stalwart_sign_in(
+    auth_url: &str,
+    user: &str,
+    password: &str,
+    consent: Consent,
+) -> Result<String, String> {
+    let url = reqwest::Url::parse(auth_url).map_err(|e| format!("auth URL: {e}"))?;
+    let query = url.query().ok_or("auth URL has no query")?.to_string();
+    let api = url.join("/api/auth").map_err(|e| format!("api URL: {e}"))?;
+    let http = http_client_builder()
+        .build()
+        .map_err(|e| format!("HTTP client: {e}"))?;
+
+    let first = post_auth(
+        &http,
+        &api,
+        serde_json::json!({
+            "type": "authCode",
+            "accountName": user,
+            "accountSecret": password,
+            "query": query,
+        }),
+    )
+    .await?;
+    let reply = match first["type"].as_str() {
+        Some("consentRequired") => {
+            let token = first["token"]
+                .as_str()
+                .ok_or("consentRequired without a token")?;
+            post_auth(
+                &http,
+                &api,
+                serde_json::json!({
+                    "type": "authConsent",
+                    "token": token,
+                    "query": query,
+                    "consent": matches!(consent, Consent::Allow),
+                }),
+            )
+            .await?
+        }
+        _ => first,
+    };
+    match reply["type"].as_str() {
+        Some("authenticated" | "redirect") => reply["location"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| format!("no location in {reply}")),
+        other => Err(format!("sign-in answered {other:?}: {reply}")),
+    }
+}
+
+async fn post_auth(
+    http: &reqwest::Client,
+    api: &reqwest::Url,
+    body: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let resp = http
+        .post(api.clone())
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("POST {api}: {e}"))?;
+    let status = resp.status();
+    if !status.is_success() {
+        let text = resp.text().await.unwrap_or_default();
+        return Err(format!("POST {api}: HTTP {status}: {text}"));
+    }
+    resp.json().await.map_err(|e| format!("POST {api}: {e}"))
+}
+
+fn error_callback(redirect_uri: &str, why: &str) -> String {
+    let Ok(mut url) = reqwest::Url::parse(redirect_uri) else {
+        return redirect_uri.to_string();
+    };
+    url.query_pairs_mut()
+        .append_pair("error", "test_sign_in_failed")
+        .append_pair("error_description", why);
+    url.to_string()
+}

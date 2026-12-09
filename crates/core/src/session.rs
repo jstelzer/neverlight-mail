@@ -169,7 +169,9 @@ impl JmapSession {
         session_url: &str,
         auth: &str,
     ) -> Result<(Self, JmapClient), String> {
-        let http = reqwest::Client::new();
+        let http = neverlight_mail_oauth::http_client_builder()
+            .build()
+            .map_err(|e| format!("HTTP client error: {e}"))?;
         let resp = http
             .get(session_url)
             .header("Authorization", auth)
