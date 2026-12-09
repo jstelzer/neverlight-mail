@@ -132,7 +132,7 @@ fn a_failing_step_leaves_the_cache_at_the_step_before() {
     let steps: &[Step] = &[STEPS[0], ("fails", fails)];
     let mut conn = Connection::open_in_memory().expect("open in-memory db");
 
-    let Err(CacheError::Migration { version, name, .. }) = run(&mut conn, steps) else {
+    let Err(CacheError::Migration { version, name, .. }) = run(&mut conn, "main", steps) else {
         panic!("the step's error is returned");
     };
     assert_eq!((version, name), (2, "fails"));

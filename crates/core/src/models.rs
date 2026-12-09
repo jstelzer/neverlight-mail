@@ -247,7 +247,7 @@ pub struct CachedThreadPage {
 }
 
 /// Decoded attachment data for display and saving.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttachmentData {
     pub filename: String,
     pub mime_type: String,

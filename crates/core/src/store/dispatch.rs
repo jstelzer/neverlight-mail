@@ -4,6 +4,7 @@ use tokio::sync::mpsc;
 use super::body_queries;
 use super::commands::CacheCmd;
 use super::coverage_queries;
+use super::drafts;
 use super::flag_queries;
 use super::folder_queries;
 use super::message_queries;
@@ -320,6 +321,7 @@ pub(super) fn run_loop(conn: Connection, mut rx: mpsc::UnboundedReceiver<CacheCm
                     max_age_secs,
                 ));
             }
+            CacheCmd::Drafts(cmd) => drafts::run(&conn, cmd),
         }
     }
     log::debug!("Cache thread exiting");

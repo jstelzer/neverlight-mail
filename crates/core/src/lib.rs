@@ -5,6 +5,7 @@ pub mod client;
 pub mod config;
 pub mod datefmt;
 pub mod discovery;
+pub mod drafts;
 pub mod email;
 pub mod error;
 pub mod keyring;

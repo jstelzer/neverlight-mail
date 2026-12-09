@@ -68,7 +68,26 @@ drops them. Only ever append a step.
 When a migration fails, or the cache comes from a newer app
 (`CacheError::NewerSchema`), `CacheHandle::open` renames the file to
 `cache-<app>.db.broken-<unix time>` and starts an empty cache: everything in
-it can be fetched again. (Drafts, #10, will change that: they can't be.)
+it can be fetched again.
+
+### Drafts (#10)
+
+Drafts can't be fetched again, so they live in their own file,
+`drafts-<app>.db`, attached to the cache connection as `drafts` (the cache
+thread serves both). It has its own migrations (`schema::DRAFT_STEPS`,
+`PRAGMA drafts.user_version`) and is never moved aside: a failed drafts
+migration fails `CacheHandle::open`.
+
+- `drafts.draft`: one row per draft (local UUID `draft_id`), content as
+  typed, `server_email_id` and `synced_at` for the server copy, and
+  `updated_at` (ms; only moves forward, so an edit is always newer than the
+  last sync). A draft stays with the account it was started in.
+- `drafts.draft_attachment`: bytes per attachment, cascading with the draft,
+  at most `drafts::MAX_ATTACHMENT_BYTES` per draft; replaced whole by
+  `set_draft_attachments`, so typing doesn't rewrite them.
+- `DraftSync` is derived: `LocalOnly` (no server copy), `Behind` (edited
+  since), `Synced` (`synced_at >= updated_at`).
+- Removing an account removes its drafts.
 
 ### `message_mailboxes`
 

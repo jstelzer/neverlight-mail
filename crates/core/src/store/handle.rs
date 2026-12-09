@@ -6,7 +6,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::commands::CacheCmd;
 use super::dispatch;
-use super::schema::{migrate, move_aside};
+use super::schema::{attach_drafts, migrate, move_aside};
 use crate::models::{
     AttachmentData, CachedThreadPage, Coverage, FetchedThreadPage, Folder, MessageSummary,
     ThreadCursor, ThreadPageRequest, ThreadSummary,
@@ -24,16 +24,17 @@ pub struct CacheHandle {
 impl CacheHandle {
     /// Open (or create) the cache database and spawn the background thread.
     pub fn open(app_id: &str) -> Result<Self, CacheError> {
-        let db_path = Self::resolve_path()?;
+        Self::open_in(&Self::resolve_path()?, app_id)
+    }
 
-        std::fs::create_dir_all(&db_path)
+    /// `open`, with `cache-<app>.db` and `drafts-<app>.db` in `db_path`.
+    pub(super) fn open_in(db_path: &Path, app_id: &str) -> Result<Self, CacheError> {
+        std::fs::create_dir_all(db_path)
             .map_err(|e| CacheError::Open(format!("Failed to create cache dir: {e}")))?;
-
         let db_file = db_path.join(format!("cache-{app_id}.db"));
-        let conn = match Self::open_file(&db_file) {
+        let mut conn = match Self::open_file(&db_file) {
             Ok(conn) => conn,
-            // The cache can be rebuilt from the server: keep the old file for
-            // a look, and start an empty one.
+            // Everything in it can be fetched again: keep the file, start empty.
             Err(e @ (CacheError::Migration { .. } | CacheError::NewerSchema { .. })) => {
                 let aside = move_aside(&db_file)?;
                 log::error!(
@@ -44,6 +45,8 @@ impl CacheHandle {
             }
             Err(e) => return Err(e),
         };
+        let drafts_file = db_path.join(format!("drafts-{app_id}.db"));
+        attach_drafts(&mut conn, &drafts_file.to_string_lossy())?;
         Self::start(conn)
     }
 
@@ -59,6 +62,7 @@ impl CacheHandle {
         let mut conn =
             Connection::open_in_memory().map_err(sqlite("Failed to open in-memory cache"))?;
         Self::prepare(&mut conn)?;
+        attach_drafts(&mut conn, ":memory:")?;
         Self::start(conn)
     }
 
@@ -85,7 +89,7 @@ impl CacheHandle {
     }
 
     /// Send a command to the cache thread and wait for its reply.
-    async fn ask<T>(
+    pub(super) async fn ask<T>(
         &self,
         command: impl FnOnce(oneshot::Sender<Result<T, CacheError>>) -> CacheCmd,
     ) -> Result<T, CacheError> {

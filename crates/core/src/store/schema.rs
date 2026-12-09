@@ -1,6 +1,7 @@
-//! The cache schema and its migrations (#15).
+//! The cache schema, the drafts schema, and their migrations (#15).
 //!
-//! `PRAGMA user_version` is the number of steps in [`STEPS`] already applied.
+//! In each database, `PRAGMA user_version` is the number of its steps
+//! ([`STEPS`] for the cache, [`DRAFT_STEPS`] for drafts) already applied.
 //! Each step runs once, in order, in its own transaction, so a step that fails
 //! leaves the database as the previous step left it, and the error is returned.
 
@@ -21,14 +22,31 @@ pub(super) const STEPS: &[Step] = &[
     ("drop messages.thread_depth", drop_thread_depth),
 ];
 
+/// The drafts database's migrations (#10), attached as `drafts`. Same rule:
+/// only ever append.
+const DRAFT_STEPS: &[Step] = &[("drafts", create_drafts)];
+
 /// Bring the cache to the current schema.
 pub(super) fn migrate(conn: &mut Connection) -> Result<(), CacheError> {
-    run(conn, STEPS)
+    run(conn, "main", STEPS)
 }
 
-pub(super) fn run(conn: &mut Connection, steps: &[Step]) -> Result<(), CacheError> {
+/// Attach the drafts database at `path` (`:memory:` for a throwaway one) as
+/// `drafts`, and bring it to the current schema. Unlike the cache, it's never
+/// moved aside: a failure here is the caller's to report.
+pub(super) fn attach_drafts(conn: &mut Connection, path: &str) -> Result<(), CacheError> {
+    conn.execute("ATTACH DATABASE ?1 AS drafts", [path])
+        .map_err(sqlite("Failed to open the drafts database"))?;
+    if path != ":memory:" {
+        conn.pragma_update(Some("drafts"), "journal_mode", "WAL")
+            .map_err(sqlite("Failed to set drafts pragmas"))?;
+    }
+    run(conn, "drafts", DRAFT_STEPS)
+}
+
+pub(super) fn run(conn: &mut Connection, db: &str, steps: &[Step]) -> Result<(), CacheError> {
     let done: usize = conn
-        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .pragma_query_value(Some(db), "user_version", |row| row.get(0))
         .map_err(sqlite("Failed to read cache schema version"))?;
     if done > steps.len() {
         return Err(CacheError::NewerSchema {
@@ -38,12 +56,12 @@ pub(super) fn run(conn: &mut Connection, steps: &[Step]) -> Result<(), CacheErro
     }
     for (version, (name, step)) in steps.iter().enumerate().skip(done) {
         let version = version + 1;
-        log::info!("Cache migration {version}: {name}");
+        log::info!("Migration {db} {version}: {name}");
         let tx = conn
             .transaction()
             .map_err(sqlite("Failed to start cache migration"))?;
         step(&tx)
-            .and_then(|()| tx.pragma_update(None, "user_version", version))
+            .and_then(|()| tx.pragma_update(Some(db), "user_version", version))
             .and_then(|()| tx.commit())
             .map_err(|source| CacheError::Migration {
                 version,
@@ -222,6 +240,38 @@ fn drop_thread_depth(tx: &Transaction) -> rusqlite::Result<()> {
     tx.execute_batch("ALTER TABLE messages DROP COLUMN thread_depth")
 }
 
+/// Drafts step 1. `to_addrs`/`cc_addrs` hold recipients as typed.
+/// `server_email_id` is the server copy; it's current when `synced_at` is
+/// at least `updated_at` (both milliseconds since the epoch).
+fn create_drafts(tx: &Transaction) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE drafts.draft (
+            draft_id        TEXT PRIMARY KEY,
+            account_id      TEXT NOT NULL,
+            from_addr       TEXT NOT NULL,
+            to_addrs        TEXT NOT NULL,
+            cc_addrs        TEXT NOT NULL,
+            subject         TEXT NOT NULL,
+            body            TEXT NOT NULL,
+            in_reply_to     TEXT,
+            reference_ids   TEXT,
+            server_email_id TEXT,
+            updated_at      INTEGER NOT NULL,
+            synced_at       INTEGER
+        );
+        CREATE INDEX drafts.idx_draft_account ON draft(account_id, updated_at DESC);
+        CREATE TABLE drafts.draft_attachment (
+            draft_id  TEXT NOT NULL REFERENCES draft(draft_id) ON DELETE CASCADE,
+            idx       INTEGER NOT NULL,
+            filename  TEXT NOT NULL,
+            mime_type TEXT NOT NULL,
+            data      BLOB NOT NULL,
+            blob_id   TEXT,
+            PRIMARY KEY (draft_id, idx)
+        );",
+    )
+}
+
 /// Drop cached bodies so the next view fetches and renders them again.
 fn invalidate_bodies(tx: &Transaction) -> rusqlite::Result<()> {
     tx.execute(
@@ -281,6 +331,7 @@ pub(super) fn migrated_in_memory() -> Connection {
     conn.execute_batch("PRAGMA foreign_keys = ON;")
         .expect("foreign keys");
     migrate(&mut conn).expect("migrate");
+    attach_drafts(&mut conn, ":memory:").expect("attach drafts");
     conn
 }
 

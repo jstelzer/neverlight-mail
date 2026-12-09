@@ -440,28 +440,22 @@ pub(super) fn do_remove_account(conn: &Connection, account_id: &str) -> Result<(
     let tx = conn
         .unchecked_transaction()
         .map_err(sqlite("Cache tx error"))?;
-
-    tx.execute(
-        "DELETE FROM mailbox_coverage WHERE account_id = ?1",
-        [account_id],
-    )
-    .map_err(sqlite("Cache coverage cleanup error"))?;
-    tx.execute(
-        "DELETE FROM message_mailboxes WHERE account_id = ?1",
-        [account_id],
-    )
-    .map_err(sqlite("Cache junction cleanup error"))?;
-    tx.execute(
-        "DELETE FROM attachments WHERE account_id = ?1",
-        [account_id],
-    )
-    .map_err(sqlite("Cache attachment cleanup error"))?;
-    tx.execute("DELETE FROM messages WHERE account_id = ?1", [account_id])
-        .map_err(sqlite("Cache message cleanup error"))?;
-    tx.execute("DELETE FROM folders WHERE account_id = ?1", [account_id])
-        .map_err(sqlite("Cache folder cleanup error"))?;
-    tx.execute("DELETE FROM sync_state WHERE account_id = ?1", [account_id])
-        .map_err(sqlite("Cache sync_state cleanup error"))?;
+    // Children before parents; a draft's attachments cascade.
+    for table in [
+        "mailbox_coverage",
+        "message_mailboxes",
+        "attachments",
+        "messages",
+        "folders",
+        "sync_state",
+        "drafts.draft",
+    ] {
+        tx.execute(
+            &format!("DELETE FROM {table} WHERE account_id = ?1"),
+            [account_id],
+        )
+        .map_err(sqlite("Account cleanup error"))?;
+    }
 
     tx.commit().map_err(sqlite("Cache commit error"))?;
     Ok(())

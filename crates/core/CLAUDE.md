@@ -47,6 +47,7 @@ crates/core/
 │   ├── mime.rs             — render_body, render_body_markdown, open_link
 │   ├── config.rs           — Config resolution (env → file+keyring → error enum)
 │   ├── discovery.rs        — .well-known/jmap probe (RFC 8620 §2.2)
+│   ├── drafts.rs           — Draft types (Draft, DraftId, DraftSync, SavedDraft) (#10)
 │   ├── keyring.rs          — OS keyring credential backend
 │   ├── models.rs           — Folder, MessageSummary, AttachmentData
 │   ├── setup.rs            — UI-agnostic setup state machine
@@ -59,6 +60,7 @@ crates/core/
 │       ├── handle.rs            — CacheHandle async facade
 │       ├── error.rs             — CacheError (Sqlite with context, Closed, Open, Migration, NewerSchema, Invalid)
 │       ├── dispatch.rs          — Background thread run_loop
+│       ├── drafts.rs            — Drafts: CacheHandle methods, DraftCmd, queries (attached drafts db)
 │       ├── message_queries.rs   — Message CRUD, save/load/prune/delta
 │       ├── body_queries.rs      — Body cache load/save
 │       ├── flag_queries.rs      — Flag ops, pending-op expiry

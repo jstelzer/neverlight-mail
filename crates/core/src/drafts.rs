@@ -1,0 +1,85 @@
+//! Drafts: compose state saved on the device, then copied to the server (#10).
+//!
+//! The local copy lives in `drafts-<app>.db`, attached to the cache
+//! connection but in its own file: the cache can be thrown away and fetched
+//! again, a draft can't. `CacheHandle` saves, lists, loads and discards them.
+
+use serde::{Deserialize, Serialize};
+
+use crate::models::AttachmentData;
+
+/// The most attachment bytes one draft keeps.
+pub const MAX_ATTACHMENT_BYTES: usize = 25 * 1024 * 1024;
+
+/// A draft's local identifier, made on the device. Server copies have their
+/// own email IDs, which change on every sync.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct DraftId(pub String);
+
+impl DraftId {
+    /// A new, random ID for a draft started on this device.
+    pub fn new() -> Self {
+        Self(uuid::Uuid::new_v4().to_string())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Default for DraftId {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// What compose holds: everything but attachments, which are saved on their
+/// own (`CacheHandle::set_draft_attachments`) so typing doesn't rewrite them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Draft {
+    pub id: DraftId,
+    pub account_id: String,
+    pub from: String,
+    /// Recipients as typed; parsed when sent.
+    pub to: String,
+    pub cc: String,
+    pub subject: String,
+    pub body: String,
+    /// RFC 5322 Message-ID of the message replied to.
+    pub in_reply_to: Option<String>,
+    /// Space-separated Message-ID chain, for threading.
+    pub references: Option<String>,
+}
+
+/// Where a draft's copy on the server stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DraftSync {
+    /// Never copied to the server.
+    LocalOnly,
+    /// Edited since the server copy `server_email_id` was made.
+    Behind { server_email_id: String },
+    /// The server copy `server_email_id` matches the local one.
+    Synced { server_email_id: String },
+}
+
+/// A draft as stored: its content, attachments and sync state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedDraft {
+    pub draft: Draft,
+    pub attachments: Vec<AttachmentData>,
+    pub sync: DraftSync,
+    /// Milliseconds since the Unix epoch.
+    pub updated_at: i64,
+}
+
+/// One line of a drafts list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftSummary {
+    pub id: DraftId,
+    pub account_id: String,
+    pub to: String,
+    pub subject: String,
+    pub sync: DraftSync,
+    /// Milliseconds since the Unix epoch.
+    pub updated_at: i64,
+}

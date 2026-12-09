@@ -1,3 +1,4 @@
+use super::drafts::DraftCmd;
 use super::error::CacheError;
 use tokio::sync::oneshot;
 
@@ -167,4 +168,5 @@ pub(super) enum CacheCmd {
         max_age_secs: i64,
         reply: oneshot::Sender<Result<u64, CacheError>>,
     },
+    Drafts(DraftCmd),
 }

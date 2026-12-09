@@ -2,6 +2,7 @@ mod body_queries;
 mod commands;
 mod coverage_queries;
 mod dispatch;
+mod drafts;
 mod error;
 mod flag_queries;
 mod flags;
