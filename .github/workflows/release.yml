@@ -1,7 +1,11 @@
 name: Release
 
-# Push a tag like v0.1.0 to build release artifacts and attach them to a
-# GitHub Release for that tag (created if it doesn't exist yet).
+# Push a tag like v0.1.0 to build release artifacts, publish them as a GitHub
+# Release for that tag, and send an iOS build to TestFlight.
+#
+# Releases in this repo are immutable: once published, assets can't be added.
+# So the build jobs hand their files to the publish job, which creates the
+# release with everything attached in one step.
 on:
   push:
     tags: ['v*']
@@ -18,7 +22,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
-      contents: write # create the release and upload assets
+      contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -54,27 +58,21 @@ jobs:
       - name: Build tarball
         run: just dist-linux "$GITHUB_REF_NAME"
 
-      # Both jobs publish to the same release; whichever finishes first creates
-      # it, and a create that loses the race falls back to uploading.
-      - name: Publish release assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          assets=(target/dist/*.tar.gz target/dist/*.tar.gz.sha256)
-          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" --verify-tag --generate-notes \
-              --title "$TAG" --repo "$GITHUB_REPOSITORY" || true
-          fi
-          gh release upload "$TAG" "${assets[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: |
+            target/dist/*.tar.gz
+            target/dist/*.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 7
 
   macos:
     name: macOS DMG (signed, notarized)
     runs-on: xcode-27
     timeout-minutes: 90
     permissions:
-      contents: write # create the release and upload assets
+      contents: read
     env:
       # Pin Xcode explicitly; the image default moves.
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
@@ -133,20 +131,14 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: just mac dist-macos "$GITHUB_REF_NAME"
 
-      # Both jobs publish to the same release; whichever finishes first creates
-      # it, and a create that loses the race falls back to uploading.
-      - name: Publish release assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          assets=(target/dist/*.dmg target/dist/*.dmg.sha256)
-          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" --verify-tag --generate-notes \
-              --title "$TAG" --repo "$GITHUB_REPOSITORY" || true
-          fi
-          gh release upload "$TAG" "${assets[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos
+          path: |
+            target/dist/*.dmg
+            target/dist/*.dmg.sha256
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Remove signing credentials
         if: always()
@@ -225,3 +217,26 @@ jobs:
         run: |
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
           rm -f "$RUNNER_TEMP/asc_key.p8" "$RUNNER_TEMP/profile.mobileprovision"
+
+  publish:
+    name: Publish GitHub Release
+    needs: [linux, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # create the release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create release with all assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          ls -l dist
+          gh release create "$TAG" dist/* --verify-tag --generate-notes \
+            --title "$TAG" --repo "$GITHUB_REPOSITORY"
