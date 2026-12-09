@@ -13,6 +13,9 @@ pub struct OAuthMetadata {
     pub scopes_supported: Vec<String>,
     #[serde(default)]
     pub revocation_endpoint: Option<String>,
+    /// RFC 9207: the server puts `iss` on its redirects.
+    #[serde(default)]
+    pub authorization_response_iss_parameter_supported: bool,
 }
 
 /// What discovery found for a protected resource.
@@ -69,6 +72,11 @@ pub enum OAuthError {
     Authorization { error: String, description: String },
     #[error("State mismatch: expected {expected}, got {actual}")]
     StateMismatch { expected: String, actual: String },
-    #[error("Issuer mismatch: expected {expected}, got {actual}")]
-    IssuerMismatch { expected: String, actual: String },
+    /// The redirect's `iss` (RFC 9207) isn't the issuer this sign-in
+    /// started with, or it's missing from a server that sends it.
+    #[error("Issuer mismatch: expected {expected}, got {}", actual.as_deref().unwrap_or("no iss"))]
+    IssuerMismatch {
+        expected: String,
+        actual: Option<String>,
+    },
 }

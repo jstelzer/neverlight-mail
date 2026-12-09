@@ -18,7 +18,7 @@ use neverlight_mail_core::mailbox;
 use neverlight_mail_core::session::{JmapSession, OAUTH_SCOPE};
 use neverlight_mail_oauth::{
     discover_oauth_metadata, http_client_builder, refresh_access_token, AppInfo,
-    LocalServerRedirect, OAuthError, OAuthFlow, OAuthRedirectHandler,
+    LocalServerRedirect, OAuthError, OAuthFlow, OAuthRedirectHandler, Redirect,
 };
 
 #[tokio::test]
@@ -187,7 +187,7 @@ impl OAuthRedirectHandler for StalwartSignIn {
             // the flow ends with it instead of waiting out its timeout.
             let callback = match stalwart_sign_in(&url, &user, &password, consent).await {
                 Ok(location) => location,
-                Err(why) => error_callback(&redirect_uri, &why),
+                Err(why) => error_callback(&redirect_uri, &url, &why),
             };
             if let Err(e) = reqwest::get(&callback).await {
                 eprintln!("Couldn't deliver the redirect to the listener: {e}");
@@ -196,8 +196,8 @@ impl OAuthRedirectHandler for StalwartSignIn {
         Ok(())
     }
 
-    async fn wait_for_redirect(&self) -> Result<(String, String), OAuthError> {
-        self.redirect.wait_for_redirect().await
+    async fn wait_for_redirect(&self, state: &str) -> Result<Redirect, OAuthError> {
+        self.redirect.wait_for_redirect(state).await
     }
 }
 
@@ -274,12 +274,23 @@ async fn post_auth(
     resp.json().await.map_err(|e| format!("POST {api}: {e}"))
 }
 
-fn error_callback(redirect_uri: &str, why: &str) -> String {
-    let Ok(mut url) = reqwest::Url::parse(redirect_uri) else {
+/// An error redirect for this sign-in: it carries the auth URL's `state`,
+/// or the listener would ignore it.
+fn error_callback(redirect_uri: &str, auth_url: &str, why: &str) -> String {
+    let (Ok(mut url), Ok(auth)) = (
+        reqwest::Url::parse(redirect_uri),
+        reqwest::Url::parse(auth_url),
+    ) else {
         return redirect_uri.to_string();
     };
+    let state = auth
+        .query_pairs()
+        .find(|(k, _)| k == "state")
+        .map(|(_, v)| v.into_owned())
+        .unwrap_or_default();
     url.query_pairs_mut()
         .append_pair("error", "test_sign_in_failed")
-        .append_pair("error_description", why);
+        .append_pair("error_description", why)
+        .append_pair("state", &state);
     url.to_string()
 }

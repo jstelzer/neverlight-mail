@@ -29,6 +29,7 @@ crates/oauth/
     ├── registration.rs    — RFC 7591 dynamic client registration
     ├── pkce.rs            — RFC 7636 S256 code verifier + challenge
     ├── exchange.rs        — RFC 6749 authorization code exchange + token refresh
+    ├── callback.rs        — The authorization response: parse it, check state + iss (RFC 9207)
     ├── redirect.rs        — Local HTTP server for desktop/TUI OAuth callbacks
     ├── http.rs            — http_client_builder: where every HTTP client starts
     └── flow.rs            — OAuthFlow state machine orchestrating the full flow
@@ -57,6 +58,10 @@ This crate must never depend on `libcosmic`, `iced`, or any GUI framework.
 This crate does not read config files or environment variables. It accepts parameters and returns tokens. Config resolution is the consumer's responsibility.
 
 One exception, for tests only: with the `test-ca` feature, `http_client_builder` also trusts the CA in `NEVERLIGHT_MAIL_TEST_CA_PEM` (`just test-stalwart`'s throwaway server). Without the feature that code isn't compiled; shipped builds never enable it.
+
+### One place to check a redirect
+
+Every sign-in checks its redirect with `accept_redirect`: the desktop flow (`OAuthFlow::authorize`, after the loopback listener has ignored callbacks for any other `state`) and the macOS/iOS app (`ffi_oauth_complete`, which gets the callback URL from Swift). It checks `state`, then `iss` against the issuer the sign-in started with (required when the server's metadata says it sends it; Fastmail and Stalwart do), then turns the server's error into `OAuthError::Authorization`. Don't parse a callback anywhere else.
 
 ### One place to build HTTP clients
 

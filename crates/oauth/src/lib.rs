@@ -11,6 +11,7 @@
 //! - PKCE S256 (RFC 7636)
 //! - Authorization code exchange + token refresh (RFC 6749)
 
+mod callback;
 mod discovery;
 mod exchange;
 mod flow;
@@ -20,6 +21,7 @@ mod redirect;
 mod registration;
 mod types;
 
+pub use callback::{ExpectedRedirect, IssuerParameter, Redirect, accept_redirect};
 pub use discovery::discover_oauth_metadata;
 pub use exchange::{exchange_code, refresh_access_token};
 pub use flow::OAuthFlow;

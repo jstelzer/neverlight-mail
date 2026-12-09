@@ -240,7 +240,7 @@ async fn fetch_as_metadata(
     if metadata.issuer.trim_end_matches('/') != issuer.trim_end_matches('/') {
         return Err(OAuthError::IssuerMismatch {
             expected: issuer.to_string(),
-            actual: metadata.issuer.clone(),
+            actual: Some(metadata.issuer.clone()),
         });
     }
 

@@ -5,8 +5,8 @@ use neverlight_mail_core::config::{
 use neverlight_mail_core::keyring;
 use neverlight_mail_core::session::OAUTH_SCOPE;
 use neverlight_mail_oauth::{
-    discover_oauth_metadata, exchange_code, generate_code_verifier, pkce_challenge_s256, AppInfo,
-    OAuthFlow, TokenSet,
+    accept_redirect, discover_oauth_metadata, exchange_code, generate_code_verifier,
+    pkce_challenge_s256, AppInfo, ExpectedRedirect, IssuerParameter, OAuthFlow, Redirect, TokenSet,
 };
 
 use super::ffi;
@@ -51,29 +51,68 @@ pub async fn ffi_oauth_start(
         client_id: flow.client_id().to_string(),
         token_endpoint: flow.token_endpoint().to_string(),
         issuer: flow.issuer().to_string(),
+        issuer_parameter: flow.issuer_parameter().into(),
         resource: flow.resource().to_string(),
         pkce_verifier: flow.pkce_verifier().to_string(),
     })
 }
 
-pub async fn ffi_oauth_exchange(
-    token_endpoint: String,
-    client_id: String,
-    code: String,
-    redirect_uri: String,
-    pkce_verifier: String,
+/// Finish a sign-in from the URL the sign-in page sent the system back to:
+/// check it (`state`, `iss`, the server's error; the same checks as the
+/// desktop flow) and exchange its code, with the resource (RFC 8707).
+pub async fn ffi_oauth_complete(
+    response: ffi::FfiOAuthCallback,
 ) -> Result<ffi::FfiTokenResult, String> {
+    let ffi::FfiOAuthCallback {
+        callback_url,
+        redirect_uri,
+        state,
+        issuer,
+        issuer_parameter,
+        token_endpoint,
+        client_id,
+        resource,
+        pkce_verifier,
+    } = response;
+    let Some(redirect) = Redirect::from_url(&callback_url) else {
+        return Err("The sign-in page came back without a code or an error".to_string());
+    };
+    let expected = ExpectedRedirect {
+        state: &state,
+        issuer: &issuer,
+        issuer_parameter: issuer_parameter.into(),
+    };
+    let code = accept_redirect(&redirect, &expected).map_err(|e| e.to_string())?;
     let token_set = exchange_code(
         &token_endpoint,
         &client_id,
         &code,
         &redirect_uri,
         &pkce_verifier,
+        &resource,
     )
     .await
     .map_err(|e| e.to_string())?;
 
     token_result(token_set)
+}
+
+impl From<IssuerParameter> for ffi::FfiIssuerParameter {
+    fn from(p: IssuerParameter) -> Self {
+        match p {
+            IssuerParameter::Sent => Self::Sent,
+            IssuerParameter::NotAdvertised => Self::NotAdvertised,
+        }
+    }
+}
+
+impl From<ffi::FfiIssuerParameter> for IssuerParameter {
+    fn from(p: ffi::FfiIssuerParameter) -> Self {
+        match p {
+            ffi::FfiIssuerParameter::Sent => Self::Sent,
+            ffi::FfiIssuerParameter::NotAdvertised => Self::NotAdvertised,
+        }
+    }
 }
 
 /// Convert an exchanged token set for Swift. Must not panic: a panic would
@@ -104,9 +143,6 @@ pub fn ffi_oauth_save_account(
         token_endpoint,
     } = account;
     let account_id = new_account_id();
-
-    // Store refresh token in keyring
-    keyring::set_oauth_refresh(&account_id, &refresh_token)?;
 
     let label = if label.trim().is_empty() {
         username.clone()
@@ -153,6 +189,10 @@ pub fn ffi_oauth_save_account(
         return Err("Account already exists for this server/username".into());
     }
 
+    // Only once it's known to be new, so a refused duplicate leaves no
+    // orphaned keychain entry.
+    keyring::set_oauth_refresh(&fac.id, &refresh_token)?;
+
     multi.accounts.push(fac);
     multi.save()
 }
@@ -168,13 +208,9 @@ pub async fn ffi_oauth_reauth_start(
         .map_err(|e| e.to_string())?
         .metadata;
 
-    let state: String = {
-        use std::collections::hash_map::DefaultHasher;
-        use std::hash::{Hash, Hasher};
-        let mut hasher = DefaultHasher::new();
-        std::time::SystemTime::now().hash(&mut hasher);
-        format!("{:x}", hasher.finish())
-    };
+    // Unguessable, like the sign-in flow's (it guards the redirect).
+    let state = generate_code_verifier();
+    let issuer_parameter = IssuerParameter::of(&metadata).into();
 
     let pkce_verifier = generate_code_verifier();
     let pkce_challenge = pkce_challenge_s256(&pkce_verifier);
@@ -196,6 +232,7 @@ pub async fn ffi_oauth_reauth_start(
         client_id,
         token_endpoint: metadata.token_endpoint,
         issuer: metadata.issuer,
+        issuer_parameter,
         resource,
         pkce_verifier,
     })

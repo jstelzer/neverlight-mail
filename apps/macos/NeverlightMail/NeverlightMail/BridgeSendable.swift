@@ -10,6 +10,8 @@ extension FfiBodyResult: @unchecked Sendable {}
 // so they can cross async boundaries in generated swift-bridge wrappers.
 extension FfiOAuthStartResult: @unchecked Sendable {}
 extension FfiTokenResult: @unchecked Sendable {}
+extension FfiOAuthCallback: @unchecked Sendable {}
 
 // Shared enums are plain values, but the generated type doesn't declare it.
 extension FfiBackfillStep: @unchecked Sendable {}
+extension FfiIssuerParameter: @unchecked Sendable {}

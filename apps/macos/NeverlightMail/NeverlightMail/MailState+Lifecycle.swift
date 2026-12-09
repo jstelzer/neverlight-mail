@@ -207,27 +207,8 @@ extension MailState {
             oauthSessionRef = nil
             oauthContextRef = nil
 
-            guard let components = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false),
-                  let code = components.queryItems?.first(where: { $0.name == "code" })?.value,
-                  let state = components.queryItems?.first(where: { $0.name == "state" })?.value
-            else {
-                status = "Invalid callback — missing code or state"
-                return
-            }
-
-            guard state == oauthStart.state.toString() else {
-                status = "OAuth state mismatch — possible CSRF attack"
-                return
-            }
-
             status = "Exchanging authorization code..."
-            let tokens = try await ffi_oauth_exchange(
-                oauthStart.token_endpoint.toString(),
-                oauthStart.client_id.toString(),
-                code,
-                redirectUri,
-                oauthStart.pkce_verifier.toString()
-            )
+            let tokens = try await completeOAuth(oauthStart, callbackURL: callbackURL, redirectUri: redirectUri)
 
             status = "Saving account..."
             try ffi_oauth_save_account(
@@ -253,6 +234,29 @@ extension MailState {
         } catch {
             status = "OAuth failed: \(errorMessage(error))"
         }
+    }
+
+    /// Check the URL the sign-in page sent back and exchange its code.
+    /// ffi_oauth_complete checks `state`, the issuer (`iss`) and any error
+    /// the server sent, the same checks as the desktop clients.
+    private func completeOAuth(
+        _ oauthStart: FfiOAuthStartResult,
+        callbackURL: URL,
+        redirectUri: String
+    ) async throws -> FfiTokenResult {
+        try await ffi_oauth_complete(
+            FfiOAuthCallback(
+                callback_url: callbackURL.absoluteString.intoRustString(),
+                redirect_uri: redirectUri.intoRustString(),
+                state: oauthStart.state.toString().intoRustString(),
+                issuer: oauthStart.issuer.toString().intoRustString(),
+                issuer_parameter: oauthStart.issuer_parameter,
+                token_endpoint: oauthStart.token_endpoint.toString().intoRustString(),
+                client_id: oauthStart.client_id.toString().intoRustString(),
+                resource: oauthStart.resource.toString().intoRustString(),
+                pkce_verifier: oauthStart.pkce_verifier.toString().intoRustString()
+            )
+        )
     }
 
     /// Handle a rejected-credential sentinel anywhere in an error (per-account
@@ -371,27 +375,8 @@ extension MailState {
             oauthSessionRef = nil
             oauthContextRef = nil
 
-            guard let components = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false),
-                  let code = components.queryItems?.first(where: { $0.name == "code" })?.value,
-                  let state = components.queryItems?.first(where: { $0.name == "state" })?.value
-            else {
-                status = "Invalid callback — missing code or state"
-                return
-            }
-
-            guard state == oauthStart.state.toString() else {
-                status = "OAuth state mismatch — possible CSRF attack"
-                return
-            }
-
             status = "Exchanging authorization code..."
-            let tokens = try await ffi_oauth_exchange(
-                oauthStart.token_endpoint.toString(),
-                oauthStart.client_id.toString(),
-                code,
-                redirectUri,
-                oauthStart.pkce_verifier.toString()
-            )
+            let tokens = try await completeOAuth(oauthStart, callbackURL: callbackURL, redirectUri: redirectUri)
 
             status = "Updating credentials..."
             try ffi_oauth_reauth_account(

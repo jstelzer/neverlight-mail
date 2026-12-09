@@ -93,6 +93,13 @@ pub(super) mod ffi {
         OAuth,
     }
 
+    // Whether the server puts `iss` on its OAuth redirects (RFC 9207), from
+    // its metadata. Carried from ffi_oauth_start to ffi_oauth_complete.
+    enum FfiIssuerParameter {
+        Sent,
+        NotAdvertised,
+    }
+
     enum FfiHistorySyncMode {
         Off,
         On,
@@ -132,6 +139,22 @@ pub(super) mod ffi {
         client_id: String,
         token_endpoint: String,
         issuer: String,
+        issuer_parameter: FfiIssuerParameter,
+        resource: String,
+        pkce_verifier: String,
+    }
+
+    // The URL the sign-in page sent the system back to, with what
+    // ffi_oauth_start returned for this sign-in.
+    #[swift_bridge(swift_repr = "struct")]
+    struct FfiOAuthCallback {
+        callback_url: String,
+        redirect_uri: String,
+        state: String,
+        issuer: String,
+        issuer_parameter: FfiIssuerParameter,
+        token_endpoint: String,
+        client_id: String,
         resource: String,
         pkce_verifier: String,
     }
@@ -187,13 +210,7 @@ pub(super) mod ffi {
             redirect_uri: String,
         ) -> Result<FfiOAuthStartResult, String>;
 
-        async fn ffi_oauth_exchange(
-            token_endpoint: String,
-            client_id: String,
-            code: String,
-            redirect_uri: String,
-            pkce_verifier: String,
-        ) -> Result<FfiTokenResult, String>;
+        async fn ffi_oauth_complete(response: FfiOAuthCallback) -> Result<FfiTokenResult, String>;
 
         fn ffi_oauth_save_account(
             account: FfiNewOAuthAccount,

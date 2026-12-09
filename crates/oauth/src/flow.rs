@@ -1,5 +1,6 @@
 //! OAuthFlow state machine — orchestrates discovery, registration, auth, and token exchange.
 
+use crate::callback::{ExpectedRedirect, IssuerParameter, accept_redirect};
 use crate::discovery::discover_oauth_metadata;
 use crate::exchange::exchange_code;
 use crate::pkce::{generate_code_verifier, pkce_challenge_s256};
@@ -78,19 +79,8 @@ impl OAuthFlow {
         handler.open_browser(&url)?;
 
         log::debug!("OAuth: waiting for browser redirect...");
-        let (code, state) = handler.wait_for_redirect().await?;
-        log::debug!(
-            "OAuth: received code ({} chars), verifying state",
-            code.len()
-        );
-
-        if state != self.state {
-            log::error!("OAuth: state mismatch");
-            return Err(OAuthError::StateMismatch {
-                expected: self.state.clone(),
-                actual: state,
-            });
-        }
+        let redirect = handler.wait_for_redirect(&self.state).await?;
+        let code = accept_redirect(&redirect, &self.expected_redirect())?;
 
         log::info!("OAuth: exchanging authorization code for tokens");
         let token_set = exchange_code(
@@ -99,6 +89,7 @@ impl OAuthFlow {
             &code,
             &self.redirect_uri,
             &self.pkce_verifier,
+            &self.resource,
         )
         .await?;
 
@@ -107,6 +98,20 @@ impl OAuthFlow {
     }
 
     /// Accessors for storing OAuth config after successful auth.
+    /// What this sign-in's redirect must carry: its `state`, and `iss` as the
+    /// server's metadata says (RFC 9207).
+    pub fn expected_redirect(&self) -> ExpectedRedirect<'_> {
+        ExpectedRedirect {
+            state: &self.state,
+            issuer: &self.metadata.issuer,
+            issuer_parameter: self.issuer_parameter(),
+        }
+    }
+
+    pub fn issuer_parameter(&self) -> IssuerParameter {
+        IssuerParameter::of(&self.metadata)
+    }
+
     pub fn issuer(&self) -> &str {
         &self.metadata.issuer
     }

@@ -44,7 +44,6 @@ file-size:
     crates/html-safe-md/src/pipeline.rs 530
     apps/macos/NeverlightMail/NeverlightMail/MailStore.swift 449
     apps/macos/NeverlightMail/NeverlightMail/MailState.swift 444
-    apps/macos/NeverlightMail/NeverlightMail/MailState+Lifecycle.swift 412
     '
     git ls-files -- '*.rs' '*.swift' ':!:apps/macos/NeverlightMail/BridgeImport*/**' |
         while IFS= read -r f; do printf '%s %s\n' "$(wc -l < "$f" | tr -d ' ')" "$f"; done |

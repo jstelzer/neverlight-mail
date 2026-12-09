@@ -3,12 +3,16 @@
 use crate::types::{OAuthError, TokenSet};
 
 /// Exchange an authorization code for tokens.
+///
+/// `resource` is the one the code was authorized for (RFC 8707 §2.2), as
+/// discovery found it.
 pub async fn exchange_code(
     token_endpoint: &str,
     client_id: &str,
     code: &str,
     redirect_uri: &str,
     code_verifier: &str,
+    resource: &str,
 ) -> Result<TokenSet, OAuthError> {
     let params = [
         ("grant_type", "authorization_code"),
@@ -16,6 +20,7 @@ pub async fn exchange_code(
         ("redirect_uri", redirect_uri),
         ("client_id", client_id),
         ("code_verifier", code_verifier),
+        ("resource", resource),
     ];
 
     send_token_request(token_endpoint, &params).await
