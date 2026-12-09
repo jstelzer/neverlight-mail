@@ -41,7 +41,6 @@ url = "2"
 
 
 # Desktop notifications
-notify-rust = "4"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # XDG portal file transfer (drag-and-drop from file managers)
