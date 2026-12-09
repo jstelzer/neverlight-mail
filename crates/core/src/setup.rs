@@ -8,11 +8,13 @@
 
 use crate::account_identity::{ensure_new, NewAccount};
 use crate::config::{
-    new_account_id, AccountCapabilities, AccountConfig, AccountId, AuthMethod, ConfigNeedsInput,
-    FileAccountConfig, HistorySync, MultiAccountFileConfig, PasswordBackend,
-    DEFAULT_JMAP_SESSION_URL,
+    new_account_id, AccountCapabilities, AccountId, ConfigNeedsInput, FileAccountConfig,
+    HistorySync, MultiAccountFileConfig, PasswordBackend, DEFAULT_JMAP_SESSION_URL,
 };
 use crate::keyring;
+
+mod credentials;
+pub use credentials::needs_input_after_connect_error;
 
 // ---------------------------------------------------------------------------
 // Field identity
@@ -592,41 +594,6 @@ pub struct SetupFields {
 // Helpers
 // ---------------------------------------------------------------------------
 
-/// What a failed connect needs from the user when the server rejected the
-/// account's credential: browser sign-in again for an OAuth account, a new
-/// token for the rest. `None` for any other failure (network, server error),
-/// which a retry may fix.
-///
-/// A rejected credential is a refused OAuth refresh (`invalid_grant`) or a
-/// 401 on the session resource: a refresh can succeed and still yield an
-/// access token the server won't take.
-pub fn needs_input_after_connect_error(
-    account: &AccountConfig,
-    error: &str,
-) -> Option<ConfigNeedsInput> {
-    let rejected = error.contains("invalid_grant")
-        || error.contains("OAuth token refresh failed")
-        || error.contains("JMAP session HTTP 401");
-    if !rejected {
-        return None;
-    }
-    Some(match account.auth {
-        AuthMethod::OAuth { .. } => ConfigNeedsInput::OAuthReauth {
-            account_id: account.id.clone(),
-            label: account.label.clone(),
-            jmap_url: account.jmap_url.clone(),
-            username: account.username.clone(),
-            error: error.to_string(),
-        },
-        AuthMethod::AppPassword { .. } => ConfigNeedsInput::TokenOnly {
-            account_id: account.id.clone(),
-            jmap_url: account.jmap_url.clone(),
-            username: account.username.clone(),
-            error: Some(error.to_string()),
-        },
-    })
-}
-
 /// Store a token in keyring, fall back to plaintext.
 pub fn store_token(username: &str, jmap_url: &str, token: &str) -> PasswordBackend {
     match keyring::set_password(username, jmap_url, token) {
@@ -762,63 +729,5 @@ mod tests {
             max_per_mailbox: Some(0),
         };
         assert!(model.validate_edit(&existing, URL, "me").is_some());
-    }
-
-    fn resolved(auth: AuthMethod) -> AccountConfig {
-        AccountConfig {
-            id: "a".into(),
-            label: "Mail".into(),
-            jmap_url: URL.into(),
-            username: "me".into(),
-            auth,
-            email_addresses: vec![],
-            capabilities: AccountCapabilities::default(),
-            history_sync: HistorySync::Off,
-        }
-    }
-
-    fn resolved_oauth() -> AccountConfig {
-        resolved(AuthMethod::OAuth {
-            issuer: "https://auth.example".into(),
-            client_id: "c".into(),
-            token_endpoint: "https://auth.example/token".into(),
-            refresh_token: "r".into(),
-            access_token: None,
-            resource: URL.into(),
-        })
-    }
-
-    #[test]
-    fn session_401_asks_oauth_accounts_to_sign_in_again() {
-        // The text session::connect_with_auth produces for a 401.
-        let error = format!("JMAP session HTTP {}", reqwest::StatusCode::UNAUTHORIZED);
-        let needs = needs_input_after_connect_error(&resolved_oauth(), &error);
-        assert!(matches!(needs, Some(ConfigNeedsInput::OAuthReauth { .. })));
-    }
-
-    #[test]
-    fn session_401_asks_token_accounts_for_a_new_token() {
-        let account = resolved(AuthMethod::AppPassword { token: "t".into() });
-        let needs = needs_input_after_connect_error(&account, "JMAP session HTTP 401 Unauthorized");
-        assert!(matches!(needs, Some(ConfigNeedsInput::TokenOnly { .. })));
-    }
-
-    #[test]
-    fn refused_refresh_asks_to_sign_in_again() {
-        let needs = needs_input_after_connect_error(
-            &resolved_oauth(),
-            "OAuth token refresh failed: invalid_grant",
-        );
-        assert!(matches!(needs, Some(ConfigNeedsInput::OAuthReauth { .. })));
-    }
-
-    #[test]
-    fn other_failures_need_no_input() {
-        for error in [
-            "JMAP session HTTP 503 Service Unavailable",
-            "JMAP session fetch failed: connection refused",
-        ] {
-            assert!(needs_input_after_connect_error(&resolved_oauth(), error).is_none());
-        }
     }
 }

@@ -62,8 +62,22 @@ pub enum OAuthError {
     Discovery(String),
     #[error("Registration failed: {0}")]
     Registration(String),
+    /// The token endpoint answered successfully but not with usable tokens.
     #[error("Token exchange failed: {0}")]
     Exchange(String),
+    /// The token endpoint refused the request (RFC 6749 §5.2). `error` is
+    /// the code from the body, e.g. `invalid_grant` for a revoked or
+    /// expired refresh token, when the body carries one.
+    #[error(
+        "Token request refused (HTTP {status}): {}{}",
+        error.as_deref().unwrap_or("no error code"),
+        description.as_deref().map(|d| format!(": {d}")).unwrap_or_default()
+    )]
+    Token {
+        status: u16,
+        error: Option<String>,
+        description: Option<String>,
+    },
     #[error("Redirect error: {0}")]
     Redirect(String),
     /// The authorization server sent the browser back with an error

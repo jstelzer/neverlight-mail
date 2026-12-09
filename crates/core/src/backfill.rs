@@ -41,7 +41,7 @@ pub fn backfill_order(folders: &[Folder]) -> Vec<String> {
 }
 
 fn cache_err(e: String) -> JmapError {
-    JmapError::CacheError(e)
+    JmapError::Cache(e)
 }
 
 fn reached_end(coverage: &Coverage) -> bool {

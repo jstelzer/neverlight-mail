@@ -1,13 +1,11 @@
 //! BgResult apply dispatcher — maps background task results to state updates.
 
+use neverlight_mail_core::error::{Failure, Recovery};
 use std::sync::atomic::Ordering;
 
 use neverlight_mail_core::models::{PageEnd, ThreadCursor, ThreadEmail, ThreadSummary};
 
-use super::{
-    error_indicates_dead_session, App, BgResult, ConversationEmail, Focus, Lane, ListEnd, Phase,
-    ThreadsSource,
-};
+use super::{App, BgResult, ConversationEmail, Focus, Lane, ListEnd, Phase, ThreadsSource};
 
 impl App {
     /// Apply a background result to app state.
@@ -251,7 +249,7 @@ impl App {
         account_id: String,
         lane_epoch: u64,
         thread_id: String,
-        result: Result<Vec<ConversationEmail>, String>,
+        result: Result<Vec<ConversationEmail>, Failure>,
     ) {
         if lane_epoch != self.lane_epoch(Lane::Message)
             || self.open_thread.as_deref() != Some(thread_id.as_str())
@@ -272,7 +270,7 @@ impl App {
                 }
                 if let Some(account_idx) = self.account_idx_by_id(&account_id) {
                     if self.accounts[account_idx].client.is_none()
-                        || error_indicates_dead_session(&e)
+                        || e.recovery == Recovery::Reconnect
                     {
                         self.drop_client_and_reconnect(account_idx, "conversation-failed");
                     }
@@ -337,7 +335,7 @@ impl App {
         lane_epoch: u64,
         thread_id: String,
         rollback: Vec<ThreadEmail>,
-        result: Result<(), String>,
+        result: Result<(), Failure>,
     ) {
         if lane_epoch != self.account_lane_epoch(&account_id, Lane::Flag) {
             return;
@@ -353,7 +351,8 @@ impl App {
             }
             self.status = format!("Flag error: {e}");
             if let Some(account_idx) = self.account_idx_by_id(&account_id) {
-                if self.accounts[account_idx].client.is_none() || error_indicates_dead_session(&e) {
+                if self.accounts[account_idx].client.is_none() || e.recovery == Recovery::Reconnect
+                {
                     self.drop_client_and_reconnect(account_idx, "flag-failed");
                 }
             }
@@ -366,7 +365,7 @@ impl App {
         lane_epoch: u64,
         destination_name: String,
         thread: Box<Option<(usize, ThreadSummary)>>,
-        result: Result<(), String>,
+        result: Result<(), Failure>,
     ) {
         if lane_epoch != self.account_lane_epoch(&account_id, Lane::Mutation) {
             return;
@@ -386,7 +385,7 @@ impl App {
                 self.status = format!("Move error: {e}");
                 if let Some(account_idx) = self.account_idx_by_id(&account_id) {
                     if self.accounts[account_idx].client.is_none()
-                        || error_indicates_dead_session(&e)
+                        || e.recovery == Recovery::Reconnect
                     {
                         self.drop_client_and_reconnect(account_idx, "move-failed");
                     }

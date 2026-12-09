@@ -2,9 +2,40 @@
 
 mod common;
 
-use common::{connect_client, skip_if_no_env};
+use common::{connect_client, session_url, skip_if_no_env};
+use neverlight_mail_core::error::{ConnectError, JmapError, Recovery, SetErrorKind};
+use neverlight_mail_core::session::JmapSession;
 use neverlight_mail_core::types::FlagOp;
 use neverlight_mail_core::{email, mailbox};
+
+#[tokio::test]
+async fn a_wrong_token_is_a_rejected_credential() {
+    skip_if_no_env!();
+    let err = JmapSession::connect_with_token(&session_url(), "not-a-token")
+        .await
+        .expect_err("a made-up token is refused");
+    assert!(matches!(err, ConnectError::Rejected { .. }), "{err}");
+    assert_eq!(err.recovery(), Recovery::NeedsCredentials);
+}
+
+#[tokio::test]
+async fn updating_a_missing_email_is_not_found() {
+    skip_if_no_env!();
+    let (_session, client) = connect_client().await;
+    let err = email::set_flag(&client, "Mdoesnotexist", &FlagOp::SetSeen(true))
+        .await
+        .expect_err("there is no such email");
+    assert!(
+        matches!(
+            err,
+            JmapError::SetFailed {
+                kind: SetErrorKind::NotFound,
+                ..
+            }
+        ),
+        "{err}"
+    );
+}
 
 #[tokio::test]
 async fn toggle_read_flag() {

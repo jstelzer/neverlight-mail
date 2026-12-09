@@ -48,7 +48,7 @@ pub async fn get_identities(client: &JmapClient) -> Result<Vec<Identity>, JmapEr
         .find(|mc| mc.2 == "i0")
         .and_then(|mc| mc.1.get("list"))
         .and_then(|v| v.as_array())
-        .ok_or_else(|| JmapError::RequestError("Missing list in Identity/get response".into()))?;
+        .ok_or_else(|| JmapError::Protocol("Missing list in Identity/get response".into()))?;
 
     Ok(parse_identities(list))
 }
@@ -347,56 +347,16 @@ pub async fn send(client: &JmapClient, req: &SendRequest<'_>) -> Result<String, 
     let create_resp = resp.method_responses.iter().find(|mc| mc.2 == "c0");
     if let Some(cr) = create_resp {
         log::debug!("submit::send: Email/set response: {}", cr.1);
-        if let Some(errors) = cr.1.get("notCreated").and_then(|v| v.as_object()) {
-            if let Some(err) = errors.get("draft") {
-                let err_type = err
-                    .get("type")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("unknown");
-                let desc = err
-                    .get("description")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
-                log::error!(
-                    "submit::send: Email/set create failed: type={}, desc={}",
-                    err_type,
-                    desc,
-                );
-                return Err(JmapError::MethodError {
-                    method: "Email/set create".into(),
-                    error_type: err_type.into(),
-                    description: desc.into(),
-                });
-            }
-        }
+        crate::error::check_set(&cr.1, "Email/set")
+            .inspect_err(|e| log::error!("submit::send: {e}"))?;
     }
 
     // Check for EmailSubmission/set errors
     let submit_resp = resp.method_responses.iter().find(|mc| mc.2 == "s0");
     if let Some(sr) = submit_resp {
         log::debug!("submit::send: EmailSubmission/set response: {}", sr.1);
-        if let Some(errors) = sr.1.get("notCreated").and_then(|v| v.as_object()) {
-            if let Some(err) = errors.get("send") {
-                let err_type = err
-                    .get("type")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("unknown");
-                let desc = err
-                    .get("description")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
-                log::error!(
-                    "submit::send: EmailSubmission/set failed: type={}, desc={}",
-                    err_type,
-                    desc,
-                );
-                return Err(JmapError::MethodError {
-                    method: "EmailSubmission/set".into(),
-                    error_type: err_type.into(),
-                    description: desc.into(),
-                });
-            }
-        }
+        crate::error::check_set(&sr.1, "EmailSubmission/set")
+            .inspect_err(|e| log::error!("submit::send: {e}"))?;
     }
 
     // Extract the created email ID

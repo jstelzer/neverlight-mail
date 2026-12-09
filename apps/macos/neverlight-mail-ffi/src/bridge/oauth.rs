@@ -149,7 +149,9 @@ pub async fn ffi_oauth_save_account(
         token_endpoint,
     } = account;
     let (jmap_url, username) = (jmap_url.trim().to_string(), username.trim().to_string());
-    let identity = ServerIdentity::fetch_with_token(&jmap_url, &access_token).await?;
+    let identity = ServerIdentity::fetch_with_token(&jmap_url, &access_token)
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut multi = MultiAccountFileConfig::load()?.unwrap_or_default();
     let new = NewAccount {

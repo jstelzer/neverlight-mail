@@ -1,4 +1,5 @@
 use cosmic::app::Task;
+use neverlight_mail_core::error::{Failure, Recovery};
 use neverlight_mail_core::models::ThreadSummary;
 use neverlight_mail_core::threads;
 use neverlight_mail_core::FlagOp;
@@ -7,15 +8,6 @@ use super::{
     ActionKind, AppModel, FlagIntentKind, MailboxIdentity, Message, PendingFlagIntent,
     PendingMoveIntent, Phase, RecoverableActionError, RetryAction, ThreadIdentity,
 };
-
-fn error_indicates_dead_session(e: &str) -> bool {
-    let lower = e.to_lowercase();
-    lower.contains("broken pipe")
-        || lower.contains("connection reset")
-        || lower.contains("timed out")
-        || lower.contains("connection refused")
-        || lower.contains("timeout")
-}
 
 impl AppModel {
     pub(super) fn handle_actions(&mut self, message: Message) -> Task<Message> {
@@ -151,7 +143,7 @@ impl AppModel {
                         // Dead session likely caused the failure — drop and reconnect
                         if let Some(idx) = self.account_index(&thread.account_id) {
                             if self.accounts[idx].client.is_none()
-                                || error_indicates_dead_session(&e)
+                                || e.recovery == Recovery::Reconnect
                             {
                                 tasks.push(
                                     self.drop_session_and_schedule_reconnect(idx, "flag-failed"),
@@ -229,7 +221,7 @@ impl AppModel {
                         let mut tasks: Vec<Task<Message>> = Vec::new();
                         if let Some(idx) = self.account_index(&source.account_id) {
                             if self.accounts[idx].client.is_none()
-                                || error_indicates_dead_session(&e)
+                                || e.recovery == Recovery::Reconnect
                             {
                                 tasks.push(
                                     self.drop_session_and_schedule_reconnect(idx, "move-failed"),
@@ -325,7 +317,7 @@ impl AppModel {
         cosmic::task::future(async move {
             let result = threads::set_thread_flag(&client, &cache, &thread, op)
                 .await
-                .map_err(|e| e.to_string());
+                .map_err(Failure::from);
             Message::FlagOpComplete {
                 thread: identity,
                 epoch,
@@ -397,7 +389,7 @@ impl AppModel {
         cosmic::task::future(async move {
             let result = threads::move_thread(&client, &cache, &removed, &dest.mailbox_id)
                 .await
-                .map_err(|e| e.to_string());
+                .map_err(Failure::from);
             Message::MoveOpComplete {
                 thread,
                 source,

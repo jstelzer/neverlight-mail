@@ -1,5 +1,6 @@
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::config::HistorySync;
+use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::models::{AttachmentData, MessageSummary, PageEnd};
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::threads::{self, THREAD_PAGE_SIZE};
@@ -213,7 +214,7 @@ impl App {
         let thread_id = thread.thread_id.clone();
         let viewed = thread.latest.context_mailbox_id.clone();
         let handle = tokio::spawn(async move {
-            let send = |result: Result<Vec<ConversationEmail>, String>| {
+            let send = |result: Result<Vec<ConversationEmail>, Failure>| {
                 let _ = tx.send(BgResult::Conversation {
                     account_id: account_id.clone(),
                     lane_epoch,
@@ -231,7 +232,7 @@ impl App {
             let fresh =
                 threads::load_conversation(&client, &cache, &account_id, &thread_id, &viewed)
                     .await
-                    .map_err(|e| e.to_string());
+                    .map_err(Failure::from);
             match fresh {
                 Ok(messages) => send(Ok(with_bodies(&client, &cache, messages).await)),
                 Err(e) => send(Err(e)),

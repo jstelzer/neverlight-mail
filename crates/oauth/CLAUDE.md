@@ -24,7 +24,7 @@ crates/oauth/
 ├── README.md              — Usage docs and examples
 └── src/
     ├── lib.rs             — Crate root, module declarations + re-exports
-    ├── types.rs           — AppInfo, OAuthMetadata, TokenSet, OAuthError, ClientRegistration
+    ├── types.rs           — AppInfo, OAuthMetadata, TokenSet, OAuthError (Token: the RFC 6749 §5.2 refusal), ClientRegistration
     ├── discovery.rs       — RFC 9728 + RFC 8414 metadata discovery chain
     ├── registration.rs    — RFC 7591 dynamic client registration
     ├── pkce.rs            — RFC 7636 S256 code verifier + challenge

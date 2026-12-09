@@ -41,14 +41,14 @@ pub async fn get_body(
     let result = resp
         .method_responses
         .first()
-        .ok_or_else(|| JmapError::RequestError("Empty response from Email/get body".into()))?;
+        .ok_or_else(|| JmapError::Protocol("Empty response from Email/get body".into()))?;
 
     let email = result
         .1
         .get("list")
         .and_then(|v| v.as_array())
         .and_then(|a| a.first())
-        .ok_or_else(|| JmapError::RequestError("Email not found".into()))?;
+        .ok_or_else(|| JmapError::Protocol("Email not found".into()))?;
 
     // Try bodyValues path first (text is inline — no blob downloads needed)
     let body_values = email.get("bodyValues").and_then(|v| v.as_object());
@@ -69,7 +69,7 @@ pub async fn get_body(
     let blob_id = email
         .get("blobId")
         .and_then(|v| v.as_str())
-        .ok_or_else(|| JmapError::RequestError("No blobId for body fallback".into()))?;
+        .ok_or_else(|| JmapError::Protocol("No blobId for body fallback".into()))?;
 
     let raw = client.download_blob(blob_id).await?;
     let parsed = parse::parse_body(&raw);

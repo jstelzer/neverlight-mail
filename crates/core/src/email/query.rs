@@ -64,7 +64,7 @@ pub async fn query(
         .method_responses
         .iter()
         .find(|mc| mc.2 == "q0")
-        .ok_or_else(|| JmapError::RequestError("Missing Email/query response".into()))?;
+        .ok_or_else(|| JmapError::Protocol("Missing Email/query response".into()))?;
 
     parse_query_result(&result.1)
 }
@@ -106,7 +106,7 @@ pub async fn query_and_get(
         .method_responses
         .iter()
         .find(|mc| mc.2 == "q0")
-        .ok_or_else(|| JmapError::RequestError("Missing Email/query response".into()))?;
+        .ok_or_else(|| JmapError::Protocol("Missing Email/query response".into()))?;
     let query_result = parse_query_result(&query_resp.1)?;
 
     // Parse get result (second response)
@@ -114,7 +114,7 @@ pub async fn query_and_get(
         .method_responses
         .iter()
         .find(|mc| mc.2 == "g0")
-        .ok_or_else(|| JmapError::RequestError("Missing Email/get response".into()))?;
+        .ok_or_else(|| JmapError::Protocol("Missing Email/get response".into()))?;
     let messages = parse_email_list(&get_resp.1, mailbox_id)?;
 
     // Capture the Email/get state (for Email/changes, distinct from queryState)
@@ -153,7 +153,7 @@ pub async fn get_summaries(
     let result = resp
         .method_responses
         .first()
-        .ok_or_else(|| JmapError::RequestError("Empty response from Email/get".into()))?;
+        .ok_or_else(|| JmapError::Protocol("Empty response from Email/get".into()))?;
 
     parse_email_list(&result.1, mailbox_id)
 }
@@ -203,7 +203,7 @@ pub(super) fn parse_email_list(
     let list = data
         .get("list")
         .and_then(|v| v.as_array())
-        .ok_or_else(|| JmapError::RequestError("Missing list in Email/get response".into()))?;
+        .ok_or_else(|| JmapError::Protocol("Missing list in Email/get response".into()))?;
 
     let mut messages = Vec::with_capacity(list.len());
     for item in list {

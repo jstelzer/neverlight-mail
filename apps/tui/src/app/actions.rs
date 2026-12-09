@@ -1,3 +1,4 @@
+use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::threads;
 use neverlight_mail_core::FlagOp;
 
@@ -52,7 +53,7 @@ impl App {
         let handle = tokio::spawn(async move {
             let result = threads::set_thread_flag(&client, &cache, &thread, op)
                 .await
-                .map_err(|e| e.to_string());
+                .map_err(Failure::from);
             let _ = tx.send(BgResult::FlagOp {
                 account_id: thread.account_id.clone(),
                 lane_epoch,
@@ -97,7 +98,7 @@ impl App {
         let handle = tokio::spawn(async move {
             let result = threads::move_thread(&client, &cache, &thread, &dest_mailbox_id)
                 .await
-                .map_err(|e| e.to_string());
+                .map_err(Failure::from);
             let _ = tx.send(BgResult::MoveOp {
                 account_id: thread.account_id.clone(),
                 lane_epoch,

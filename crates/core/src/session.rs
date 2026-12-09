@@ -6,6 +6,7 @@
 use crate::account_identity::ServerIdentity;
 use crate::client::JmapClient;
 use crate::config::AccountConfig;
+use crate::error::ConnectError;
 
 /// The OAuth scope for mail access (draft-ietf-mailmaint-oauth-public), used
 /// when signing in and when refreshing. `urn:ietf:params:jmap:*` strings are
@@ -41,7 +42,7 @@ impl JmapSession {
     ///
     /// Auto-heals stale capability flags in the on-disk config when the
     /// server's advertised capabilities differ from what was saved.
-    pub async fn connect(config: &AccountConfig) -> Result<(Self, JmapClient), String> {
+    pub async fn connect(config: &AccountConfig) -> Result<(Self, JmapClient), ConnectError> {
         use crate::config::AuthMethod;
         let result = match &config.auth {
             AuthMethod::AppPassword { token } => {
@@ -83,7 +84,7 @@ impl JmapSession {
                     resource,
                 )
                 .await
-                .map_err(|e| format!("OAuth token refresh failed: {e}"))?;
+                .map_err(ConnectError::Refresh)?;
 
                 // Persist new refresh token (servers use ratcheting — old token is invalidated)
                 if let Some(ref new_refresh) = token_set.refresh_token {
@@ -121,7 +122,7 @@ impl JmapSession {
     fn maybe_heal_capabilities(
         config: &AccountConfig,
         pair: (Self, JmapClient),
-    ) -> Result<(Self, JmapClient), String> {
+    ) -> Result<(Self, JmapClient), ConnectError> {
         let (ref session, _) = pair;
         crate::account_identity::record(&config.id, &ServerIdentity::of(session));
         let stale_push = config.capabilities.supports_push != session.supports_push;
@@ -155,7 +156,7 @@ impl JmapSession {
     pub async fn connect_with_token(
         session_url: &str,
         token: &str,
-    ) -> Result<(Self, JmapClient), String> {
+    ) -> Result<(Self, JmapClient), ConnectError> {
         let auth = format!("Bearer {token}");
         Self::connect_with_auth(session_url, &auth).await
     }
@@ -165,7 +166,7 @@ impl JmapSession {
         session_url: &str,
         username: &str,
         password: &str,
-    ) -> Result<(Self, JmapClient), String> {
+    ) -> Result<(Self, JmapClient), ConnectError> {
         let auth = basic_auth(username, password);
         Self::connect_with_auth(session_url, &auth).await
     }
@@ -173,27 +174,24 @@ impl JmapSession {
     async fn connect_with_auth(
         session_url: &str,
         auth: &str,
-    ) -> Result<(Self, JmapClient), String> {
-        let http = neverlight_mail_oauth::http_client_builder()
-            .build()
-            .map_err(|e| format!("HTTP client error: {e}"))?;
+    ) -> Result<(Self, JmapClient), ConnectError> {
+        let http = neverlight_mail_oauth::http_client_builder().build()?;
         let resp = http
             .get(session_url)
             .header("Authorization", auth)
             .send()
-            .await
-            .map_err(|e| format!("JMAP session fetch failed: {e}"))?;
+            .await?;
 
         if !resp.status().is_success() {
-            return Err(format!("JMAP session HTTP {}", resp.status()));
+            return Err(ConnectError::from_status(resp.status()));
         }
 
         let body: serde_json::Value = resp
             .json()
             .await
-            .map_err(|e| format!("JMAP session parse error: {e}"))?;
+            .map_err(|e| ConnectError::InvalidSession(format!("JMAP session parse error: {e}")))?;
 
-        let session = Self::parse(&body)?;
+        let session = Self::parse(&body).map_err(ConnectError::InvalidSession)?;
         let client = JmapClient::new(
             session.api_url.clone(),
             session.upload_url.clone(),
@@ -203,7 +201,7 @@ impl JmapSession {
             auth.to_string(),
             session.supports_submission,
         )
-        .map_err(|e| format!("Failed to build JMAP client: {e}"))?;
+        .map_err(|e| ConnectError::InvalidSession(format!("Failed to build JMAP client: {e}")))?;
 
         Ok((session, client))
     }

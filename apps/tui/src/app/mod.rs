@@ -8,6 +8,7 @@ mod search;
 mod sync;
 mod watch;
 
+use neverlight_mail_core::error::Failure;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -32,18 +33,6 @@ use crate::compose::ComposeState;
 // ---------------------------------------------------------------------------
 // Error classification helpers
 // ---------------------------------------------------------------------------
-
-fn error_indicates_dead_session(e: &str) -> bool {
-    let lower = e.to_lowercase();
-    lower.contains("broken pipe")
-        || lower.contains("connection reset")
-        || lower.contains("timed out")
-        || lower.contains("timeout")
-        || lower.contains("deadline has elapsed")
-        || lower.contains("not connected")
-        || lower.contains("connection refused")
-        || lower.contains("eof")
-}
 
 // ---------------------------------------------------------------------------
 // Background task results
@@ -77,7 +66,7 @@ pub enum BgResult {
         account_id: String,
         lane_epoch: u64,
         thread_id: String,
-        result: Result<Vec<ConversationEmail>, String>,
+        result: Result<Vec<ConversationEmail>, Failure>,
     },
     /// Flag change on a thread row completed (or failed: roll back)
     FlagOp {
@@ -86,7 +75,7 @@ pub enum BgResult {
         thread_id: String,
         /// The changed emails' previous flags, restored on failure
         rollback: Vec<ThreadEmail>,
-        result: Result<(), String>,
+        result: Result<(), Failure>,
     },
     /// Move operation completed (or failed — revert optimistic removal)
     MoveOp {
@@ -95,7 +84,7 @@ pub enum BgResult {
         destination_name: String,
         /// Original row + index for reinsertion on failure
         thread: Box<Option<(usize, ThreadSummary)>>,
-        result: Result<(), String>,
+        result: Result<(), Failure>,
     },
     SearchResults {
         lane_epoch: u64,

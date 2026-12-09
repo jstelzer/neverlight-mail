@@ -244,31 +244,31 @@ impl AppModel {
     pub(super) fn handle_account_connected_err(
         &mut self,
         account_id: String,
-        e: String,
+        e: neverlight_mail_core::error::Failure,
     ) -> Task<Message> {
         let Some(idx) = self.account_index(&account_id) else {
             return Task::none();
         };
-        self.accounts[idx].conn_state = ConnectionState::Error(e.clone());
-        self.accounts[idx].last_error = Some(e.clone());
+        self.accounts[idx].conn_state = ConnectionState::Error(e.message.clone());
+        self.accounts[idx].last_error = Some(e.message.clone());
         self.accounts[idx].reconnect_attempts =
             self.accounts[idx].reconnect_attempts.saturating_add(1);
-        log::error!(
-            "JMAP connection failed for '{}' (attempt {}): {}",
-            self.accounts[idx].config.label,
+        let (label, attempt) = (
+            &self.accounts[idx].config.label,
             self.accounts[idx].reconnect_attempts,
-            e,
         );
+        log::error!("JMAP connection failed for '{label}' (attempt {attempt}): {e}");
 
         let has_folders = !self.accounts[idx].folders.is_empty();
         let label = &self.accounts[idx].config.label;
 
-        if !has_folders && self.setup_model.is_none() && self.accounts.len() == 1 {
-            let needs = neverlight_mail_core::setup::needs_input_after_connect_error(
-                &self.accounts[idx].config,
-                &e,
-            )
-            .unwrap_or(neverlight_mail_core::config::ConfigNeedsInput::FullSetup);
+        // Only a rejected credential opens setup; offline etc. just retries.
+        let needs = neverlight_mail_core::setup::needs_input_after_connect_error(
+            &self.accounts[idx].config,
+            &e,
+        )
+        .filter(|_| !has_folders && self.setup_model.is_none() && self.accounts.len() == 1);
+        if let Some(needs) = needs {
             let mut model = neverlight_mail_core::setup::SetupModel::from_config_needs(&needs);
             model.error = Some(format!("Connection failed: {e}"));
             self.setup_model = Some(model);

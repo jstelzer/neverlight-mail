@@ -27,7 +27,7 @@ file-size:
     crates/core/src/submit.rs 956
     crates/core/src/store/thread_queries.rs 853
     crates/core/src/store/folder_queries.rs 848
-    crates/core/src/setup.rs 825
+    crates/core/src/setup.rs 733
     crates/core/src/store/message_queries.rs 746
     crates/core/src/config.rs 736
     crates/core/src/mailbox.rs 645

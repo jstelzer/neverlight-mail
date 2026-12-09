@@ -83,7 +83,7 @@ fn response<'a>(
         .iter()
         .find(|mc| mc.2 == call_id)
         .map(|mc| &mc.1)
-        .ok_or_else(|| JmapError::RequestError(format!("Missing {method} response")))
+        .ok_or_else(|| JmapError::Protocol(format!("Missing {method} response")))
 }
 
 fn parse_thread_page(

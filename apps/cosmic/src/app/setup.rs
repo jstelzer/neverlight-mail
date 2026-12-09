@@ -234,13 +234,11 @@ impl AppModel {
                 // Refuse an account that's already configured (#26), before
                 // anything is stored. The identity is recorded on connect.
                 if let Some(username) = &adding {
-                    let identity =
-                        ServerIdentity::fetch_with_token(&jmap_url, &token_set.access_token)
-                            .await?;
-                    let multi = MultiAccountFileConfig::load()
-                        .ok()
-                        .flatten()
-                        .unwrap_or_default();
+                    let token = &token_set.access_token;
+                    let identity = ServerIdentity::fetch_with_token(&jmap_url, token)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    let multi = MultiAccountFileConfig::load()?.unwrap_or_default();
                     let new = NewAccount {
                         jmap_url: &jmap_url,
                         username,

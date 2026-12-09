@@ -32,6 +32,7 @@ crates/core/
 │   ├── lib.rs              — pub mod declarations + type re-exports
 │   ├── types.rs            — Owned types: EmailId, MailboxId, Flags, SyncEvent, etc.
 │   ├── client.rs           — JmapClient: HTTP transport, request batching, blob ops
+│   ├── error.rs            — JmapError, ConnectError, Recovery, Failure; /set error parsing
 │   ├── session.rs          — Session discovery, capability negotiation
 │   ├── email.rs            — Email/query, Email/get, Email/set, Email/changes
 │   ├── mailbox.rs          — Mailbox/get, Mailbox/changes, Mailbox/set
@@ -49,6 +50,7 @@ crates/core/
 │   ├── keyring.rs          — OS keyring credential backend
 │   ├── models.rs           — Folder, MessageSummary, AttachmentData
 │   ├── setup.rs            — UI-agnostic setup state machine
+│   ├── setup/credentials.rs — What a failed connect asks of the user
 │   └── store/
 │       ├── mod.rs               — Re-exports (CacheHandle, flags_to_u8)
 │       ├── schema.rs            — DDL + migrations + FTS5
@@ -94,6 +96,15 @@ This crate must never depend on `libcosmic`, `iced`, or any GUI framework.
 ### CacheHandle pattern
 
 See `docs/cache.md` for the full design. Summary: `CacheHandle` is a `Clone + Send + Sync` async facade over a dedicated background thread. All SQLite access on one thread, commands via mpsc, replies via oneshot.
+
+### Errors by kind, not text
+
+API calls fail with `JmapError`, session connects with `ConnectError`
+(`error.rs`). Both answer `recovery()`: `Reconnect`, `RetryLater`,
+`NeedsCredentials`, `Resync` or `Permanent`. Frontends decide from that,
+never from the message; ones that need `Clone` carry a `Failure` (recovery +
+message). A `/set` call's per-object refusals become `SetFailed` with a
+`SetErrorKind` (`check_set`); add a kind there rather than matching text.
 
 ### Config resolution order
 

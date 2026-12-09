@@ -6,6 +6,7 @@ pub mod config;
 pub mod datefmt;
 pub mod discovery;
 pub mod email;
+pub mod error;
 pub mod keyring;
 pub mod mailbox;
 pub mod mime;

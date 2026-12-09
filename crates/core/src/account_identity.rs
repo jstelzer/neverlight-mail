@@ -26,7 +26,10 @@ impl ServerIdentity {
     }
 
     /// Open a session with a fresh access token just to see who it is.
-    pub async fn fetch_with_token(jmap_url: &str, access_token: &str) -> Result<Self, String> {
+    pub async fn fetch_with_token(
+        jmap_url: &str,
+        access_token: &str,
+    ) -> Result<Self, crate::error::ConnectError> {
         let (session, _client) = JmapSession::connect_with_token(jmap_url, access_token).await?;
         Ok(Self::of(&session))
     }

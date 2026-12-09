@@ -4,6 +4,7 @@
 //! All JMAP operations go through `JmapClient`.
 
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::RwLock;
 
 use serde::{Deserialize, Serialize};
@@ -36,28 +37,8 @@ pub struct JmapResponse {
     pub session_state: Option<String>,
 }
 
-/// Errors from JMAP API calls.
-#[derive(Debug, thiserror::Error)]
-pub enum JmapError {
-    #[error("HTTP error: {0}")]
-    Http(#[from] reqwest::Error),
-    #[error("JSON error: {0}")]
-    Json(#[from] serde_json::Error),
-    #[error("JMAP method error: {method} ({error_type}): {description}")]
-    MethodError {
-        method: String,
-        error_type: String,
-        description: String,
-    },
-    #[error("cannotCalculateChanges — full resync required")]
-    CannotCalculateChanges,
-    #[error("Email not found on server: {0}")]
-    NotFound(String),
-    #[error("JMAP request error: {0}")]
-    RequestError(String),
-    #[error("Cache error: {0}")]
-    CacheError(String),
-}
+pub use crate::error::JmapError;
+use crate::error::MethodErrorKind;
 
 /// JMAP HTTP client. Holds session URLs and sends batched requests.
 ///
@@ -92,7 +73,7 @@ impl JmapClient {
     ) -> Result<Self, JmapError> {
         // Validate the auth header value is usable
         reqwest::header::HeaderValue::from_str(&auth_header)
-            .map_err(|e| JmapError::RequestError(format!("invalid auth header: {e}")))?;
+            .map_err(|e| JmapError::Protocol(format!("invalid auth header: {e}")))?;
 
         let mut headers = reqwest::header::HeaderMap::new();
         headers.insert(
@@ -129,27 +110,30 @@ impl JmapClient {
 
     /// Execute a batch of JMAP method calls in a single HTTP POST.
     ///
-    /// Retries automatically on HTTP 429 (rate limit) and 503 (service unavailable)
-    /// with exponential backoff (1s, 2s, 4s — max 3 retries).
+    /// Retries automatically on HTTP 429 (rate limit) and 503 (service
+    /// unavailable), and on transient transport errors: max 3 retries, after
+    /// the server's `Retry-After` when it gives seconds (capped at 60s), else
+    /// with exponential backoff (1s, 2s, 4s).
     pub async fn call(&self, method_calls: Vec<MethodCall>) -> Result<JmapResponse, JmapError> {
         let request = JmapRequest {
             using: self.using_capabilities.as_ref().clone(),
             method_calls,
         };
 
-        let mut delay = std::time::Duration::from_secs(1);
+        let mut delay = Duration::from_secs(1);
         let max_retries = 3u32;
+        let mut attempt = 0u32;
 
-        for attempt in 0..=max_retries {
+        loop {
             let auth = self.auth_header().await;
-            let resp = match self
+            let sent = self
                 .http
                 .post(&self.api_url)
                 .header(reqwest::header::AUTHORIZATION, &auth)
                 .json(&request)
                 .send()
-                .await
-            {
+                .await;
+            let resp = match sent {
                 Ok(resp) => resp,
                 Err(e) if attempt < max_retries && is_transient_transport(&e) => {
                     log::warn!(
@@ -161,70 +145,48 @@ impl JmapClient {
                     );
                     tokio::time::sleep(delay).await;
                     delay *= 2;
+                    attempt += 1;
                     continue;
                 }
                 Err(e) => return Err(e.into()),
             };
 
             let status = resp.status();
-
-            // Retry on 429 or 503
-            if (status == reqwest::StatusCode::TOO_MANY_REQUESTS
-                || status == reqwest::StatusCode::SERVICE_UNAVAILABLE)
-                && attempt < max_retries
-            {
-                log::warn!(
-                    "JMAP HTTP {} — retry {}/{} in {:?}",
-                    status,
-                    attempt + 1,
-                    max_retries,
-                    delay
-                );
-                tokio::time::sleep(delay).await;
-                delay *= 2;
-                continue;
-            }
-
             if !status.is_success() {
-                return Err(JmapError::RequestError(format!(
-                    "HTTP {} from JMAP API",
-                    status
-                )));
+                let retry_after = retry_after(&resp);
+                let busy = status == reqwest::StatusCode::TOO_MANY_REQUESTS
+                    || status == reqwest::StatusCode::SERVICE_UNAVAILABLE;
+                if busy && attempt < max_retries {
+                    let wait = retry_after.unwrap_or(delay);
+                    log::warn!(
+                        "JMAP HTTP {} — retry {}/{} in {:?}",
+                        status,
+                        attempt + 1,
+                        max_retries,
+                        wait
+                    );
+                    tokio::time::sleep(wait).await;
+                    delay *= 2;
+                    attempt += 1;
+                    continue;
+                }
+                return Err(JmapError::from_status(status, retry_after));
             }
 
             let jmap_resp: JmapResponse = resp.json().await?;
 
-            // Check for method-level errors
-            for mc in &jmap_resp.method_responses {
-                if mc.0 == "error" {
-                    let error_type =
-                        mc.1.get("type")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("unknown")
-                            .to_string();
-
-                    if error_type == "cannotCalculateChanges" {
-                        return Err(JmapError::CannotCalculateChanges);
-                    }
-
-                    let description =
-                        mc.1.get("description")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string();
-
-                    return Err(JmapError::MethodError {
-                        method: mc.2.clone(),
-                        error_type,
-                        description,
-                    });
-                }
+            // A method-level error fails the whole call.
+            if let Some(mc) = jmap_resp.method_responses.iter().find(|mc| mc.0 == "error") {
+                let field = |name: &str| mc.1.get(name).and_then(|v| v.as_str()).unwrap_or("");
+                return Err(JmapError::Method {
+                    method: mc.2.clone(),
+                    kind: MethodErrorKind::from_type(field("type")),
+                    description: field("description").to_string(),
+                });
             }
 
             return Ok(jmap_resp);
         }
-
-        Err(JmapError::RequestError("Max retries exceeded".into()))
     }
 
     /// Upload a blob (RFC 8620 §6.1). Returns the blob ID.
@@ -242,17 +204,14 @@ impl JmapClient {
             .await?;
 
         if !resp.status().is_success() {
-            return Err(JmapError::RequestError(format!(
-                "Blob upload failed: HTTP {}",
-                resp.status()
-            )));
+            return Err(JmapError::from_status(resp.status(), retry_after(&resp)));
         }
 
         let body: Value = resp.json().await?;
         body.get("blobId")
             .and_then(|v| v.as_str())
             .map(|s| s.to_string())
-            .ok_or_else(|| JmapError::RequestError("Missing blobId in upload response".into()))
+            .ok_or_else(|| JmapError::Protocol("Missing blobId in upload response".into()))
     }
 
     /// Download a blob (RFC 8620 §6.2). Returns raw bytes.
@@ -273,10 +232,7 @@ impl JmapClient {
             .await?;
 
         if !resp.status().is_success() {
-            return Err(JmapError::RequestError(format!(
-                "Blob download failed: HTTP {}",
-                resp.status()
-            )));
+            return Err(JmapError::from_status(resp.status(), retry_after(&resp)));
         }
 
         Ok(resp.bytes().await?.to_vec())
@@ -301,6 +257,20 @@ impl JmapClient {
             "path": path,
         })
     }
+}
+
+/// `Retry-After` in seconds (RFC 9110 §10.2.3), capped at a minute. The
+/// HTTP-date form is ignored: the caller's own backoff applies.
+fn retry_after(resp: &reqwest::Response) -> Option<Duration> {
+    let secs: u64 = resp
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
+    Some(Duration::from_secs(secs.min(60)))
 }
 
 fn using_capabilities(supports_submission: bool) -> Vec<String> {

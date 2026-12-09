@@ -24,6 +24,7 @@ use cosmic::widget::{pane_grid, text_editor};
 use cosmic::Element;
 
 use neverlight_mail_core::config::{AccountConfig, ConfigNeedsInput, HistorySync, LayoutConfig};
+use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::session::JmapSession;
 use neverlight_mail_core::setup::SetupModel;
 use neverlight_mail_core::store::CacheHandle;
@@ -38,10 +39,9 @@ fn connect_account(config: AccountConfig, account_id: String) -> Task<Message> {
     cosmic::task::future(async move {
         let result = JmapSession::connect(&config)
             .await
-            .map(|(_session, client)| client);
-        if let Err(ref e) = result {
-            log::error!("[{}] JMAP connect failed: {}", label, e);
-        }
+            .map(|(_session, client)| client)
+            .map_err(Failure::from)
+            .inspect_err(|e| log::error!("[{label}] JMAP connect failed: {e}"));
         Message::AccountConnected { account_id, result }
     })
 }

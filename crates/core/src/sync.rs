@@ -14,7 +14,7 @@ use crate::types::State;
 
 /// Wrap a cache error string into JmapError::CacheError.
 fn cache_err(e: String) -> JmapError {
-    JmapError::CacheError(e)
+    JmapError::Cache(e)
 }
 
 /// Result of a delta sync operation.
@@ -77,7 +77,7 @@ async fn sync_mailboxes_full(
         .method_responses
         .iter()
         .find(|mc| mc.2 == "m0")
-        .ok_or_else(|| JmapError::RequestError("Missing Mailbox/get response".into()))?;
+        .ok_or_else(|| JmapError::Protocol("Missing Mailbox/get response".into()))?;
 
     let state =
         mc.1.get("state")
@@ -87,7 +87,7 @@ async fn sync_mailboxes_full(
     let list =
         mc.1.get("list")
             .and_then(|v| v.as_array())
-            .ok_or_else(|| JmapError::RequestError("Missing list in Mailbox/get".into()))?;
+            .ok_or_else(|| JmapError::Protocol("Missing list in Mailbox/get".into()))?;
 
     let folders = mailbox::parse_mailboxes_from_list(list)?;
 
@@ -123,7 +123,7 @@ async fn sync_mailboxes_delta(
     );
 
     let resp = match client.call(vec![call]).await {
-        Err(JmapError::CannotCalculateChanges) => {
+        Err(e) if e.is_cannot_calculate_changes() => {
             log::info!("Mailbox cannotCalculateChanges — full resync");
             return sync_mailboxes_full(client, cache, account_id).await;
         }
@@ -133,7 +133,7 @@ async fn sync_mailboxes_delta(
         .method_responses
         .iter()
         .find(|mc| mc.2 == "mc0")
-        .ok_or_else(|| JmapError::RequestError("Missing Mailbox/changes response".into()))?;
+        .ok_or_else(|| JmapError::Protocol("Missing Mailbox/changes response".into()))?;
 
     let changes = parse_changes_response(&mc.1)?;
 
@@ -240,7 +240,7 @@ pub async fn sync_email_changes(
             "ec0",
         );
         let resp = match client.call(vec![call]).await {
-            Err(JmapError::CannotCalculateChanges) => {
+            Err(e) if e.is_cannot_calculate_changes() => {
                 log::info!("Email cannotCalculateChanges for {account_id}: resetting coverage");
                 cache
                     .reset_coverage(account_id.to_string())
@@ -254,7 +254,7 @@ pub async fn sync_email_changes(
             .method_responses
             .iter()
             .find(|mc| mc.2 == "ec0")
-            .ok_or_else(|| JmapError::RequestError("Missing Email/changes response".into()))?;
+            .ok_or_else(|| JmapError::Protocol("Missing Email/changes response".into()))?;
         let changes = parse_changes_response(&mc.1)?;
 
         let fetch_ids: Vec<String> = changes

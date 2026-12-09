@@ -40,7 +40,7 @@ pub async fn fetch_all(client: &JmapClient) -> Result<Vec<Folder>, JmapError> {
         .find(|mc| mc.2 == "m0")
         .and_then(|mc| mc.1.get("list"))
         .and_then(|v| v.as_array())
-        .ok_or_else(|| JmapError::RequestError("Missing list in Mailbox/get response".into()))?;
+        .ok_or_else(|| JmapError::Protocol("Missing list in Mailbox/get response".into()))?;
 
     parse_mailboxes_from_list(list)
 }
@@ -286,26 +286,10 @@ pub async fn create(
         .method_responses
         .iter()
         .find(|mc| mc.2 == "mc0")
-        .ok_or_else(|| JmapError::RequestError("Missing Mailbox/set response".into()))?;
+        .ok_or_else(|| JmapError::Protocol("Missing Mailbox/set response".into()))?;
 
     // Check for creation errors
-    if let Some(errors) = mc.1.get("notCreated").and_then(|v| v.as_object()) {
-        if let Some(err) = errors.get("mb") {
-            let err_type = err
-                .get("type")
-                .and_then(|v| v.as_str())
-                .unwrap_or("unknown");
-            let desc = err
-                .get("description")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            return Err(JmapError::MethodError {
-                method: "Mailbox/set".into(),
-                error_type: err_type.into(),
-                description: desc.into(),
-            });
-        }
-    }
+    crate::error::check_set(&mc.1, "Mailbox/set")?;
 
     // Extract created ID
     let created_id =
@@ -313,7 +297,7 @@ pub async fn create(
             .and_then(|v| v.get("mb"))
             .and_then(|v| v.get("id"))
             .and_then(|v| v.as_str())
-            .ok_or_else(|| JmapError::RequestError("Missing created mailbox ID".into()))?;
+            .ok_or_else(|| JmapError::Protocol("Missing created mailbox ID".into()))?;
 
     Ok(created_id.to_string())
 }
@@ -339,25 +323,9 @@ pub async fn rename(
         .method_responses
         .iter()
         .find(|mc| mc.2 == "mr0")
-        .ok_or_else(|| JmapError::RequestError("Missing Mailbox/set response".into()))?;
+        .ok_or_else(|| JmapError::Protocol("Missing Mailbox/set response".into()))?;
 
-    if let Some(errors) = mc.1.get("notUpdated").and_then(|v| v.as_object()) {
-        if let Some(err) = errors.get(mailbox_id) {
-            let err_type = err
-                .get("type")
-                .and_then(|v| v.as_str())
-                .unwrap_or("unknown");
-            let desc = err
-                .get("description")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            return Err(JmapError::MethodError {
-                method: "Mailbox/set".into(),
-                error_type: err_type.into(),
-                description: desc.into(),
-            });
-        }
-    }
+    crate::error::check_set(&mc.1, "Mailbox/set")?;
 
     Ok(())
 }
@@ -386,25 +354,9 @@ pub async fn destroy(
         .method_responses
         .iter()
         .find(|mc| mc.2 == "md0")
-        .ok_or_else(|| JmapError::RequestError("Missing Mailbox/set response".into()))?;
+        .ok_or_else(|| JmapError::Protocol("Missing Mailbox/set response".into()))?;
 
-    if let Some(errors) = mc.1.get("notDestroyed").and_then(|v| v.as_object()) {
-        if let Some(err) = errors.get(mailbox_id) {
-            let err_type = err
-                .get("type")
-                .and_then(|v| v.as_str())
-                .unwrap_or("unknown");
-            let desc = err
-                .get("description")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            return Err(JmapError::MethodError {
-                method: "Mailbox/set".into(),
-                error_type: err_type.into(),
-                description: desc.into(),
-            });
-        }
-    }
+    crate::error::check_set(&mc.1, "Mailbox/set")?;
 
     Ok(())
 }

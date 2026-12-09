@@ -1,4 +1,5 @@
 use neverlight_mail_core::config::{self, ConfigNeedsInput};
+use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::session::JmapSession;
 use neverlight_mail_core::setup::{
     needs_input_after_connect_error, SetupInput, SetupModel, SetupOutcome, SetupTransition,
@@ -118,10 +119,11 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, S
     let (_session, client) = match JmapSession::connect(&account).await {
         Ok(pair) => pair,
         Err(e) => {
-            return Err(match needs_input_after_connect_error(&account, &e) {
+            let failure = Failure::from(e);
+            return Err(match needs_input_after_connect_error(&account, &failure) {
                 Some(needs) => format_config_error(needs),
-                None => e,
-            })
+                None => failure.message,
+            });
         }
     };
 

@@ -24,7 +24,7 @@ pub const THREAD_PAGE_SIZE: u32 = 50;
 const MAX_FETCHES_PER_PAGE: usize = 10;
 
 fn cache_err(e: String) -> JmapError {
-    JmapError::CacheError(e)
+    JmapError::Cache(e)
 }
 
 /// One page of `mailbox_id`'s thread list, continuing strictly after `after`.
@@ -69,7 +69,7 @@ pub async fn threads_page(
             end,
         });
     }
-    Err(JmapError::RequestError(format!(
+    Err(JmapError::Protocol(format!(
         "thread page for {mailbox_id} still short after {MAX_FETCHES_PER_PAGE} fetches"
     )))
 }

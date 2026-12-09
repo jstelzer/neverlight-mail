@@ -29,7 +29,7 @@ pub async fn set_flag(client: &JmapClient, email_id: &str, op: &FlagOp) -> Resul
     );
 
     let resp = client.call(vec![call]).await?;
-    check_set_errors(&resp, email_id, "f0")
+    check_set_errors(&resp, "f0")
 }
 
 /// Apply flag operations to multiple emails in a single request.
@@ -49,39 +49,7 @@ pub async fn set_flags_batch(
     let call = client.method("Email/set", serde_json::json!({ "update": update }), "fb0");
 
     let resp = client.call(vec![call]).await?;
-    check_batch_set_errors(&resp, "fb0")
-}
-
-/// The first `notUpdated` entry of a batch `Email/set`, as an error.
-fn check_batch_set_errors(
-    resp: &crate::client::JmapResponse,
-    call_id: &str,
-) -> Result<(), JmapError> {
-    let set_resp = resp
-        .method_responses
-        .iter()
-        .find(|mc| mc.2 == call_id)
-        .ok_or_else(|| JmapError::RequestError("Missing Email/set response".into()))?;
-    let Some((id, err)) = set_resp
-        .1
-        .get("notUpdated")
-        .and_then(|v| v.as_object())
-        .and_then(|errors| errors.iter().next())
-    else {
-        return Ok(());
-    };
-    let err_type = err
-        .get("type")
-        .and_then(|v| v.as_str())
-        .unwrap_or("unknown");
-    if err_type == "notFound" {
-        return Err(JmapError::NotFound(id.clone()));
-    }
-    Err(JmapError::MethodError {
-        method: "Email/set".into(),
-        error_type: err_type.into(),
-        description: format!("Failed to update {id}"),
-    })
+    check_set_errors(&resp, "fb0")
 }
 
 /// Convert a FlagOp to a JMAP keyword patch object.
@@ -121,7 +89,7 @@ pub async fn move_to(
     );
 
     let resp = client.call(vec![call]).await?;
-    check_set_errors(&resp, email_id, "mv0")
+    check_set_errors(&resp, "mv0")
 }
 
 /// Move several emails from one mailbox to another in one request.
@@ -144,7 +112,7 @@ pub async fn move_batch(
         .collect();
     let call = client.method("Email/set", serde_json::json!({ "update": update }), "mvb0");
     let resp = client.call(vec![call]).await?;
-    check_batch_set_errors(&resp, "mvb0")
+    check_set_errors(&resp, "mvb0")
 }
 
 /// Move an email to the trash mailbox.
@@ -173,28 +141,7 @@ pub async fn destroy(client: &JmapClient, email_ids: &[String]) -> Result<(), Jm
 
     let resp = client.call(vec![call]).await?;
 
-    let set_resp = resp
-        .method_responses
-        .iter()
-        .find(|mc| mc.2 == "d0")
-        .ok_or_else(|| JmapError::RequestError("Missing Email/set response".into()))?;
-    if let Some(errors) = set_resp.1.get("notDestroyed").and_then(|v| v.as_object()) {
-        if let Some((id, err)) = errors.iter().next() {
-            let err_type = err
-                .get("type")
-                .and_then(|v| v.as_str())
-                .unwrap_or("unknown");
-            if err_type == "notFound" {
-                return Err(JmapError::NotFound(id.clone()));
-            }
-            return Err(JmapError::MethodError {
-                method: "Email/set".into(),
-                error_type: err_type.into(),
-                description: format!("Failed to destroy {id}"),
-            });
-        }
-    }
-    Ok(())
+    check_set_errors(&resp, "d0")
 }
 
 // ---------------------------------------------------------------------------
@@ -290,53 +237,28 @@ pub async fn search(
         .method_responses
         .iter()
         .find(|mc| mc.2 == "sq0")
-        .ok_or_else(|| JmapError::RequestError("Missing search query response".into()))?;
+        .ok_or_else(|| JmapError::Protocol("Missing search query response".into()))?;
     let query_result = parse_query_result(&query_resp.1)?;
 
     let get_resp = resp
         .method_responses
         .iter()
         .find(|mc| mc.2 == "sg0")
-        .ok_or_else(|| JmapError::RequestError("Missing search get response".into()))?;
+        .ok_or_else(|| JmapError::Protocol("Missing search get response".into()))?;
     // Use empty string as fallback mailbox ID since search spans mailboxes
     let messages = parse_email_list(&get_resp.1, "")?;
 
     Ok((messages, query_result))
 }
 
-/// Check Email/set response for update errors on a single email.
+/// The `Email/set` response to `call_id`: an error for the first email
+/// it didn't update, create or destroy.
 pub fn check_set_errors(
     resp: &crate::client::JmapResponse,
-    email_id: &str,
     call_id: &str,
 ) -> Result<(), JmapError> {
-    let set_resp = resp
-        .method_responses
-        .iter()
-        .find(|mc| mc.2 == call_id)
-        .ok_or_else(|| JmapError::RequestError("Missing Email/set response".into()))?;
-
-    if let Some(errors) = set_resp.1.get("notUpdated").and_then(|v| v.as_object()) {
-        if let Some(err) = errors.get(email_id) {
-            let err_type = err
-                .get("type")
-                .and_then(|v| v.as_str())
-                .unwrap_or("unknown");
-            if err_type == "notFound" {
-                return Err(JmapError::NotFound(email_id.to_string()));
-            }
-            let desc = err
-                .get("description")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            return Err(JmapError::MethodError {
-                method: "Email/set".into(),
-                error_type: err_type.into(),
-                description: desc.into(),
-            });
-        }
-    }
-    Ok(())
+    let set_resp = crate::error::response(resp, call_id, "Email/set")?;
+    crate::error::check_set(set_resp, "Email/set")
 }
 
 #[cfg(test)]
@@ -380,7 +302,7 @@ mod tests {
             )],
             session_state: None,
         };
-        assert!(check_set_errors(&resp, "M001", "f0").is_ok());
+        assert!(check_set_errors(&resp, "f0").is_ok());
     }
 
     #[test]
@@ -401,15 +323,19 @@ mod tests {
             )],
             session_state: None,
         };
-        let err = check_set_errors(&resp, "M001", "f0").unwrap_err();
+        let err = check_set_errors(&resp, "f0").unwrap_err();
         assert!(
-            matches!(err, JmapError::NotFound(ref id) if id == "M001"),
-            "should return NotFound variant"
+            matches!(
+                err,
+                JmapError::SetFailed { ref id, kind: crate::error::SetErrorKind::NotFound, .. }
+                    if id == "M001"
+            ),
+            "should return a NotFound set failure"
         );
     }
 
     #[test]
-    fn check_set_errors_returns_method_error_for_other_types() {
+    fn check_set_errors_returns_the_set_error_kind() {
         let resp = crate::client::JmapResponse {
             method_responses: vec![crate::client::MethodCall(
                 "Email/set".into(),
@@ -426,9 +352,14 @@ mod tests {
             )],
             session_state: None,
         };
-        let err = check_set_errors(&resp, "M001", "f0").unwrap_err();
-        let err_str = format!("{err}");
-        assert!(err_str.contains("forbidden"));
+        let err = check_set_errors(&resp, "f0").unwrap_err();
+        assert!(matches!(
+            err,
+            JmapError::SetFailed {
+                kind: crate::error::SetErrorKind::Forbidden,
+                ..
+            }
+        ));
     }
 
     #[test]

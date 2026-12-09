@@ -422,7 +422,7 @@ pub struct AppModel {
 pub enum Message {
     AccountConnected {
         account_id: AccountId,
-        result: Result<JmapClient, String>,
+        result: Result<JmapClient, neverlight_mail_core::error::Failure>,
     },
 
     SelectFolder(usize, usize), // (account_idx, folder_idx)
@@ -498,13 +498,13 @@ pub enum Message {
         epoch: u64,
         /// The changed emails' previous flags, restored on failure
         rollback: Vec<ThreadEmail>,
-        result: Result<(), String>,
+        result: Result<(), neverlight_mail_core::error::Failure>,
     },
     MoveOpComplete {
         thread: ThreadIdentity,
         source: MailboxIdentity,
         epoch: u64,
-        result: Result<(), String>,
+        result: Result<(), neverlight_mail_core::error::Failure>,
     },
     // Keyboard navigation
     SelectionUp,

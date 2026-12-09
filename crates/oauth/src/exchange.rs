@@ -60,9 +60,9 @@ async fn send_token_request(
     let resp = http.post(token_endpoint).form(params).send().await?;
 
     if !resp.status().is_success() {
-        let status = resp.status();
+        let status = resp.status().as_u16();
         let body = resp.text().await.unwrap_or_default();
-        return Err(OAuthError::Exchange(format!("HTTP {status}: {body}")));
+        return Err(token_error(status, &body));
     }
 
     let body: serde_json::Value = resp
@@ -98,4 +98,46 @@ async fn send_token_request(
         expires_in,
         scope,
     })
+}
+
+/// The token endpoint's refusal, with the RFC 6749 §5.2 `error` code when
+/// the body carries one (it need not be JSON, e.g. a proxy's 502 page).
+fn token_error(status: u16, body: &str) -> OAuthError {
+    let json: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+    let field = |name: &str| json.get(name).and_then(|v| v.as_str()).map(str::to_string);
+    OAuthError::Token {
+        status,
+        error: field("error"),
+        description: field("error_description"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_grant_keeps_its_error_code() {
+        let body = r#"{"error":"invalid_grant","error_description":"Refresh token revoked"}"#;
+        let OAuthError::Token {
+            status,
+            error,
+            description,
+        } = token_error(400, body)
+        else {
+            panic!("not a token error");
+        };
+        assert_eq!(status, 400);
+        assert_eq!(error.as_deref(), Some("invalid_grant"));
+        assert_eq!(description.as_deref(), Some("Refresh token revoked"));
+    }
+
+    #[test]
+    fn a_body_that_is_not_json_still_gives_the_status() {
+        let OAuthError::Token { status, error, .. } = token_error(502, "<html>Bad Gateway</html>")
+        else {
+            panic!("not a token error");
+        };
+        assert_eq!((status, error), (502, None));
+    }
 }

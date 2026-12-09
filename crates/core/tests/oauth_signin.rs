@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use common::{session_url, skip_if_no_env};
 use neverlight_mail_core::account_identity::ServerIdentity;
+use neverlight_mail_core::error::{ConnectError, Recovery};
 use neverlight_mail_core::mailbox;
 use neverlight_mail_core::session::{JmapSession, OAUTH_SCOPE};
 use neverlight_mail_oauth::{
@@ -105,6 +106,26 @@ async fn signs_in_then_refreshes() {
     mailbox::fetch_all(&client)
         .await
         .expect("mailboxes with the refreshed token");
+
+    // A refresh token the server doesn't know is a refused grant: only a
+    // new sign-in fixes it (#14).
+    let refused = refresh_access_token(
+        flow.token_endpoint(),
+        flow.client_id(),
+        "not-a-refresh-token",
+        OAUTH_SCOPE,
+        flow.resource(),
+    )
+    .await
+    .expect_err("an unknown refresh token is refused");
+    let OAuthError::Token { ref error, .. } = refused else {
+        panic!("expected a token endpoint refusal, got {refused}");
+    };
+    assert_eq!(error.as_deref(), Some("invalid_grant"), "{refused}");
+    assert_eq!(
+        ConnectError::Refresh(refused).recovery(),
+        Recovery::NeedsCredentials
+    );
 }
 
 #[tokio::test]
