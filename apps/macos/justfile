@@ -189,8 +189,20 @@ dist-macos version: build
     mkdir -p "${work}/dmg"
     cp -R "${app}" "${work}/dmg/"
     ln -s /Applications "${work}/dmg/Applications"
-    hdiutil create -volname "Neverlight Mail" -srcfolder "${work}/dmg" \
-        -fs HFS+ -format UDZO -ov "${dist}/${name}.dmg"
+    # hdiutil fails intermittently on CI runners ("Resource busy", "No such
+    # file or directory"); retry before giving up.
+    for attempt in 1 2 3; do
+        if hdiutil create -volname "Neverlight Mail" -srcfolder "${work}/dmg" \
+            -fs HFS+ -format UDZO -ov "${dist}/${name}.dmg"; then
+            break
+        fi
+        if [[ ${attempt} -eq 3 ]]; then
+            echo "hdiutil create failed ${attempt} times" >&2
+            exit 1
+        fi
+        echo "hdiutil create failed (attempt ${attempt}); retrying in 10s" >&2
+        sleep 10
+    done
     codesign --sign "Developer ID Application: Jason Stelzer (${team})" --timestamp "${dist}/${name}.dmg"
 
     xcrun notarytool submit "${dist}/${name}.dmg" \
