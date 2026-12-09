@@ -15,6 +15,17 @@ pub struct OAuthMetadata {
     pub revocation_endpoint: Option<String>,
 }
 
+/// What discovery found for a protected resource.
+#[derive(Debug, Clone)]
+pub struct Discovered {
+    /// The resource's identifier, from its metadata (RFC 9728 `resource`).
+    /// Sent as the `resource` parameter (RFC 8707) when authorizing and
+    /// refreshing.
+    pub resource: String,
+    /// Its authorization server's metadata (RFC 8414).
+    pub metadata: OAuthMetadata,
+}
+
 /// Result of dynamic client registration (RFC 7591).
 #[derive(Debug, Clone)]
 pub struct ClientRegistration {
@@ -52,6 +63,10 @@ pub enum OAuthError {
     Exchange(String),
     #[error("Redirect error: {0}")]
     Redirect(String),
+    /// The authorization server sent the browser back with an error
+    /// (RFC 6749 §4.1.2.1), e.g. `access_denied` or `invalid_target`.
+    #[error("Authorization failed: {error}: {description}")]
+    Authorization { error: String, description: String },
     #[error("State mismatch: expected {expected}, got {actual}")]
     StateMismatch { expected: String, actual: String },
     #[error("Issuer mismatch: expected {expected}, got {actual}")]

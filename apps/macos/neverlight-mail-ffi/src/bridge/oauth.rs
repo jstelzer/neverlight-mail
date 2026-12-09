@@ -168,7 +168,8 @@ pub async fn ffi_oauth_reauth_start(
 ) -> Result<ffi::FfiOAuthStartResult, String> {
     let metadata = discover_oauth_metadata(&jmap_url)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())?
+        .metadata;
 
     let state: String = {
         use std::collections::hash_map::DefaultHasher;

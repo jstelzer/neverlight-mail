@@ -1,56 +1,127 @@
 //! OAuth metadata discovery per RFC 9728 (protected resource metadata)
 //! and RFC 8414 (authorization server metadata).
 
-use crate::types::{OAuthError, OAuthMetadata};
+use crate::types::{Discovered, OAuthError, OAuthMetadata};
 
 /// Discover OAuth authorization server metadata from a protected resource URL.
 ///
 /// Discovery chain:
-/// 1. GET `resource_url` without auth -> expect 401 with `WWW-Authenticate`
-///    containing a `resource_metadata` URL
-/// 2. GET that resource metadata URL -> extract `authorization_servers[0]`
+/// 1. Find the resource metadata (RFC 9728): the `resource_metadata` URL from
+///    the `WWW-Authenticate` header of a 401 to an unauthenticated GET of
+///    `resource_url` (Fastmail), else the well-known locations built from
+///    `resource_url` (Stalwart serves the JMAP session without auth).
+/// 2. Take the resource identifier (`resource`) and `authorization_servers[0]`
+///    from it.
 /// 3. GET `{issuer}/.well-known/oauth-authorization-server` -> `OAuthMetadata`
-pub async fn discover_oauth_metadata(resource_url: &str) -> Result<OAuthMetadata, OAuthError> {
+pub async fn discover_oauth_metadata(resource_url: &str) -> Result<Discovered, OAuthError> {
     let http = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(std::time::Duration::from_secs(15))
         .build()?;
 
-    // Step 1: Unauthenticated GET to discover resource metadata URL
-    let resource_metadata_url = discover_resource_metadata_url(&http, resource_url).await?;
-
-    // Step 2: Fetch protected resource metadata
-    let issuer = fetch_resource_metadata(&http, &resource_metadata_url).await?;
+    // Steps 1 and 2: resource metadata -> issuer
+    let found = discover_resource(&http, resource_url).await?;
 
     // Step 3: Fetch authorization server metadata
-    fetch_as_metadata(&http, &issuer).await
+    let metadata = fetch_as_metadata(&http, &found.issuer).await?;
+
+    // RFC 9728 requires `resource`; fall back to the URL we were given.
+    let resource = found.resource.unwrap_or_else(|| {
+        log::warn!("Resource metadata has no `resource`; using {resource_url}");
+        resource_url.to_string()
+    });
+    Ok(Discovered { resource, metadata })
+}
+
+/// The parts of protected resource metadata (RFC 9728) we use.
+struct ResourceMetadata {
+    resource: Option<String>,
+    issuer: String,
+}
+
+/// Steps 1 and 2: try each resource metadata location in turn and return the
+/// first that parses.
+async fn discover_resource(
+    http: &reqwest::Client,
+    resource_url: &str,
+) -> Result<ResourceMetadata, OAuthError> {
+    let mut candidates = Vec::new();
+    match challenge_metadata_url(http, resource_url).await? {
+        Challenge::MetadataUrl(url) => candidates.push(url),
+        Challenge::NotOffered(why) => log::info!("{why}; trying the well-known locations"),
+    }
+    candidates.extend(well_known_resource_metadata_urls(resource_url)?);
+
+    let mut failures = Vec::new();
+    for url in candidates {
+        match fetch_resource_metadata(http, &url).await {
+            Ok(found) => return Ok(found),
+            Err(e) => failures.push(format!("{url}: {e}")),
+        }
+    }
+    Err(OAuthError::Discovery(format!(
+        "No resource metadata for {resource_url} ({})",
+        failures.join("; ")
+    )))
+}
+
+/// What an unauthenticated GET of the resource said about its metadata.
+enum Challenge {
+    /// A 401 naming the metadata URL.
+    MetadataUrl(String),
+    /// Anything else, and why.
+    NotOffered(String),
 }
 
 /// Step 1: GET the resource URL without auth, parse `WWW-Authenticate` for resource metadata.
-async fn discover_resource_metadata_url(
+async fn challenge_metadata_url(
     http: &reqwest::Client,
     resource_url: &str,
-) -> Result<String, OAuthError> {
+) -> Result<Challenge, OAuthError> {
     let resp = http.get(resource_url).send().await?;
 
-    // We expect 401 Unauthorized with WWW-Authenticate header
     if resp.status() != reqwest::StatusCode::UNAUTHORIZED {
-        return Err(OAuthError::Discovery(format!(
-            "Expected 401 from unauthenticated resource request, got {}",
+        return Ok(Challenge::NotOffered(format!(
+            "unauthenticated GET {resource_url} returned {}",
             resp.status()
         )));
     }
 
-    let www_auth = resp
+    let Some(www_auth) = resp
         .headers()
         .get("www-authenticate")
         .and_then(|v| v.to_str().ok())
-        .ok_or_else(|| {
-            OAuthError::Discovery("No WWW-Authenticate header in 401 response".into())
-        })?;
+    else {
+        return Ok(Challenge::NotOffered(format!(
+            "401 from {resource_url} has no WWW-Authenticate header"
+        )));
+    };
 
     // Parse: Bearer resource_metadata="https://..."
-    parse_resource_metadata_url(www_auth)
+    Ok(match parse_resource_metadata_url(www_auth) {
+        Ok(url) => Challenge::MetadataUrl(url),
+        Err(e) => Challenge::NotOffered(e.to_string()),
+    })
+}
+
+/// RFC 9728 §3.1 well-known locations for a resource URL: the suffix goes
+/// between the authority and the path. Path-specific first, then the origin.
+///   `https://host/jmap/session` →
+///   `https://host/.well-known/oauth-protected-resource/jmap/session`,
+///   `https://host/.well-known/oauth-protected-resource`
+fn well_known_resource_metadata_urls(resource_url: &str) -> Result<Vec<String>, OAuthError> {
+    let parsed = reqwest::Url::parse(resource_url).map_err(|e| {
+        OAuthError::Discovery(format!("Invalid resource URL '{resource_url}': {e}"))
+    })?;
+    let origin = parsed.origin().ascii_serialization();
+    let root = format!("{origin}/.well-known/oauth-protected-resource");
+    let path = parsed.path().trim_matches('/');
+
+    if path.is_empty() {
+        Ok(vec![root])
+    } else {
+        Ok(vec![format!("{root}/{path}"), root])
+    }
 }
 
 /// Parse `resource_metadata` from a `WWW-Authenticate: Bearer` header value.
@@ -71,8 +142,11 @@ fn parse_resource_metadata_url(www_auth: &str) -> Result<String, OAuthError> {
     Ok(rest[..end].to_string())
 }
 
-/// Step 2: Fetch protected resource metadata (RFC 9728), extract issuer.
-async fn fetch_resource_metadata(http: &reqwest::Client, url: &str) -> Result<String, OAuthError> {
+/// Step 2: Fetch protected resource metadata (RFC 9728): its identifier and issuer.
+async fn fetch_resource_metadata(
+    http: &reqwest::Client,
+    url: &str,
+) -> Result<ResourceMetadata, OAuthError> {
     let resp = http.get(url).send().await?;
 
     if !resp.status().is_success() {
@@ -91,11 +165,17 @@ async fn fetch_resource_metadata(http: &reqwest::Client, url: &str) -> Result<St
             OAuthError::Discovery("Missing authorization_servers in resource metadata".into())
         })?;
 
-    servers
+    let issuer = servers
         .first()
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
-        .ok_or_else(|| OAuthError::Discovery("Empty authorization_servers array".into()))
+        .ok_or_else(|| OAuthError::Discovery("Empty authorization_servers array".into()))?;
+    let resource = body
+        .get("resource")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
+    Ok(ResourceMetadata { resource, issuer })
 }
 
 /// Step 3: Fetch authorization server metadata (RFC 8414).
@@ -189,6 +269,28 @@ mod tests {
     fn rejects_missing_resource_metadata() {
         let header = "Bearer realm=\"jmap\"";
         assert!(parse_resource_metadata_url(header).is_err());
+    }
+
+    #[test]
+    fn well_known_resource_metadata_urls_try_the_path_then_the_origin() {
+        let urls =
+            well_known_resource_metadata_urls("http://127.0.0.1:18080/jmap/session").unwrap();
+        assert_eq!(
+            urls,
+            [
+                "http://127.0.0.1:18080/.well-known/oauth-protected-resource/jmap/session",
+                "http://127.0.0.1:18080/.well-known/oauth-protected-resource",
+            ]
+        );
+    }
+
+    #[test]
+    fn well_known_resource_metadata_url_for_a_bare_origin() {
+        let urls = well_known_resource_metadata_urls("https://mail.example.com/").unwrap();
+        assert_eq!(
+            urls,
+            ["https://mail.example.com/.well-known/oauth-protected-resource"]
+        );
     }
 
     #[test]

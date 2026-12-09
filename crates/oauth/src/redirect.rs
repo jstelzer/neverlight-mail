@@ -88,7 +88,7 @@ impl OAuthRedirectHandler for LocalServerRedirect {
 
                 // Skip non-callback requests (favicon.ico, preflight, etc.)
                 match parse_callback_query(&request) {
-                    Ok((code, state)) => {
+                    Ok(Callback::Code { code, state }) => {
                         log::info!("OAuth redirect: received authorization code");
 
                         let response = format!(
@@ -108,6 +108,29 @@ impl OAuthRedirectHandler for LocalServerRedirect {
                         let _ = tokio::io::AsyncWriteExt::shutdown(&mut stream).await;
 
                         return Ok((code, state));
+                    }
+                    Ok(Callback::Error { error, description }) => {
+                        log::warn!("OAuth redirect: authorization failed: {error}: {description}");
+                        let response = format!(
+                            "HTTP/1.1 200 OK\r\n\
+                             Content-Type: text/html\r\n\
+                             Connection: close\r\n\
+                             \r\n\
+                             <!DOCTYPE html><html><body>\
+                             <h2>Authorization failed</h2>\
+                             <p>{}: {}</p>\
+                             <p>You can close this tab and return to {}.</p>\
+                             </body></html>",
+                            html_escape(&error),
+                            html_escape(&description),
+                            html_escape(&self.app_name),
+                        );
+                        let _ =
+                            tokio::io::AsyncWriteExt::write_all(&mut stream, response.as_bytes())
+                                .await;
+                        let _ = tokio::io::AsyncWriteExt::shutdown(&mut stream).await;
+
+                        return Err(OAuthError::Authorization { error, description });
                     }
                     Err(_) => {
                         // Send 404 for non-callback requests and keep listening
@@ -129,8 +152,23 @@ impl OAuthRedirectHandler for LocalServerRedirect {
     }
 }
 
-/// Parse `code` and `state` from an HTTP GET request line's query string.
-fn parse_callback_query(request: &str) -> Result<(String, String), OAuthError> {
+/// What the authorization server sent the browser back with.
+#[derive(Debug, PartialEq)]
+enum Callback {
+    Code {
+        code: String,
+        state: String,
+    },
+    /// RFC 6749 §4.1.2.1 error response.
+    Error {
+        error: String,
+        description: String,
+    },
+}
+
+/// Parse the callback from an HTTP GET request line's query string.
+/// `Err` means the request isn't the callback.
+fn parse_callback_query(request: &str) -> Result<Callback, OAuthError> {
     let first_line = request
         .lines()
         .next()
@@ -154,6 +192,8 @@ fn parse_callback_query(request: &str) -> Result<(String, String), OAuthError> {
 
     let mut code = None;
     let mut state = None;
+    let mut error = None;
+    let mut description = None;
 
     for pair in query.split('&') {
         let Some((key, value)) = pair.split_once('=') else {
@@ -162,14 +202,23 @@ fn parse_callback_query(request: &str) -> Result<(String, String), OAuthError> {
         match key {
             "code" => code = Some(url_decode(value)),
             "state" => state = Some(url_decode(value)),
+            "error" => error = Some(url_decode(value)),
+            "error_description" => description = Some(url_decode(value)),
             _ => {}
         }
+    }
+
+    if let Some(error) = error {
+        return Ok(Callback::Error {
+            error,
+            description: description.unwrap_or_default(),
+        });
     }
 
     let code = code.ok_or_else(|| OAuthError::Redirect("Missing 'code' parameter".into()))?;
     let state = state.ok_or_else(|| OAuthError::Redirect("Missing 'state' parameter".into()))?;
 
-    Ok((code, state))
+    Ok(Callback::Code { code, state })
 }
 
 /// Decode percent-encoded URL query parameter values.
@@ -217,17 +266,37 @@ mod tests {
     #[test]
     fn parses_callback_query() {
         let request = "GET /callback?code=abc123&state=xyz789&iss=https%3A%2F%2Fexample.com HTTP/1.1\r\nHost: 127.0.0.1:49152\r\n";
-        let (code, state) = parse_callback_query(request).unwrap();
-        assert_eq!(code, "abc123");
-        assert_eq!(state, "xyz789");
+        assert_eq!(
+            parse_callback_query(request).unwrap(),
+            Callback::Code {
+                code: "abc123".into(),
+                state: "xyz789".into()
+            }
+        );
     }
 
     #[test]
     fn decodes_percent_encoded_code() {
         let request = "GET /callback?code=a3da6f9f%3A4c264053%3ABUWSjR&state=xyz789 HTTP/1.1\r\n";
-        let (code, state) = parse_callback_query(request).unwrap();
-        assert_eq!(code, "a3da6f9f:4c264053:BUWSjR");
-        assert_eq!(state, "xyz789");
+        assert_eq!(
+            parse_callback_query(request).unwrap(),
+            Callback::Code {
+                code: "a3da6f9f:4c264053:BUWSjR".into(),
+                state: "xyz789".into()
+            }
+        );
+    }
+
+    #[test]
+    fn parses_error_callback() {
+        let request = "GET /callback?error=invalid_target&error_description=The+requested+resource+is+not+served+by+this+server.&state=xyz HTTP/1.1\r\n";
+        assert_eq!(
+            parse_callback_query(request).unwrap(),
+            Callback::Error {
+                error: "invalid_target".into(),
+                description: "The requested resource is not served by this server.".into()
+            }
+        );
     }
 
     #[test]

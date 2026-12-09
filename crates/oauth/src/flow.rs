@@ -29,8 +29,13 @@ impl OAuthFlow {
         scope: &str,
     ) -> Result<Self, OAuthError> {
         log::info!("Starting OAuth discovery for {resource_url}");
-        let metadata = discover_oauth_metadata(resource_url).await?;
-        log::info!("Discovered OAuth issuer: {}", metadata.issuer);
+        let discovered = discover_oauth_metadata(resource_url).await?;
+        let metadata = discovered.metadata;
+        log::info!(
+            "Discovered OAuth issuer {} for resource {}",
+            metadata.issuer,
+            discovered.resource
+        );
 
         let registration = register_client(&metadata, app_info, scope).await?;
         log::info!("Registered client: {}", registration.client_id);
@@ -40,7 +45,7 @@ impl OAuthFlow {
 
         Ok(Self {
             client_id: registration.client_id,
-            resource: resource_url.to_string(),
+            resource: discovered.resource,
             redirect_uri: app_info.redirect_uri.clone(),
             pkce_verifier,
             state,
