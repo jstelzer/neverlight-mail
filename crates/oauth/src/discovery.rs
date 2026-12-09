@@ -47,15 +47,25 @@ async fn discover_resource(
 ) -> Result<ResourceMetadata, OAuthError> {
     let mut candidates = Vec::new();
     match challenge_metadata_url(http, resource_url).await? {
-        Challenge::MetadataUrl(url) => candidates.push(url),
+        Challenge::MetadataUrl(url) if same_origin(&url, resource_url) => candidates.push(url),
+        Challenge::MetadataUrl(url) => log::warn!(
+            "Ignoring resource_metadata {url}: not on the origin of {resource_url}; trying the well-known locations"
+        ),
         Challenge::NotOffered(why) => log::info!("{why}; trying the well-known locations"),
     }
     candidates.extend(well_known_resource_metadata_urls(resource_url)?);
 
+    // RFC 9728 §3.3: metadata whose `resource` isn't the resource we asked
+    // about must not be used.
     let mut failures = Vec::new();
     for url in candidates {
         match fetch_resource_metadata(http, &url).await {
-            Ok(found) => return Ok(found),
+            Ok(found) => match &found.resource {
+                Some(r) if !same_resource(r, resource_url) => {
+                    failures.push(format!("{url}: names resource {r}, not {resource_url}"));
+                }
+                _ => return Ok(found),
+            },
             Err(e) => failures.push(format!("{url}: {e}")),
         }
     }
@@ -102,6 +112,27 @@ async fn challenge_metadata_url(
         Ok(url) => Challenge::MetadataUrl(url),
         Err(e) => Challenge::NotOffered(e.to_string()),
     })
+}
+
+/// Whether two URLs name the same resource: same scheme, host, port
+/// (defaults filled in), query, and path apart from a trailing `/`.
+fn same_resource(a: &str, b: &str) -> bool {
+    let (Ok(a), Ok(b)) = (reqwest::Url::parse(a), reqwest::Url::parse(b)) else {
+        return false;
+    };
+    a.scheme() == b.scheme()
+        && a.host_str() == b.host_str()
+        && a.port_or_known_default() == b.port_or_known_default()
+        && a.path().trim_end_matches('/') == b.path().trim_end_matches('/')
+        && a.query() == b.query()
+}
+
+/// Whether two URLs share scheme, host and port.
+fn same_origin(a: &str, b: &str) -> bool {
+    let (Ok(a), Ok(b)) = (reqwest::Url::parse(a), reqwest::Url::parse(b)) else {
+        return false;
+    };
+    a.origin() == b.origin()
 }
 
 /// RFC 9728 §3.1 well-known locations for a resource URL: the suffix goes
@@ -269,6 +300,38 @@ mod tests {
     fn rejects_missing_resource_metadata() {
         let header = "Bearer realm=\"jmap\"";
         assert!(parse_resource_metadata_url(header).is_err());
+    }
+
+    #[test]
+    fn same_resource_ignores_a_trailing_slash_and_default_ports() {
+        assert!(same_resource(
+            "https://api.fastmail.com/jmap/session",
+            "https://api.fastmail.com:443/jmap/session/"
+        ));
+    }
+
+    #[test]
+    fn same_resource_rejects_other_schemes_hosts_and_paths() {
+        let ours = "https://mail.example.com/jmap/session";
+        assert!(!same_resource("http://mail.example.com/jmap/session", ours));
+        assert!(!same_resource(
+            "https://evil.example.com/jmap/session",
+            ours
+        ));
+        assert!(!same_resource("https://mail.example.com/jmap", ours));
+        assert!(!same_resource("not a url", ours));
+    }
+
+    #[test]
+    fn same_origin_compares_scheme_host_and_port() {
+        assert!(same_origin(
+            "https://api.fastmail.com/.well-known/oauth-protected-resource/jmap/session",
+            "https://api.fastmail.com/jmap/session"
+        ));
+        assert!(!same_origin(
+            "https://evil.example.com/.well-known/oauth-protected-resource",
+            "https://api.fastmail.com/jmap/session"
+        ));
     }
 
     #[test]
