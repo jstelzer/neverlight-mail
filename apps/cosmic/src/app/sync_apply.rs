@@ -6,20 +6,11 @@ use std::time::Instant;
 use cosmic::app::Task;
 use futures::future::{AbortHandle, Abortable};
 use neverlight_mail_core::client::JmapClient;
-use neverlight_mail_core::models::{CachedPageEnd, Folder, PageEnd, ThreadCursor, ThreadSummary};
+use neverlight_mail_core::models::{Folder, PageEnd, ThreadCursor, ThreadSummary};
 use neverlight_mail_core::threads::{self, THREAD_PAGE_SIZE};
 
 use super::sync::{mark_refresh_account_complete, refresh_has_timed_out, REFRESH_STUCK_TIMEOUT};
 use super::{AppModel, ConnectionState, ListEnd, ListLoad, Message, Phase, RefreshPhase};
-
-/// How a cache-only page continues: without the server, a page that needs
-/// a fetch is where the list ends for now.
-fn offline_end(end: CachedPageEnd) -> PageEnd {
-    match end {
-        CachedPageEnd::More(cursor) => PageEnd::More(cursor),
-        CachedPageEnd::NeedsFetch | CachedPageEnd::End => PageEnd::End,
-    }
-}
 
 impl AppModel {
     /// The selected folder's mailbox in the active account.
@@ -91,9 +82,10 @@ impl AppModel {
                     mailbox_id,
                     load: ListLoad::First,
                     epoch,
-                    // A cached page is provisional: the synced page decides
-                    // whether there is more.
-                    result: result.map(|page| (page.threads, offline_end(page.end))),
+                    // Provisional: the synced page decides whether there is more.
+                    result: result
+                        .map(|page| (page.threads, page.end.offline()))
+                        .map_err(|e| e.to_string()),
                 },
                 Err(_) => Message::Noop,
             }
@@ -640,7 +632,8 @@ impl AppModel {
                         THREAD_PAGE_SIZE,
                     )
                     .await
-                    .map(|page| (page.threads, offline_end(page.end))),
+                    .map(|page| (page.threads, page.end.offline()))
+                    .map_err(|e| e.to_string()),
             };
             Message::ThreadsLoaded {
                 account_id,

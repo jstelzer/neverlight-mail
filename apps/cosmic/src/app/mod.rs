@@ -213,7 +213,7 @@ impl cosmic::Application for AppModel {
                             let result = cache.load_folders(aid.clone()).await;
                             Message::CachedFoldersLoaded {
                                 account_id: aid,
-                                result,
+                                result: result.map_err(|e| e.to_string()),
                             }
                         }));
                     }

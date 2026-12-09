@@ -3,6 +3,7 @@
 //! Coverage records how far down a mailbox the cache is complete. See
 //! `models::Coverage` for the invariant and `docs/plan.md` Phase 5b.
 
+use super::error::{sqlite, CacheError};
 use rusqlite::{Connection, Transaction};
 
 use super::message_queries::save_by_context_in_tx;
@@ -12,7 +13,7 @@ pub(super) fn do_get_coverage(
     conn: &Connection,
     account_id: &str,
     mailbox_id: &str,
-) -> Result<Coverage, String> {
+) -> Result<Coverage, CacheError> {
     let row = conn.query_row(
         "SELECT oldest_email_id, oldest_received_at, reached_end FROM mailbox_coverage
          WHERE account_id = ?1 AND mailbox_id = ?2",
@@ -28,7 +29,7 @@ pub(super) fn do_get_coverage(
     let (email_id, received_at, reached_end) = match row {
         Ok(r) => r,
         Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(Coverage::Uncovered),
-        Err(e) => return Err(format!("get_coverage error: {e}")),
+        Err(e) => return Err(sqlite("get_coverage error")(e)),
     };
 
     let oldest = match (email_id, received_at) {
@@ -37,7 +38,11 @@ pub(super) fn do_get_coverage(
             received_at,
         }),
         (None, None) => None,
-        _ => return Err("get_coverage error: half-set oldest mark".into()),
+        _ => {
+            return Err(CacheError::Invalid(
+                "get_coverage: half-set oldest mark".into(),
+            ))
+        }
     };
     let end = if reached_end != 0 {
         CoverageEnd::Reached
@@ -53,7 +58,7 @@ fn write_coverage_in_tx(
     mailbox_id: &str,
     oldest: Option<&CoverageMark>,
     end: CoverageEnd,
-) -> Result<(), String> {
+) -> Result<(), CacheError> {
     tx.execute(
         "INSERT INTO mailbox_coverage
              (account_id, mailbox_id, oldest_email_id, oldest_received_at, reached_end)
@@ -70,7 +75,7 @@ fn write_coverage_in_tx(
             i64::from(end == CoverageEnd::Reached),
         ],
     )
-    .map_err(|e| format!("set_coverage error: {e}"))?;
+    .map_err(sqlite("set_coverage error"))?;
     Ok(())
 }
 
@@ -79,12 +84,14 @@ fn next_coverage(
     existing: Coverage,
     request: ThreadPageRequest,
     page: &FetchedThreadPage,
-) -> Result<(Option<CoverageMark>, CoverageEnd), String> {
+) -> Result<(Option<CoverageMark>, CoverageEnd), CacheError> {
     match request {
         ThreadPageRequest::Head => Ok((page.oldest.clone(), page.end)),
         ThreadPageRequest::OlderThan(_) => {
             let Coverage::Covered { oldest, .. } = existing else {
-                return Err("save_thread_page: OlderThan page for an uncovered mailbox".into());
+                return Err(CacheError::Invalid(
+                    "save_thread_page: OlderThan page for an uncovered mailbox".into(),
+                ));
             };
             let oldest = match (oldest, page.oldest.clone()) {
                 (Some(old), Some(new)) if new.received_at < old.received_at => Some(new),
@@ -108,13 +115,13 @@ pub(super) fn do_save_thread_page(
     mailbox_id: &str,
     request: ThreadPageRequest,
     page: &FetchedThreadPage,
-) -> Result<(), String> {
+) -> Result<(), CacheError> {
     let existing = do_get_coverage(conn, account_id, mailbox_id)?;
     let (oldest, end) = next_coverage(existing, request, page)?;
 
     let tx = conn
         .unchecked_transaction()
-        .map_err(|e| format!("Cache tx error: {e}"))?;
+        .map_err(sqlite("Cache tx error"))?;
 
     save_by_context_in_tx(&tx, account_id, &page.messages)?;
 
@@ -125,11 +132,10 @@ pub(super) fn do_save_thread_page(
             "INSERT OR IGNORE INTO sync_state (account_id, resource, state) VALUES (?1, 'Email', ?2)",
             rusqlite::params![account_id, state.0],
         )
-        .map_err(|e| format!("seed Email state error: {e}"))?;
+        .map_err(sqlite("seed Email state error"))?;
     }
 
-    tx.commit()
-        .map_err(|e| format!("Cache commit error: {e}"))?;
+    tx.commit().map_err(sqlite("Cache commit error"))?;
     Ok(())
 }
 
@@ -140,27 +146,26 @@ pub(super) fn do_save_thread_page(
 /// vouch for any mailbox's contents. Message rows (and their bodies) stay;
 /// refetched pages rebuild membership, and the next head page seeds a fresh
 /// `Email` state.
-pub(super) fn do_reset_coverage(conn: &Connection, account_id: &str) -> Result<(), String> {
+pub(super) fn do_reset_coverage(conn: &Connection, account_id: &str) -> Result<(), CacheError> {
     let tx = conn
         .unchecked_transaction()
-        .map_err(|e| format!("Cache tx error: {e}"))?;
+        .map_err(sqlite("Cache tx error"))?;
     tx.execute(
         "DELETE FROM mailbox_coverage WHERE account_id = ?1",
         [account_id],
     )
-    .map_err(|e| format!("reset_coverage error: {e}"))?;
+    .map_err(sqlite("reset_coverage error"))?;
     tx.execute(
         "DELETE FROM message_mailboxes WHERE account_id = ?1",
         [account_id],
     )
-    .map_err(|e| format!("reset_coverage membership error: {e}"))?;
+    .map_err(sqlite("reset_coverage membership error"))?;
     tx.execute(
         "DELETE FROM sync_state WHERE account_id = ?1 AND resource = 'Email'",
         [account_id],
     )
-    .map_err(|e| format!("reset_coverage state error: {e}"))?;
-    tx.commit()
-        .map_err(|e| format!("Cache commit error: {e}"))?;
+    .map_err(sqlite("reset_coverage state error"))?;
+    tx.commit().map_err(sqlite("Cache commit error"))?;
     Ok(())
 }
 
@@ -169,13 +174,13 @@ pub(super) fn do_count_mailbox_emails(
     conn: &Connection,
     account_id: &str,
     mailbox_id: &str,
-) -> Result<u32, String> {
+) -> Result<u32, CacheError> {
     conn.query_row(
         "SELECT COUNT(*) FROM message_mailboxes WHERE account_id = ?1 AND mailbox_id = ?2",
         rusqlite::params![account_id, mailbox_id],
         |row| row.get(0),
     )
-    .map_err(|e| format!("count_mailbox_emails error: {e}"))
+    .map_err(sqlite("count_mailbox_emails error"))
 }
 
 #[cfg(test)]

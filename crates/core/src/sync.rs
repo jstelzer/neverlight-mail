@@ -12,11 +12,6 @@ use crate::models::{Folder, MessageSummary};
 use crate::store::CacheHandle;
 use crate::types::State;
 
-/// Wrap a cache error string into JmapError::CacheError.
-fn cache_err(e: String) -> JmapError {
-    JmapError::Cache(e)
-}
-
 /// Result of a delta sync operation.
 #[derive(Debug)]
 pub struct SyncResult {
@@ -39,8 +34,7 @@ pub async fn sync_mailboxes(
     log::debug!("sync_mailboxes: start for account {}", account_id);
     let since_state = cache
         .get_state(account_id.to_string(), "Mailbox".to_string())
-        .await
-        .map_err(cache_err)?;
+        .await?;
 
     log::debug!(
         "sync_mailboxes: state={:?}",
@@ -99,8 +93,7 @@ async fn sync_mailboxes_full(
             "Mailbox".to_string(),
             state.to_string(),
         )
-        .await
-        .map_err(cache_err)?;
+        .await?;
 
     Ok(folders)
 }
@@ -145,12 +138,8 @@ async fn sync_mailboxes_delta(
                 "Mailbox".to_string(),
                 changes.new_state.0.clone(),
             )
-            .await
-            .map_err(cache_err)?;
-        let folders = cache
-            .load_folders(account_id.to_string())
-            .await
-            .map_err(cache_err)?;
+            .await?;
+        let folders = cache.load_folders(account_id.to_string()).await?;
         return Ok(folders);
     }
 
@@ -184,14 +173,10 @@ async fn sync_mailboxes_delta(
             "Mailbox".to_string(),
             changes.new_state.0.clone(),
         )
-        .await
-        .map_err(cache_err)?;
+        .await?;
 
     // Return full folder list from cache
-    let folders = cache
-        .load_folders(account_id.to_string())
-        .await
-        .map_err(cache_err)?;
+    let folders = cache.load_folders(account_id.to_string()).await?;
     Ok(folders)
 }
 
@@ -220,13 +205,11 @@ pub async fn sync_email_changes(
 ) -> Result<EmailChanges, JmapError> {
     cache
         .expire_pending_ops(account_id.to_string(), 300)
-        .await
-        .map_err(cache_err)?;
+        .await?;
 
     let Some(mut since_state) = cache
         .get_state(account_id.to_string(), "Email".to_string())
-        .await
-        .map_err(cache_err)?
+        .await?
     else {
         return Ok(EmailChanges::NotStarted);
     };
@@ -242,10 +225,7 @@ pub async fn sync_email_changes(
         let resp = match client.call(vec![call]).await {
             Err(e) if e.is_cannot_calculate_changes() => {
                 log::info!("Email cannotCalculateChanges for {account_id}: resetting coverage");
-                cache
-                    .reset_coverage(account_id.to_string())
-                    .await
-                    .map_err(cache_err)?;
+                cache.reset_coverage(account_id.to_string()).await?;
                 return Ok(EmailChanges::Reset);
             }
             other => other?,
@@ -289,8 +269,7 @@ pub async fn sync_email_changes(
                 "Email".to_string(),
                 changes.new_state.0.clone(),
             )
-            .await
-            .map_err(cache_err)?;
+            .await?;
 
         if !changes.has_more_changes {
             return Ok(EmailChanges::Applied { changed, destroyed });

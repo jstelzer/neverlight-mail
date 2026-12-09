@@ -1,3 +1,4 @@
+use super::error::{sqlite, CacheError};
 use rusqlite::Connection;
 
 use super::flags::flags_from_u8;
@@ -10,7 +11,7 @@ pub(super) fn do_update_flags(
     email_id: &str,
     flags_local: u8,
     pending_op: &str,
-) -> Result<(), String> {
+) -> Result<(), CacheError> {
     let (is_read, is_starred) = flags_from_u8(flags_local);
     conn.execute(
         "UPDATE messages SET flags_local = ?1, pending_op = ?2, is_read = ?3, is_starred = ?4,
@@ -25,7 +26,7 @@ pub(super) fn do_update_flags(
             email_id,
         ],
     )
-    .map_err(|e| format!("Cache update_flags error: {e}"))?;
+    .map_err(sqlite("Cache update_flags error"))?;
     Ok(())
 }
 
@@ -34,7 +35,7 @@ pub(super) fn do_clear_pending_op(
     account_id: &str,
     email_id: &str,
     flags_server: u8,
-) -> Result<(), String> {
+) -> Result<(), CacheError> {
     let (is_read, is_starred) = flags_from_u8(flags_server);
     conn.execute(
         "UPDATE messages SET flags_server = ?1, flags_local = ?1, pending_op = NULL,
@@ -48,7 +49,7 @@ pub(super) fn do_clear_pending_op(
             email_id,
         ],
     )
-    .map_err(|e| format!("Cache clear_pending error: {e}"))?;
+    .map_err(sqlite("Cache clear_pending error"))?;
     Ok(())
 }
 
@@ -56,7 +57,7 @@ pub(super) fn do_revert_pending_op(
     conn: &Connection,
     account_id: &str,
     email_id: &str,
-) -> Result<(), String> {
+) -> Result<(), CacheError> {
     conn.execute(
         "UPDATE messages SET flags_local = flags_server, pending_op = NULL,
          pending_op_at = NULL,
@@ -65,7 +66,7 @@ pub(super) fn do_revert_pending_op(
          WHERE account_id = ?1 AND email_id = ?2",
         rusqlite::params![account_id, email_id],
     )
-    .map_err(|e| format!("Cache revert_pending error: {e}"))?;
+    .map_err(sqlite("Cache revert_pending error"))?;
     Ok(())
 }
 
@@ -74,7 +75,7 @@ pub(super) fn do_expire_pending_ops(
     conn: &Connection,
     account_id: &str,
     max_age_secs: i64,
-) -> Result<u64, String> {
+) -> Result<u64, CacheError> {
     let affected = conn
         .execute(
             "UPDATE messages SET
@@ -89,7 +90,7 @@ pub(super) fn do_expire_pending_ops(
            AND pending_op_at < (strftime('%s', 'now') - ?2)",
             rusqlite::params![account_id, max_age_secs],
         )
-        .map_err(|e| format!("Cache expire_pending error: {e}"))?;
+        .map_err(sqlite("Cache expire_pending error"))?;
 
     if affected > 0 {
         log::info!("Expired {} stuck pending ops for {}", affected, account_id);

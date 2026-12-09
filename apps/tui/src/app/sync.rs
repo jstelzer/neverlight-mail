@@ -120,7 +120,8 @@ impl App {
             let result = task_cache
                 .load_threads(task_account_id, task_mailbox_id.clone(), None, limit)
                 .await
-                .map(|page| (page.threads, PageEnd::End));
+                .map(|page| (page.threads, PageEnd::End))
+                .map_err(|e| e.to_string());
             let _ = task_tx.send(BgResult::Threads {
                 account_idx,
                 lane_epoch,

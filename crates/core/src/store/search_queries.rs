@@ -1,3 +1,4 @@
+use super::error::{sqlite, CacheError};
 use rusqlite::Connection;
 
 use super::message_queries::row_to_summary;
@@ -7,7 +8,7 @@ pub(super) fn do_search(
     conn: &Connection,
     account_id: &str,
     query: &str,
-) -> Result<Vec<MessageSummary>, String> {
+) -> Result<Vec<MessageSummary>, CacheError> {
     let query = query.trim();
     if query.is_empty() {
         return Ok(Vec::new());
@@ -45,15 +46,15 @@ pub(super) fn do_search(
              ORDER BY m.timestamp DESC
              LIMIT 200",
         )
-        .map_err(|e| format!("Search prepare error: {e}"))?;
+        .map_err(sqlite("Search prepare error"))?;
 
     let rows = stmt
         .query_map(rusqlite::params![&fts_query, account_id], row_to_summary)
-        .map_err(|e| format!("Search query error: {e}"))?;
+        .map_err(sqlite("Search query error"))?;
 
     let mut results = Vec::new();
     for row in rows {
-        results.push(row.map_err(|e| format!("Search row error: {e}"))?);
+        results.push(row.map_err(sqlite("Search row error"))?);
     }
     Ok(results)
 }

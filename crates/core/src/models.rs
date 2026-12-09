@@ -196,6 +196,17 @@ pub enum CachedPageEnd {
     End,
 }
 
+impl CachedPageEnd {
+    /// How a cache-only page continues: without the server, a page that
+    /// needs a fetch is where the list ends for now.
+    pub fn offline(self) -> PageEnd {
+        match self {
+            Self::More(cursor) => PageEnd::More(cursor),
+            Self::NeedsFetch | Self::End => PageEnd::End,
+        }
+    }
+}
+
 /// A thread-list page as fetched from the server.
 #[derive(Debug)]
 pub struct FetchedThreadPage {

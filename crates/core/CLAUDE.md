@@ -57,6 +57,7 @@ crates/core/
 │       ├── flags.rs             — Flag encode/decode (compact 2-bit encoding)
 │       ├── commands.rs          — CacheCmd enum
 │       ├── handle.rs            — CacheHandle async facade
+│       ├── error.rs             — CacheError (Sqlite with context, Closed, Open, Invalid)
 │       ├── dispatch.rs          — Background thread run_loop
 │       ├── message_queries.rs   — Message CRUD, save/load/prune/delta
 │       ├── body_queries.rs      — Body cache load/save
@@ -104,7 +105,8 @@ API calls fail with `JmapError`, session connects with `ConnectError`
 `NeedsCredentials`, `Resync` or `Permanent`. Frontends decide from that,
 never from the message; ones that need `Clone` carry a `Failure` (recovery +
 message). A `/set` call's per-object refusals become `SetFailed` with a
-`SetErrorKind` (`check_set`); add a kind there rather than matching text.
+`SetErrorKind` (`check_set`); add a kind there rather than matching text. The cache
+fails with `CacheError`, which `JmapError::Cache` wraps.
 
 ### Config resolution order
 

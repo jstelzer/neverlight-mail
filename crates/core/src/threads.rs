@@ -23,10 +23,6 @@ pub const THREAD_PAGE_SIZE: u32 = 50;
 /// when fetched threads were already listed above the cursor.
 const MAX_FETCHES_PER_PAGE: usize = 10;
 
-fn cache_err(e: String) -> JmapError {
-    JmapError::Cache(e)
-}
-
 /// One page of `mailbox_id`'s thread list, continuing strictly after `after`.
 ///
 /// Reads the cache and, while it runs short and the server has more, fetches
@@ -48,16 +44,14 @@ pub async fn threads_page(
                 after.clone(),
                 limit,
             )
-            .await
-            .map_err(cache_err)?;
+            .await?;
         let end = match cached.end {
             CachedPageEnd::More(cursor) => PageEnd::More(cursor),
             CachedPageEnd::End => PageEnd::End,
             CachedPageEnd::NeedsFetch => {
                 let coverage = cache
                     .get_coverage(account_id.to_string(), mailbox_id.to_string())
-                    .await
-                    .map_err(cache_err)?;
+                    .await?;
                 let request = next_request(&coverage, last_request);
                 fetch_page(client, cache, account_id, mailbox_id, request, limit).await?;
                 last_request = Some(request);
@@ -122,7 +116,7 @@ pub(crate) async fn fetch_page(
             page,
         )
         .await
-        .map_err(cache_err)
+        .map_err(JmapError::from)
 }
 
 /// Stamp `account_id` and drop emails in no mailbox, which the cache can't
@@ -159,7 +153,7 @@ pub async fn cached_conversation(
             viewed_mailbox_id.to_string(),
         )
         .await
-        .map_err(cache_err)
+        .map_err(JmapError::from)
 }
 
 /// A conversation as the server has it, oldest first, across mailboxes.
@@ -179,8 +173,7 @@ pub async fn load_conversation(
     let messages = stamp_and_keep_placed(messages, account_id);
     cache
         .save_conversation(account_id.to_string(), thread_id.to_string(), messages)
-        .await
-        .map_err(cache_err)?;
+        .await?;
     cached_conversation(cache, account_id, thread_id, viewed_mailbox_id).await
 }
 
@@ -240,8 +233,7 @@ pub async fn set_thread_flag(
                 store::flags_to_u8(change.is_read, change.is_starred),
                 pending_op.to_string(),
             )
-            .await
-            .map_err(cache_err)?;
+            .await?;
     }
 
     let ops: Vec<(String, FlagOp)> = changes.iter().map(|c| (c.email_id.clone(), op)).collect();

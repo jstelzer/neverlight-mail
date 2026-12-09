@@ -120,7 +120,10 @@ pub async fn ffi_remove_account(account_id: String) -> Result<(), String> {
     config::remove_account(&account_id)?;
     let cache =
         CacheHandle::open("neverlight-mail").map_err(|e| format!("Cache not available: {e}"))?;
-    cache.remove_account(account_id).await
+    cache
+        .remove_account(account_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

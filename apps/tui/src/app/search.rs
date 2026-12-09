@@ -9,7 +9,10 @@ impl App {
         let cache = self.cache.clone();
         let tx = self.bg_tx.clone();
         let handle = tokio::spawn(async move {
-            let result = cache.search(account_id, query).await;
+            let result = cache
+                .search(account_id, query)
+                .await
+                .map_err(|e| e.to_string());
             let _ = tx.send(BgResult::SearchResults { lane_epoch, result });
         });
         self.register_lane_task(Lane::Search, handle);

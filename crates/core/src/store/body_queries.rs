@@ -1,3 +1,4 @@
+use super::error::{sqlite, CacheError};
 use rusqlite::Connection;
 
 use crate::models::AttachmentData;
@@ -6,7 +7,7 @@ pub(super) fn do_load_body(
     conn: &Connection,
     account_id: &str,
     email_id: &str,
-) -> Result<Option<(String, String, Vec<AttachmentData>)>, String> {
+) -> Result<Option<(String, String, Vec<AttachmentData>)>, CacheError> {
     let row_result = conn.query_row(
         "SELECT body_rendered, body_markdown FROM messages WHERE account_id = ?1 AND email_id = ?2",
         rusqlite::params![account_id, email_id],
@@ -22,7 +23,7 @@ pub(super) fn do_load_body(
         Ok((Some(plain), md)) => (plain, md.unwrap_or_default()),
         Ok((None, _)) => return Ok(None),
         Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(None),
-        Err(e) => return Err(format!("Cache body load error: {e}")),
+        Err(e) => return Err(sqlite("Cache body load error")(e)),
     };
 
     let mut stmt = conn
@@ -30,7 +31,7 @@ pub(super) fn do_load_body(
             "SELECT idx, filename, mime_type, data FROM attachments
              WHERE account_id = ?1 AND email_id = ?2 ORDER BY idx",
         )
-        .map_err(|e| format!("Cache prepare error: {e}"))?;
+        .map_err(sqlite("Cache prepare error"))?;
 
     let rows = stmt
         .query_map(rusqlite::params![account_id, email_id], |row| {
@@ -40,11 +41,11 @@ pub(super) fn do_load_body(
                 data: row.get(3)?,
             })
         })
-        .map_err(|e| format!("Cache query error: {e}"))?;
+        .map_err(sqlite("Cache query error"))?;
 
     let mut attachments = Vec::new();
     for row in rows {
-        attachments.push(row.map_err(|e| format!("Cache row error: {e}"))?);
+        attachments.push(row.map_err(sqlite("Cache row error"))?);
     }
 
     Ok(Some((body_markdown, body_plain, attachments)))
@@ -57,30 +58,30 @@ pub(super) fn do_save_body(
     body_markdown: &str,
     body_plain: &str,
     attachments: &[AttachmentData],
-) -> Result<(), String> {
+) -> Result<(), CacheError> {
     let tx = conn
         .unchecked_transaction()
-        .map_err(|e| format!("Cache tx error: {e}"))?;
+        .map_err(sqlite("Cache tx error"))?;
 
     tx.execute(
         "UPDATE messages SET body_rendered = ?1, body_markdown = ?2
          WHERE account_id = ?3 AND email_id = ?4",
         rusqlite::params![body_plain, body_markdown, account_id, email_id],
     )
-    .map_err(|e| format!("Cache body save error: {e}"))?;
+    .map_err(sqlite("Cache body save error"))?;
 
     tx.execute(
         "DELETE FROM attachments WHERE account_id = ?1 AND email_id = ?2",
         rusqlite::params![account_id, email_id],
     )
-    .map_err(|e| format!("Cache attachment delete error: {e}"))?;
+    .map_err(sqlite("Cache attachment delete error"))?;
 
     let mut stmt = tx
         .prepare(
             "INSERT INTO attachments (account_id, email_id, idx, filename, mime_type, data)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         )
-        .map_err(|e| format!("Cache prepare error: {e}"))?;
+        .map_err(sqlite("Cache prepare error"))?;
 
     for (i, att) in attachments.iter().enumerate() {
         stmt.execute(rusqlite::params![
@@ -91,11 +92,10 @@ pub(super) fn do_save_body(
             att.mime_type,
             att.data,
         ])
-        .map_err(|e| format!("Cache attachment insert error: {e}"))?;
+        .map_err(sqlite("Cache attachment insert error"))?;
     }
     drop(stmt);
 
-    tx.commit()
-        .map_err(|e| format!("Cache commit error: {e}"))?;
+    tx.commit().map_err(sqlite("Cache commit error"))?;
     Ok(())
 }

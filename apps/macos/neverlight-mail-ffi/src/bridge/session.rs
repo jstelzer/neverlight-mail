@@ -1,7 +1,7 @@
 use neverlight_mail_core::address::{self, Recipient};
 use neverlight_mail_core::backfill::BackfillStep;
 use neverlight_mail_core::config::HistorySync;
-use neverlight_mail_core::models::{CachedPageEnd, PageEnd, ThreadCursor, ThreadSummary};
+use neverlight_mail_core::models::{ThreadCursor, ThreadSummary};
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::{backfill, email, mailbox, submit, sync, threads, FlagOp};
 
@@ -9,15 +9,6 @@ use super::types::{
     FfiBodyResult, FfiFolderList, FfiJmapSession, FfiMessageList, FfiOutgoingAttachments,
     FfiThreadList,
 };
-
-/// How a cache-only page continues: without the server, a page that needs a
-/// fetch is where the list ends for now.
-fn offline_end(end: CachedPageEnd) -> PageEnd {
-    match end {
-        CachedPageEnd::More(cursor) => PageEnd::More(cursor),
-        CachedPageEnd::NeedsFetch | CachedPageEnd::End => PageEnd::End,
-    }
-}
 
 fn flag_op(flag: &str, value: bool) -> Result<FlagOp, String> {
     match flag {
@@ -148,8 +139,9 @@ impl FfiJmapSession {
         let page = self
             .cache()?
             .load_threads(self.account_id.clone(), mailbox_id, None, limit)
-            .await?;
-        Ok(FfiThreadList::new(page.threads, offline_end(page.end)))
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(FfiThreadList::new(page.threads, page.end.offline()))
     }
 
     /// A conversation from the cache, oldest first.
@@ -197,6 +189,7 @@ impl FfiJmapSession {
                 thread_id.to_string(),
             )
             .await
+            .map_err(|e| e.to_string())
     }
 
     /// Set a flag on a thread row: read state on all its emails in the
@@ -264,7 +257,11 @@ impl FfiJmapSession {
     }
 
     pub async fn load_cached_folders(&self) -> Result<FfiFolderList, String> {
-        let folders = self.cache()?.load_folders(self.account_id.clone()).await?;
+        let folders = self
+            .cache()?
+            .load_folders(self.account_id.clone())
+            .await
+            .map_err(|e| e.to_string())?;
         Ok(FfiFolderList::new(folders))
     }
 
@@ -358,7 +355,11 @@ impl FfiJmapSession {
         if self.history_sync.is_off() {
             return Ok(FfiFolderList::new(Vec::new()));
         }
-        let folders = self.cache()?.load_folders(self.account_id.clone()).await?;
+        let folders = self
+            .cache()?
+            .load_folders(self.account_id.clone())
+            .await
+            .map_err(|e| e.to_string())?;
         let order = backfill::backfill_order(&folders);
         let ordered = order
             .iter()

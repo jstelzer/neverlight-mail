@@ -200,7 +200,10 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, S
 pub async fn ffi_load_cached_folders(account_id: String) -> Result<FfiFolderList, String> {
     let cache =
         CacheHandle::open("neverlight-mail").map_err(|e| format!("Cache not available: {e}"))?;
-    let folders = cache.load_folders(account_id).await?;
+    let folders = cache
+        .load_folders(account_id)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(FfiFolderList::new(folders))
 }
 

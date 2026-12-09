@@ -32,9 +32,8 @@ file-size:
     crates/core/src/config.rs 736
     crates/core/src/mailbox.rs 645
     crates/core/src/email/query.rs 601
-    crates/core/src/store/handle.rs 542
     crates/core/src/store/schema.rs 501
-    apps/cosmic/src/app/sync_apply.rs 747
+    apps/cosmic/src/app/sync_apply.rs 740
     apps/cosmic/src/app/mod.rs 662
     apps/cosmic/src/app/types.rs 659
     apps/cosmic/src/app/compose.rs 570

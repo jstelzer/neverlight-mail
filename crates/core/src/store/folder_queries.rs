@@ -1,5 +1,6 @@
 //! Folder, account, and sync state SQL operations.
 
+use super::error::{sqlite, CacheError};
 use rusqlite::Connection;
 
 use crate::models::Folder;
@@ -9,7 +10,7 @@ fn save_folders_in_tx(
     tx: &rusqlite::Transaction<'_>,
     account_id: &str,
     folders: &[Folder],
-) -> Result<(), String> {
+) -> Result<(), CacheError> {
     let mut stmt = tx
         .prepare(
             "INSERT INTO folders (account_id, path, name, mailbox_id, role, sort_order, unread_count, total_count, parent_id)
@@ -23,7 +24,7 @@ fn save_folders_in_tx(
                  total_count = excluded.total_count,
                  parent_id = excluded.parent_id",
         )
-        .map_err(|e| format!("Cache prepare error: {e}"))?;
+        .map_err(sqlite("Cache prepare error"))?;
 
     for f in folders {
         stmt.execute(rusqlite::params![
@@ -37,7 +38,7 @@ fn save_folders_in_tx(
             f.total_count,
             f.parent_id,
         ])
-        .map_err(|e| format!("Cache insert error: {e}"))?;
+        .map_err(sqlite("Cache insert error"))?;
     }
     drop(stmt);
 
@@ -48,23 +49,23 @@ fn save_folders_in_tx(
             "DELETE FROM mailbox_coverage WHERE account_id = ?1",
             [account_id],
         )
-        .map_err(|e| format!("Cache coverage cascade error: {e}"))?;
+        .map_err(sqlite("Cache coverage cascade error"))?;
         tx.execute(
             "DELETE FROM message_mailboxes WHERE account_id = ?1",
             [account_id],
         )
-        .map_err(|e| format!("Cache junction cascade error: {e}"))?;
+        .map_err(sqlite("Cache junction cascade error"))?;
         tx.execute(
             "DELETE FROM attachments WHERE account_id = ?1 AND email_id IN (
                 SELECT email_id FROM messages WHERE account_id = ?1
             )",
             [account_id],
         )
-        .map_err(|e| format!("Cache cascade error: {e}"))?;
+        .map_err(sqlite("Cache cascade error"))?;
         tx.execute("DELETE FROM messages WHERE account_id = ?1", [account_id])
-            .map_err(|e| format!("Cache cascade error: {e}"))?;
+            .map_err(sqlite("Cache cascade error"))?;
         tx.execute("DELETE FROM folders WHERE account_id = ?1", [account_id])
-            .map_err(|e| format!("Cache delete error: {e}"))?;
+            .map_err(sqlite("Cache delete error"))?;
     } else {
         let placeholders: String = (0..server_ids.len())
             .map(|i| format!("?{}", i + 2))
@@ -84,12 +85,12 @@ fn save_folders_in_tx(
             "DELETE FROM mailbox_coverage WHERE account_id = ?1 AND mailbox_id NOT IN ({placeholders})"
         );
         tx.execute(&sql, param_refs.as_slice())
-            .map_err(|e| format!("Cache coverage cascade error: {e}"))?;
+            .map_err(sqlite("Cache coverage cascade error"))?;
         let sql = format!(
             "DELETE FROM message_mailboxes WHERE account_id = ?1 AND mailbox_id NOT IN ({placeholders})"
         );
         tx.execute(&sql, param_refs.as_slice())
-            .map_err(|e| format!("Cache junction cascade error: {e}"))?;
+            .map_err(sqlite("Cache junction cascade error"))?;
 
         // Remove orphaned messages (no remaining mailbox associations)
         tx.execute(
@@ -98,20 +99,20 @@ fn save_folders_in_tx(
             )",
             [account_id],
         )
-        .map_err(|e| format!("Cache cascade error: {e}"))?;
+        .map_err(sqlite("Cache cascade error"))?;
         tx.execute(
             "DELETE FROM messages WHERE account_id = ?1 AND email_id NOT IN (
                 SELECT email_id FROM message_mailboxes WHERE account_id = ?1
             )",
             [account_id],
         )
-        .map_err(|e| format!("Cache cascade error: {e}"))?;
+        .map_err(sqlite("Cache cascade error"))?;
 
         let sql = format!(
             "DELETE FROM folders WHERE account_id = ?1 AND mailbox_id NOT IN ({placeholders})"
         );
         tx.execute(&sql, param_refs.as_slice())
-            .map_err(|e| format!("Cache delete error: {e}"))?;
+            .map_err(sqlite("Cache delete error"))?;
     }
     Ok(())
 }
@@ -120,13 +121,12 @@ pub(super) fn do_save_folders(
     conn: &Connection,
     account_id: &str,
     folders: &[Folder],
-) -> Result<(), String> {
+) -> Result<(), CacheError> {
     let tx = conn
         .unchecked_transaction()
-        .map_err(|e| format!("Cache tx error: {e}"))?;
+        .map_err(sqlite("Cache tx error"))?;
     save_folders_in_tx(&tx, account_id, folders)?;
-    tx.commit()
-        .map_err(|e| format!("Cache commit error: {e}"))?;
+    tx.commit().map_err(sqlite("Cache commit error"))?;
     Ok(())
 }
 
@@ -137,14 +137,13 @@ pub(super) fn do_save_folders_and_set_state(
     folders: &[Folder],
     resource: &str,
     state: &str,
-) -> Result<(), String> {
+) -> Result<(), CacheError> {
     let tx = conn
         .unchecked_transaction()
-        .map_err(|e| format!("Cache tx error: {e}"))?;
+        .map_err(sqlite("Cache tx error"))?;
     save_folders_in_tx(&tx, account_id, folders)?;
     set_state_in_tx(&tx, account_id, resource, state)?;
-    tx.commit()
-        .map_err(|e| format!("Cache commit error: {e}"))?;
+    tx.commit().map_err(sqlite("Cache commit error"))?;
     Ok(())
 }
 
@@ -156,10 +155,10 @@ pub(super) fn do_delta_folders_and_set_state(
     remove_ids: &[String],
     resource: &str,
     state: &str,
-) -> Result<(), String> {
+) -> Result<(), CacheError> {
     let tx = conn
         .unchecked_transaction()
-        .map_err(|e| format!("Cache tx error: {e}"))?;
+        .map_err(sqlite("Cache tx error"))?;
 
     // Upsert folders
     upsert_folders_in_tx(&tx, account_id, upsert)?;
@@ -172,8 +171,7 @@ pub(super) fn do_delta_folders_and_set_state(
     // Set state
     set_state_in_tx(&tx, account_id, resource, state)?;
 
-    tx.commit()
-        .map_err(|e| format!("Cache commit error: {e}"))?;
+    tx.commit().map_err(sqlite("Cache commit error"))?;
     Ok(())
 }
 
@@ -183,13 +181,13 @@ fn set_state_in_tx(
     account_id: &str,
     resource: &str,
     state: &str,
-) -> Result<(), String> {
+) -> Result<(), CacheError> {
     tx.execute(
         "INSERT INTO sync_state (account_id, resource, state) VALUES (?1, ?2, ?3)
          ON CONFLICT(account_id, resource) DO UPDATE SET state = excluded.state",
         rusqlite::params![account_id, resource, state],
     )
-    .map_err(|e| format!("set_state error: {e}"))?;
+    .map_err(sqlite("set_state error"))?;
     Ok(())
 }
 
@@ -198,7 +196,7 @@ fn upsert_folders_in_tx(
     tx: &rusqlite::Transaction<'_>,
     account_id: &str,
     folders: &[Folder],
-) -> Result<(), String> {
+) -> Result<(), CacheError> {
     let mut stmt = tx
         .prepare(
             "INSERT INTO folders (account_id, path, name, mailbox_id, role, sort_order, unread_count, total_count, parent_id)
@@ -212,7 +210,7 @@ fn upsert_folders_in_tx(
                  total_count = excluded.total_count,
                  parent_id = excluded.parent_id",
         )
-        .map_err(|e| format!("Cache prepare error: {e}"))?;
+        .map_err(sqlite("Cache prepare error"))?;
 
     for f in folders {
         stmt.execute(rusqlite::params![
@@ -226,7 +224,7 @@ fn upsert_folders_in_tx(
             f.total_count,
             f.parent_id,
         ])
-        .map_err(|e| format!("Cache upsert error: {e}"))?;
+        .map_err(sqlite("Cache upsert error"))?;
     }
     drop(stmt);
     Ok(())
@@ -237,7 +235,7 @@ fn remove_folders_in_tx(
     tx: &rusqlite::Transaction<'_>,
     account_id: &str,
     mailbox_ids: &[String],
-) -> Result<(), String> {
+) -> Result<(), CacheError> {
     if mailbox_ids.is_empty() {
         return Ok(());
     }
@@ -259,12 +257,12 @@ fn remove_folders_in_tx(
         "DELETE FROM mailbox_coverage WHERE account_id = ?1 AND mailbox_id IN ({placeholders})"
     );
     tx.execute(&sql, param_refs.as_slice())
-        .map_err(|e| format!("Cache coverage cascade error: {e}"))?;
+        .map_err(sqlite("Cache coverage cascade error"))?;
     let sql = format!(
         "DELETE FROM message_mailboxes WHERE account_id = ?1 AND mailbox_id IN ({placeholders})"
     );
     tx.execute(&sql, param_refs.as_slice())
-        .map_err(|e| format!("Cache junction cascade error: {e}"))?;
+        .map_err(sqlite("Cache junction cascade error"))?;
 
     tx.execute(
         "DELETE FROM attachments WHERE account_id = ?1 AND email_id NOT IN (
@@ -272,19 +270,19 @@ fn remove_folders_in_tx(
         )",
         [account_id],
     )
-    .map_err(|e| format!("Cache cascade error: {e}"))?;
+    .map_err(sqlite("Cache cascade error"))?;
     tx.execute(
         "DELETE FROM messages WHERE account_id = ?1 AND email_id NOT IN (
             SELECT email_id FROM message_mailboxes WHERE account_id = ?1
         )",
         [account_id],
     )
-    .map_err(|e| format!("Cache cascade error: {e}"))?;
+    .map_err(sqlite("Cache cascade error"))?;
 
     let sql =
         format!("DELETE FROM folders WHERE account_id = ?1 AND mailbox_id IN ({placeholders})");
     tx.execute(&sql, param_refs.as_slice())
-        .map_err(|e| format!("Cache delete error: {e}"))?;
+        .map_err(sqlite("Cache delete error"))?;
 
     Ok(())
 }
@@ -298,10 +296,10 @@ pub(super) fn do_upsert_folders(
     conn: &Connection,
     account_id: &str,
     folders: &[Folder],
-) -> Result<(), String> {
+) -> Result<(), CacheError> {
     let tx = conn
         .unchecked_transaction()
-        .map_err(|e| format!("Cache tx error: {e}"))?;
+        .map_err(sqlite("Cache tx error"))?;
 
     let mut stmt = tx
         .prepare(
@@ -316,7 +314,7 @@ pub(super) fn do_upsert_folders(
                  total_count = excluded.total_count,
                  parent_id = excluded.parent_id",
         )
-        .map_err(|e| format!("Cache prepare error: {e}"))?;
+        .map_err(sqlite("Cache prepare error"))?;
 
     for f in folders {
         stmt.execute(rusqlite::params![
@@ -330,12 +328,11 @@ pub(super) fn do_upsert_folders(
             f.total_count,
             f.parent_id,
         ])
-        .map_err(|e| format!("Cache upsert error: {e}"))?;
+        .map_err(sqlite("Cache upsert error"))?;
     }
     drop(stmt);
 
-    tx.commit()
-        .map_err(|e| format!("Cache commit error: {e}"))?;
+    tx.commit().map_err(sqlite("Cache commit error"))?;
     Ok(())
 }
 
@@ -344,14 +341,14 @@ pub(super) fn do_remove_folders_by_id(
     conn: &Connection,
     account_id: &str,
     mailbox_ids: &[String],
-) -> Result<(), String> {
+) -> Result<(), CacheError> {
     if mailbox_ids.is_empty() {
         return Ok(());
     }
 
     let tx = conn
         .unchecked_transaction()
-        .map_err(|e| format!("Cache tx error: {e}"))?;
+        .map_err(sqlite("Cache tx error"))?;
 
     let placeholders: String = (0..mailbox_ids.len())
         .map(|i| format!("?{}", i + 2))
@@ -372,12 +369,12 @@ pub(super) fn do_remove_folders_by_id(
         "DELETE FROM mailbox_coverage WHERE account_id = ?1 AND mailbox_id IN ({placeholders})"
     );
     tx.execute(&sql, param_refs.as_slice())
-        .map_err(|e| format!("Cache coverage cascade error: {e}"))?;
+        .map_err(sqlite("Cache coverage cascade error"))?;
     let sql = format!(
         "DELETE FROM message_mailboxes WHERE account_id = ?1 AND mailbox_id IN ({placeholders})"
     );
     tx.execute(&sql, param_refs.as_slice())
-        .map_err(|e| format!("Cache junction cascade error: {e}"))?;
+        .map_err(sqlite("Cache junction cascade error"))?;
 
     // Remove orphaned messages (no remaining mailbox associations)
     tx.execute(
@@ -386,32 +383,34 @@ pub(super) fn do_remove_folders_by_id(
         )",
         [account_id],
     )
-    .map_err(|e| format!("Cache cascade error: {e}"))?;
+    .map_err(sqlite("Cache cascade error"))?;
     tx.execute(
         "DELETE FROM messages WHERE account_id = ?1 AND email_id NOT IN (
             SELECT email_id FROM message_mailboxes WHERE account_id = ?1
         )",
         [account_id],
     )
-    .map_err(|e| format!("Cache cascade error: {e}"))?;
+    .map_err(sqlite("Cache cascade error"))?;
 
     let sql =
         format!("DELETE FROM folders WHERE account_id = ?1 AND mailbox_id IN ({placeholders})");
     tx.execute(&sql, param_refs.as_slice())
-        .map_err(|e| format!("Cache delete error: {e}"))?;
+        .map_err(sqlite("Cache delete error"))?;
 
-    tx.commit()
-        .map_err(|e| format!("Cache commit error: {e}"))?;
+    tx.commit().map_err(sqlite("Cache commit error"))?;
     Ok(())
 }
 
-pub(super) fn do_load_folders(conn: &Connection, account_id: &str) -> Result<Vec<Folder>, String> {
+pub(super) fn do_load_folders(
+    conn: &Connection,
+    account_id: &str,
+) -> Result<Vec<Folder>, CacheError> {
     let mut stmt = conn
         .prepare(
             "SELECT path, name, mailbox_id, role, sort_order, unread_count, total_count, parent_id FROM folders
              WHERE account_id = ?1",
         )
-        .map_err(|e| format!("Cache prepare error: {e}"))?;
+        .map_err(sqlite("Cache prepare error"))?;
 
     let rows = stmt
         .query_map([account_id], |row| {
@@ -426,46 +425,45 @@ pub(super) fn do_load_folders(conn: &Connection, account_id: &str) -> Result<Vec
                 parent_id: row.get(7)?,
             })
         })
-        .map_err(|e| format!("Cache query error: {e}"))?;
+        .map_err(sqlite("Cache query error"))?;
 
     let mut folders = Vec::new();
     for row in rows {
-        folders.push(row.map_err(|e| format!("Cache row error: {e}"))?);
+        folders.push(row.map_err(sqlite("Cache row error"))?);
     }
 
     // The same tree order as a live fetch.
     Ok(crate::mailbox::sort_folders(folders))
 }
 
-pub(super) fn do_remove_account(conn: &Connection, account_id: &str) -> Result<(), String> {
+pub(super) fn do_remove_account(conn: &Connection, account_id: &str) -> Result<(), CacheError> {
     let tx = conn
         .unchecked_transaction()
-        .map_err(|e| format!("Cache tx error: {e}"))?;
+        .map_err(sqlite("Cache tx error"))?;
 
     tx.execute(
         "DELETE FROM mailbox_coverage WHERE account_id = ?1",
         [account_id],
     )
-    .map_err(|e| format!("Cache coverage cleanup error: {e}"))?;
+    .map_err(sqlite("Cache coverage cleanup error"))?;
     tx.execute(
         "DELETE FROM message_mailboxes WHERE account_id = ?1",
         [account_id],
     )
-    .map_err(|e| format!("Cache junction cleanup error: {e}"))?;
+    .map_err(sqlite("Cache junction cleanup error"))?;
     tx.execute(
         "DELETE FROM attachments WHERE account_id = ?1",
         [account_id],
     )
-    .map_err(|e| format!("Cache attachment cleanup error: {e}"))?;
+    .map_err(sqlite("Cache attachment cleanup error"))?;
     tx.execute("DELETE FROM messages WHERE account_id = ?1", [account_id])
-        .map_err(|e| format!("Cache message cleanup error: {e}"))?;
+        .map_err(sqlite("Cache message cleanup error"))?;
     tx.execute("DELETE FROM folders WHERE account_id = ?1", [account_id])
-        .map_err(|e| format!("Cache folder cleanup error: {e}"))?;
+        .map_err(sqlite("Cache folder cleanup error"))?;
     tx.execute("DELETE FROM sync_state WHERE account_id = ?1", [account_id])
-        .map_err(|e| format!("Cache sync_state cleanup error: {e}"))?;
+        .map_err(sqlite("Cache sync_state cleanup error"))?;
 
-    tx.commit()
-        .map_err(|e| format!("Cache commit error: {e}"))?;
+    tx.commit().map_err(sqlite("Cache commit error"))?;
     Ok(())
 }
 
@@ -473,7 +471,7 @@ pub(super) fn do_get_state(
     conn: &Connection,
     account_id: &str,
     resource: &str,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, CacheError> {
     match conn.query_row(
         "SELECT state FROM sync_state WHERE account_id = ?1 AND resource = ?2",
         rusqlite::params![account_id, resource],
@@ -481,7 +479,7 @@ pub(super) fn do_get_state(
     ) {
         Ok(state) => Ok(Some(state)),
         Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-        Err(e) => Err(format!("get_state error: {e}")),
+        Err(e) => Err(sqlite("get_state error")(e)),
     }
 }
 
@@ -490,13 +488,13 @@ pub(super) fn do_set_state(
     account_id: &str,
     resource: &str,
     state: &str,
-) -> Result<(), String> {
+) -> Result<(), CacheError> {
     conn.execute(
         "INSERT INTO sync_state (account_id, resource, state) VALUES (?1, ?2, ?3)
          ON CONFLICT(account_id, resource) DO UPDATE SET state = excluded.state",
         rusqlite::params![account_id, resource, state],
     )
-    .map_err(|e| format!("set_state error: {e}"))?;
+    .map_err(sqlite("set_state error"))?;
     Ok(())
 }
 

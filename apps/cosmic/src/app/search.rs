@@ -56,7 +56,7 @@ impl AppModel {
                             Ok(result) => Message::SearchResultsLoaded {
                                 query,
                                 epoch,
-                                result,
+                                result: result.map_err(|e| e.to_string()),
                             },
                             Err(_) => Message::Noop,
                         }

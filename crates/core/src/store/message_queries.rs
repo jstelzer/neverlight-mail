@@ -1,3 +1,4 @@
+use super::error::{sqlite, CacheError};
 use rusqlite::Connection;
 
 use super::flags::{flags_from_u8, flags_to_u8};
@@ -64,7 +65,7 @@ pub(super) fn save_messages_in_tx(
     account_id: &str,
     mailbox_id: &str,
     messages: &[MessageSummary],
-) -> Result<(), String> {
+) -> Result<(), CacheError> {
     // Upsert: insert new messages or update existing ones.
     // Messages with a pending_op get server-side fields updated but keep their
     // local flags and pending_op intact. All other messages get a full upsert
@@ -98,18 +99,18 @@ pub(super) fn save_messages_in_tx(
                  is_starred = CASE WHEN messages.pending_op IS NOT NULL
                      THEN messages.is_starred ELSE excluded.is_starred END",
         )
-        .map_err(|e| format!("Cache prepare error: {e}"))?;
+        .map_err(sqlite("Cache prepare error"))?;
 
     // Prepared statements for junction table sync
     let mut delete_mbox_stmt = tx
         .prepare("DELETE FROM message_mailboxes WHERE account_id = ?1 AND email_id = ?2")
-        .map_err(|e| format!("Cache prepare error: {e}"))?;
+        .map_err(sqlite("Cache prepare error"))?;
     let mut insert_mbox_stmt = tx
         .prepare(
             "INSERT OR IGNORE INTO message_mailboxes (account_id, email_id, mailbox_id)
              VALUES (?1, ?2, ?3)",
         )
-        .map_err(|e| format!("Cache prepare error: {e}"))?;
+        .map_err(sqlite("Cache prepare error"))?;
 
     for m in messages {
         let server_flags = flags_to_u8(m.is_read, m.is_starred);
@@ -134,23 +135,23 @@ pub(super) fn save_messages_in_tx(
                 m.reply_to,
                 m.to,
             ])
-            .map_err(|e| format!("Cache upsert error: {e}"))?;
+            .map_err(sqlite("Cache upsert error"))?;
 
         // Sync junction table: replace all mailbox associations
         delete_mbox_stmt
             .execute(rusqlite::params![account_id, m.email_id])
-            .map_err(|e| format!("Cache mbox delete error: {e}"))?;
+            .map_err(sqlite("Cache mbox delete error"))?;
 
         if m.mailbox_ids.is_empty() {
             // Fallback: use the mailbox_id parameter (legacy callers)
             insert_mbox_stmt
                 .execute(rusqlite::params![account_id, m.email_id, mailbox_id])
-                .map_err(|e| format!("Cache mbox insert error: {e}"))?;
+                .map_err(sqlite("Cache mbox insert error"))?;
         } else {
             for mid in &m.mailbox_ids {
                 insert_mbox_stmt
                     .execute(rusqlite::params![account_id, m.email_id, mid])
-                    .map_err(|e| format!("Cache mbox insert error: {e}"))?;
+                    .map_err(sqlite("Cache mbox insert error"))?;
             }
         }
     }
@@ -167,7 +168,7 @@ pub(super) fn save_by_context_in_tx(
     tx: &rusqlite::Transaction<'_>,
     account_id: &str,
     messages: &[MessageSummary],
-) -> Result<(), String> {
+) -> Result<(), CacheError> {
     let mut groups: std::collections::BTreeMap<&str, Vec<MessageSummary>> =
         std::collections::BTreeMap::new();
     for m in messages {
@@ -188,13 +189,13 @@ pub(super) fn set_state_in_tx(
     account_id: &str,
     resource: &str,
     state: &str,
-) -> Result<(), String> {
+) -> Result<(), CacheError> {
     tx.execute(
         "INSERT INTO sync_state (account_id, resource, state) VALUES (?1, ?2, ?3)
          ON CONFLICT(account_id, resource) DO UPDATE SET state = excluded.state",
         rusqlite::params![account_id, resource, state],
     )
-    .map_err(|e| format!("set_state error: {e}"))?;
+    .map_err(sqlite("set_state error"))?;
     Ok(())
 }
 
@@ -203,13 +204,12 @@ pub(super) fn do_save_messages(
     account_id: &str,
     mailbox_id: &str,
     messages: &[MessageSummary],
-) -> Result<(), String> {
+) -> Result<(), CacheError> {
     let tx = conn
         .unchecked_transaction()
-        .map_err(|e| format!("Cache tx error: {e}"))?;
+        .map_err(sqlite("Cache tx error"))?;
     save_messages_in_tx(&tx, account_id, mailbox_id, messages)?;
-    tx.commit()
-        .map_err(|e| format!("Cache commit error: {e}"))?;
+    tx.commit().map_err(sqlite("Cache commit error"))?;
     Ok(())
 }
 
@@ -221,10 +221,10 @@ pub(super) fn do_delta_email_batch(
     save_groups: &[(String, Vec<MessageSummary>)],
     resource: &str,
     state: &str,
-) -> Result<(), String> {
+) -> Result<(), CacheError> {
     let tx = conn
         .unchecked_transaction()
-        .map_err(|e| format!("Cache tx error: {e}"))?;
+        .map_err(sqlite("Cache tx error"))?;
 
     // Remove destroyed emails
     for id in remove_ids {
@@ -232,17 +232,17 @@ pub(super) fn do_delta_email_batch(
             "DELETE FROM attachments WHERE account_id = ?1 AND email_id = ?2",
             rusqlite::params![account_id, id],
         )
-        .map_err(|e| format!("Cache attachment cascade error: {e}"))?;
+        .map_err(sqlite("Cache attachment cascade error"))?;
         tx.execute(
             "DELETE FROM message_mailboxes WHERE account_id = ?1 AND email_id = ?2",
             rusqlite::params![account_id, id],
         )
-        .map_err(|e| format!("Cache junction cascade error: {e}"))?;
+        .map_err(sqlite("Cache junction cascade error"))?;
         tx.execute(
             "DELETE FROM messages WHERE account_id = ?1 AND email_id = ?2",
             rusqlite::params![account_id, id],
         )
-        .map_err(|e| format!("Cache remove_message error: {e}"))?;
+        .map_err(sqlite("Cache remove_message error"))?;
     }
 
     // Save each group of messages
@@ -253,8 +253,7 @@ pub(super) fn do_delta_email_batch(
     // Set state
     set_state_in_tx(&tx, account_id, resource, state)?;
 
-    tx.commit()
-        .map_err(|e| format!("Cache commit error: {e}"))?;
+    tx.commit().map_err(sqlite("Cache commit error"))?;
     Ok(())
 }
 
@@ -265,7 +264,7 @@ pub(super) fn do_load_messages(
     mailbox_id: &str,
     limit: u32,
     offset: u32,
-) -> Result<Vec<MessageSummary>, String> {
+) -> Result<Vec<MessageSummary>, CacheError> {
     let mut stmt = conn
         .prepare(
             "SELECT m.email_id, m.subject, m.sender, m.date, m.timestamp,
@@ -287,18 +286,18 @@ pub(super) fn do_load_messages(
                  m.timestamp ASC
              LIMIT ?2 OFFSET ?3",
         )
-        .map_err(|e| format!("Cache prepare error: {e}"))?;
+        .map_err(sqlite("Cache prepare error"))?;
 
     let rows = stmt
         .query_map(
             rusqlite::params![mailbox_id, limit, offset, account_id],
             row_to_summary,
         )
-        .map_err(|e| format!("Cache query error: {e}"))?;
+        .map_err(sqlite("Cache query error"))?;
 
     let mut messages = Vec::new();
     for row in rows {
-        messages.push(row.map_err(|e| format!("Cache row error: {e}"))?);
+        messages.push(row.map_err(sqlite("Cache row error"))?);
     }
     Ok(messages)
 }
@@ -307,18 +306,18 @@ pub(super) fn do_remove_message(
     conn: &Connection,
     account_id: &str,
     email_id: &str,
-) -> Result<(), String> {
+) -> Result<(), CacheError> {
     conn.execute(
         "DELETE FROM attachments WHERE account_id = ?1 AND email_id = ?2",
         rusqlite::params![account_id, email_id],
     )
-    .map_err(|e| format!("Cache attachment cascade error: {e}"))?;
+    .map_err(sqlite("Cache attachment cascade error"))?;
 
     conn.execute(
         "DELETE FROM messages WHERE account_id = ?1 AND email_id = ?2",
         rusqlite::params![account_id, email_id],
     )
-    .map_err(|e| format!("Cache remove_message error: {e}"))?;
+    .map_err(sqlite("Cache remove_message error"))?;
     Ok(())
 }
 

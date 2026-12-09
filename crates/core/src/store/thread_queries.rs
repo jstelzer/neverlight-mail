@@ -6,6 +6,7 @@
 //! A thread that gets new mail jumps above the cursor; frontends dedupe by
 //! `thread_id` when applying a page.
 
+use super::error::{sqlite, CacheError};
 use std::collections::{HashMap, HashSet};
 
 use rusqlite::Connection;
@@ -31,7 +32,7 @@ pub(super) fn do_load_threads(
     mailbox_id: &str,
     after: Option<&ThreadCursor>,
     limit: u32,
-) -> Result<CachedThreadPage, String> {
+) -> Result<CachedThreadPage, CacheError> {
     let coverage = do_get_coverage(conn, account_id, mailbox_id)?;
 
     // Below the coverage mark the cache may have holes; don't list past it
@@ -76,7 +77,7 @@ pub(super) fn do_load_thread_row(
     account_id: &str,
     mailbox_id: &str,
     thread_key: &str,
-) -> Result<Option<ThreadSummary>, String> {
+) -> Result<Option<ThreadSummary>, CacheError> {
     let keys = [thread_key.to_string()];
     let members = load_members(conn, account_id, mailbox_id, &keys)?;
     if !members.iter().any(|m| m.in_view) {
@@ -95,7 +96,7 @@ fn load_page_keys(
     floor: i64,
     after: Option<&ThreadCursor>,
     limit: u32,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<String>, CacheError> {
     let mut stmt = conn
         .prepare(
             "SELECT tid FROM (
@@ -110,7 +111,7 @@ fn load_page_keys(
              ORDER BY latest_ts DESC, tid ASC
              LIMIT ?6",
         )
-        .map_err(|e| format!("load_threads prepare error: {e}"))?;
+        .map_err(sqlite("load_threads prepare error"))?;
 
     let rows = stmt
         .query_map(
@@ -124,10 +125,10 @@ fn load_page_keys(
             ],
             |row| row.get::<_, String>(0),
         )
-        .map_err(|e| format!("load_threads query error: {e}"))?;
+        .map_err(sqlite("load_threads query error"))?;
 
     rows.collect::<Result<Vec<_>, _>>()
-        .map_err(|e| format!("load_threads row error: {e}"))
+        .map_err(sqlite("load_threads row error"))
 }
 
 /// Every cached email of the given threads, in any mailbox, newest first.
@@ -136,7 +137,7 @@ fn load_members(
     account_id: &str,
     mailbox_id: &str,
     thread_keys: &[String],
-) -> Result<Vec<ThreadMember>, String> {
+) -> Result<Vec<ThreadMember>, CacheError> {
     if thread_keys.is_empty() {
         return Ok(Vec::new());
     }
@@ -169,7 +170,7 @@ fn load_members(
 
     let mut stmt = conn
         .prepare(&sql)
-        .map_err(|e| format!("load_threads members prepare error: {e}"))?;
+        .map_err(sqlite("load_threads members prepare error"))?;
 
     let mut params: Vec<&dyn rusqlite::types::ToSql> = vec![&account_id, &mailbox_id];
     for key in thread_keys {
@@ -185,10 +186,10 @@ fn load_members(
                 in_view: row.get(20)?,
             })
         })
-        .map_err(|e| format!("load_threads members query error: {e}"))?;
+        .map_err(sqlite("load_threads members query error"))?;
 
     rows.collect::<Result<Vec<_>, _>>()
-        .map_err(|e| format!("load_threads members row error: {e}"))
+        .map_err(sqlite("load_threads members row error"))
 }
 
 /// Trash and Junk mailboxes, whose emails don't count toward a conversation,
@@ -197,18 +198,18 @@ fn excluded_mailboxes(
     conn: &Connection,
     account_id: &str,
     viewed_mailbox_id: &str,
-) -> Result<HashSet<String>, String> {
+) -> Result<HashSet<String>, CacheError> {
     let mut stmt = conn
         .prepare(
             "SELECT mailbox_id FROM folders
              WHERE account_id = ?1 AND role IN ('trash', 'junk')",
         )
-        .map_err(|e| format!("excluded_mailboxes prepare error: {e}"))?;
+        .map_err(sqlite("excluded_mailboxes prepare error"))?;
     let ids = stmt
         .query_map([account_id], |row| row.get::<_, String>(0))
-        .map_err(|e| format!("excluded_mailboxes query error: {e}"))?
+        .map_err(sqlite("excluded_mailboxes query error"))?
         .collect::<Result<HashSet<_>, _>>()
-        .map_err(|e| format!("excluded_mailboxes row error: {e}"))?;
+        .map_err(sqlite("excluded_mailboxes row error"))?;
 
     if ids.contains(viewed_mailbox_id) {
         return Ok(HashSet::new());
@@ -313,7 +314,7 @@ pub(super) fn do_load_conversation(
     account_id: &str,
     thread_id: &str,
     viewed_mailbox_id: &str,
-) -> Result<Vec<MessageSummary>, String> {
+) -> Result<Vec<MessageSummary>, CacheError> {
     let members = load_members(
         conn,
         account_id,
@@ -337,10 +338,10 @@ pub(super) fn do_save_conversation(
     account_id: &str,
     thread_id: &str,
     messages: &[MessageSummary],
-) -> Result<(), String> {
+) -> Result<(), CacheError> {
     let tx = conn
         .unchecked_transaction()
-        .map_err(|e| format!("Cache tx error: {e}"))?;
+        .map_err(sqlite("Cache tx error"))?;
 
     save_by_context_in_tx(&tx, account_id, messages)?;
 
@@ -348,14 +349,14 @@ pub(super) fn do_save_conversation(
     let cached: Vec<String> = {
         let mut stmt = tx
             .prepare("SELECT email_id FROM messages WHERE account_id = ?1 AND thread_id = ?2")
-            .map_err(|e| format!("save_conversation prepare error: {e}"))?;
+            .map_err(sqlite("save_conversation prepare error"))?;
         let rows = stmt
             .query_map(rusqlite::params![account_id, thread_id], |row| {
                 row.get::<_, String>(0)
             })
-            .map_err(|e| format!("save_conversation query error: {e}"))?;
+            .map_err(sqlite("save_conversation query error"))?;
         rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("save_conversation row error: {e}"))?
+            .map_err(sqlite("save_conversation row error"))?
     };
 
     for ghost in cached.iter().filter(|id| !live.contains(id.as_str())) {
@@ -365,12 +366,11 @@ pub(super) fn do_save_conversation(
             "DELETE FROM messages WHERE account_id = ?1 AND email_id = ?2",
         ] {
             tx.execute(sql, rusqlite::params![account_id, ghost])
-                .map_err(|e| format!("save_conversation remove error: {e}"))?;
+                .map_err(sqlite("save_conversation remove error"))?;
         }
     }
 
-    tx.commit()
-        .map_err(|e| format!("Cache commit error: {e}"))?;
+    tx.commit().map_err(sqlite("Cache commit error"))?;
     Ok(())
 }
 

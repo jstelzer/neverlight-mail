@@ -40,10 +40,6 @@ pub fn backfill_order(folders: &[Folder]) -> Vec<String> {
     ordered.into_iter().map(|f| f.mailbox_id.clone()).collect()
 }
 
-fn cache_err(e: String) -> JmapError {
-    JmapError::Cache(e)
-}
-
 fn reached_end(coverage: &Coverage) -> bool {
     matches!(
         coverage,
@@ -68,16 +64,14 @@ pub async fn backfill_batch(
 ) -> Result<BackfillStep, JmapError> {
     let coverage = cache
         .get_coverage(account_id.to_string(), mailbox_id.to_string())
-        .await
-        .map_err(cache_err)?;
+        .await?;
     if reached_end(&coverage) {
         return Ok(BackfillStep::Done);
     }
     if let Some(max) = max_per_mailbox {
         let cached = cache
             .count_mailbox_emails(account_id.to_string(), mailbox_id.to_string())
-            .await
-            .map_err(cache_err)?;
+            .await?;
         if cached >= max {
             return Ok(BackfillStep::Done);
         }
@@ -96,8 +90,7 @@ pub async fn backfill_batch(
 
     let after = cache
         .get_coverage(account_id.to_string(), mailbox_id.to_string())
-        .await
-        .map_err(cache_err)?;
+        .await?;
     if after == coverage {
         // A full page shared the boundary second; step past it.
         let retry = threads::next_request(&after, Some(request));

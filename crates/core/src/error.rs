@@ -169,7 +169,7 @@ pub enum JmapError {
     #[error("Unexpected JMAP response: {0}")]
     Protocol(String),
     #[error("Cache error: {0}")]
-    Cache(String),
+    Cache(#[from] crate::store::CacheError),
 }
 
 impl JmapError {
