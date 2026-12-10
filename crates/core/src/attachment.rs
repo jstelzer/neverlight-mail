@@ -13,6 +13,20 @@ use tokio::io::AsyncWriteExt;
 
 use crate::models::AttachmentData;
 
+/// Types `open` hands to another app: documents and media, opened by a
+/// viewer. Anything else (programs and scripts, installers, archives,
+/// shortcuts, and HTML or SVG, which a browser shows with remote content)
+/// is only saved. The system picks the app by extension, so this goes by the
+/// saved file's extension, not the sender's MIME type.
+const OPENABLE: &[&str] = &[
+    "pdf", "txt", "md", "csv", "log", "rtf", "ics", "vcf", //
+    "png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "tif", "tiff", //
+    "mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", //
+    "mp4", "m4v", "mov", "webm", "mkv", //
+    "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", //
+    "pages", "numbers", "key",
+];
+
 /// The longest file name `safe_filename` returns, in bytes.
 const MAX_NAME_BYTES: usize = 200;
 /// How many ` (n)` variants `save` tries before giving up.
@@ -81,6 +95,76 @@ pub async fn save(dir: &Path, attachment: &AttachmentData) -> Result<PathBuf, St
     ))
 }
 
+/// Where a saved attachment goes: the Downloads folder, else the current
+/// directory.
+pub fn downloads_dir() -> PathBuf {
+    dirs::download_dir().unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// Why `open` didn't open an attachment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenError {
+    /// Not a type `open` hands to another app (see `may_open`); save it.
+    NotOpenable(String),
+    /// Saving it, or starting the app, failed; the text says which.
+    Failed(String),
+}
+
+impl std::fmt::Display for OpenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotOpenable(name) => {
+                write!(f, "Not opening {name}: only documents and media open")
+            }
+            Self::Failed(why) => f.write_str(why),
+        }
+    }
+}
+
+/// Whether `open` will open an attachment called `name`: a document or
+/// media type, by its (cleaned) name's extension.
+pub fn may_open(name: &str) -> bool {
+    let name = safe_filename(name);
+    let (_, ext) = split_extension(&name);
+    let ext = ext.trim_start_matches('.').to_ascii_lowercase();
+    OPENABLE.contains(&ext.as_str())
+}
+
+/// Open an attachment in the app the system picks for its type. It's saved
+/// first, in a folder of ours in the user's cache (`neverlight-mail/opened`,
+/// owner-only), never in a shared temp folder. Returns where it was saved.
+pub async fn open(attachment: &AttachmentData) -> Result<PathBuf, OpenError> {
+    if !may_open(&attachment.filename) {
+        return Err(OpenError::NotOpenable(safe_filename(&attachment.filename)));
+    }
+    let dir = dirs::cache_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("neverlight-mail")
+        .join("opened");
+    private_dir(&dir)
+        .await
+        .map_err(|e| OpenError::Failed(format!("Couldn't create {}: {e}", dir.display())))?;
+    let path = save(&dir, attachment).await.map_err(OpenError::Failed)?;
+    open::that_detached(&path).map_err(|e| {
+        OpenError::Failed(format!(
+            "Saved {} but couldn't open it: {e}",
+            path.display()
+        ))
+    })?;
+    Ok(path)
+}
+
+/// Create `dir` readable by its owner only.
+async fn private_dir(dir: &Path) -> std::io::Result<()> {
+    tokio::fs::create_dir_all(dir).await?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        tokio::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).await?;
+    }
+    Ok(())
+}
+
 /// `report.pdf` → (`report`, `.pdf`); a name with no dot after its first
 /// character has no extension.
 fn split_extension(name: &str) -> (&str, &str) {
@@ -109,38 +193,9 @@ pub async fn read_file(path: &Path) -> Result<AttachmentData, String> {
 /// The MIME type for a file, from its extension; `application/octet-stream`
 /// when it's unknown or missing.
 pub fn mime_type_for(path: &Path) -> &'static str {
-    match path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.to_ascii_lowercase())
-        .as_deref()
-    {
-        Some("pdf") => "application/pdf",
-        Some("zip") => "application/zip",
-        Some("gz" | "gzip") => "application/gzip",
-        Some("tar") => "application/x-tar",
-        Some("png") => "image/png",
-        Some("jpg" | "jpeg") => "image/jpeg",
-        Some("gif") => "image/gif",
-        Some("webp") => "image/webp",
-        Some("svg") => "image/svg+xml",
-        Some("txt") => "text/plain",
-        Some("html" | "htm") => "text/html",
-        Some("css") => "text/css",
-        Some("csv") => "text/csv",
-        Some("json") => "application/json",
-        Some("xml") => "application/xml",
-        Some("doc") => "application/msword",
-        Some("docx") => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        Some("xls") => "application/vnd.ms-excel",
-        Some("xlsx") => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        Some("odt") => "application/vnd.oasis.opendocument.text",
-        Some("ods") => "application/vnd.oasis.opendocument.spreadsheet",
-        Some("mp3") => "audio/mpeg",
-        Some("mp4") => "video/mp4",
-        Some("webm") => "video/webm",
-        _ => "application/octet-stream",
-    }
+    mime_guess::from_path(path)
+        .first_raw()
+        .unwrap_or("application/octet-stream")
 }
 
 #[cfg(test)]
@@ -154,8 +209,29 @@ mod tests {
         assert_eq!(mime("photo.jpg"), "image/jpeg");
         assert_eq!(mime("photo.JPEG"), "image/jpeg");
         assert_eq!(mime("doc.txt"), "text/plain");
-        assert_eq!(mime("unknown.xyz"), "application/octet-stream");
+        assert_eq!(mime("notes.md"), "text/markdown");
+        assert_eq!(mime("clip.mov"), "video/quicktime");
+        assert_eq!(mime("unknown.nlqq"), "application/octet-stream");
         assert_eq!(mime("noext"), "application/octet-stream");
+    }
+
+    #[test]
+    fn an_unknown_declared_type_is_read_from_the_name() {
+        let att = |name: &str, mime: &str| AttachmentData {
+            filename: name.into(),
+            mime_type: mime.into(),
+            data: Vec::new(),
+        };
+        // What our own attach step sent for a .md before mime_guess.
+        let md = att("wow-forever.md", "application/octet-stream");
+        assert_eq!(md.effective_mime_type(), "text/markdown");
+        assert!(md.is_text() && !md.is_image());
+        assert!(att("cat.JPG", "").is_image());
+        // A declared type wins over the name.
+        assert!(!att("notes.txt", "application/pdf").is_text());
+        assert!(att("data", "Application/JSON").is_text());
+        assert!(!att("page.html", "text/html").is_text());
+        assert!(!att("blob.bin", "application/octet-stream").is_text());
     }
 
     #[test]
@@ -196,6 +272,34 @@ mod tests {
         assert_eq!(std::fs::read(&first).expect("read"), b"one");
         assert_eq!(std::fs::read(&second).expect("read"), b"two");
         std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn only_documents_and_media_open() {
+        for name in [
+            "report.pdf",
+            "Photo.JPG",
+            "notes.txt",
+            "budget.xlsx",
+            "../x.png",
+        ] {
+            assert!(may_open(name), "{name}");
+        }
+        let refused = [
+            "run.command",
+            "Setup.app",
+            "install.sh",
+            "x.pdf.exe",
+            "page.html",
+            "logo.svg",
+            "archive.zip",
+            "launcher.desktop",
+            "README",
+            ".pdf",
+        ];
+        for name in refused {
+            assert!(!may_open(name), "{name}");
+        }
     }
 
     #[tokio::test]

@@ -4486,6 +4486,7 @@ dependencies = [
  "keyring",
  "log",
  "mail-parser",
+ "mime_guess",
  "neverlight-mail-html-safe-md",
  "neverlight-mail-oauth",
  "open",

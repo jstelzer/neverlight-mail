@@ -41,6 +41,9 @@ dirs = "6"
 
 # Open URLs in browser
 open = "5"
+# MIME type from a file name: attaching a file, and a received one sent as
+# application/octet-stream.
+mime_guess = "2"
 
 # UUID generation for account IDs
 uuid = { version = "1", features = ["v4"] }
