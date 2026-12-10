@@ -21,6 +21,7 @@ Shares the same email engine, config files, and credential resolution as [neverl
 - Flag operations (read/unread, star)
 - Trash and archive
 - Compose, reply, reply all, and forward; drafts with attachments; JMAP send
+- Received attachments: list, save, open
 - Body scrolling
 - Messages sorted newest-first
 
@@ -91,6 +92,23 @@ Multiple accounts are supported. All accounts from config resolution are connect
 | `Ctrl-X` | Discard the draft (`y` confirms) |
 | `Tab`    | Next field (To → Cc → Subject → Body → Attachments) |
 | `←` `→` `Delete` | Pick and remove an attachment (Attachments field) |
+
+### Attachments
+
+| Key            | Action                                                     |
+|----------------|------------------------------------------------------------|
+| `v`            | List the open conversation's attachments                   |
+| `j` / `k`      | Pick one                                                   |
+| `s`            | Save it to Downloads (never replaces a file)               |
+| `o` / `Enter`  | Open it in the system's app (documents and media only)     |
+| `Esc`          | Close the list                                             |
+
+Images and text attachments (Markdown, plain text, CSV, JSON, …) show in
+the preview under their message; text up to 64 KB, the rest via `v`.
+
+Open saves a copy under your cache folder (`neverlight-mail/opened`) first.
+Programs, scripts, installers, archives, HTML and SVG don't open; save them
+and decide.
 
 ### Multi-Account
 

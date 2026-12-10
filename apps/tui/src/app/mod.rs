@@ -1,5 +1,7 @@
 mod actions;
 mod apply;
+mod attachments;
+pub use attachments::PICKER_KEYS;
 mod compose;
 mod drafts;
 mod images;
@@ -93,6 +95,8 @@ pub enum BgResult {
     },
     /// Drafts: saves, sends, discards, resumes (#10).
     Draft(drafts::DraftResult),
+    /// A received attachment saved or opened (#40).
+    Attachment(attachments::AttachmentResult),
     /// Push state changed — trigger refresh
     PushStateChanged {
         account_idx: usize,
@@ -219,6 +223,8 @@ pub struct App {
     pub(super) img_resize_tx: mpsc::UnboundedSender<ResizeRequest>,
     /// Attachment summary for the open conversation (filename, mime_type, size).
     pub attachment_info: Vec<(String, String, usize)>,
+    /// The attachment list (`v`), open at this row.
+    pub attachment_list: Option<usize>,
     pub(super) lane_epochs: LaneEpochs,
     pub(super) lane_tasks: LaneTasks,
     pub(super) account_lane_epochs: AccountLaneEpochs,
@@ -385,6 +391,7 @@ impl App {
         self.body_text = None;
         self.body_scroll = 0;
         self.attachment_info.clear();
+        self.attachment_list = None;
         self.image_protos.clear();
         self.image_index = 0;
     }
@@ -442,6 +449,7 @@ impl App {
             img_resize_rx,
             img_resize_tx,
             attachment_info: Vec::new(),
+            attachment_list: None,
             lane_epochs: LaneEpochs::default(),
             lane_tasks: LaneTasks::default(),
             account_lane_epochs: AccountLaneEpochs::default(),

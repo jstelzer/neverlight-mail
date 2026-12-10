@@ -63,6 +63,7 @@ impl App {
                 self.apply_search_results(lane_epoch, result)
             }
             BgResult::Draft(result) => self.apply_draft(result),
+            BgResult::Attachment(result) => self.apply_attachment(result),
             BgResult::PushStateChanged {
                 account_idx,
                 watch_generation,
@@ -295,6 +296,9 @@ impl App {
             }
             text.push('\n');
             text.push_str(&email.body);
+            for att in email.attachments.iter().filter(|a| a.is_text()) {
+                text.push_str(&super::attachments::inline_text(att));
+            }
         }
         let keep_scroll = self.body_text.is_some();
         self.body_text = Some(text);
@@ -328,6 +332,7 @@ impl App {
             self.status = format!("{} ({} messages)", first.summary.subject, emails.len());
         }
         self.conversation = emails;
+        self.refit_attachment_list();
     }
 
     fn apply_flag_op(

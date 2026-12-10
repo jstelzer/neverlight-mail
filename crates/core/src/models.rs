@@ -259,7 +259,27 @@ pub struct AttachmentData {
 }
 
 impl AttachmentData {
+    /// The type to treat it as: the sender's, unless that's missing or
+    /// `application/octet-stream` (what clients send when they don't know),
+    /// then the one its file name implies.
+    pub fn effective_mime_type(&self) -> String {
+        let declared = self.mime_type.trim().to_ascii_lowercase();
+        match declared.as_str() {
+            "" | "application/octet-stream" => {
+                crate::attachment::mime_type_for(std::path::Path::new(&self.filename)).to_owned()
+            }
+            _ => declared,
+        }
+    }
+
     pub fn is_image(&self) -> bool {
-        self.mime_type.to_ascii_lowercase().starts_with("image/")
+        self.effective_mime_type().starts_with("image/")
+    }
+
+    /// Text a frontend can show as it is: `text/*` other than HTML (markup,
+    /// which would need the sanitizer), and JSON.
+    pub fn is_text(&self) -> bool {
+        let mime = self.effective_mime_type();
+        (mime.starts_with("text/") && mime != "text/html") || mime == "application/json"
     }
 }

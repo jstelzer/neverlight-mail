@@ -31,6 +31,10 @@ Dependency flow: `html-safe-md`, `oauth` -> `core` -> the three frontends
 
 ## Working Rules
 
+- **`main` takes PRs only.** A ruleset rejects direct pushes, with no
+  bypass. Work on a branch and open a PR; it merges once every workflow's
+  checks pass: Linux and macOS `just all`, Interop (Stalwart, Cyrus) and
+  Security (`just check-security`, `Dependency review`).
 - **Change an API and its consumers in the same commit.** That's why this is
   one repo. After touching `crates/*`, build the whole workspace, not just the
   crate.

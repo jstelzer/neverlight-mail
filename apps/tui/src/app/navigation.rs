@@ -69,6 +69,9 @@ impl App {
         if self.search_active {
             return self.handle_search_key(key.code);
         }
+        if let Some(selected) = self.attachment_list {
+            return self.handle_attachment_key(key, selected);
+        }
         match key.code {
             KeyCode::Char('q') => return AppEvent::Quit,
             KeyCode::Tab => {
@@ -103,6 +106,7 @@ impl App {
             KeyCode::Char('g') => self.start_compose(ComposeMode::Reply(ReplyScope::All)),
             KeyCode::Char('f') => self.start_compose(ComposeMode::Forward),
             KeyCode::Char('e') => self.edit_draft(),
+            KeyCode::Char('v') => self.open_attachment_list(),
             KeyCode::Char(n @ '1'..='9') => {
                 let idx = (n as usize) - ('1' as usize);
                 if idx < self.accounts.len() && idx != self.active_account {

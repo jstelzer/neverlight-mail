@@ -26,6 +26,7 @@ src/
 └── app/
     ├── mod.rs       — App state, BgResult enum, AccountState, apply() dispatcher
     ├── actions.rs   — Flag/move handlers (toggle read/star, trash, archive)
+    ├── attachments.rs — Received attachments (#40): `v` lists, `s` saves, `o` opens (core `attachment`)
     ├── compose.rs   — Compose key handling
     ├── drafts.rs    — Drafts: autosave, push, Esc keeps / Ctrl-X discards, send, `e` edits (#10), Ctrl-A attaches (#38)
     ├── images.rs    — Image picker/protocol detection

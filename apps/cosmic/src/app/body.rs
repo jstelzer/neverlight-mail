@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use cosmic::app::Task;
 use cosmic::widget::{image, markdown, text_editor};
 use futures::future::AbortHandle;
@@ -364,8 +362,8 @@ impl AppModel {
                 if let Some(att) = att.cloned() {
                     // Core cleans the sender's name and never replaces a file.
                     return cosmic::task::future(async move {
-                        let dir = dirs::download_dir().unwrap_or_else(|| PathBuf::from("."));
-                        let saved = neverlight_mail_core::attachment::save(&dir, &att).await;
+                        use neverlight_mail_core::attachment;
+                        let saved = attachment::save(&attachment::downloads_dir(), &att).await;
                         Message::SaveAttachmentComplete(
                             saved.map(|path| path.display().to_string()),
                         )
