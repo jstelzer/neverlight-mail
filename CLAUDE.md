@@ -129,7 +129,10 @@ The Apple job can run on our own Mac in a throwaway Tart VM per job (#49,
 `mise.lock`, `Cargo.lock` at main); its name carries their hash, and the runner
 service rebuilds it when main changes one. The image has main's dependencies
 compiled, so jobs start warm. Set `APPLE_RUNNER=neverlight-tart` to use it;
-delete the variable when that Mac is off. Fork PRs always use GitHub's runners.
+delete the variable when that Mac is off. Fork PRs are routed to GitHub's
+runners, but a fork can edit the workflow: the gate is the repo setting that
+holds every fork PR's workflows for approval. Check `.github/workflows/`
+changes before approving one.
 `just tart-image` / `tart-install` / `tart-status` / `tart-uninstall` /
 `tart-check`; the weekly Tart pins workflow flags pins that are behind.
 

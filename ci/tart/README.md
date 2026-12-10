@@ -21,7 +21,13 @@ dependency's `build.rs`) never touches the host.
   the VM only gets a one-time registration. A VM idle for 6 hours is replaced,
   so new images get picked up.
 - **Workflow**: `apple.yml` runs on `vars.APPLE_RUNNER` when it's set, on
-  GitHub's `xcode-27` when it isn't. PRs from forks always use GitHub's.
+  GitHub's `xcode-27` when it isn't. Fork PRs go to GitHub's, but a fork's PR
+  runs its own copy of the workflow and could name `neverlight-tart`. The
+  gate is the repo setting **Require approval for all external
+  contributors** (Settings → Actions → General; on since #50): no fork PR
+  workflow runs until you approve it. Before approving, check whether it
+  touches `.github/workflows/`. A VM is deleted after its job and never sees
+  the token, but while it runs it's on the host's network.
 - **Pins**: the weekly Tart pins workflow (`check-pins.sh`) fails when a pin is
   behind. Bump it in `pins.env` (MISE_VERSION together with the workflows'
   `mise-action` version) in a PR; once merged, the runner rebuilds.
