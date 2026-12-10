@@ -60,7 +60,10 @@ pub async fn connect_as(
     }
 }
 
-/// Open a throwaway cache for integration tests.
+/// An empty cache for one test. In memory: a file would carry sync state
+/// from one run to the next, and a server reset (a new test container with
+/// the same account id) would answer that state with changes from a mailbox
+/// set the cache never saw.
 pub fn test_cache() -> CacheHandle {
-    CacheHandle::open("integration-test").expect("open cache")
+    CacheHandle::open_in_memory().expect("open cache")
 }

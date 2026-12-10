@@ -25,7 +25,6 @@ file-size:
     set -euo pipefail
     exempt='
     crates/core/src/store/thread_queries.rs 853
-    crates/core/src/store/folder_queries.rs 820
     crates/core/src/setup.rs 733
     crates/core/src/store/message_queries.rs 724
     crates/core/src/config.rs 736
@@ -219,6 +218,79 @@ test-stalwart *args: stalwart-up
     # this message") where Fastmail merges them.
     export RUST_TEST_THREADS=1
     cargo test -p neverlight-mail-core --features test-ca --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging --test drafts_sync --test oauth_signin {{args}}
+
+cyrus_dir := "crates/core/tests/cyrus"
+cyrus_port := env("NL_CYRUS_PORT", "18090")
+cyrus_admin_port := env("NL_CYRUS_ADMIN_PORT", "18091")
+
+# Start an empty Cyrus JMAP server (the Cyrus project's test image) with
+# alice and bob (any password works) and alice's inbox seeded from the
+# Stalwart seed. JMAP over plain HTTP on 127.0.0.1:18090 (NL_CYRUS_PORT).
+# Replaces any server already running.
+cyrus-up: cyrus-down
+    #!/usr/bin/env bash
+    set -euo pipefail
+    url="http://127.0.0.1:{{cyrus_port}}"
+    admin="http://127.0.0.1:{{cyrus_admin_port}}"
+    compose=(docker compose -f {{cyrus_dir}}/compose.yaml)
+    wait_for() {
+        for _ in $(seq 60); do "$@" >/dev/null 2>&1 && return 0; sleep 1; done
+        echo "Cyrus didn't come up; logs:" >&2
+        "${compose[@]}" logs --tail 40 >&2
+        exit 1
+    }
+
+    "${compose[@]}" up -d --quiet-pull
+    wait_for curl -sSf -o /dev/null "${admin}/"
+    # Users in the default domain: their login is alice@neverlight.test (or
+    # alice), their account id `alice`.
+    for user in alice bob; do
+        curl -sSf -o /dev/null -T {{cyrus_dir}}/account.json "${admin}/api/${user}"
+    done
+    # The session is at /jmap/, found through the standard /.well-known/jmap.
+    wait_for curl -sSfL -u alice@neverlight.test:x -o /dev/null "${url}/.well-known/jmap"
+
+    # Seed alice's inbox (the Stalwart seed): standard JMAP, as alice.
+    as_alice() { curl -sSf -u alice@neverlight.test:x -H 'Content-Type: application/json' "${url}/jmap/" -d @-; }
+    mail_using='["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail"]'
+    account=$(curl -sSfL -u alice@neverlight.test:x "${url}/.well-known/jmap" |
+        jq -er '.primaryAccounts["urn:ietf:params:jmap:mail"]')
+    inbox=$(jq -n --argjson u "${mail_using}" --arg a "${account}" \
+        '{using:$u,methodCalls:[["Mailbox/query",{accountId:$a,filter:{role:"inbox"}},"m"]]}' |
+        as_alice | jq -er '.methodResponses[0][1].ids[0]')
+    jq --argjson u "${mail_using}" --arg a "${account}" --arg inbox "${inbox}" '{using:$u,methodCalls:[["Email/set",{accountId:$a,create: map_values(
+            del(.body) + {mailboxIds: {($inbox): true}, bodyValues: {b: {value: .body}}, textBody: [{partId: "b", type: "text/plain"}]}
+        )},"s"]]}' {{stalwart_dir}}/seed.json | as_alice | jq -e '.methodResponses[0][1] | (.notCreated == null) and (.created | length > 0)' >/dev/null
+    echo "Cyrus up at ${url}/.well-known/jmap (alice, bob @neverlight.test, any password; alice's inbox seeded)"
+
+# Stop the Cyrus test server
+cyrus-down:
+    docker compose -f {{cyrus_dir}}/compose.yaml down -v --remove-orphans
+
+# The core integration tests against a fresh Cyrus server, as alice. No
+# OAuth sign-in: Cyrus takes passwords. The server is removed afterwards.
+test-cyrus *args: cyrus-up
+    #!/usr/bin/env bash
+    set -euo pipefail
+    finish() {
+        local status=$?
+        if [[ ${status} -ne 0 ]]; then
+            docker compose -f {{cyrus_dir}}/compose.yaml logs --no-color --tail 200 >&2 || true
+        fi
+        just cyrus-down >/dev/null 2>&1
+        exit "${status}"
+    }
+    trap finish EXIT
+    export NEVERLIGHT_MAIL_SESSION_URL="http://127.0.0.1:{{cyrus_port}}/.well-known/jmap"
+    export NEVERLIGHT_MAIL_USER="alice@neverlight.test"
+    export NEVERLIGHT_MAIL_JMAP_TOKEN="any-password"
+    # Sending stays inside the container: bob is a local account.
+    export NEVERLIGHT_MAIL_TEST_SEND=true
+    export NEVERLIGHT_MAIL_TEST_RECIPIENT="bob@neverlight.test"
+    export NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN="any-password"
+    # One at a time, as with Stalwart: the tests share alice's newest message.
+    export RUST_TEST_THREADS=1
+    cargo test -p neverlight-mail-core --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging --test drafts_sync {{args}}
 
 # The COSMIC and terminal clients, desktop entry, icons and install script,
 # in target/dist/. VERSION is the release tag (e.g. v0.1.0). Linux only (GNU

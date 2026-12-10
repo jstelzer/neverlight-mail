@@ -7,7 +7,7 @@ use crate::address::parse_address_list;
 use crate::client::JmapClient;
 use crate::error::{check_set, response, Failure, JmapError, Recovery};
 use crate::store::{CacheError, CacheHandle};
-use crate::submit::{identity_permitting, Identity};
+use crate::submit::{identity_for_sending, Identity};
 
 /// Why a draft wasn't sent.
 #[derive(Debug, thiserror::Error)]
@@ -88,7 +88,7 @@ pub async fn send(
     if from.is_empty() {
         return Err(SendError::NoSender);
     }
-    let Some(identity) = identity_permitting(identities, from) else {
+    let Some(identity) = identity_for_sending(identities, from) else {
         return Err(SendError::NoIdentity(from.to_owned()));
     };
 

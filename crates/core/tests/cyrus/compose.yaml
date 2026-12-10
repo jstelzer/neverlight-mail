@@ -1,0 +1,28 @@
+# Ephemeral Cyrus IMAP/JMAP server for the core integration tests: the Cyrus
+# project's own test image (one container; amd64 and arm64). Driven by
+# `just cyrus-up` / `just test-cyrus` / `just cyrus-down` in the workspace
+# justfile; don't start it by hand. Nothing persists: every run starts empty.
+#
+# The image accepts any password, delivers mail between its own users, and
+# captures any other outbound mail (Mailpit) instead of sending it. Fastmail
+# runs on Cyrus, so this stands in for it in CI.
+#
+# Pinned by digest so a new image is a deliberate change.
+name: neverlight-cyrus
+
+services:
+  cyrus:
+    image: ghcr.io/cyrusimap/cyrus-docker-test-server@sha256:41454bbd1501a1400f318b03d80cd49269ebf706b607182817d1677c1a923325
+    environment:
+      # Session URLs (apiUrl, eventSourceUrl, ...) are built from this.
+      JMAPBASEURL: "http://127.0.0.1:${NL_CYRUS_PORT:-18090}"
+      # Users are alice@neverlight.test and bob@neverlight.test, as in the
+      # Stalwart seed.
+      DEFAULTDOMAIN: neverlight.test
+      # No user1..user5; the recipe creates alice and bob.
+      SKIP_CREATE_USERS: "1"
+    ports:
+      # JMAP, over plain HTTP.
+      - "127.0.0.1:${NL_CYRUS_PORT:-18090}:8080"
+      # The image's management API: creating users.
+      - "127.0.0.1:${NL_CYRUS_ADMIN_PORT:-18091}:8001"

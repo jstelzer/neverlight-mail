@@ -201,7 +201,8 @@ pub async fn import(
         "Email/get",
         json!({
             "ids": [email_id],
-            "properties": ["from", "to", "cc", "subject", "inReplyTo", "references",
+            "properties": ["from", "to", "cc", "header:To:asRaw", "header:Cc:asRaw",
+                           "subject", "inReplyTo", "references",
                            "textBody", "bodyValues", "attachments"],
             "fetchTextBodyValues": true,
         }),
@@ -240,7 +241,7 @@ pub async fn import(
         let field = |key: &str, default: &str| part[key].as_str().unwrap_or(default).to_owned();
         attachments.push((
             AttachmentData {
-                filename: field("name", "attachment"),
+                filename: crate::attachment::safe_filename(&field("name", "attachment")),
                 mime_type: field("type", "application/octet-stream"),
                 data,
             },
@@ -256,8 +257,8 @@ pub async fn import(
                 .as_str()
                 .unwrap_or_default()
                 .to_owned(),
-            to: addresses(&email["to"]),
-            cc: addresses(&email["cc"]),
+            to: draft_recipients(&email["to"], email["header:To:asRaw"].as_str()),
+            cc: draft_recipients(&email["cc"], email["header:Cc:asRaw"].as_str()),
             subject: text("subject"),
             body,
             in_reply_to: ids("inReplyTo"),
@@ -356,16 +357,43 @@ fn recipients(input: &str) -> Value {
 }
 
 /// A JMAP address list in the form people type: `Name <addr>, addr`.
-fn addresses(list: &Value) -> String {
-    list.as_array()
+/// A draft's recipients as the user typed them. The server's parsed list
+/// (`to`, `cc`) has names decoded, but servers differ on an entry that isn't
+/// an address yet (`jo`): Stalwart keeps it, Cyrus drops it. So go by the
+/// raw header, in its order, taking each entry the server parsed from its
+/// parsed list and keeping the rest as typed.
+fn draft_recipients(parsed: &Value, raw: Option<&str>) -> String {
+    let parsed: Vec<(Option<&str>, &str)> = parsed
+        .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|a| {
-            let email = a["email"].as_str()?;
-            Some(format_address(a["name"].as_str(), email))
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
+        .filter_map(|a| Some((a["name"].as_str(), a["email"].as_str()?)))
+        .collect();
+    let unfolded = raw.unwrap_or_default().replace(['\r', '\n'], " ");
+    let mut taken = vec![false; parsed.len()];
+    let mut out = Vec::new();
+    for typed in parse_unfinished_address_list(&unfolded) {
+        // Stalwart writes an unfinished entry as `<jo>`.
+        let email = typed.email.trim_start_matches('<').trim_end_matches('>');
+        let found = parsed
+            .iter()
+            .enumerate()
+            .position(|(i, (_, parsed))| !taken[i] && parsed.eq_ignore_ascii_case(email));
+        match found {
+            Some(i) => {
+                taken[i] = true;
+                out.push(format_address(parsed[i].0, parsed[i].1));
+            }
+            None => out.push(format_address(typed.name.as_deref(), email)),
+        }
+    }
+    // Anything parsed that the raw header didn't yield (no raw header).
+    for (i, (name, email)) in parsed.iter().enumerate() {
+        if !taken[i] {
+            out.push(format_address(*name, email));
+        }
+    }
+    out.join(", ")
 }
 
 fn warn_not_destroyed(set: &Value, old: &str) {

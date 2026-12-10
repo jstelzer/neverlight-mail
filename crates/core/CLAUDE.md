@@ -138,12 +138,15 @@ Every frontend starts it only then.
 just check              # fmt + clippy + unit tests (162 tests)
 just test-integration   # integration tests (requires env vars)
 just test-stalwart      # integration tests against a local Stalwart server (Docker)
+just test-cyrus         # integration tests against a local Cyrus server (Docker)
 just test-all           # everything
 ```
 
 `just test-integration` takes `NEVERLIGHT_MAIL_JMAP_TOKEN` (a Fastmail API token, `fmu1-`; app passwords are rejected by JMAP) and `NEVERLIGHT_MAIL_USER` from the environment, else reads them from 1Password (`op://Private/fastmail/jmap_token`, `op://Private/fastmail/username`). Without credentials it fails instead of skipping. Sending tests also need `NEVERLIGHT_MAIL_TEST_SEND=true`; `drafts_sync`'s `a_sent_draft_moves_to_sent_and_arrives` also needs `NEVERLIGHT_MAIL_TEST_RECIPIENT`, and with `NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN` it signs in as the recipient to confirm delivery.
 
 `just test-stalwart` runs the same suites against a fresh Stalwart server (Docker Compose, `tests/stalwart/`): it replays the setup wizard (`bootstrap.json`), creates `alice` and `bob` (`accounts.json`), seeds alice's inbox (`seed.json`), installs a certificate from a per-run test CA (`target/stalwart/ca.pem`), runs the tests as alice one at a time over HTTPS, and removes the server. No credentials needed. The tests trust that CA only because they're built with the `test-ca` feature (see `crates/oauth/src/http.rs`). `oauth_signin` runs the full OAuth flow: discovery, registration, sign-in and consent through the API Stalwart's own sign-in page uses, code exchange, JMAP with the token, refresh, and a denied consent. Sending tests run: alice sends a draft to bob, and the test signs in as bob to confirm delivery. Both are local accounts, so no mail leaves the container. `just stalwart-up` / `just stalwart-down` keep a server around for poking at (`https://127.0.0.1:18443`, `curl --cacert target/stalwart/ca.pem`; plain-HTTP admin on `http://127.0.0.1:18080`; users `alice@neverlight.test` / `alice-test-pass`, `bob@neverlight.test` / `bob-test-pass`).
+
+`just test-cyrus` runs the same suites, minus `oauth_signin` (Cyrus takes passwords), against the Cyrus project's own test image (one container, `tests/cyrus/`, pinned by digest). It creates `alice` and `bob` through the image's management API (`account.json`), seeds alice's inbox from the Stalwart `seed.json`, and runs as alice over plain HTTP on `127.0.0.1:18090`. Any password works; mail between alice and bob stays in the container. Fastmail runs on Cyrus, so this is the closest stand-in for it. Two Cyrus behaviours the core handles: its parsed To/Cc drop an entry that isn't an address yet (draft resume reads the raw header), and a user in the default domain has one identity with an empty `email` that it won't let anyone change (`submit::identity_for_sending` sends through it). `just cyrus-up` / `just cyrus-down` keep a server around.
 
 Tests include:
 - Unit tests for types, client serialization, session parsing, body extraction

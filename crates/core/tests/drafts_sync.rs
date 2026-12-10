@@ -46,7 +46,8 @@ async fn server_copy(client: &JmapClient, email_id: &str) -> Option<Value> {
             "Email/get",
             json!({
                 "ids": [email_id],
-                "properties": ["subject", "keywords", "mailboxIds", "to", "attachments"],
+                "properties": ["subject", "keywords", "mailboxIds", "to", "header:To:asRaw",
+                               "attachments"],
             }),
             "g",
         )])
@@ -80,9 +81,12 @@ async fn a_push_replaces_the_last_server_copy() {
     assert_eq!(copy["subject"], d.subject.as_str());
     assert_eq!(copy["keywords"]["$draft"], true);
     assert_eq!(copy["mailboxIds"][&mailbox_id], true);
-    assert_eq!(
-        copy["to"][1]["email"], "jo",
-        "half-typed recipients are kept"
+    // Kept in the header. Whether the server's parsed `to` lists it is up
+    // to the server (Stalwart does, Cyrus doesn't); resume reads the header.
+    let raw_to = copy["header:To:asRaw"].as_str().unwrap_or_default();
+    assert!(
+        raw_to.contains("jo"),
+        "half-typed recipients are kept: {raw_to}"
     );
 
     let again = drafts::push(&client, &cache, &d.id, &mailbox_id)

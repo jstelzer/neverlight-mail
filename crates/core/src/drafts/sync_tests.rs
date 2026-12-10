@@ -75,9 +75,41 @@ fn server_addresses_read_back_as_typed() {
         { "name": "Them, Inc", "email": "them@example.com" },
         { "name": null, "email": "you@example.com" },
     ]);
+    let typed = "\"Them, Inc\" <them@example.com>, you@example.com";
+    assert_eq!(draft_recipients(&list, None), typed);
+    assert_eq!(draft_recipients(&list, Some(typed)), typed);
+}
+
+#[test]
+fn recipients_keep_what_the_server_could_not_parse() {
+    // Cyrus: the raw header keeps `jo`, the parsed list drops it.
+    let parsed = json!([{"name": "Bob", "email": "bob@x.test"}]);
     assert_eq!(
-        addresses(&list),
-        "\"Them, Inc\" <them@example.com>, you@example.com"
+        draft_recipients(&parsed, Some(" Bob <bob@x.test>, jo")),
+        "Bob <bob@x.test>, jo"
     );
-    assert_eq!(addresses(&Value::Null), "");
+    // Stalwart: both have it, the header as `<jo>`; nothing doubles.
+    let parsed = json!([{"name": "Bob", "email": "bob@x.test"}, {"name": null, "email": "jo"}]);
+    assert_eq!(
+        draft_recipients(&parsed, Some("\"Bob\" <bob@x.test>, <jo>")),
+        "Bob <bob@x.test>, jo"
+    );
+}
+
+#[test]
+fn recipients_take_decoded_names_and_survive_folding() {
+    // The parsed name is decoded; the raw one is an encoded word.
+    let parsed =
+        json!([{"name": "Zoë", "email": "zoe@x.test"}, {"name": "Al", "email": "al@x.test"}]);
+    let raw = " =?UTF-8?Q?Zo=C3=AB?= <zoe@x.test>,\r\n Al <al@x.test>";
+    assert_eq!(
+        draft_recipients(&parsed, Some(raw)),
+        "Zoë <zoe@x.test>, Al <al@x.test>"
+    );
+    // No raw header: the parsed list as is.
+    assert_eq!(
+        draft_recipients(&parsed, None),
+        "Zoë <zoe@x.test>, Al <al@x.test>"
+    );
+    assert_eq!(draft_recipients(&json!(null), None), "");
 }

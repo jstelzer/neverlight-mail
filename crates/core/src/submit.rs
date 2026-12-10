@@ -84,6 +84,16 @@ pub fn identity_permitting<'a>(identities: &'a [Identity], address: &str) -> Opt
         .find(|id| id.email.to_lowercase() == wildcard)
 }
 
+/// The identity to send as `address` with: one that permits it, else one
+/// with no address. Cyrus gives an account in its default domain a single
+/// identity with an empty `email` and accepts any From the account may use,
+/// leaving the check to submission. That fallback is for sending only:
+/// "which addresses are mine" (reply, reply all) stays `identity_permitting`.
+pub fn identity_for_sending<'a>(identities: &'a [Identity], address: &str) -> Option<&'a Identity> {
+    identity_permitting(identities, address)
+        .or_else(|| identities.iter().find(|id| id.email.trim().is_empty()))
+}
+
 /// Find the best identity for a given sender address.
 ///
 /// Matching order:
@@ -292,6 +302,23 @@ mod tests {
         );
         assert!(identity_permitting(&ids, "someone@other.com").is_none());
         assert!(identity_permitting(&ids, "not-an-address").is_none());
+    }
+
+    #[test]
+    fn an_identity_without_an_address_sends_but_permits_nothing() {
+        let mut ids = test_identities();
+        assert!(identity_for_sending(&ids, "someone@other.com").is_none());
+        ids.push(Identity {
+            id: "id-any".into(),
+            name: String::new(),
+            email: String::new(),
+            may_delete: false,
+        });
+        let sending = |a: &str| identity_for_sending(&ids, a).map(|i| i.id.as_str());
+        assert_eq!(sending("someone@other.com"), Some("id-any"));
+        // A matching identity still wins.
+        assert_eq!(sending("cynic@elitistbastard.com"), Some("id-eb"));
+        assert!(identity_permitting(&ids, "someone@other.com").is_none());
     }
 
     #[test]
