@@ -5,13 +5,14 @@ extension MailStore {
         var result: [AccountInfo] = []
         for i in 0..<list.account_count() {
             if let acct = list.account_at(i) {
-                result.append(AccountInfo(
-                    id: acct.id.toString(),
-                    label: acct.label.toString(),
-                    jmapUrl: acct.jmap_url.toString(),
-                    username: acct.username.toString(),
-                    email: acct.email.toString()
-                ))
+                result.append(
+                    AccountInfo(
+                        id: acct.id.toString(),
+                        label: acct.label.toString(),
+                        jmapUrl: acct.jmap_url.toString(),
+                        username: acct.username.toString(),
+                        email: acct.email.toString()
+                    ))
             }
         }
         return result
@@ -21,23 +22,23 @@ extension MailStore {
         var result: [FolderInfo] = []
         for i in 0..<list.folder_count() {
             if let f = list.folder_at(i) {
-                result.append(FolderInfo(
-                    name: f.name.toString(),
-                    path: f.path.toString(),
-                    unreadCount: f.unread_count,
-                    totalCount: f.total_count,
-                    mailboxId: f.mailbox_id.toString(),
-                    accountId: accountId,
-                    role: f.role?.toString(),
-                    sortOrder: f.sort_order,
-                    parentId: f.parent_id?.toString()
-                ))
+                result.append(
+                    FolderInfo(
+                        name: f.name.toString(),
+                        path: f.path.toString(),
+                        unreadCount: f.unread_count,
+                        totalCount: f.total_count,
+                        mailboxId: f.mailbox_id.toString(),
+                        accountId: accountId,
+                        role: f.role?.toString(),
+                        sortOrder: f.sort_order,
+                        parentId: f.parent_id?.toString()
+                    ))
             }
         }
         // Core sends folders in tree order (parents before their children).
         return result
     }
-
 
     /// One email (a search hit or a conversation email).
     nonisolated static func messageInfo(_ m: FfiMessageSummary) -> MessageInfo {
@@ -62,7 +63,10 @@ extension MailStore {
             mailboxId: mailboxId,
             accountId: accountId,
             threadId: m.thread_id?.toString(),
-            messageId: { let s = m.message_id.toString(); return s.isEmpty ? nil : s }(),
+            messageId: {
+                let s = m.message_id.toString()
+                return s.isEmpty ? nil : s
+            }(),
             inReplyTo: m.in_reply_to?.toString(),
             cc: m.cc.toString(),
             replyTo: m.reply_to?.toString()
@@ -78,28 +82,29 @@ extension MailStore {
             let threadId = t.thread_id.toString()
             let accountId = t.account_id.toString()
             let mailboxId = t.mailbox_id.toString()
-            result.append(MessageInfo(
-                id: "\(accountId)-\(mailboxId)-\(threadId)",
-                emailId: latest.emailId,
-                subject: latest.subject,
-                from: latest.from,
-                to: latest.to,
-                date: latest.date,
-                isRead: t.unread_count == 0,
-                isStarred: t.is_starred,
-                hasAttachments: t.has_attachments,
-                messageCount: t.message_count,
-                unreadCount: t.unread_count,
-                participants: t.participants.toString(),
-                timestamp: latest.timestamp,
-                mailboxId: mailboxId,
-                accountId: accountId,
-                threadId: threadId,
-                messageId: latest.messageId,
-                inReplyTo: latest.inReplyTo,
-                cc: latest.cc,
-                replyTo: latest.replyTo
-            ))
+            result.append(
+                MessageInfo(
+                    id: "\(accountId)-\(mailboxId)-\(threadId)",
+                    emailId: latest.emailId,
+                    subject: latest.subject,
+                    from: latest.from,
+                    to: latest.to,
+                    date: latest.date,
+                    isRead: t.unread_count == 0,
+                    isStarred: t.is_starred,
+                    hasAttachments: t.has_attachments,
+                    messageCount: t.message_count,
+                    unreadCount: t.unread_count,
+                    participants: t.participants.toString(),
+                    timestamp: latest.timestamp,
+                    mailboxId: mailboxId,
+                    accountId: accountId,
+                    threadId: threadId,
+                    messageId: latest.messageId,
+                    inReplyTo: latest.inReplyTo,
+                    cc: latest.cc,
+                    replyTo: latest.replyTo
+                ))
         }
         return result
     }
@@ -135,14 +140,15 @@ extension MailStore {
             if let info = result.attachment_info_at(i) {
                 let bytes = result.attachment_bytes_at(i)
                 let data = Data(bytes: bytes.as_ptr(), count: bytes.count)
-                attachments.append(MailStoreAttachmentPayload(
-                    id: Int(i),
-                    filename: info.filename.toString(),
-                    mimeType: info.mime_type.toString(),
-                    dataSize: info.data_size,
-                    isImage: info.is_image,
-                    data: data
-                ))
+                attachments.append(
+                    MailStoreAttachmentPayload(
+                        id: Int(i),
+                        filename: info.filename.toString(),
+                        mimeType: info.mime_type.toString(),
+                        dataSize: info.data_size,
+                        isImage: info.is_image,
+                        data: data
+                    ))
             }
         }
         return MailStoreBodyPayload(

@@ -1,11 +1,12 @@
+import Foundation
+import UserNotifications
+
 #if os(macOS)
 import AppKit
 #elseif os(iOS)
 import BackgroundTasks
 import UIKit
 #endif
-import Foundation
-import UserNotifications
 
 extension MailState {
     func requestNotificationPermission() async {
@@ -77,7 +78,8 @@ extension MailState {
         content.sound = .default
         if delta.inboxNew > 0 {
             content.title = "New Mail"
-            content.body = delta.inboxNew == 1
+            content.body =
+                delta.inboxNew == 1
                 ? "1 new message in Inbox"
                 : "\(delta.inboxNew) new messages in Inbox"
         } else {
@@ -172,7 +174,8 @@ extension MailState {
         content.sound = .default
         if inboxNew > 0 {
             content.title = "New Mail"
-            content.body = inboxNew == 1
+            content.body =
+                inboxNew == 1
                 ? "1 new message in Inbox"
                 : "\(inboxNew) new messages in Inbox"
         } else {

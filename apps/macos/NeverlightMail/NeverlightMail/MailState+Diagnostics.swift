@@ -21,15 +21,16 @@ extension MailState {
         let nextMessages = preserveSelection ? messages : []
         let nextPhase = preserveSelection ? mailboxPhase : .loading
         let nextStatus = preserveSelection ? status : "Loading \(folder.name)..."
-        apply(snapshot: MailboxSnapshot(
-            accounts: accounts,
-            foldersByAccount: foldersByAccount,
-            messages: nextMessages,
-            selectedFolder: folder,
-            selectedMessage: nextSelectedMessage,
-            phase: nextPhase,
-            status: nextStatus
-        ))
+        apply(
+            snapshot: MailboxSnapshot(
+                accounts: accounts,
+                foldersByAccount: foldersByAccount,
+                messages: nextMessages,
+                selectedFolder: folder,
+                selectedMessage: nextSelectedMessage,
+                phase: nextPhase,
+                status: nextStatus
+            ))
         if !preserveSelection {
             clearConversation()
         }
@@ -98,7 +99,7 @@ extension MailState {
         mailboxFlagTasks[id] = task
     }
 
-#if DEBUG
+    #if DEBUG
     func _debugSetRefreshState(isRefreshing: Bool, refreshPending: Bool, lastStartedAt: Date) async {
         await store.debugSetRefreshLaneState(
             isRefreshing: isRefreshing,
@@ -133,10 +134,12 @@ extension MailState {
     }
 
     @discardableResult
-    func _debugEnforceSelectedFolderCanonicalOrEvict(source: String = "debug", opId: String = "debug-folder-evict") -> Bool {
+    func _debugEnforceSelectedFolderCanonicalOrEvict(source: String = "debug", opId: String = "debug-folder-evict")
+        -> Bool
+    {
         enforceSelectedFolderCanonicalOrEvict(source: source, opId: opId)
     }
-#endif
+    #endif
 
     func projectRefreshLaneDiagnostics(opId: String? = nil) async {
         let lane = await store.refreshLaneSnapshot()
@@ -171,7 +174,9 @@ extension MailState {
             diagnosticsRefreshStuck = true
             diagnosticsRefreshStuckCount += 1
             let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1000)
-            trace(observedOp, "stuck", ["elapsedMs": String(elapsedMs), "thresholdMs": String(Int(thresholdSeconds * 1000))])
+            trace(
+                observedOp, "stuck",
+                ["elapsedMs": String(elapsedMs), "thresholdMs": String(Int(thresholdSeconds * 1000))])
             // Force-clear the stuck refresh lane and start a fresh one
             let newGen = await store.forceResetRefreshLane()
             let lane = await store.refreshLaneSnapshot()

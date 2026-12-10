@@ -355,6 +355,10 @@ Tests are not optional. New logic gets tests. Changed logic gets updated tests. 
 
 The Swift frontend follows the same core principles as Rust: enums over boolean flags, flat early-return style, warnings are errors, no dead code, no speculative abstraction. The conventions below address Swift-specific concerns.
 
+### Formatting
+
+`swift-format`, the one that ships with the pinned Xcode, is to Swift what rustfmt is to Rust: `just mac lint` fails on any finding (part of `just all`), `just mac fmt` fixes what it can. The config (`apps/macos/NeverlightMail/.swift-format`) is the tool's full default set, checked in so a newer version can't change it unseen, with this code's layout: 4-space indent, 120 columns, `#if` contents at the enclosing level, and `UseEarlyExits` on (the early-return style above).
+
 ### File Size Limits
 
 **Target: ≤ 300 lines per file.** If a file grows past 400 lines, split it. `just file-size` (part of `just check`) enforces the 400.

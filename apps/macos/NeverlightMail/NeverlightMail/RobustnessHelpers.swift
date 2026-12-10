@@ -86,7 +86,8 @@ enum MailboxIntentLanePlanner {
 enum FolderSelectionResolver {
     static func resolve(_ folder: FolderInfo, foldersByAccount: [String: [FolderInfo]]) -> FolderInfo? {
         if let folders = foldersByAccount[folder.accountId],
-           let canonical = folders.first(where: { $0.mailboxId == folder.mailboxId }) {
+            let canonical = folders.first(where: { $0.mailboxId == folder.mailboxId })
+        {
             return canonical
         }
         for folders in foldersByAccount.values {
@@ -121,8 +122,7 @@ enum MessagePostcondition: Equatable, Sendable {
 enum MessagePostconditionEvaluator {
     static func evaluate(message: MessageInfo, sourceTOC: [MessageInfo]) -> MessagePostcondition {
         let present = sourceTOC.contains {
-            $0.id == message.id ||
-            ($0.emailId == message.emailId && $0.mailboxId == message.mailboxId)
+            $0.id == message.id || ($0.emailId == message.emailId && $0.mailboxId == message.mailboxId)
         }
         return present ? .stillPresent : .removed
     }

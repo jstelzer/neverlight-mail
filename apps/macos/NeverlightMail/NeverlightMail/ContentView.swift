@@ -19,14 +19,20 @@ struct ContentView: View {
             SetupView(state: state)
         }
         #if os(iOS)
-        .sheet(isPresented: $state.showSettings, onDismiss: {
-            state.settingsSheetDismissed()
-        }) {
+        .sheet(
+            isPresented: $state.showSettings,
+            onDismiss: {
+                state.settingsSheetDismissed()
+            }
+        ) {
             AccountSettingsView(state: state)
         }
-        .sheet(isPresented: $state.showShareSheet, onDismiss: {
-            state.clearPendingShareItems()
-        }) {
+        .sheet(
+            isPresented: $state.showShareSheet,
+            onDismiss: {
+                state.clearPendingShareItems()
+            }
+        ) {
             ShareSheet(items: state.pendingShareItems)
         }
         #endif

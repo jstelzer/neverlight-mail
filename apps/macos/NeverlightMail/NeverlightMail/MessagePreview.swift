@@ -15,7 +15,9 @@ struct MessagePreview: View {
         } else if let row = state.selectedMessage {
             loadingView(row)
         } else {
-            ContentUnavailableView("Select a conversation to read", systemImage: "envelope.open", description: Text("Choose a conversation from the list"))
+            ContentUnavailableView(
+                "Select a conversation to read", systemImage: "envelope.open",
+                description: Text("Choose a conversation from the list"))
         }
     }
 

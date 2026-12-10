@@ -37,7 +37,9 @@ struct AccountSettingsView: View {
                     state.requestRemoveAccount(account.id)
                 }
             } message: { _ in
-                Text("Removes the account, its stored token and its cached mail from this device. Nothing on the server changes.")
+                Text(
+                    "Removes the account, its stored token and its cached mail from this device. Nothing on the server changes."
+                )
             }
     }
 
@@ -162,27 +164,29 @@ private struct AccountSettingsForm: View {
                 TextField("Label", text: $draft.label)
                 TextField("JMAP URL", text: $draft.jmapUrl)
                     #if os(iOS)
-                    .textInputAutocapitalization(.never)
-                    .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .keyboardType(.URL)
                     #endif
                     .disabled(draft.auth == .oauth)
                 TextField(draft.auth == .oauth ? "Username (optional)" : "Username", text: $draft.username)
                     #if os(iOS)
-                    .textInputAutocapitalization(.never)
+                .textInputAutocapitalization(.never)
                     #endif
             } header: {
                 Text("Account")
             } footer: {
                 if draft.auth == .oauth {
-                    Text("A browser sign-in is tied to its server. To use another server, remove this account and add it again.")
+                    Text(
+                        "A browser sign-in is tied to its server. To use another server, remove this account and add it again."
+                    )
                 }
             }
 
             Section {
                 TextField("Send as", text: $draft.emailAddresses, axis: .vertical)
                     #if os(iOS)
-                    .textInputAutocapitalization(.never)
-                    .keyboardType(.emailAddress)
+                .textInputAutocapitalization(.never)
+                .keyboardType(.emailAddress)
                     #endif
             } header: {
                 Text("Sending")

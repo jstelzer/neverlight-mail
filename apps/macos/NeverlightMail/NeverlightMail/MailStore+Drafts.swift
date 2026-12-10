@@ -79,12 +79,13 @@ extension MailStore {
         for index in 0..<resumed.attachment_count() {
             guard let info = resumed.attachment_info_at(index) else { continue }
             let bytes = resumed.attachment_bytes_at(index)
-            attachments.append(ComposeAttachment(
-                id: UUID().uuidString,
-                filename: info.filename.toString(),
-                mimeType: info.mime_type.toString(),
-                data: Data(bytes: bytes.as_ptr(), count: bytes.count)
-            ))
+            attachments.append(
+                ComposeAttachment(
+                    id: UUID().uuidString,
+                    filename: info.filename.toString(),
+                    mimeType: info.mime_type.toString(),
+                    data: Data(bytes: bytes.as_ptr(), count: bytes.count)
+                ))
         }
         let fields = DraftFields(
             draftId: draft.draft_id.toString(),

@@ -68,8 +68,14 @@ just dev          # debug build → xcodegen → launch app
 just icon         # generate app icon asset catalog
 just xcode-build  # headless xcodebuild (release)
 just all          # full pipeline
+just lint         # swift-format check of the app's and tests' Swift; any finding fails (in the root `just all`)
+just fmt          # reformat them in place
 just clean-cache  # delete SQLite mail cache
 ```
+
+Swift formatting and lint rules: `swift-format` from the pinned Xcode, configured
+by `NeverlightMail/.swift-format` (4-space indent, 120 columns, `#if` contents not
+indented, `UseEarlyExits` on). Generated bindings aren't checked.
 
 ### iOS
 

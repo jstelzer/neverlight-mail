@@ -29,61 +29,6 @@ extension MailState {
         return selectedFolder?.accountId == accountId && selectedFolder?.mailboxId == mailboxId
     }
 
-    func presentActionError(title: String, message: String, retry: MessageActionRetry?) {
-        let next = ActionErrorStateMachine.present(
-            current: currentActionErrorState(),
-            title: title,
-            message: message,
-            retryable: retry != nil
-        )
-        actionErrorTitle = next.title
-        actionErrorMessage = next.message
-        actionRetry = retry
-        showActionError = next.isVisible
-    }
-
-    func clearActionError() {
-        let next = ActionErrorStateMachine.clear(current: currentActionErrorState())
-        actionErrorTitle = next.title
-        actionErrorMessage = next.message
-        showActionError = next.isVisible
-        actionRetry = nil
-    }
-
-    func retryLastAction() {
-        guard let retry = actionRetry else { return }
-        diagnosticsActionRetryCount += 1
-        let retryFields: [String: String] = {
-            switch retry {
-            case let .delete(message):
-                return ["type": "delete", "messageId": message.id]
-            case let .move(message, destination):
-                return ["type": "move", "messageId": message.id, "destination": destination.name]
-            }
-        }()
-        trace(beginOperation("action-retry"), "invoked", retryFields)
-        let next = ActionErrorStateMachine.beginRetry(current: currentActionErrorState())
-        actionErrorTitle = next.title
-        actionErrorMessage = next.message
-        showActionError = next.isVisible
-        actionRetry = nil
-        switch retry {
-        case let .delete(message):
-            requestDeleteMessage(message)
-        case let .move(message, destination):
-            requestMoveMessage(message, to: destination)
-        }
-    }
-
-    func currentActionErrorState() -> ActionErrorState {
-        ActionErrorState(
-            title: actionErrorTitle,
-            message: actionErrorMessage,
-            isVisible: showActionError,
-            isRetryable: actionRetry != nil
-        )
-    }
-
     func applyMutationResult(
         _ result: MailStoreMutationResult,
         message: MessageInfo,
@@ -109,9 +54,13 @@ extension MailState {
             clearConversation()
         }
         foldersByAccount = await store.foldersSnapshot()
-        _ = enforceSelectedFolderCanonicalOrEvict(source: source, opId: beginOperation("selected-folder-revalidate", [
-            "trigger": "mutation-\(result.action.rawValue)"
-        ]))
+        _ = enforceSelectedFolderCanonicalOrEvict(
+            source: source,
+            opId: beginOperation(
+                "selected-folder-revalidate",
+                [
+                    "trigger": "mutation-\(result.action.rawValue)"
+                ]))
         updateApplicationBadge()
 
         let postOpId = beginOperation("post-\(result.action.rawValue)-verify", ["messageId": message.id])
@@ -126,8 +75,9 @@ extension MailState {
             diagnosticsPostconditionFailureCount += 1
             trace(postOpId, "postcondition-failed", ["action": result.action.rawValue, "messageId": message.id])
             if let sourceAccountId = result.sourceAccountId,
-               selectedFolder?.accountId == sourceAccountId,
-               selectedFolder?.mailboxId == result.sourceMailboxId {
+                selectedFolder?.accountId == sourceAccountId,
+                selectedFolder?.mailboxId == result.sourceMailboxId
+            {
                 await applyCanonicalMailboxTOC(
                     accountId: sourceAccountId,
                     mailboxId: result.sourceMailboxId,
@@ -166,9 +116,13 @@ extension MailState {
             )
         }
         foldersByAccount = await store.foldersSnapshot()
-        _ = enforceSelectedFolderCanonicalOrEvict(source: source, opId: beginOperation("selected-folder-revalidate", [
-            "trigger": "flag-\(opName)"
-        ]))
+        _ = enforceSelectedFolderCanonicalOrEvict(
+            source: source,
+            opId: beginOperation(
+                "selected-folder-revalidate",
+                [
+                    "trigger": "flag-\(opName)"
+                ]))
         updateApplicationBadge()
     }
 
@@ -178,12 +132,14 @@ extension MailState {
             if selectedFolder?.accountId == folder.accountId, selectedFolder?.mailboxId == folder.mailboxId {
                 if TocReconciler.didDrift(cached: messages, live: liveTOC) {
                     diagnosticsTocDriftCount += 1
-                    trace(opId, "folder-toc-drift", [
-                        "folder": folder.name,
-                        "local": String(messages.count),
-                        "live": String(liveTOC.count),
-                        "reason": reason
-                    ])
+                    trace(
+                        opId, "folder-toc-drift",
+                        [
+                            "folder": folder.name,
+                            "local": String(messages.count),
+                            "live": String(liveTOC.count),
+                            "reason": reason,
+                        ])
                 }
                 _ = await projectSelectedMailboxTOC(
                     source: "jmap",
@@ -195,7 +151,9 @@ extension MailState {
                 trace(opId, "folder-reconciled-cache-only", ["folder": folder.name, "reason": reason])
             }
         } catch {
-            trace(opId, "folder-reconcile-failed", ["folder": folder.name, "reason": reason, "error": errorMessage(error)])
+            trace(
+                opId, "folder-reconcile-failed",
+                ["folder": folder.name, "reason": reason, "error": errorMessage(error)])
         }
     }
 
@@ -228,7 +186,8 @@ extension MailState {
             return false
         }
         guard enforceSelectedFolderCanonicalOrEvict(source: source, opId: opId),
-              let canonical = selectedFolder else {
+            let canonical = selectedFolder
+        else {
             return false
         }
         await applyCanonicalMailboxTOC(
@@ -306,8 +265,9 @@ extension MailState {
     /// Only meaningful once the whole list is loaded.
     func selectedFolderUnreadMismatch() -> (folder: FolderInfo, tocUnread: Int)? {
         guard !hasMoreThreads,
-              let selected = selectedFolder,
-              let canonical = resolveFolderSelection(selected) else {
+            let selected = selectedFolder,
+            let canonical = resolveFolderSelection(selected)
+        else {
             return nil
         }
         let tocUnread = messages.reduce(into: 0) { partial, message in
@@ -320,16 +280,20 @@ extension MailState {
 
     func reconcileSelectedFolderIfUnreadLeadsTOC(opId: String) async {
         guard let mismatch = selectedFolderUnreadMismatch() else { return }
-        trace(opId, "selected-unread-mismatch", [
-            "folder": mismatch.folder.name,
-            "folderUnread": String(mismatch.folder.unreadCount),
-            "tocUnread": String(mismatch.tocUnread)
-        ])
+        trace(
+            opId, "selected-unread-mismatch",
+            [
+                "folder": mismatch.folder.name,
+                "folderUnread": String(mismatch.folder.unreadCount),
+                "tocUnread": String(mismatch.tocUnread),
+            ])
         let reconnected = await store.reconnectAccount(mismatch.folder.accountId)
         guard reconnected else {
-            trace(opId, "selected-unread-mismatch-reconnect-failed", [
-                "folder": mismatch.folder.name
-            ])
+            trace(
+                opId, "selected-unread-mismatch-reconnect-failed",
+                [
+                    "folder": mismatch.folder.name
+                ])
             return
         }
         do {
@@ -348,10 +312,12 @@ extension MailState {
             diagnosticsLastSyncAt = Date()
             trace(opId, "selected-unread-mismatch-reconciled", ["folder": mismatch.folder.name])
         } catch {
-            trace(opId, "selected-unread-mismatch-fetch-failed", [
-                "folder": mismatch.folder.name,
-                "error": errorMessage(error)
-            ])
+            trace(
+                opId, "selected-unread-mismatch-fetch-failed",
+                [
+                    "folder": mismatch.folder.name,
+                    "error": errorMessage(error),
+                ])
         }
     }
 
@@ -359,15 +325,16 @@ extension MailState {
     func enforceSelectedFolderCanonicalOrEvict(source: String, opId: String) -> Bool {
         guard let selected = selectedFolder else { return true }
         guard let canonical = resolveFolderSelection(selected) else {
-            apply(snapshot: MailboxSnapshot(
-                accounts: accounts,
-                foldersByAccount: foldersByAccount,
-                messages: [],
-                selectedFolder: nil,
-                selectedMessage: nil,
-                phase: .error,
-                status: "Error: Selected folder no longer exists on server"
-            ))
+            apply(
+                snapshot: MailboxSnapshot(
+                    accounts: accounts,
+                    foldersByAccount: foldersByAccount,
+                    messages: [],
+                    selectedFolder: nil,
+                    selectedMessage: nil,
+                    phase: .error,
+                    status: "Error: Selected folder no longer exists on server"
+                ))
             clearConversation()
             trace(opId, "selected-folder-evicted", ["source": source, "folderId": selected.id])
             return false

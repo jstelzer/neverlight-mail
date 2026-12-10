@@ -16,7 +16,7 @@ enum MailStoreError: LocalizedError, Sendable {
         switch self {
         case .noSession:
             return "No active mail session"
-        case let .accountSessionMissing(accountId):
+        case .accountSessionMissing(let accountId):
             return "No active mail session for account \(accountId)"
         case .permanentDeleteUnsupported:
             return "Already in Trash: permanent delete isn't supported yet"

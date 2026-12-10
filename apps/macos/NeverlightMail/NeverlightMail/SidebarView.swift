@@ -125,7 +125,9 @@ struct StatusBar: View {
 
     private var healthLabel: String {
         if isError { return "Bad" }
-        if state.diagnosticsRefreshStuck || state.diagnosticsRefreshPending || !state.diagnosticsIdleAvailable || state.diagnosticsNotificationStatus == "denied" || state.diagnosticsReconnectCount > 0 {
+        if state.diagnosticsRefreshStuck || state.diagnosticsRefreshPending || !state.diagnosticsIdleAvailable
+            || state.diagnosticsNotificationStatus == "denied" || state.diagnosticsReconnectCount > 0
+        {
             return "Warn"
         }
         return "Good"

@@ -9,21 +9,21 @@ struct SetupView: View {
                 Section("JMAP Account") {
                     TextField("Label (optional)", text: $state.setupLabel)
                         #if os(iOS)
-                        .textInputAutocapitalization(.never)
+                    .textInputAutocapitalization(.never)
                         #endif
                     TextField("JMAP URL", text: $state.setupJmapUrl)
                         #if os(iOS)
-                        .textInputAutocapitalization(.never)
-                        .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.URL)
                         #endif
                     TextField("Username", text: $state.setupUsername)
                         #if os(iOS)
-                        .textInputAutocapitalization(.never)
+                    .textInputAutocapitalization(.never)
                         #endif
                     TextField("Email address", text: $state.setupEmail)
                         #if os(iOS)
-                        .textInputAutocapitalization(.never)
-                        .keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.emailAddress)
                         #endif
                 }
 

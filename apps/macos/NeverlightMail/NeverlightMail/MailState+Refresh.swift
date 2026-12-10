@@ -57,7 +57,8 @@ extension MailState {
         }
         if selectedFolder != nil {
             guard enforceSelectedFolderCanonicalOrEvict(source: "refresh", opId: op),
-                  let canonicalFolder = selectedFolder else {
+                let canonicalFolder = selectedFolder
+            else {
                 let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(startedAt: startedAt)
                 await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)
                 return
@@ -107,15 +108,16 @@ extension MailState {
         diagnosticsIdleAvailable = true
         await store.clearAll()
         diagnosticsSessionCount = 0
-        apply(snapshot: MailboxSnapshot(
-            accounts: [],
-            foldersByAccount: [:],
-            messages: [],
-            selectedFolder: nil,
-            selectedMessage: nil,
-            phase: .loading,
-            status: "Reconnecting..."
-        ))
+        apply(
+            snapshot: MailboxSnapshot(
+                accounts: [],
+                foldersByAccount: [:],
+                messages: [],
+                selectedFolder: nil,
+                selectedMessage: nil,
+                phase: .loading,
+                status: "Reconnecting..."
+            ))
         clearConversation()
         await connect()
     }
@@ -199,7 +201,8 @@ extension MailState {
                     guard !Task.isCancelled else { break }
                     if let change {
                         trace(idleOp, "changed", ["accountId": change.accountId, "types": change.changedTypes])
-                        await reconcileFocusedFoldersOnIOS(reason: "idle-change", preferredAccountId: change.accountId, opId: idleOp)
+                        await reconcileFocusedFoldersOnIOS(
+                            reason: "idle-change", preferredAccountId: change.accountId, opId: idleOp)
                         await enqueueRefresh(force: true, changedTypes: change.changedTypes)
                     } else {
                         trace(idleOp, "timeout-no-change")

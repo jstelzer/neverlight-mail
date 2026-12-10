@@ -19,7 +19,8 @@ check: file-size fmt clippy test
 # Fail on a tracked .rs file over 500 lines or .swift file over 400
 # (docs/code-conventions.md). Files that were already over when the check
 # arrived are exempt at their size that day: they may shrink, not grow, and
-# come off the list in the change that splits them (#19).
+# come off the list in the change that splits them (#19). The two Swift caps
+# were raised once, by swift-format's first pass over the code (#33).
 file-size:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -34,8 +35,8 @@ file-size:
     apps/cosmic/src/app/types.rs 656
     apps/cosmic/src/app/setup.rs 549
     apps/tui/src/app/apply.rs 560
-    apps/macos/NeverlightMail/NeverlightMail/MailStore.swift 449
-    apps/macos/NeverlightMail/NeverlightMail/MailState.swift 442
+    apps/macos/NeverlightMail/NeverlightMail/MailStore.swift 455
+    apps/macos/NeverlightMail/NeverlightMail/MailState.swift 443
     '
     git ls-files -- '*.rs' '*.swift' ':!:apps/macos/NeverlightMail/BridgeImport*/**' |
         while IFS= read -r f; do printf '%s %s\n' "$(wc -l < "$f" | tr -d ' ')" "$f"; done |
@@ -442,11 +443,11 @@ apple: apple-preflight clippy-ffi test-ffi
     #!/usr/bin/env bash
     set -euo pipefail
     export XCODE_SIGNING="${XCODE_SIGNING-CODE_SIGNING_ALLOWED=NO}"
-    for recipe in xcode-build xcode-test-debug xcode-build-ios-sim xcode-build-ios; do
+    for recipe in lint xcode-build xcode-test-debug xcode-build-ios-sim xcode-build-ios; do
         echo "==> just mac $recipe"
         just -f apps/macos/justfile "$recipe"
     done
-    echo "✓ Apple targets: macOS app (release + tests), iOS simulator, iOS device"
+    echo "✓ Apple targets: Swift lint, macOS app (release + tests), iOS simulator, iOS device"
 
 [linux]
 apple:

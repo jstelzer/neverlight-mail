@@ -1,13 +1,14 @@
+import Foundation
+import OSLog
+import SwiftUI
+import UserNotifications
+
 #if os(macOS)
 import AppKit
 #else
 import UIKit
 import BackgroundTasks
 #endif
-import Foundation
-import OSLog
-import SwiftUI
-import UserNotifications
 
 /// Extract the actual message from swift-bridge RustString errors
 func errorMessage(_ error: any Error) -> String {
@@ -271,7 +272,7 @@ final class MailState {
         case .queued:
             trace(opId, "queued-while-refreshing")
             return decision
-        case let .throttled(elapsed):
+        case .throttled(let elapsed):
             trace(opId, "throttled", ["elapsed": String(format: "%.2f", elapsed)])
             return decision
         case .startNow:
@@ -365,12 +366,12 @@ final class MailState {
 
     func handleBackfillEvent(_ event: MailStore.BackfillEvent, opId: String) {
         switch event.kind {
-        case let .started(mailboxCount):
+        case .started(let mailboxCount):
             trace(opId, "started", ["mailboxes": String(mailboxCount)])
             diagnosticsBackfillActive += 1
-        case let .folderDone(mailboxId):
+        case .folderDone(let mailboxId):
             trace(opId, "folder-done", ["folder": folderName(for: mailboxId) ?? mailboxId])
-        case let .error(mailboxId, message):
+        case .error(let mailboxId, let message):
             let folder = mailboxId.map { folderName(for: $0) ?? $0 } ?? "-"
             trace(opId, "error", ["folder": folder, "error": message])
         case .finished:

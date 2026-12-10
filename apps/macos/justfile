@@ -92,6 +92,19 @@ build-ios: bridge-ios copy-lib-ios copy-bindings-ios xcodegen
 build-ios-sim: bridge-ios-sim copy-lib-ios-sim copy-bindings-ios xcodegen
     @echo "✓ iOS (sim) ready — open NeverlightMail.xcodeproj, select NeverlightMail-iOS scheme"
 
+# The app's and tests' Swift sources: the files swift-format checks. Generated
+# bindings (BridgeImport*) are swift-bridge's, not ours.
+swift_sources := "git ls-files -z " + xcode_dir + "/NeverlightMail/'*.swift' " + xcode_dir + "/NeverlightMailTests/'*.swift'"
+
+# swift-format from the pinned Xcode; config in NeverlightMail/.swift-format.
+# Check Swift formatting and lint rules; any finding fails
+lint:
+    {{swift_sources}} | xargs -0 xcrun swift-format lint --strict --parallel
+
+# Reformat the Swift sources in place
+fmt:
+    {{swift_sources}} | xargs -0 xcrun swift-format format --in-place --parallel
+
 # Fast type-check (no linking)
 check:
     cd {{ffi_dir}} && cargo check
