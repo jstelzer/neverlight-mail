@@ -221,6 +221,7 @@ impl App {
         self.compose = Some(ComposeState {
             account_id: Some(d.account_id),
             to: d.to,
+            cc: d.cc,
             subject: d.subject,
             body,
             in_reply_to: d.in_reply_to,
@@ -232,7 +233,6 @@ impl App {
                 edits: 0,
                 last_push: Some(Instant::now()),
                 from: d.from,
-                cc: d.cc,
             },
         });
         // Compose can't show attachments; the saved draft keeps them.
@@ -261,7 +261,7 @@ impl App {
             account_id: self.accounts.get(account)?.config.id.clone(),
             from: state.draft.from.clone(),
             to: state.to.clone(),
-            cc: state.draft.cc.clone(),
+            cc: state.cc.clone(),
             subject: state.subject.clone(),
             body: state.body.lines().join("\n"),
             in_reply_to: state.in_reply_to.clone(),

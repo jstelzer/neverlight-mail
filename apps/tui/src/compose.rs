@@ -17,6 +17,7 @@ pub enum ComposeMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ComposeField {
     To,
+    Cc,
     Subject,
     Body,
 }
@@ -41,13 +42,12 @@ pub struct ComposeDraft {
     pub last_push: Option<Instant>,
     /// Empty: the server's identity supplies one at send.
     pub from: String,
-    /// A resumed draft's Cc. Compose has no Cc field, so it's kept as is.
-    pub cc: String,
 }
 
 pub struct ComposeState {
     pub account_id: Option<String>,
     pub to: String,
+    pub cc: String,
     pub subject: String,
     pub body: TextArea<'static>,
     pub in_reply_to: Option<String>,
@@ -64,6 +64,7 @@ impl Default for ComposeState {
         Self {
             account_id: None,
             to: String::new(),
+            cc: String::new(),
             subject: String::new(),
             body,
             in_reply_to: None,

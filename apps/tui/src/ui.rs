@@ -285,10 +285,11 @@ fn render_compose(frame: &mut Frame, app: &App, area: Rect) {
     let inner = block.inner(popup_area);
     frame.render_widget(block, popup_area);
 
-    // Split inner into: To (1 line) | Subject (1 line) | Body (rest)
+    // Split inner into: To | Cc | Subject (1 line each) | Body (rest)
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
+            Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Min(1),
@@ -304,6 +305,14 @@ fn render_compose(frame: &mut Frame, app: &App, area: Rect) {
     let to_line = format!("To: {}", state.to);
     frame.render_widget(Paragraph::new(to_line).style(to_style), rows[0]);
 
+    let cc_style = if state.active_field == ComposeField::Cc {
+        Style::default().fg(Color::Cyan)
+    } else {
+        Style::default()
+    };
+    let cc_line = format!("Cc: {}", state.cc);
+    frame.render_widget(Paragraph::new(cc_line).style(cc_style), rows[1]);
+
     // Subject field
     let subj_style = if state.active_field == ComposeField::Subject {
         Style::default().fg(Color::Cyan)
@@ -311,7 +320,7 @@ fn render_compose(frame: &mut Frame, app: &App, area: Rect) {
         Style::default()
     };
     let subj_line = format!("Subject: {}", state.subject);
-    frame.render_widget(Paragraph::new(subj_line).style(subj_style), rows[1]);
+    frame.render_widget(Paragraph::new(subj_line).style(subj_style), rows[2]);
 
     // Body (tui-textarea)
     let body_block = Block::default().borders(Borders::TOP).border_style(
@@ -321,8 +330,8 @@ fn render_compose(frame: &mut Frame, app: &App, area: Rect) {
             Style::default().fg(Color::DarkGray)
         },
     );
-    frame.render_widget(&state.body, body_block.inner(rows[2]));
-    frame.render_widget(body_block, rows[2]);
+    frame.render_widget(&state.body, body_block.inner(rows[3]));
+    frame.render_widget(body_block, rows[3]);
 }
 
 fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {

@@ -32,6 +32,7 @@ extension MailState {
         lastDraftPush = nil
         composeFrom = senderAddress
         composeTo = ""
+        composeCc = ""
         composeSubject = ""
         composeBody = ""
         composeInReplyTo = nil

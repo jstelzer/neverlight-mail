@@ -209,5 +209,5 @@ These are hard-won lessons. Do not re-learn them.
 - **App password auth only** — no OAuth; Fastmail app passwords work
 - **No mailbox management** — create/rename/delete mailboxes not supported
 - **Fastmail validated only** — other JMAP providers may work but are untested
-- **Drafts (#10)** — compose saves locally 1.5 s after an edit (prefilled reply/forward text isn't one) and pushes to Drafts at most every 30 s; Close saves and pushes; "Edit draft" in a Drafts folder resumes one. Compose has no Cc field: a resumed draft keeps its Cc as is
+- **Drafts (#10)** — compose saves locally 1.5 s after an edit (prefilled reply/forward text isn't one) and pushes to Drafts at most every 30 s; Close saves and pushes; "Edit draft" in a Drafts folder resumes one
 - **Sending needs a connection** — offline, the draft is saved and pushed when the account reconnects

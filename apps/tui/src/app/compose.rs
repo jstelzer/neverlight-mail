@@ -121,7 +121,8 @@ impl App {
             }
             KeyCode::Tab => {
                 state.active_field = match state.active_field {
-                    ComposeField::To => ComposeField::Subject,
+                    ComposeField::To => ComposeField::Cc,
+                    ComposeField::Cc => ComposeField::Subject,
                     ComposeField::Subject => ComposeField::Body,
                     ComposeField::Body => ComposeField::To,
                 };
@@ -130,13 +131,15 @@ impl App {
             KeyCode::BackTab => {
                 state.active_field = match state.active_field {
                     ComposeField::To => ComposeField::Body,
-                    ComposeField::Subject => ComposeField::To,
+                    ComposeField::Cc => ComposeField::To,
+                    ComposeField::Subject => ComposeField::Cc,
                     ComposeField::Body => ComposeField::Subject,
                 };
                 false
             }
             _ => match state.active_field {
                 ComposeField::To => edit_line(&mut state.to, key.code),
+                ComposeField::Cc => edit_line(&mut state.cc, key.code),
                 ComposeField::Subject => edit_line(&mut state.subject, key.code),
                 // The textarea says whether the key changed the text.
                 ComposeField::Body => state.body.input(key),

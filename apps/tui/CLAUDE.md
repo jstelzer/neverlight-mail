@@ -114,7 +114,7 @@ EventSource (SSE) replaces IMAP IDLE. When the SSE stream ends or errors, `PushE
 ## Known Limitations
 
 - Pages of 50 threads (`THREAD_PAGE_SIZE`); older pages load at the last row
-- Compose doesn't support attachments (a resumed draft keeps its own) or Cc (kept as is)
+- Compose doesn't support attachments (a resumed draft keeps its own; #38)
 - No address book / autocomplete
 - Sending needs a connection; offline, Esc keeps the draft and it pushes on reconnect
 

@@ -47,14 +47,23 @@ pub struct ComposeDraft {
     edits: u64,
     last_push: Option<Instant>,
     attachments: Attachments,
-    /// A resumed draft's Cc. Compose has no Cc field, so it's kept as is.
+    /// Compose's Cc field. It lives with the draft so the app model's
+    /// field list (`types.rs`, at its size cap) doesn't grow.
     cc: String,
+}
+
+impl ComposeDraft {
+    pub(super) fn cc(&self) -> &str {
+        &self.cc
+    }
 }
 
 #[derive(Debug, Clone)]
 pub enum DraftMsg {
     /// The save delay after edit number `.0` ran out.
     SaveDue(u64),
+    /// The user changed the Cc field.
+    CcChanged(String),
     Saved(Result<(), String>),
     /// Open the selected Drafts-folder message in compose.
     Edit,
@@ -75,6 +84,10 @@ impl AppModel {
                 if self.compose_phase == ComposePhase::Open && current {
                     return self.save_task(Push::WhenDue);
                 }
+            }
+            DraftMsg::CcChanged(cc) => {
+                self.compose_draft.cc = cc;
+                return self.draft_edited();
             }
             DraftMsg::Saved(Ok(())) => {}
             DraftMsg::Saved(Err(e)) => {

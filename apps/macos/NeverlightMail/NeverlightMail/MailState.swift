@@ -88,14 +88,14 @@ final class MailState {
     var isComposing: Bool = false
     var composeFrom: String = ""
     var composeTo: String = ""
+    var composeCc: String = ""
     var composeSubject: String = ""
     var composeBody: String = ""
     var composeInReplyTo: String?
     var composeReferences: String?
     var composeAttachments: [ComposeAttachment] = []
     var isSending: Bool = false
-    /// The draft compose saves to (#10): its account, ID (from the first
-    /// edit), pending save, and last push to the server.
+    /// Compose's draft (#10): account, ID (from the first edit), pending save, last push.
     var composeAccountId: String?
     var composeDraftId: String?
     var draftSaveTask: Task<Void, Never>?

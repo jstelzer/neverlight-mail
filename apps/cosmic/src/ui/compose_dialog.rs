@@ -22,6 +22,7 @@ pub struct ComposeViewState<'a> {
     pub from_addresses: &'a [String],
     pub from_selected: usize,
     pub to: &'a str,
+    pub cc: &'a str,
     pub subject: &'a str,
     pub body: &'a text_editor::Content,
     pub attachments: &'a [AttachmentData],
@@ -48,6 +49,7 @@ pub fn view<'a>(state: ComposeViewState<'a>) -> Element<'a, Message> {
         from_addresses,
         from_selected,
         to,
+        cc,
         subject,
         body,
         attachments,
@@ -104,6 +106,11 @@ pub fn view<'a>(state: ComposeViewState<'a>) -> Element<'a, Message> {
             widget::text_input("recipient@example.com", to)
                 .label("To")
                 .on_input(Message::ComposeToChanged),
+        )
+        .push(
+            widget::text_input("", cc)
+                .label("Cc")
+                .on_input(|v| Message::Draft(DraftMsg::CcChanged(v))),
         )
         .push(
             widget::text_input("Subject", subject)

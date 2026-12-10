@@ -48,8 +48,7 @@ fn connect_account(config: AccountConfig, account_id: String) -> Task<Message> {
     })
 }
 
-/// Subscription data identified by `id` alone. The payload (clients, caches)
-/// travels with it but isn't hashable, so it doesn't count toward identity.
+/// Subscription data identified by `id` alone; the payload isn't hashable.
 struct Keyed<T> {
     id: String,
     payload: T,
@@ -280,6 +279,7 @@ impl cosmic::Application for AppModel {
                     from_addresses: &self.compose_cached_from,
                     from_selected: self.compose_from,
                     to: &self.compose_to,
+                    cc: self.compose_draft.cc(),
                     subject: &self.compose_subject,
                     body: &self.compose_body,
                     attachments: &self.compose_attachments,

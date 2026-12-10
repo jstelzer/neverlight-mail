@@ -10,7 +10,7 @@ struct ComposeView: View {
     #endif
 
     enum Field: Hashable {
-        case to, subject, body
+        case to, cc, subject, body
     }
 
     var body: some View {
@@ -47,6 +47,15 @@ struct ComposeView: View {
                     TextField("Recipients", text: $state.composeTo)
                         .textFieldStyle(.plain)
                         .focused($focusedField, equals: .to)
+                }
+
+                HStack {
+                    Text("Cc:")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 60, alignment: .trailing)
+                    TextField("Recipients", text: $state.composeCc)
+                        .textFieldStyle(.plain)
+                        .focused($focusedField, equals: .cc)
                 }
 
                 HStack {
@@ -120,7 +129,7 @@ struct ComposeView: View {
                     state.requestSendCompose()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(state.composeTo.isEmpty || state.isSending)
+                .disabled((state.composeTo.isEmpty && state.composeCc.isEmpty) || state.isSending)
             }
             .padding()
         }
@@ -133,6 +142,7 @@ struct ComposeView: View {
         // Saving a draft starts with the user's first edit, not with the
         // text a reply or forward fills in.
         .onChange(of: state.composeTo) { state.composeEdited() }
+        .onChange(of: state.composeCc) { state.composeEdited() }
         .onChange(of: state.composeSubject) { state.composeEdited() }
         .onChange(of: state.composeBody) { state.composeEdited() }
         #if os(iOS)

@@ -113,6 +113,7 @@ extension MailState {
             composeDraftId = fields.draftId
             composeFrom = fields.from
             composeTo = fields.to
+            composeCc = fields.cc
             composeSubject = fields.subject
             composeBody = fields.body
             composeInReplyTo = fields.inReplyTo
@@ -133,6 +134,7 @@ extension MailState {
             draftId: draftId,
             from: composeFrom.isEmpty ? senderAddress : composeFrom,
             to: composeTo,
+            cc: composeCc,
             subject: composeSubject,
             body: composeBody,
             inReplyTo: composeInReplyTo,
