@@ -35,8 +35,9 @@ pub(super) fn do_load_body(
 
     let rows = stmt
         .query_map(rusqlite::params![account_id, email_id], |row| {
+            // Cached before names were cleaned on decode: clean them here too.
             Ok(AttachmentData {
-                filename: row.get(1)?,
+                filename: crate::attachment::safe_filename(&row.get::<_, String>(1)?),
                 mime_type: row.get(2)?,
                 data: row.get(3)?,
             })

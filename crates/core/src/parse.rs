@@ -34,10 +34,7 @@ pub fn parse_body(raw: &[u8]) -> ParsedBody {
 
     let mut attachments = Vec::new();
     for attachment in message.attachments() {
-        let filename = attachment
-            .attachment_name()
-            .unwrap_or("unnamed")
-            .to_string();
+        let filename = crate::attachment::safe_filename(attachment.attachment_name().unwrap_or(""));
         let mime_type = attachment
             .content_type()
             .map(|ct: &mail_parser::ContentType| {

@@ -188,11 +188,9 @@ async fn download_part(
     blob_id: &str,
     result: &mut Vec<AttachmentData>,
 ) {
-    let filename = part
-        .get("name")
-        .and_then(|v| v.as_str())
-        .unwrap_or("unnamed")
-        .to_string();
+    // The sender's name, made safe for a file name (`attachment::safe_filename`).
+    let filename =
+        crate::attachment::safe_filename(part.get("name").and_then(|v| v.as_str()).unwrap_or(""));
     let mime_type = part
         .get("type")
         .and_then(|v| v.as_str())

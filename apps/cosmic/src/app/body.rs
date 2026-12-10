@@ -361,20 +361,14 @@ impl AppModel {
                     .iter()
                     .find(|e| e.email_id == *email_id)
                     .and_then(|e| e.attachments.get(index));
-                if let Some(att) = att {
-                    let filename = att.filename.clone();
-                    let data = att.data.clone();
+                if let Some(att) = att.cloned() {
+                    // Core cleans the sender's name and never replaces a file.
                     return cosmic::task::future(async move {
                         let dir = dirs::download_dir().unwrap_or_else(|| PathBuf::from("."));
-                        let path = dir.join(&filename);
-                        match tokio::fs::write(&path, &data).await {
-                            Ok(()) => {
-                                Message::SaveAttachmentComplete(Ok(path.display().to_string()))
-                            }
-                            Err(e) => {
-                                Message::SaveAttachmentComplete(Err(format!("Save failed: {e}")))
-                            }
-                        }
+                        let saved = neverlight_mail_core::attachment::save(&dir, &att).await;
+                        Message::SaveAttachmentComplete(
+                            saved.map(|path| path.display().to_string()),
+                        )
                     });
                 }
             }
