@@ -12,6 +12,12 @@ on:
     - cron: "41 6 * * 1"
   workflow_dispatch:
 
+# A newer push to the same PR replaces its running checks; runs on main,
+# scheduled and manual ones always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
