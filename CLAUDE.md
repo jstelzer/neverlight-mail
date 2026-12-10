@@ -144,7 +144,12 @@ runners, but a fork can edit the workflow: the gate is the repo setting that
 holds every fork PR's workflows for approval. Check `.github/workflows/`
 changes before approving one.
 `just tart-image` / `tart-install` / `tart-status` / `tart-uninstall` /
-`tart-check`; the weekly Tart pins workflow flags pins that are behind.
+`tart-check` (`tart-check` fails unless softnet, main's image, the tokens and
+the pins are all current); the weekly Tart pins workflow flags pins that are
+behind. A failed image build is reported (#69): a `tart/image` commit status
+and a `tart-image` issue, through an optional second token. `just
+tart-export-check` (in `just check`) tests on every PR the step that puts the
+source in the image.
 
 ## History
 

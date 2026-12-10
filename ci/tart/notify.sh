@@ -14,6 +14,8 @@
 # and carries on. Nothing here can stop a job.
 
 NL_NOTIFY_LABEL=tart-image
+# The alert issue this runner opened (see open_alert_issue).
+NL_ALERT_ISSUE="$NL_HOME/alert-issue"
 notify_off_logged=""
 
 # One field of the state file, read as data: `key=value` lines.
@@ -39,26 +41,46 @@ end run
 APPLESCRIPT
 }
 
-notify_api() {
-    local t
-    if ! t=$(security find-generic-password -s neverlight-ci -a github-notify -w 2>/dev/null); then
-        [ -n "$notify_off_logged" ] || log "no github-notify token in the keychain: GitHub alerts off"
-        notify_off_logged=1
-        return 1
+# Read the token for this report; each report_* calls it first, outside any
+# redirect, so "alerts off" reaches the log (once, until a token turns up).
+notify_token=""
+notify_load() {
+    if notify_token=$(security find-generic-password -s neverlight-ci -a github-notify -w 2>/dev/null); then
+        notify_off_logged=""
+        return 0
     fi
-    GH_TOKEN=$t gh api "$@"
+    notify_token=""
+    [ -n "$notify_off_logged" ] || log "no github-notify token in the keychain: GitHub alerts off"
+    notify_off_logged=1
+}
+
+notify_api() {
+    [ -n "$notify_token" ] || return 1
+    GH_TOKEN=$notify_token gh api "$@"
 }
 
 # commit_status COMMIT STATE DESCRIPTION
 commit_status() {
     notify_api -X POST "repos/$NL_GH_REPO/statuses/$1" -f state="$2" -f context=tart/image \
         -f description="$3" >/dev/null 2>&1 ||
-        [ -n "$notify_off_logged" ] || log "couldn't set the tart/image status on ${1:0:12}"
+        [ -z "$notify_token" ] || log "couldn't set the tart/image status on ${1:0:12}"
 }
 
+# The open alert issue's number, or nothing; fails without the token. The
+# label search lags GitHub by seconds both ways (a new issue missing, a closed
+# one still open), so the issue this runner opened is remembered, and every
+# candidate is confirmed open by fetching it.
 open_alert_issue() {
-    notify_api "repos/$NL_GH_REPO/issues?labels=$NL_NOTIFY_LABEL&state=open&per_page=1" \
-        -q '.[0].number // empty' 2>/dev/null
+    local n
+    notify_api "repos/$NL_GH_REPO" -q .id >/dev/null 2>&1 || return 1
+    for n in "$(cat "$NL_ALERT_ISSUE" 2>/dev/null)" \
+        "$(notify_api "repos/$NL_GH_REPO/issues?labels=$NL_NOTIFY_LABEL&state=open&per_page=1" \
+            -q '.[0].number // empty' 2>/dev/null)"; do
+        [[ $n =~ ^[0-9]+$ ]] || continue
+        [ "$(notify_api "repos/$NL_GH_REPO/issues/$n" -q .state 2>/dev/null)" = open ] || continue
+        echo "$n"
+        return 0
+    done
 }
 
 # alert_issue FINGERPRINT COMMIT FALLBACK_IMAGE: open an issue, or comment on
@@ -81,8 +103,12 @@ The next successful build closes this issue."
         notify_api -X POST "repos/$NL_GH_REPO/labels" -f name="$NL_NOTIFY_LABEL" -f color=d73a4a \
             -f description="The Tart runner's image build failed (#69)" >/dev/null 2>&1 || true
     n=$(notify_api -X POST "repos/$NL_GH_REPO/issues" -f title="Tart image build failed for $REF (nl-ci-$1)" \
-        -f body="$body" -f "labels[]=$NL_NOTIFY_LABEL" -q .number 2>/dev/null) &&
-        log "opened issue #$n" || log "couldn't open an issue for the failed build"
+        -f body="$body" -f "labels[]=$NL_NOTIFY_LABEL" -q .number 2>/dev/null) || {
+        log "couldn't open an issue for the failed build"
+        return 0
+    }
+    echo "$n" >"$NL_ALERT_ISSUE"
+    log "opened issue #$n"
 }
 
 close_alert_issue() {
@@ -92,11 +118,12 @@ close_alert_issue() {
     notify_api -X POST "repos/$NL_GH_REPO/issues/$n/comments" \
         -f body="Built \`nl-ci-$1\` for $REF at $2; jobs run on it now." >/dev/null 2>&1
     notify_api -X PATCH "repos/$NL_GH_REPO/issues/$n" -f state=closed -f state_reason=completed \
-        >/dev/null 2>&1 && log "closed issue #$n" || log "couldn't close issue #$n"
+        >/dev/null 2>&1 && log "closed issue #$n" && rm -f "$NL_ALERT_ISSUE" || log "couldn't close issue #$n"
 }
 
 # report_building FINGERPRINT COMMIT
 report_building() {
+    notify_load
     state_put building "$1" "$2" "$(state_get notified_fp)"
     commit_status "$2" pending "Building nl-ci-$1"
 }
@@ -105,6 +132,7 @@ report_building() {
 # `just tart-image`) while the state says otherwise.
 report_built() {
     local notified
+    notify_load
     notified=$(state_get notified_fp)
     state_put ok "$1" "$2" ""
     commit_status "$2" success "nl-ci-$1"
@@ -117,6 +145,7 @@ report_built() {
 # fingerprint, not on every hourly retry.
 report_failed() {
     local notified
+    notify_load
     notified=$(state_get notified_fp)
     state_put failed "$1" "$2" "$1"
     commit_status "$2" failure "Image build failed: jobs use ${3:-no image}"
