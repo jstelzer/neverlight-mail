@@ -61,6 +61,22 @@ pub fn parse_address_list(input: &str) -> Result<Vec<Recipient>, String> {
     Ok(recipients)
 }
 
+/// An address list still being typed, as in a draft: what
+/// `parse_address_list` accepts parses the same; otherwise each entry that
+/// parses is kept as parsed, and each that doesn't yet (`jo`, `bob@`) is kept
+/// as typed, as its address.
+pub fn parse_unfinished_address_list(input: &str) -> Vec<Recipient> {
+    if let Ok(list) = parse_address_list(input) {
+        return list;
+    }
+    split_outside_quotes(input)
+        .iter()
+        .map(|piece| piece.trim())
+        .filter(|piece| !piece.is_empty())
+        .map(|piece| parse_one(piece).unwrap_or_else(|_| Recipient::new(piece)))
+        .collect()
+}
+
 /// Split on `,` and `;` outside double quotes and angle brackets.
 fn split_outside_quotes(input: &str) -> Vec<String> {
     let mut pieces = Vec::new();
@@ -215,6 +231,24 @@ mod tests {
         assert!(parse_address_list("Name <not an address>").is_err());
         assert!(parse_address_list("Name <a@b.com").is_err());
         assert!(parse_address_list("a@@b.com").is_err());
+    }
+
+    #[test]
+    fn an_unfinished_list_keeps_what_parses_and_the_rest_as_typed() {
+        assert_eq!(
+            parse_unfinished_address_list("Name, Inc <a@example.com>"),
+            vec![named("Name, Inc", "a@example.com")],
+            "a list that parses whole parses the same"
+        );
+        assert_eq!(
+            parse_unfinished_address_list("Bob <bob@example.com>, jo,, bob@"),
+            vec![
+                named("Bob", "bob@example.com"),
+                Recipient::new("jo"),
+                Recipient::new("bob@"),
+            ]
+        );
+        assert!(parse_unfinished_address_list(" , ").is_empty());
     }
 
     #[test]

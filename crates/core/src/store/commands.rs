@@ -1,3 +1,4 @@
+use super::draft_sync::DraftSyncCmd;
 use super::drafts::DraftCmd;
 use super::error::CacheError;
 use tokio::sync::oneshot;
@@ -169,4 +170,5 @@ pub(super) enum CacheCmd {
         reply: oneshot::Sender<Result<u64, CacheError>>,
     },
     Drafts(DraftCmd),
+    DraftSync(DraftSyncCmd),
 }

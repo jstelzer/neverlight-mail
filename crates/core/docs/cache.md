@@ -89,6 +89,19 @@ migration fails `CacheHandle::open`.
   since), `Synced` (`synced_at >= updated_at`).
 - Removing an account removes its drafts.
 
+**Server copies** (`crate::drafts::push`, bookkeeping in
+`store/draft_sync.rs`): a push creates the new copy in Drafts (`$draft`,
+`$seen`) and destroys the last one in one `Email/set`, then records the new
+copy's email ID with `synced_at` = the `updated_at` it pushed, so an edit
+during the push leaves the draft `Behind`. Attachments are uploaded once;
+after each push the new copy's attachment blob IDs are recorded (they last
+as long as that copy), guarded by `attachments_at` so a push never records
+blobs for attachments replaced meanwhile. A `blobNotFound` refusal forgets
+them, and the next push uploads again. `import` fetches a server draft
+(content, attachments and their blobs) as a synced local draft; importing
+the same server copy twice resumes the same draft. Recipients go up as
+typed: entries that don't parse yet are kept (`parse_unfinished_address_list`).
+
 ### `message_mailboxes`
 
 Membership: `(account_id, email_id, mailbox_id)`, foreign key to `messages`

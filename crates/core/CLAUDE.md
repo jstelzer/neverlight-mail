@@ -47,7 +47,7 @@ crates/core/
 │   ├── mime.rs             — render_body, render_body_markdown, open_link
 │   ├── config.rs           — Config resolution (env → file+keyring → error enum)
 │   ├── discovery.rs        — .well-known/jmap probe (RFC 8620 §2.2)
-│   ├── drafts.rs           — Draft types (Draft, DraftId, DraftSync, SavedDraft) (#10)
+│   ├── drafts.rs           — Drafts (#10): types; push to / import from the server
 │   ├── keyring.rs          — OS keyring credential backend
 │   ├── models.rs           — Folder, MessageSummary, AttachmentData
 │   ├── setup.rs            — UI-agnostic setup state machine
@@ -61,6 +61,7 @@ crates/core/
 │       ├── error.rs             — CacheError (Sqlite with context, Closed, Open, Migration, NewerSchema, Invalid)
 │       ├── dispatch.rs          — Background thread run_loop
 │       ├── drafts.rs            — Drafts: CacheHandle methods, DraftCmd, queries (attached drafts db)
+│       ├── draft_sync.rs        — Draft sync bookkeeping: push plan, blobs, server copy, import
 │       ├── message_queries.rs   — Message CRUD, save/load/prune/delta
 │       ├── body_queries.rs      — Body cache load/save
 │       ├── flag_queries.rs      — Flag ops, pending-op expiry
@@ -74,6 +75,7 @@ crates/core/
 │   ├── flags_move_delete.rs     — Flag ops, move/trash, mailbox CRUD
 │   ├── sync_push_search.rs      — Delta sync, SSE push, search, capabilities
 │   ├── send_identity.rs         — Identity fetch, email sending
+│   ├── drafts_sync.rs           — Draft push (replace, attachments) and resume elsewhere
 │   ├── oauth_signin.rs          — OAuth discovery; sign-in + refresh (Stalwart)
 │   └── fixtures/                — Real email fixtures for MIME tests
 ```

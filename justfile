@@ -104,7 +104,7 @@ test-integration *args:
         NEVERLIGHT_MAIL_USER="$(from_1password NEVERLIGHT_MAIL_USER op://Private/fastmail/username)"
     fi
     export NEVERLIGHT_MAIL_JMAP_TOKEN NEVERLIGHT_MAIL_USER
-    exec cargo test -p neverlight-mail-core --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging --test oauth_signin {{args}}
+    exec cargo test -p neverlight-mail-core --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging --test drafts_sync --test oauth_signin {{args}}
 
 stalwart_dir := "crates/core/tests/stalwart"
 stalwart_port := env("NL_STALWART_PORT", "18080")
@@ -221,7 +221,7 @@ test-stalwart *args: stalwart-up
     # refuses concurrent changes to one message ("Another process modified
     # this message") where Fastmail merges them.
     export RUST_TEST_THREADS=1
-    cargo test -p neverlight-mail-core --features test-ca --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging --test oauth_signin {{args}}
+    cargo test -p neverlight-mail-core --features test-ca --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging --test drafts_sync --test oauth_signin {{args}}
 
 # The COSMIC and terminal clients, desktop entry, icons and install script,
 # in target/dist/. VERSION is the release tag (e.g. v0.1.0). Linux only (GNU

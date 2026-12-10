@@ -24,7 +24,10 @@ pub(super) const STEPS: &[Step] = &[
 
 /// The drafts database's migrations (#10), attached as `drafts`. Same rule:
 /// only ever append.
-const DRAFT_STEPS: &[Step] = &[("drafts", create_drafts)];
+const DRAFT_STEPS: &[Step] = &[
+    ("drafts", create_drafts),
+    ("draft.attachments_at", add_attachments_at),
+];
 
 /// Bring the cache to the current schema.
 pub(super) fn migrate(conn: &mut Connection) -> Result<(), CacheError> {
@@ -269,6 +272,14 @@ fn create_drafts(tx: &Transaction) -> rusqlite::Result<()> {
             blob_id   TEXT,
             PRIMARY KEY (draft_id, idx)
         );",
+    )
+}
+
+/// Drafts step 2: when the attachments were last replaced (ms), so a push
+/// that uploaded them records blob IDs only for the attachments it uploaded.
+fn add_attachments_at(tx: &Transaction) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "ALTER TABLE drafts.draft ADD COLUMN attachments_at INTEGER NOT NULL DEFAULT 0",
     )
 }
 

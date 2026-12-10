@@ -78,7 +78,7 @@ pub(super) fn run(conn: &Connection, cmd: DraftCmd) {
     }
 }
 
-fn now_ms() -> i64 {
+pub(super) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
@@ -140,7 +140,8 @@ fn do_set_attachments(
         .map_err(sqlite("Draft tx error"))?;
     let found = tx
         .execute(
-            "UPDATE drafts.draft SET updated_at = MAX(?2, updated_at + 1) WHERE draft_id = ?1",
+            "UPDATE drafts.draft SET updated_at = MAX(?2, updated_at + 1),
+                 attachments_at = MAX(?2, updated_at + 1) WHERE draft_id = ?1",
             params![id.as_str(), now_ms()],
         )
         .map_err(sqlite("Draft attachment save error"))?;
@@ -163,7 +164,7 @@ fn do_set_attachments(
     tx.commit().map_err(sqlite("Draft tx commit error"))
 }
 
-fn sync_state(
+pub(super) fn sync_state(
     server_email_id: Option<String>,
     synced_at: Option<i64>,
     updated_at: i64,
@@ -177,7 +178,10 @@ fn sync_state(
     }
 }
 
-fn do_load_draft(conn: &Connection, id: &DraftId) -> Result<Option<SavedDraft>, CacheError> {
+pub(super) fn do_load_draft(
+    conn: &Connection,
+    id: &DraftId,
+) -> Result<Option<SavedDraft>, CacheError> {
     let row = conn
         .query_row(
             "SELECT account_id, from_addr, to_addrs, cc_addrs, subject, body, in_reply_to,
