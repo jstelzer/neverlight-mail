@@ -94,7 +94,9 @@ check-architecture:
     rc=0
     fail() { echo "check-architecture: $*" >&2; rc=1; }
 
-    # Dependencies, per member.
+    # Dependencies, per member. cargo-deny runs offline, from the locked
+    # dependencies fetched here (a no-op once they're cached).
+    cargo fetch --locked --quiet || { fail "cargo fetch failed: can't check dependencies"; exit 1; }
     while read -r dir; do
         if [ ! -f "$dir/deny.toml" ]; then
             fail "$dir has no deny.toml: every workspace member states the crates it must not depend on (#32)"
@@ -105,7 +107,11 @@ check-architecture:
             echo "dependencies ok: $dir"
         else
             echo "$out" >&2
-            fail "$dir: a dependency breaks a rule in $dir/deny.toml (above: the rule, and the path that pulled it in)"
+            if grep -q 'banned' <<< "$out"; then
+                fail "$dir: a dependency breaks a rule in $dir/deny.toml (above: the rule, and the path that pulled it in)"
+            else
+                fail "$dir: cargo deny couldn't check the dependencies (above)"
+            fi
         fi
     done < <(cargo metadata --no-deps --format-version 1 --locked |
         jq -r --arg root "$PWD/" '.packages[].manifest_path | ltrimstr($root) | rtrimstr("/Cargo.toml")')
