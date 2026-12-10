@@ -6,12 +6,14 @@ struct MessageListView: View {
     var body: some View {
         Group {
             if state.selectedFolder == nil && !state.isSearching {
-                ContentUnavailableView("Select a folder", systemImage: "tray", description: Text("Choose a folder from the sidebar"))
+                ContentUnavailableView(
+                    "Select a folder", systemImage: "tray", description: Text("Choose a folder from the sidebar"))
             } else if state.messages.isEmpty {
                 if state.isSearching {
                     ContentUnavailableView.search(text: state.searchQuery)
                 } else {
-                    ContentUnavailableView("No conversations", systemImage: "envelope", description: Text("This folder is empty"))
+                    ContentUnavailableView(
+                        "No conversations", systemImage: "envelope", description: Text("This folder is empty"))
                 }
             } else {
                 List(selection: $state.selectedMessage) {
@@ -23,31 +25,31 @@ struct MessageListView: View {
                                 MessageContextMenu(message: message, state: state)
                             }
                             #if os(iOS)
-                            .swipeActions(edge: .leading) {
-                                Button {
-                                    state.reply(to: message)
-                                } label: {
-                                    Label("Reply", systemImage: "arrowshape.turn.up.left")
-                                }
-                                .tint(.blue)
+                        .swipeActions(edge: .leading) {
+                            Button {
+                                state.reply(to: message)
+                            } label: {
+                                Label("Reply", systemImage: "arrowshape.turn.up.left")
                             }
-                            .swipeActions(edge: .trailing) {
-                                Button(role: .destructive) {
-                                    state.requestDeleteMessage(message)
-                                } label: {
-                                    Label("Delete", systemImage: "trash")
-                                }
+                            .tint(.blue)
+                        }
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) {
+                                state.requestDeleteMessage(message)
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
 
-                                Button {
-                                    state.requestToggleRead(message)
-                                } label: {
-                                    Label(
-                                        message.isRead ? "Unread" : "Read",
-                                        systemImage: message.isRead ? "envelope.badge" : "envelope.open"
-                                    )
-                                }
-                                .tint(.gray)
+                            Button {
+                                state.requestToggleRead(message)
+                            } label: {
+                                Label(
+                                    message.isRead ? "Unread" : "Read",
+                                    systemImage: message.isRead ? "envelope.badge" : "envelope.open"
+                                )
                             }
+                            .tint(.gray)
+                        }
                             #endif
                     }
                     if state.hasMoreThreads {

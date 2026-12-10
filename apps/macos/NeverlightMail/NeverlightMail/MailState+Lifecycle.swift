@@ -28,15 +28,16 @@ extension MailState {
         do {
             let result = try await store.connectAll()
             trace(op, "resolved-accounts", ["count": String(result.accounts.count)])
-            apply(snapshot: MailboxSnapshot(
-                accounts: result.accounts,
-                foldersByAccount: result.foldersByAccount,
-                messages: [],
-                selectedFolder: result.selectedFolder,
-                selectedMessage: nil,
-                phase: .idle,
-                status: status
-            ))
+            apply(
+                snapshot: MailboxSnapshot(
+                    accounts: result.accounts,
+                    foldersByAccount: result.foldersByAccount,
+                    messages: [],
+                    selectedFolder: result.selectedFolder,
+                    selectedMessage: nil,
+                    phase: .idle,
+                    status: status
+                ))
             clearConversation()
 
             guard !accounts.isEmpty else {

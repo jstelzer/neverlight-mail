@@ -1,9 +1,10 @@
+import Foundation
+
 #if os(macOS)
 import AppKit
 #else
 import UIKit
 #endif
-import Foundation
 
 extension MailState {
     func selectFolder(
@@ -12,10 +13,12 @@ extension MailState {
         preferCachedProjection: Bool = true,
         opId: String? = nil
     ) async {
-        let op = opId ?? beginOperation(
-            "select-folder",
-            ["folder": folder.name, "mailboxId": folder.mailboxId, "accountId": folder.accountId]
-        )
+        let op =
+            opId
+            ?? beginOperation(
+                "select-folder",
+                ["folder": folder.name, "mailboxId": folder.mailboxId, "accountId": folder.accountId]
+            )
         let ticket = await store.beginFolderSelectionTicket()
         projectFolderSelectionTransition(folder: folder, preserveSelection: preserveSelection)
 
@@ -28,7 +31,8 @@ extension MailState {
         }
         if !cached.isEmpty {
             guard await store.isCurrentFolderSelectionTicket(ticket),
-                  selectedFolder?.id == folder.id else {
+                selectedFolder?.id == folder.id
+            else {
                 trace(op, "discard-cached-stale")
                 return
             }
@@ -44,13 +48,16 @@ extension MailState {
         do {
             let msgList = try await store.fetchMessages(accountId: folder.accountId, mailboxId: folder.mailboxId)
             guard await store.isCurrentFolderSelectionTicket(ticket),
-                  selectedFolder?.id == folder.id else {
+                selectedFolder?.id == folder.id
+            else {
                 trace(op, "discard-live-stale")
                 return
             }
             if !cached.isEmpty, TocReconciler.didDrift(cached: cached, live: msgList) {
                 diagnosticsTocDriftCount += 1
-                trace(op, "toc-reconciled-jmap-over-cache", ["cached": String(cached.count), "live": String(msgList.count)])
+                trace(
+                    op, "toc-reconciled-jmap-over-cache",
+                    ["cached": String(cached.count), "live": String(msgList.count)])
             }
             _ = await projectSelectedMailboxTOC(
                 source: "jmap",
@@ -62,22 +69,27 @@ extension MailState {
             updateApplicationBadge()
         } catch {
             guard await store.isCurrentFolderSelectionTicket(ticket),
-                  selectedFolder?.id == folder.id else {
+                selectedFolder?.id == folder.id
+            else {
                 trace(op, "discard-error-stale")
                 return
             }
             // Session likely went stale — try reconnecting once
             if await store.reconnectAccount(folder.accountId) {
                 do {
-                    let msgList = try await store.fetchMessages(accountId: folder.accountId, mailboxId: folder.mailboxId)
+                    let msgList = try await store.fetchMessages(
+                        accountId: folder.accountId, mailboxId: folder.mailboxId)
                     guard await store.isCurrentFolderSelectionTicket(ticket),
-                          selectedFolder?.id == folder.id else {
+                        selectedFolder?.id == folder.id
+                    else {
                         trace(op, "discard-reconnect-stale")
                         return
                     }
                     if !cached.isEmpty, TocReconciler.didDrift(cached: cached, live: msgList) {
                         diagnosticsTocDriftCount += 1
-                        trace(op, "toc-reconciled-jmap-over-cache", ["cached": String(cached.count), "live": String(msgList.count)])
+                        trace(
+                            op, "toc-reconciled-jmap-over-cache",
+                            ["cached": String(cached.count), "live": String(msgList.count)])
                     }
                     _ = await projectSelectedMailboxTOC(
                         source: "jmap",
@@ -167,7 +179,8 @@ extension MailState {
         ticket: MailStoreMessageSelectionTicket,
         opId: String
     ) async {
-        let senderEmails = accounts
+        let senderEmails =
+            accounts
             .filter { $0.id == accountId }
             .map { $0.email.lowercased() }
             .filter { !$0.isEmpty }
@@ -191,10 +204,12 @@ extension MailState {
         await withTaskGroup(of: (String, MessageBody?).self) { group in
             for emailId in toLoad {
                 group.addTask {
-                    guard let payload = try? await self.store.fetchBody(
-                        accountHint: accountId,
-                        emailId: emailId
-                    ) else {
+                    guard
+                        let payload = try? await self.store.fetchBody(
+                            accountHint: accountId,
+                            emailId: emailId
+                        )
+                    else {
                         return (emailId, nil)
                     }
                     return (emailId, Self.convertBody(payload))
@@ -282,7 +297,9 @@ extension MailState {
             diagnosticsAttachmentShareReady = "false"
             diagnosticsAttachmentShareError = error.localizedDescription
             status = "Share failed: \(error.localizedDescription)"
-            trace(beginOperation("attachment-share"), "stage-failed", ["filename": attachment.filename, "error": error.localizedDescription])
+            trace(
+                beginOperation("attachment-share"), "stage-failed",
+                ["filename": attachment.filename, "error": error.localizedDescription])
         }
         #endif
     }
@@ -290,7 +307,8 @@ extension MailState {
     #if os(iOS)
     func stageAttachmentForShare(_ attachment: AttachmentInfo) throws -> URL {
         let fileManager = FileManager.default
-        let shareDirectory = fileManager.temporaryDirectory.appendingPathComponent("neverlight-share", isDirectory: true)
+        let shareDirectory = fileManager.temporaryDirectory.appendingPathComponent(
+            "neverlight-share", isDirectory: true)
         try fileManager.createDirectory(at: shareDirectory, withIntermediateDirectories: true)
 
         let baseName = attachment.filename.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -299,7 +317,9 @@ extension MailState {
         let stagedURL = shareDirectory.appendingPathComponent("\(UUID().uuidString)-\(resolvedName)")
         try attachment.data.write(to: stagedURL, options: .atomic)
         pendingShareTempFiles.append(stagedURL)
-        trace(beginOperation("attachment-share"), "staged", ["filename": resolvedName, "bytes": String(attachment.data.count)])
+        trace(
+            beginOperation("attachment-share"), "staged",
+            ["filename": resolvedName, "bytes": String(attachment.data.count)])
         return stagedURL
     }
 
@@ -316,11 +336,13 @@ extension MailState {
 
     func inboxFolder(preferredAccountId: String? = nil) -> FolderInfo? {
         if let preferredAccountId,
-           let inbox = foldersByAccount[preferredAccountId]?.first(where: { $0.name.uppercased() == "INBOX" }) {
+            let inbox = foldersByAccount[preferredAccountId]?.first(where: { $0.name.uppercased() == "INBOX" })
+        {
             return inbox
         }
         if let selectedAccountId = selectedFolder?.accountId,
-           let inbox = foldersByAccount[selectedAccountId]?.first(where: { $0.name.uppercased() == "INBOX" }) {
+            let inbox = foldersByAccount[selectedAccountId]?.first(where: { $0.name.uppercased() == "INBOX" })
+        {
             return inbox
         }
         for folders in foldersByAccount.values {

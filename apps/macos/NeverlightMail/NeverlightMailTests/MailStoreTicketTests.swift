@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import NeverlightMail
 
 final class MailStoreTicketTests: XCTestCase {

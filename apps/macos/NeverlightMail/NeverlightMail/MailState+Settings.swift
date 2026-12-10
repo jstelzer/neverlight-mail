@@ -83,14 +83,16 @@ extension MailState {
     }
 
     private static func accountSettings(_ ffi: FfiAccountSettings) -> AccountSettings {
-        let historySync: HistorySyncSetting = switch ffi.history_sync {
-        case .Off: .off
-        case .On: .on(maxPerMailbox: ffi.max_per_mailbox)
-        }
-        let auth: AccountAuthKind = switch ffi.auth {
-        case .Token: .token
-        case .OAuth: .oauth
-        }
+        let historySync: HistorySyncSetting =
+            switch ffi.history_sync {
+            case .Off: .off
+            case .On: .on(maxPerMailbox: ffi.max_per_mailbox)
+            }
+        let auth: AccountAuthKind =
+            switch ffi.auth {
+            case .Token: .token
+            case .OAuth: .oauth
+            }
         return AccountSettings(
             id: ffi.id.toString(),
             label: ffi.label.toString(),
@@ -103,14 +105,16 @@ extension MailState {
     }
 
     private static func ffiSettings(_ account: AccountSettings) -> FfiAccountSettings {
-        let (mode, cap): (FfiHistorySyncMode, UInt32?) = switch account.historySync {
-        case .off: (.Off, nil)
-        case .on(let max): (.On, max)
-        }
-        let auth: FfiAuthKind = switch account.auth {
-        case .token: .Token
-        case .oauth: .OAuth
-        }
+        let (mode, cap): (FfiHistorySyncMode, UInt32?) =
+            switch account.historySync {
+            case .off: (.Off, nil)
+            case .on(let max): (.On, max)
+            }
+        let auth: FfiAuthKind =
+            switch account.auth {
+            case .token: .Token
+            case .oauth: .OAuth
+            }
         return FfiAccountSettings(
             id: RustString(account.id),
             label: RustString(account.label),

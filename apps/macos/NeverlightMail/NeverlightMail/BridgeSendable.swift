@@ -34,7 +34,7 @@ extension FfiError: LocalizedError {
         case .OAuthReauth:
             return "Sign in again to continue"
         case .Reconnect(let message), .RetryLater(let message), .Resync(let message),
-             .Failed(let message):
+            .Failed(let message):
             return message.toString()
         }
     }

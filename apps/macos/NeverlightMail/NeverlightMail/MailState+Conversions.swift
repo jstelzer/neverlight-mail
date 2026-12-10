@@ -1,22 +1,24 @@
+import Foundation
+
 #if os(macOS)
 import AppKit
 #else
 import UIKit
 #endif
-import Foundation
 
 extension MailState {
     nonisolated static func convertAccounts(_ list: FfiAccountList) -> [AccountInfo] {
         var result: [AccountInfo] = []
         for i in 0..<list.account_count() {
             if let acct = list.account_at(i) {
-                result.append(AccountInfo(
-                    id: acct.id.toString(),
-                    label: acct.label.toString(),
-                    jmapUrl: acct.jmap_url.toString(),
-                    username: acct.username.toString(),
-                    email: acct.email.toString()
-                ))
+                result.append(
+                    AccountInfo(
+                        id: acct.id.toString(),
+                        label: acct.label.toString(),
+                        jmapUrl: acct.jmap_url.toString(),
+                        username: acct.username.toString(),
+                        email: acct.email.toString()
+                    ))
             }
         }
         return result
@@ -38,15 +40,16 @@ extension MailState {
                 #endif
             }
 
-            attachments.append(AttachmentInfo(
-                id: info.id,
-                filename: info.filename,
-                mimeType: info.mimeType,
-                dataSize: info.dataSize,
-                isImage: info.isImage,
-                image: image,
-                data: info.data
-            ))
+            attachments.append(
+                AttachmentInfo(
+                    id: info.id,
+                    filename: info.filename,
+                    mimeType: info.mimeType,
+                    dataSize: info.dataSize,
+                    isImage: info.isImage,
+                    image: image,
+                    data: info.data
+                ))
         }
 
         return MessageBody(

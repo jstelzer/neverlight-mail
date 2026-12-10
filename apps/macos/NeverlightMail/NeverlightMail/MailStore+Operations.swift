@@ -213,10 +213,11 @@ extension MailStore {
     /// without a session for its account.
     func replyRecipients(_ message: MessageInfo, scope: ReplyScope) -> (to: String, cc: String)? {
         guard let session = sessions[message.accountId] else { return nil }
-        let ffiScope: FfiReplyScope = switch scope {
-        case .sender: .Sender
-        case .all: .All
-        }
+        let ffiScope: FfiReplyScope =
+            switch scope {
+            case .sender: .Sender
+            case .all: .All
+            }
         let r = session.reply_recipients(
             message.from, message.to, message.cc, message.replyTo ?? "", ffiScope
         )

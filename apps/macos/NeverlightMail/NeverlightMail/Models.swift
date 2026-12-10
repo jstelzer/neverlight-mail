@@ -1,3 +1,7 @@
+import CoreTransferable
+import Foundation
+import UniformTypeIdentifiers
+
 #if os(macOS)
 import AppKit
 typealias PlatformImage = NSImage
@@ -5,9 +9,6 @@ typealias PlatformImage = NSImage
 import UIKit
 typealias PlatformImage = UIImage
 #endif
-import CoreTransferable
-import Foundation
-import UniformTypeIdentifiers
 
 extension UTType {
     static let neverlightMessage = UTType(exportedAs: "com.neverlight.mail.message")
@@ -206,11 +207,12 @@ extension MessageInfo {
     /// weekday within the last week, month and day this year, else the date.
     func listDate(now: Date = .now, calendar: Calendar = .current) -> String {
         guard let received = receivedDate else { return date }
-        let days = calendar.dateComponents(
-            [.day],
-            from: calendar.startOfDay(for: received),
-            to: calendar.startOfDay(for: now)
-        ).day ?? .max
+        let days =
+            calendar.dateComponents(
+                [.day],
+                from: calendar.startOfDay(for: received),
+                to: calendar.startOfDay(for: now)
+            ).day ?? .max
         switch days {
         case 0:
             return received.formatted(date: .omitted, time: .shortened)
@@ -267,10 +269,12 @@ struct FolderNode: Identifiable {
             return FolderNode(folder: folder, children: kids.isEmpty ? nil : kids)
         }
 
-        var roots = folders
+        var roots =
+            folders
             .filter { folder in folder.parentId.map { !ids.contains($0) } ?? true }
             .map(node)
-        roots += folders
+        roots +=
+            folders
             .filter { !placed.contains($0.mailboxId) }
             .map { FolderNode(folder: $0, children: nil) }
         return roots

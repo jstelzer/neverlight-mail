@@ -6,10 +6,12 @@ private struct PersistedDiagnostics: Codable {
 
 enum DiagnosticsPersistence {
     static func fileURL() -> URL? {
-        guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+        guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        else {
             return nil
         }
-        return appSupport
+        return
+            appSupport
             .appendingPathComponent("neverlight-mail", isDirectory: true)
             .appendingPathComponent("diagnostics-events.json", isDirectory: false)
     }

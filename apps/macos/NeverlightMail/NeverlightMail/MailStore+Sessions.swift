@@ -54,16 +54,18 @@ extension MailStore {
                 // A failure leaves them saved here for the next connect.
                 Task { _ = try? await sess.push_pending_drafts() }
             } catch {
-                errors.append(AccountConnectFailure(
-                    message: "Failed to connect \(account.label): \(storeErrorMessage(error))",
-                    error: error as? FfiError
-                ))
+                errors.append(
+                    AccountConnectFailure(
+                        message: "Failed to connect \(account.label): \(storeErrorMessage(error))",
+                        error: error as? FfiError
+                    ))
             }
         }
 
         let selectedFolder: FolderInfo?
         if let firstAccount = accounts.first,
-           let folders = foldersByAccount[firstAccount.id] {
+            let folders = foldersByAccount[firstAccount.id]
+        {
             selectedFolder = folders.first(where: { $0.name.uppercased() == "INBOX" }) ?? folders.first
         } else {
             selectedFolder = nil

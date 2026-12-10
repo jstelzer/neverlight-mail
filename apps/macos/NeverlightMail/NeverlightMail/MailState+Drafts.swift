@@ -84,7 +84,7 @@ extension MailState {
         let draft = (composeAccountId, composeDraftId)
         composeDraftId = nil
         isComposing = false
-        guard case let (accountId?, draftId?) = draft else { return }
+        guard case (let accountId?, let draftId?) = draft else { return }
         Task {
             do {
                 if let why = try await store.discardDraft(accountId: accountId, draftId: draftId) {
@@ -154,7 +154,8 @@ extension MailState {
             return
         }
         if case .whenDue = push,
-           Date().timeIntervalSince(lastDraftPush ?? .distantPast) < Self.draftPushInterval {
+            Date().timeIntervalSince(lastDraftPush ?? .distantPast) < Self.draftPushInterval
+        {
             return
         }
         await pushDraft(accountId: snapshot.accountId, draftId: snapshot.fields.draftId)

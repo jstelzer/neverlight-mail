@@ -1,4 +1,5 @@
 import Foundation
+
 #if os(iOS)
 import PhotosUI
 import SwiftUI
@@ -8,7 +9,8 @@ extension MailState {
     /// The account compose sends from: the selected folder's, else the first.
     private var composeAccount: AccountInfo? {
         if let accountId = selectedFolder?.accountId,
-           let account = accounts.first(where: { $0.id == accountId }) {
+            let account = accounts.first(where: { $0.id == accountId })
+        {
             return account
         }
         return accounts.first
@@ -79,7 +81,8 @@ extension MailState {
             }
         }
         let bodyText = bodyTextForMessage(message)
-        let quoted = bodyText
+        let quoted =
+            bodyText
             .components(separatedBy: "\n")
             .map { "> \($0)" }
             .joined(separator: "\n")
@@ -91,7 +94,8 @@ extension MailState {
         resetCompose()
         composeSubject = message.subject.hasPrefix("Fwd: ") ? message.subject : "Fwd: \(message.subject)"
         let bodyText = bodyTextForMessage(message)
-        composeBody = "\n\n---------- Forwarded message ----------\nFrom: \(message.from)\nDate: \(message.fullDate)\nSubject: \(message.subject)\nTo: \(message.to)\n\n\(bodyText)"
+        composeBody =
+            "\n\n---------- Forwarded message ----------\nFrom: \(message.from)\nDate: \(message.fullDate)\nSubject: \(message.subject)\nTo: \(message.to)\n\n\(bodyText)"
         isComposing = true
     }
 
@@ -102,12 +106,13 @@ extension MailState {
     func addComposeAttachment(url: URL) {
         guard let data = try? Data(contentsOf: url) else { return }
         let mimeType = mimeTypeForURL(url)
-        composeAttachments.append(ComposeAttachment(
-            id: UUID().uuidString,
-            filename: url.lastPathComponent,
-            mimeType: mimeType,
-            data: data
-        ))
+        composeAttachments.append(
+            ComposeAttachment(
+                id: UUID().uuidString,
+                filename: url.lastPathComponent,
+                mimeType: mimeType,
+                data: data
+            ))
         composeAttachmentsChanged()
     }
 
@@ -125,28 +130,36 @@ extension MailState {
         if let uti = contentType?.identifier {
             switch uti {
             case "public.png":
-                mimeType = "image/png"; ext = "png"
+                mimeType = "image/png"
+                ext = "png"
             case "public.gif":
-                mimeType = "image/gif"; ext = "gif"
+                mimeType = "image/gif"
+                ext = "gif"
             case "public.heic":
-                mimeType = "image/heic"; ext = "heic"
+                mimeType = "image/heic"
+                ext = "heic"
             case "public.mpeg-4":
-                mimeType = "video/mp4"; ext = "mp4"
+                mimeType = "video/mp4"
+                ext = "mp4"
             case "com.apple.quicktime-movie":
-                mimeType = "video/quicktime"; ext = "mov"
+                mimeType = "video/quicktime"
+                ext = "mov"
             default:
-                mimeType = "image/jpeg"; ext = "jpg"
+                mimeType = "image/jpeg"
+                ext = "jpg"
             }
         } else {
-            mimeType = "image/jpeg"; ext = "jpg"
+            mimeType = "image/jpeg"
+            ext = "jpg"
         }
         let filename = "photo-\(UUID().uuidString.prefix(8)).\(ext)"
-        composeAttachments.append(ComposeAttachment(
-            id: UUID().uuidString,
-            filename: filename,
-            mimeType: mimeType,
-            data: data
-        ))
+        composeAttachments.append(
+            ComposeAttachment(
+                id: UUID().uuidString,
+                filename: filename,
+                mimeType: mimeType,
+                data: data
+            ))
         composeAttachmentsChanged()
     }
     #endif
@@ -176,7 +189,7 @@ extension MailState {
             "jmap-send",
             [
                 "accountId": snapshot.accountId,
-                "attachments": String(composeAttachments.count)
+                "attachments": String(composeAttachments.count),
             ]
         )
         isSending = true
@@ -204,10 +217,12 @@ extension MailState {
             diagnosticsLastSendDurationMs = Int(Date().timeIntervalSince(sendStartedAt) * 1000)
             let message = errorMessage(error)
             diagnosticsLastSendError = message
-            trace(opId, "failed", [
-                "durationMs": String(diagnosticsLastSendDurationMs),
-                "error": message
-            ])
+            trace(
+                opId, "failed",
+                [
+                    "durationMs": String(diagnosticsLastSendDurationMs),
+                    "error": message,
+                ])
             status = "Send failed: \(message)"
         }
     }

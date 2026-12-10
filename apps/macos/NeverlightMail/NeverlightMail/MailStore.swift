@@ -302,7 +302,7 @@ actor MailStore {
         refreshCompletionCount = 0
     }
 
-#if DEBUG
+    #if DEBUG
     func debugSetRefreshLaneState(isRefreshing: Bool, refreshPending: Bool, lastStartedAt: Date) {
         refreshIsRefreshing = isRefreshing
         self.refreshPending = refreshPending
@@ -312,7 +312,7 @@ actor MailStore {
     func debugIncrementRefreshCompletionCount() {
         refreshCompletionCount &+= 1
     }
-#endif
+    #endif
 
     // MARK: - Backfill
 
@@ -343,7 +343,9 @@ actor MailStore {
                 let list = try await session.history_sync_folders()
                 mailboxIds = (0..<list.folder_count()).compactMap { list.folder_at($0)?.mailbox_id.toString() }
             } catch {
-                await onEvent(BackfillEvent(accountId: accountId, kind: .error(mailboxId: nil, message: storeErrorMessage(error))))
+                await onEvent(
+                    BackfillEvent(accountId: accountId, kind: .error(mailboxId: nil, message: storeErrorMessage(error)))
+                )
                 return
             }
             guard !mailboxIds.isEmpty else { return }
@@ -369,7 +371,10 @@ actor MailStore {
                         try? await Task.sleep(for: .seconds(2))
                     } catch {
                         // Left for the next run.
-                        await onEvent(BackfillEvent(accountId: accountId, kind: .error(mailboxId: mailboxId, message: storeErrorMessage(error))))
+                        await onEvent(
+                            BackfillEvent(
+                                accountId: accountId,
+                                kind: .error(mailboxId: mailboxId, message: storeErrorMessage(error))))
                         break
                     }
                 }
@@ -418,7 +423,8 @@ actor MailStore {
 
     func trashFolder(for mailboxId: String) -> FolderInfo? {
         guard let accountId = accountId(for: mailboxId),
-              let folders = foldersByAccount[accountId] else {
+            let folders = foldersByAccount[accountId]
+        else {
             return nil
         }
         return folders.first { $0.role == "trash" }
