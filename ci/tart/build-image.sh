@@ -37,12 +37,9 @@ wait_for_vm "$build" 300 || { log "VM didn't start"; exit 1; }
 
 git -C "$NL_REPO" archive --format=tar "$commit" |
     tart exec -i "$build" bash -c 'rm -rf ~/nl-warm && mkdir ~/nl-warm && tar -x -C ~/nl-warm'
-# `just all` lists tracked files (file-size check): make the export a repo.
-# Committed, so it's clean like a checkout: `just all` fails if the generated
-# FFI bindings differ from what's committed (#64), and staged-but-uncommitted
-# files count as differing.
-tart exec "$build" bash -c 'cd ~/nl-warm && git init -q && git add -A &&
-    git -c user.name=nl-ci -c user.email=nl-ci@localhost -c commit.gpgsign=false commit -q -m export'
+# `just all` reads git (tracked files, FFI bindings status): make the export a
+# repo as clean as a checkout. `just tart-export-check` tests this on PRs.
+tart exec "$build" bash -c 'bash ~/nl-warm/ci/tart/export-repo.sh ~/nl-warm'
 # Output goes to stderr, so stdout stays the image name.
 tart exec "$build" zsh -lc 'bash ~/nl-warm/ci/tart/provision.sh' >&2
 

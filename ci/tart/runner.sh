@@ -25,6 +25,7 @@
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
+. "$here/notify.sh"
 
 LABEL=${NL_CI_LABEL:-neverlight-tart}
 REF=${NL_CI_REF:-main}
@@ -74,16 +75,21 @@ current_image() {
     local commit fp
     if commit=$(fetch_ref "$REF") && fp=$(fingerprint "$commit"); then
         if image_exists "nl-ci-$fp"; then
+            [ "$(state_get result)" = ok ] && [ "$(state_get fingerprint)" = "$fp" ] ||
+                report_built "$fp" "$commit"
             echo "nl-ci-$fp"
             return 0
         fi
         if [ "$fp" != "$failed_fp" ] || [ $((SECONDS - failed_at)) -ge "$REBUILD_RETRY_SEC" ]; then
+            report_building "$fp" "$commit"
             if "$here/build-image.sh" "$REF"; then
+                report_built "$fp" "$commit"
                 return 0
             fi
             failed_fp=$fp
             failed_at=$SECONDS
             log "image build for $fp failed; retrying in $((REBUILD_RETRY_SEC / 60)) min"
+            report_failed "$fp" "$commit" "$(newest_image)"
         fi
     else
         log "couldn't read $REF; using the newest image"

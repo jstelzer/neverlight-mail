@@ -14,7 +14,7 @@ default: check
 all: check apple
 
 # file sizes, fmt check, clippy (warnings are errors), workspace tests
-check: file-size fmt clippy test
+check: file-size tart-export-check fmt clippy test
 
 # Fail on a tracked .rs file over 500 lines or .swift file over 400
 # (docs/code-conventions.md). Files that were already over when the check
@@ -76,6 +76,29 @@ test:
 # Dependency advisories (RustSec), licenses, bans and sources, per
 # deny.toml. Fetches the advisory database, so it isn't part of `check`;
 # the Security workflow runs it on push, PRs and weekly.
+# The Tart image build runs `just all` in a `git archive` export made a repo by
+# ci/tart/export-repo.sh, not in a checkout. Make HEAD's export that way and
+# check it's the same: HEAD's tree, nothing in `git status`. A difference
+# breaks the image build only after merge (#69).
+tart-export-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dir=$(mktemp -d)
+    trap 'rm -rf "$dir"' EXIT
+    git archive --format=tar HEAD | tar -x -C "$dir"
+    bash ci/tart/export-repo.sh "$dir"
+    if [ "$(git -C "$dir" rev-parse 'HEAD^{tree}')" != "$(git rev-parse 'HEAD^{tree}')" ]; then
+        echo "HEAD's export, made a repo by ci/tart/export-repo.sh, has a different tree than HEAD:" >&2
+        diff <(git ls-tree -r HEAD) <(git -C "$dir" ls-tree -r HEAD) >&2 || true
+        exit 1
+    fi
+    if [ -n "$(git -C "$dir" status --porcelain --ignored)" ]; then
+        echo "HEAD's export, made a repo by ci/tart/export-repo.sh, isn't clean:" >&2
+        git -C "$dir" status --short --ignored >&2
+        exit 1
+    fi
+    echo "Tart image export matches HEAD"
+
 check-security:
     cargo deny --locked check
 
@@ -538,7 +561,7 @@ tart-install: tart-drain
         exit 1
     fi
     mkdir -p "{{tart_home}}/bin" "{{tart_logs}}" "$(dirname "{{tart_plist}}")"
-    cp ci/tart/lib.sh ci/tart/build-image.sh ci/tart/runner.sh "{{tart_home}}/bin/"
+    cp ci/tart/lib.sh ci/tart/notify.sh ci/tart/build-image.sh ci/tart/runner.sh "{{tart_home}}/bin/"
     sed -e "s|__NL_HOME__|{{tart_home}}|" -e "s|__LOGS__|{{tart_logs}}|" \
         ci/tart/com.neverlight.ci-runner.plist > "{{tart_plist}}"
     launchctl bootstrap "gui/$(id -u)" "{{tart_plist}}"
@@ -549,14 +572,23 @@ tart-install: tart-drain
 tart-uninstall: tart-drain
     rm -f "{{tart_plist}}"
 
-# The runner service's state, VMs and recent log
+# The runner service's state, whether main's image is built, the tokens, VMs
+# and recent log
 [macos]
 tart-status:
     -@launchctl print "gui/$(id -u)/com.neverlight.ci-runner" | grep -E '^\s*(state|pid|last exit code) ='
+    -@ci/tart/image-status.sh
     @tart list --source local
     -@tail -n 20 "{{tart_logs}}/runner.log"
 
-# Compare ci/tart/pins.env with the newest upstream versions
+# Fail unless the runner is healthy and current: softnet ready, main's image
+# built, tokens good (ci/tart/image-status.sh), and every pin in
+# ci/tart/pins.env the newest upstream version
 tart-check:
-    @bash -c '. ci/tart/lib.sh && softnet_ready && echo "softnet: setuid root, ready"'
-    ci/tart/check-pins.sh
+    #!/usr/bin/env bash
+    set -uo pipefail
+    rc=0
+    bash -c '. ci/tart/lib.sh && softnet_ready' && echo "softnet  setuid root, ready" || rc=1
+    ci/tart/image-status.sh || rc=1
+    ci/tart/check-pins.sh || rc=1
+    exit $rc

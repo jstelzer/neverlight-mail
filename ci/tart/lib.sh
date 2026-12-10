@@ -7,6 +7,8 @@ NL_GH_REPO=jstelzer/neverlight-mail
 # The host's own clone: images are built from what's pushed, never from a
 # working tree.
 NL_REPO="$NL_HOME/repo.git"
+# The last image build's result (notify.sh; read by image-status.sh).
+NL_STATE="$NL_HOME/image-state"
 # VM size for image builds and jobs. Host: M5 Max, 18 cores, 64 GB.
 NL_CPU="${NL_CPU:-12}"
 NL_MEMORY_MB="${NL_MEMORY_MB:-32768}"
