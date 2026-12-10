@@ -127,7 +127,8 @@ icon:
 
 # --- Release ---
 
-# Signed, notarized DMG in ../../target/dist/. VERSION is the release tag
+# Signed, notarized DMG in ../../target/dist/, holding the app with its own
+# notarization ticket stapled, so it opens offline. VERSION is the release tag
 # (e.g. v0.1.0). Needs the Developer ID Application identity in a keychain
 # on the search list, the "Neverlight Mail Developer ID" profile installed,
 # and an App Store Connect API key in ASC_KEY_PATH / ASC_KEY_ID /
@@ -186,6 +187,18 @@ dist-macos version: build
         -exportPath "${work}/export"
     app="${work}/export/NeverlightMail.app"
     codesign --verify --deep --strict --verbose=2 "${app}"
+
+    # Notarize the app itself and staple its ticket (#60). The DMG's own
+    # submission covers the app too, but its ticket is stapled to the DMG
+    # only: an app copied out of it would have to ask Apple on first launch,
+    # and offline Gatekeeper couldn't confirm it.
+    ditto -c -k --keepParent "${app}" "${work}/NeverlightMail.zip"
+    xcrun notarytool submit "${work}/NeverlightMail.zip" \
+        --key "${ASC_KEY_PATH}" --key-id "${ASC_KEY_ID}" --issuer "${ASC_ISSUER_ID}" \
+        --wait --timeout 30m
+    xcrun stapler staple "${app}"
+    xcrun stapler validate "${app}"
+    spctl --assess --type execute --verbose=2 "${app}"
 
     # DMG: the app plus an Applications link to drag it onto.
     mkdir -p "${work}/dmg"
