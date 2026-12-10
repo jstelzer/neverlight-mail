@@ -45,17 +45,28 @@ extension MailState {
         isComposing = true
     }
 
-    func reply(to message: MessageInfo) {
+    /// Reply, or reply all. Compose opens once the recipients are worked out,
+    /// so filling them in isn't an edit that starts a draft.
+    func reply(to message: MessageInfo, scope: ReplyScope = .sender) {
+        Task {
+            let recipients = await store.replyRecipients(message, scope: scope)
+            // Reply from the address the original was sent to, if it is one
+            // of yours (including a catch-all); resetCompose sets the default.
+            let sender = await store.replySender(
+                accountId: message.accountId,
+                recipients: [message.to, message.cc].filter { !$0.isEmpty }.joined(separator: ", ")
+            )
+            guard !isComposing else { return }
+            openReply(to: message, recipients: recipients ?? (message.from, ""), sender: sender)
+        }
+    }
+
+    private func openReply(to message: MessageInfo, recipients: (to: String, cc: String), sender: String?) {
         resetCompose()
         composeAccountId = message.accountId
-        composeTo = message.from
-        // Reply from the address the original was sent to, if it is one of
-        // yours (including a catch-all); resetCompose set the default.
-        let accountId = message.accountId
-        let recipients = message.to
-        Task {
-            guard let sender = await store.replySender(accountId: accountId, recipients: recipients),
-                  isComposing else { return }
+        composeTo = recipients.to
+        composeCc = recipients.cc
+        if let sender {
             composeFrom = sender
         }
         composeSubject = message.subject.hasPrefix("Re: ") ? message.subject : "Re: \(message.subject)"

@@ -1,11 +1,21 @@
 use cosmic::app::Task;
 use cosmic::widget::text_editor;
 
+use super::drafts::ComposeDraft;
 use super::{AppModel, ComposePhase, Message};
 use neverlight_mail_core::models::AttachmentData;
+use neverlight_mail_core::reply::{self, Own, ReplyScope};
 
 use crate::dnd_models::DraggedFiles;
 use crate::ui::compose_dialog::ComposeMode;
+
+/// `r` replies, `R` (Shift-r) replies to all.
+pub(super) fn reply_scope(key: &str) -> ReplyScope {
+    match key {
+        "R" => ReplyScope::All,
+        _ => ReplyScope::Sender,
+    }
+}
 
 /// Guess MIME type from file extension.
 fn mime_from_ext(path: &std::path::Path) -> &'static str {
@@ -90,7 +100,7 @@ impl AppModel {
                 self.refresh_compose_cache();
             }
 
-            Message::ComposeReply => {
+            Message::ComposeReply(scope) => {
                 if self.setup_model.is_some() || self.compose_phase.is_open() {
                     return Task::none();
                 }
@@ -102,7 +112,15 @@ impl AppModel {
                 self.compose_account = self
                     .account_index(&msg.account_id)
                     .unwrap_or(self.active_account.unwrap_or(0));
-                self.compose_to = msg.from.clone();
+                let own = Own {
+                    configured: self
+                        .accounts
+                        .get(self.compose_account)
+                        .map_or(&[], |a| a.config.email_addresses.as_slice()),
+                    identities: &[],
+                };
+                let to = reply::recipients((&msg).into(), scope, own);
+                self.compose_to = to.to;
 
                 let subj = &msg.subject;
                 self.compose_subject = if subj.starts_with("Re: ") {
@@ -122,7 +140,7 @@ impl AppModel {
                 ));
                 self.compose_attachments.clear();
                 self.compose_error = None;
-                self.compose_draft = Default::default();
+                self.compose_draft = ComposeDraft::with_cc(to.cc);
                 self.compose_phase = ComposePhase::Open;
                 self.refresh_compose_cache();
             }

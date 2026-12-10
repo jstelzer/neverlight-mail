@@ -53,6 +53,14 @@ pub struct ComposeDraft {
 }
 
 impl ComposeDraft {
+    /// A new draft for a reply, its Cc filled in.
+    pub(super) fn with_cc(cc: String) -> Self {
+        ComposeDraft {
+            cc,
+            ..Default::default()
+        }
+    }
+
     pub(super) fn cc(&self) -> &str {
         &self.cc
     }

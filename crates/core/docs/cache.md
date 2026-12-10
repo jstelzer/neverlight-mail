@@ -43,9 +43,15 @@ mailbox (with its attachments).
 ### `messages`
 
 Email summaries, keyed by `(account_id, email_id)`. Mailbox membership lives
-in `message_mailboxes`, not here. Two columns are legacy: `mailbox_id`
-(written as a mailbox the email is in, never read for membership) and
-`thread_depth` (conversations are flat; kept to avoid a table rebuild).
+in `message_mailboxes`, not here. One column is legacy: `mailbox_id`
+(written as a mailbox the email is in, never read for membership).
+
+**Address columns**: `sender` (the first From), `recipient` (the To list),
+`cc` and `reply_to`, as `", "`-joined display forms that
+`address::parse_address_list` reads back. Reply and reply-all build their
+recipients from them (`reply::recipients`). Rows saved before migration 3
+hold only the first To and no Cc or Reply-To until the server sends them
+again.
 
 **Body columns**: `body_rendered` (plain text) and `body_markdown` start NULL
 and are filled when a body is first fetched. `load_body` returns `None` for

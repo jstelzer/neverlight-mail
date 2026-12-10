@@ -37,7 +37,7 @@ pub(super) fn do_search(
                     m.is_read, m.is_starred, m.has_attachments, m.thread_id,
                     m.flags_server, m.flags_local, m.pending_op, m.mailbox_id,
                     m.message_id, m.in_reply_to, m.reply_to, m.recipient,
-                    m.account_id,
+                    m.account_id, m.cc,
                     (SELECT GROUP_CONCAT(mm.mailbox_id) FROM message_mailboxes mm
                      WHERE mm.account_id = m.account_id AND mm.email_id = m.email_id) AS mailbox_ids
              FROM messages m
@@ -64,10 +64,11 @@ mod tests {
     use rusqlite::Connection;
 
     use super::*;
-    use crate::models::{Folder, MessageSummary};
+    use crate::models::Folder;
     use crate::store::folder_queries::do_save_folders;
     use crate::store::message_queries::{do_remove_message, do_save_messages};
     use crate::store::schema::migrated_in_memory;
+    use crate::store::test_support::sample_message;
 
     fn setup_conn() -> Connection {
         migrated_in_memory()
@@ -83,27 +84,6 @@ mod tests {
             mailbox_id: mailbox_id.to_string(),
             role: Some("inbox".into()),
             sort_order: 0,
-        }
-    }
-
-    fn sample_message(email_id: &str, mailbox_id: &str, subject: &str) -> MessageSummary {
-        MessageSummary {
-            account_id: String::new(),
-            email_id: email_id.to_string(),
-            subject: subject.to_string(),
-            from: "from@example.com".to_string(),
-            to: "to@example.com".to_string(),
-            date: "2026-01-01".to_string(),
-            is_read: false,
-            is_starred: false,
-            has_attachments: false,
-            thread_id: None,
-            mailbox_ids: vec![mailbox_id.to_string()],
-            context_mailbox_id: mailbox_id.to_string(),
-            timestamp: 100,
-            message_id: format!("<{}@example.com>", email_id),
-            in_reply_to: None,
-            reply_to: None,
         }
     }
 

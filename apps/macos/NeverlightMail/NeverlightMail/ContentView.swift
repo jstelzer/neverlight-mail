@@ -151,6 +151,12 @@ struct MailCommands: Commands {
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
 
+            Button("Reply All") {
+                guard let state, let message = state.selectedMessage else { return }
+                state.reply(to: message, scope: .all)
+            }
+            .keyboardShortcut("r", modifiers: [.command, .option, .shift])
+
             Button("Forward") {
                 guard let state, let message = state.selectedMessage else { return }
                 state.forward(message)

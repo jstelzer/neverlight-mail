@@ -20,6 +20,7 @@ pub(super) type Step = (&'static str, fn(&Transaction) -> rusqlite::Result<()>);
 pub(super) const STEPS: &[Step] = &[
     ("baseline", baseline),
     ("drop messages.thread_depth", drop_thread_depth),
+    ("messages.cc", add_messages_cc),
 ];
 
 /// The drafts database's migrations (#10), attached as `drafts`. Same rule:
@@ -241,6 +242,13 @@ fn baseline(tx: &Transaction) -> rusqlite::Result<()> {
 /// Step 2: conversations are flat; nothing reads or writes `thread_depth`.
 fn drop_thread_depth(tx: &Transaction) -> rusqlite::Result<()> {
     tx.execute_batch("ALTER TABLE messages DROP COLUMN thread_depth")
+}
+
+/// Step 3: a message's Cc list, for reply-all (#39). Rows cached before it
+/// have none until the server sends them again (any sync or conversation
+/// load that includes them), as `recipient` held only the first To.
+fn add_messages_cc(tx: &Transaction) -> rusqlite::Result<()> {
+    tx.execute_batch("ALTER TABLE messages ADD COLUMN cc TEXT")
 }
 
 /// Drafts step 1. `to_addrs`/`cc_addrs` hold recipients as typed.

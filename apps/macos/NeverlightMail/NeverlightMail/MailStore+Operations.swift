@@ -209,6 +209,20 @@ extension MailStore {
         return Self.convertMessages(result)
     }
 
+    /// Who a reply to `message` goes to (core `reply::recipients`). `nil`
+    /// without a session for its account.
+    func replyRecipients(_ message: MessageInfo, scope: ReplyScope) -> (to: String, cc: String)? {
+        guard let session = sessions[message.accountId] else { return nil }
+        let ffiScope: FfiReplyScope = switch scope {
+        case .sender: .Sender
+        case .all: .All
+        }
+        let r = session.reply_recipients(
+            message.from, message.to, message.cc, message.replyTo ?? "", ffiScope
+        )
+        return (r.to.toString(), r.cc.toString())
+    }
+
     /// Which of `recipients` (a displayed address list) to reply from: one
     /// the account's identities allow. `nil` when none is.
     func replySender(accountId: String, recipients: String) -> String? {

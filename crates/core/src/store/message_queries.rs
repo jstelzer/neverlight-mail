@@ -11,7 +11,7 @@ use crate::models::MessageSummary;
 ///   5: is_read, 6: is_starred, 7: has_attachments, 8: thread_id,
 ///   9: flags_server, 10: flags_local, 11: pending_op, 12: context_mailbox_id,
 ///   13: message_id, 14: in_reply_to, 15: reply_to, 16: recipient,
-///   17: account_id, 18: mailbox_ids (GROUP_CONCAT)
+///   17: account_id, 18: cc, 19: mailbox_ids (GROUP_CONCAT)
 pub(super) fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<MessageSummary> {
     let flags_server: i32 = row.get::<_, Option<i32>>(9)?.unwrap_or(0);
     let flags_local: i32 = row.get::<_, Option<i32>>(10)?.unwrap_or(0);
@@ -26,7 +26,7 @@ pub(super) fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Messag
     let (is_read, is_starred) = flags_from_u8(effective_flags);
 
     let context_mailbox_id: String = row.get::<_, Option<String>>(12)?.unwrap_or_default();
-    let mailbox_ids_csv: Option<String> = row.get(18)?;
+    let mailbox_ids_csv: Option<String> = row.get(19)?;
     let mailbox_ids: Vec<String> = mailbox_ids_csv
         .map(|csv| csv.split(',').map(|s| s.to_string()).collect())
         .unwrap_or_else(|| {
@@ -44,6 +44,7 @@ pub(super) fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Messag
         subject: row.get(1)?,
         from: row.get(2)?,
         to: row.get::<_, Option<String>>(16)?.unwrap_or_default(),
+        cc: row.get::<_, Option<String>>(18)?.unwrap_or_default(),
         date: row.get(3)?,
         timestamp: row.get(4)?,
         is_read,
@@ -75,8 +76,8 @@ pub(super) fn save_messages_in_tx(
             "INSERT INTO messages
              (account_id, email_id, mailbox_id, subject, sender, date, timestamp,
               is_read, is_starred, has_attachments, thread_id, flags_server, flags_local,
-              message_id, in_reply_to, reply_to, recipient)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+              message_id, in_reply_to, reply_to, recipient, cc)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
              ON CONFLICT(account_id, email_id) DO UPDATE SET
                  mailbox_id = excluded.mailbox_id,
                  subject = excluded.subject,
@@ -88,7 +89,7 @@ pub(super) fn save_messages_in_tx(
                  message_id = excluded.message_id,
                  in_reply_to = excluded.in_reply_to,
                  reply_to = excluded.reply_to,
-                 recipient = excluded.recipient,
+                 recipient = excluded.recipient, cc = excluded.cc,
                  -- Only update flags when no pending op is in flight
                  flags_server = CASE WHEN messages.pending_op IS NOT NULL
                      THEN messages.flags_server ELSE excluded.flags_server END,
@@ -134,6 +135,7 @@ pub(super) fn save_messages_in_tx(
                 m.in_reply_to,
                 m.reply_to,
                 m.to,
+                m.cc,
             ])
             .map_err(sqlite("Cache upsert error"))?;
 
@@ -271,7 +273,7 @@ pub(super) fn do_load_messages(
                     m.is_read, m.is_starred, m.has_attachments, m.thread_id,
                     m.flags_server, m.flags_local, m.pending_op, ?1 AS context_mailbox_id,
                     m.message_id, m.in_reply_to, m.reply_to, m.recipient,
-                    m.account_id,
+                    m.account_id, m.cc,
                     (SELECT GROUP_CONCAT(mm2.mailbox_id) FROM message_mailboxes mm2
                      WHERE mm2.account_id = m.account_id AND mm2.email_id = m.email_id) AS mailbox_ids
              FROM messages m
@@ -326,12 +328,13 @@ mod tests {
     use rusqlite::Connection;
 
     use super::*;
-    use crate::models::{AttachmentData, Folder, MessageSummary};
+    use crate::models::{AttachmentData, Folder};
     use crate::store::body_queries::{do_load_body, do_save_body};
     use crate::store::flag_queries::do_update_flags;
     use crate::store::flags::flags_to_u8;
     use crate::store::folder_queries::{do_get_state, do_save_folders};
     use crate::store::schema::migrated_in_memory;
+    use crate::store::test_support::sample_message;
 
     fn setup_conn() -> Connection {
         migrated_in_memory()
@@ -360,27 +363,6 @@ mod tests {
             mailbox_id: mailbox_id.to_string(),
             role: None,
             sort_order: 0,
-        }
-    }
-
-    fn sample_message(email_id: &str, mailbox_id: &str, subject: &str) -> MessageSummary {
-        MessageSummary {
-            account_id: String::new(),
-            email_id: email_id.to_string(),
-            subject: subject.to_string(),
-            from: "from@example.com".to_string(),
-            to: "to@example.com".to_string(),
-            date: "2026-01-01".to_string(),
-            is_read: false,
-            is_starred: false,
-            has_attachments: false,
-            thread_id: None,
-            mailbox_ids: vec![mailbox_id.to_string()],
-            context_mailbox_id: mailbox_id.to_string(),
-            timestamp: 100,
-            message_id: format!("<{}@example.com>", email_id),
-            in_reply_to: None,
-            reply_to: None,
         }
     }
 

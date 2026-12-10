@@ -1,5 +1,7 @@
 use crossterm::event::{KeyCode, KeyEvent, MouseEventKind};
 
+use neverlight_mail_core::reply::ReplyScope;
+
 use crate::compose::ComposeMode;
 
 use super::{App, AppEvent, Focus, Phase};
@@ -96,7 +98,9 @@ impl App {
                 self.status = "Search: ".into();
             }
             KeyCode::Char('c') => self.start_compose(ComposeMode::New),
-            KeyCode::Char('r') => self.start_compose(ComposeMode::Reply),
+            KeyCode::Char('r') => self.start_compose(ComposeMode::Reply(ReplyScope::Sender)),
+            // `g`roup reply, as in mutt (`R` toggles read).
+            KeyCode::Char('g') => self.start_compose(ComposeMode::Reply(ReplyScope::All)),
             KeyCode::Char('f') => self.start_compose(ComposeMode::Forward),
             KeyCode::Char('e') => self.edit_draft(),
             KeyCode::Char(n @ '1'..='9') => {

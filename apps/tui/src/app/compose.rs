@@ -1,5 +1,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+use neverlight_mail_core::reply::{self, Own, ReplyScope};
+
 use crate::compose::{self, ComposeField, ComposeMode, ComposeState, ComposeStep};
 
 use super::{App, AppEvent};
@@ -9,10 +11,19 @@ impl App {
         let mut state = ComposeState::default();
         match mode {
             ComposeMode::New => {}
-            ComposeMode::Reply => {
+            ComposeMode::Reply(scope) => {
                 if let Some((msg, body)) = self.reply_target() {
                     state.account_id = Some(msg.account_id.clone());
-                    state.to = msg.from.clone();
+                    let own = Own {
+                        configured: self
+                            .account_idx_by_id(&msg.account_id)
+                            .and_then(|i| self.accounts.get(i))
+                            .map_or(&[], |a| a.config.email_addresses.as_slice()),
+                        identities: &[],
+                    };
+                    let to = reply::recipients((&msg).into(), scope, own);
+                    state.to = to.to;
+                    state.cc = to.cc;
                     state.subject = if msg.subject.starts_with("Re: ") {
                         msg.subject.clone()
                     } else {
@@ -77,7 +88,8 @@ impl App {
         self.compose = Some(state);
         let what = match mode {
             ComposeMode::New => "Compose",
-            ComposeMode::Reply => "Reply",
+            ComposeMode::Reply(ReplyScope::Sender) => "Reply",
+            ComposeMode::Reply(ReplyScope::All) => "Reply all",
             ComposeMode::Forward => "Forward",
         };
         self.status = format!("{what} — {}", super::drafts::COMPOSE_KEYS);

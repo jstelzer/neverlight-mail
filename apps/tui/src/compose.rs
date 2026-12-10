@@ -1,6 +1,7 @@
 use std::time::Instant;
 
 use neverlight_mail_core::drafts::DraftId;
+use neverlight_mail_core::reply::ReplyScope;
 use ratatui_textarea::TextArea;
 
 // ---------------------------------------------------------------------------
@@ -10,7 +11,7 @@ use ratatui_textarea::TextArea;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ComposeMode {
     New,
-    Reply,
+    Reply(ReplyScope),
     Forward,
 }
 

@@ -147,10 +147,19 @@ struct MessageInfo: Identifiable, Hashable, Codable, Transferable, Sendable {
     let threadId: String?
     let messageId: String?
     let inReplyTo: String?
+    /// Address lists, ", "-joined; for reply all (#39).
+    var cc: String = ""
+    var replyTo: String?
 
     static var transferRepresentation: some TransferRepresentation {
         CodableRepresentation(contentType: .neverlightMessage)
     }
+}
+
+/// Reply to the author, or to everyone the original went to.
+enum ReplyScope: Sendable {
+    case sender
+    case all
 }
 
 struct ConversationEntry: Identifiable, Sendable {

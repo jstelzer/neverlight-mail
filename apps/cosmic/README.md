@@ -123,9 +123,10 @@ You see the message — formatted text, links, structure. What you don't get is 
 | `Escape`  | Clear search              |
 | `c`       | Compose new message       |
 | `r`       | Reply to selected message |
+| `R`       | Reply to all              |
 | `f`       | Forward selected message  |
 
-Message actions (buttons in preview pane): toggle read, toggle star, archive, trash, copy body, save attachment.
+Message actions (buttons in preview pane): reply, reply all, forward, toggle read, toggle star, archive, trash, copy body, save attachment.
 
 The **connection status pill** at the bottom of the sidebar shows current JMAP state (Connected / Syncing / Error). Click to force a reconnect.
 

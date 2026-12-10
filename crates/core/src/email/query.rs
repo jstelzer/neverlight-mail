@@ -17,6 +17,8 @@ pub(super) const SUMMARY_PROPERTIES: &[&str] = &[
     "keywords",
     "from",
     "to",
+    "cc",
+    "replyTo",
     "subject",
     "receivedAt",
     "size",
@@ -101,15 +103,13 @@ pub async fn query_and_get(
 
     let resp = client.call(vec![query_call, get_call]).await?;
 
-    // Parse query result (first response)
     let query_resp = resp
         .method_responses
         .iter()
         .find(|mc| mc.2 == "q0")
         .ok_or_else(|| JmapError::Protocol("Missing Email/query response".into()))?;
-    let query_result = parse_query_result(&query_resp.1)?;
+    let mut query_result = parse_query_result(&query_resp.1)?;
 
-    // Parse get result (second response)
     let get_resp = resp
         .method_responses
         .iter()
@@ -117,14 +117,8 @@ pub async fn query_and_get(
         .ok_or_else(|| JmapError::Protocol("Missing Email/get response".into()))?;
     let messages = parse_email_list(&get_resp.1, mailbox_id)?;
 
-    // Capture the Email/get state (for Email/changes, distinct from queryState)
-    let get_state = get_resp
-        .1
-        .get("state")
-        .and_then(|v| v.as_str())
-        .map(|s| State(s.to_string()));
-    let mut query_result = query_result;
-    query_result.get_state = get_state;
+    // The Email/get state, for Email/changes (distinct from queryState).
+    query_result.get_state = get_resp.1["state"].as_str().map(|s| State(s.to_string()));
 
     Ok((messages, query_result))
 }
@@ -249,19 +243,10 @@ fn parse_email_summary(item: &Value, fallback_mailbox_id: &str) -> MessageSummar
         .unwrap_or_else(|| serde_json::json!({}));
     let flags = Flags::from_keywords(&keywords);
 
-    let from = item
-        .get("from")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| arr.first())
-        .map(format_address)
-        .unwrap_or_default();
-
-    let to = item
-        .get("to")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| arr.first())
-        .map(format_address)
-        .unwrap_or_default();
+    let from = addresses(item, "from").next().unwrap_or_default();
+    let to = addresses(item, "to").collect::<Vec<_>>().join(", ");
+    let cc = addresses(item, "cc").collect::<Vec<_>>().join(", ");
+    let reply_to = addresses(item, "replyTo").collect::<Vec<_>>().join(", ");
 
     let subject = item
         .get("subject")
@@ -301,6 +286,7 @@ fn parse_email_summary(item: &Value, fallback_mailbox_id: &str) -> MessageSummar
         subject,
         from,
         to,
+        cc,
         date: received_at,
         timestamp,
         is_read: flags.seen,
@@ -311,8 +297,14 @@ fn parse_email_summary(item: &Value, fallback_mailbox_id: &str) -> MessageSummar
         context_mailbox_id,
         message_id,
         in_reply_to,
-        reply_to: None,
+        reply_to: Some(reply_to).filter(|r| !r.is_empty()),
     }
+}
+
+/// The display forms of an address-list property (`from`, `to`, …).
+fn addresses<'a>(item: &'a Value, key: &str) -> impl Iterator<Item = String> + 'a {
+    let list = item.get(key).and_then(|v| v.as_array());
+    list.into_iter().flatten().map(format_address)
 }
 
 /// Format a JMAP address object { name, email } to its display string,
@@ -410,7 +402,10 @@ mod tests {
                     "mailboxIds": { "mb-inbox": true },
                     "keywords": { "$seen": true, "$flagged": true },
                     "from": [{ "name": "Alice", "email": "alice@example.com" }],
-                    "to": [{ "name": "Bob", "email": "bob@example.com" }],
+                    "to": [{ "name": "Bob", "email": "bob@example.com" },
+                           { "email": "carol@example.com" }],
+                    "cc": [{ "name": "Dan", "email": "dan@example.com" }],
+                    "replyTo": [{ "email": "list@example.com" }],
                     "subject": "Hello from Alice",
                     "receivedAt": "2026-01-15T10:30:00Z",
                     "size": 4096,
@@ -462,7 +457,9 @@ mod tests {
         assert_eq!(m1.thread_id.as_deref(), Some("T001"));
         assert_eq!(m1.subject, "Hello from Alice");
         assert_eq!(m1.from, "Alice <alice@example.com>");
-        assert_eq!(m1.to, "Bob <bob@example.com>");
+        assert_eq!(m1.to, "Bob <bob@example.com>, carol@example.com");
+        assert_eq!(m1.cc, "Dan <dan@example.com>");
+        assert_eq!(m1.reply_to.as_deref(), Some("list@example.com"));
         assert!(m1.is_read);
         assert!(m1.is_starred);
         assert!(!m1.has_attachments);
@@ -477,6 +474,7 @@ mod tests {
         assert!(m2.has_attachments);
         assert_eq!(m2.from, "noreply@service.com");
         assert_eq!(m2.in_reply_to.as_deref(), Some("msg001@example.com"));
+        assert_eq!((m2.cc.as_str(), m2.reply_to.as_deref()), ("", None));
     }
 
     #[test]

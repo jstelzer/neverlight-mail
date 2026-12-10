@@ -348,9 +348,9 @@ impl cosmic::Application for AppModel {
                                 Some(Message::ComposeNew)
                             }
                             keyboard::Key::Character(ref c)
-                                if c.as_str() == "r" && !modifiers.control() =>
+                                if c.eq_ignore_ascii_case("r") && !modifiers.control() =>
                             {
-                                Some(Message::ComposeReply)
+                                Some(Message::ComposeReply(compose::reply_scope(c)))
                             }
                             keyboard::Key::Character(ref c)
                                 if c.as_str() == "f" && !modifiers.control() =>
@@ -512,7 +512,7 @@ impl cosmic::Application for AppModel {
         match message {
             // Compose
             Message::ComposeNew
-            | Message::ComposeReply
+            | Message::ComposeReply(_)
             | Message::ComposeForward
             | Message::ComposeAccountChanged(_)
             | Message::ComposeFromChanged(_)

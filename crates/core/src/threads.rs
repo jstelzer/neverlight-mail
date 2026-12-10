@@ -428,6 +428,7 @@ mod tests {
             subject: String::new(),
             from: String::new(),
             to: String::new(),
+            cc: String::new(),
             date: String::new(),
             is_read: false,
             is_starred: false,

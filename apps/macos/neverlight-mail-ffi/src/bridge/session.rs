@@ -4,7 +4,9 @@ use neverlight_mail_core::models::{ThreadCursor, ThreadSummary};
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::{backfill, email, mailbox, submit, sync, threads, FlagOp};
 
-use super::ffi::FfiError;
+use neverlight_mail_core::reply::{self, Original, Own, ReplyScope};
+
+use super::ffi::{self, FfiError};
 use super::types::{FfiBodyResult, FfiFolderList, FfiJmapSession, FfiMessageList, FfiThreadList};
 
 fn flag_op(flag: &str, value: bool) -> Result<FlagOp, FfiError> {
@@ -232,6 +234,34 @@ impl FfiJmapSession {
     /// one an identity allows, else empty (use the default sender).
     pub fn reply_sender(&self, recipients: String) -> String {
         submit::reply_sender(&self.identities, &recipients).unwrap_or_default()
+    }
+
+    /// Who a reply to the original (its address lists) goes to. Yours are
+    /// the From choices and whatever an identity allows.
+    pub fn reply_recipients(
+        &self,
+        from: String,
+        to: String,
+        cc: String,
+        reply_to: String,
+        scope: ffi::FfiReplyScope,
+    ) -> ffi::FfiReplyRecipients {
+        let scope = match scope {
+            ffi::FfiReplyScope::Sender => ReplyScope::Sender,
+            ffi::FfiReplyScope::All => ReplyScope::All,
+        };
+        let original = Original {
+            from: &from,
+            to: &to,
+            cc: &cc,
+            reply_to: Some(reply_to.as_str()),
+        };
+        let own = Own {
+            configured: &self.sender_choices,
+            identities: &self.identities,
+        };
+        let r = reply::recipients(original, scope, own);
+        ffi::FfiReplyRecipients { to: r.to, cc: r.cc }
     }
 
     pub async fn wait_for_changes(&self) -> Result<String, FfiError> {

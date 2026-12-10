@@ -5,6 +5,7 @@ use cosmic::Element;
 
 use crate::app::{ConversationEntry, DraftMsg, Message};
 use neverlight_mail_core::models::{AttachmentData, MessageSummary, ThreadSummary};
+use neverlight_mail_core::reply::ReplyScope;
 
 /// Render the conversation pane: the selected thread's emails as cards,
 /// with an action toolbar for the row.
@@ -199,7 +200,8 @@ fn toolbar<'a>(
             .push(widget::button::text("Edit draft").on_press(Message::Draft(DraftMsg::Edit)));
     }
     let toolbar = toolbar
-        .push(widget::button::text("Reply").on_press(Message::ComposeReply))
+        .push(widget::button::text("Reply").on_press(Message::ComposeReply(ReplyScope::Sender)))
+        .push(widget::button::text("Reply all").on_press(Message::ComposeReply(ReplyScope::All)))
         .push(widget::button::text("Forward").on_press(Message::ComposeForward))
         .push(widget::button::text(star_label).on_press(Message::ToggleStar(index)))
         .push(widget::button::text(read_label).on_press(Message::ToggleRead(index)))

@@ -510,7 +510,7 @@ pub enum Message {
 
     // Compose messages
     ComposeNew,
-    ComposeReply,
+    ComposeReply(neverlight_mail_core::reply::ReplyScope),
     ComposeForward,
     ComposeAccountChanged(usize),
     ComposeFromChanged(usize),

@@ -25,6 +25,7 @@ pub(super) mod ffi {
         subject: String,
         from: String,
         to: String,
+        cc: String,
         date: String,
         is_read: bool,
         is_starred: bool,
@@ -108,6 +109,19 @@ pub(super) mod ffi {
     enum FfiIssuerParameter {
         Sent,
         NotAdvertised,
+    }
+
+    // Reply to the author, or to everyone the original went to (#39).
+    enum FfiReplyScope {
+        Sender,
+        All,
+    }
+
+    // A reply's recipients (`reply::recipients`), as compose shows them.
+    #[swift_bridge(swift_repr = "struct")]
+    struct FfiReplyRecipients {
+        to: String,
+        cc: String,
     }
 
     enum FfiHistorySyncMode {
@@ -335,6 +349,15 @@ pub(super) mod ffi {
         fn sender_address(&self) -> String;
         fn sender_choices(&self) -> Vec<String>;
         fn reply_sender(&self, recipients: String) -> String;
+        // `reply_to` empty: the original has none.
+        fn reply_recipients(
+            &self,
+            from: String,
+            to: String,
+            cc: String,
+            reply_to: String,
+            scope: FfiReplyScope,
+        ) -> FfiReplyRecipients;
         async fn wait_for_changes(&self) -> Result<String, FfiError>;
 
         async fn save_draft(&self, draft: FfiDraft) -> Result<(), FfiError>;

@@ -718,9 +718,9 @@ mod tests {
     fn remove_folders_by_id_cascades() {
         let conn = setup_conn();
         use crate::models::AttachmentData;
-        use crate::models::MessageSummary;
         use crate::store::body_queries::{do_load_body, do_save_body};
         use crate::store::message_queries::{do_load_messages, do_save_messages};
+        use crate::store::test_support::sample_message;
 
         do_save_folders(
             &conn,
@@ -732,24 +732,7 @@ mod tests {
         )
         .expect("save folders");
 
-        let msg = MessageSummary {
-            account_id: String::new(),
-            email_id: "e1".into(),
-            subject: "trash msg".into(),
-            from: "from@example.com".into(),
-            to: "to@example.com".into(),
-            date: "2026-01-01".into(),
-            is_read: false,
-            is_starred: false,
-            has_attachments: false,
-            thread_id: None,
-            mailbox_ids: vec!["mb2".into()],
-            context_mailbox_id: "mb2".into(),
-            timestamp: 100,
-            message_id: "<e1@example.com>".into(),
-            in_reply_to: None,
-            reply_to: None,
-        };
+        let msg = sample_message("e1", "mb2", "trash msg");
         do_save_messages(&conn, "a", "mb2", &[msg]).expect("save msg");
         do_save_body(
             &conn,

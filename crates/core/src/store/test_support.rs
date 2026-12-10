@@ -51,6 +51,7 @@ pub(super) fn email(
         subject: format!("subject {thread_id}"),
         from: format!("{email_id}@example.com"),
         to: "me@example.com".to_string(),
+        cc: String::new(),
         date: String::new(),
         is_read: true,
         is_starred: false,
@@ -60,6 +61,29 @@ pub(super) fn email(
         context_mailbox_id: mailboxes.first().map(|m| m.to_string()).unwrap_or_default(),
         timestamp: ts,
         message_id: format!("<{email_id}@example.com>"),
+        in_reply_to: None,
+        reply_to: None,
+    }
+}
+
+/// A lone email in `mailbox_id`, for the message, flag and search tests.
+pub(super) fn sample_message(email_id: &str, mailbox_id: &str, subject: &str) -> MessageSummary {
+    MessageSummary {
+        account_id: String::new(),
+        email_id: email_id.to_string(),
+        subject: subject.to_string(),
+        from: "from@example.com".to_string(),
+        to: "to@example.com".to_string(),
+        cc: String::new(),
+        date: "2026-01-01".to_string(),
+        is_read: false,
+        is_starred: false,
+        has_attachments: false,
+        thread_id: None,
+        mailbox_ids: vec![mailbox_id.to_string()],
+        context_mailbox_id: mailbox_id.to_string(),
+        timestamp: 100,
+        message_id: format!("<{}@example.com>", email_id),
         in_reply_to: None,
         reply_to: None,
     }

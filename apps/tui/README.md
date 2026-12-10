@@ -82,6 +82,7 @@ Multiple accounts are supported. All accounts from config resolution are connect
 |----------|----------------------------------|
 | `c`      | Compose new message              |
 | `r`      | Reply to selected message        |
+| `g`      | Reply to all                     |
 | `f`      | Forward selected message         |
 | `Ctrl-S` | Send (in compose mode)           |
 | `Esc`    | Cancel compose                   |

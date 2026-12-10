@@ -147,14 +147,14 @@ fn load_members(
         .collect();
     let in_clause = placeholders.join(", ");
 
-    // Columns 0..=18 follow `row_to_summary`; 19..=20 are thread-specific.
+    // Columns 0..=19 follow `row_to_summary`; 20..=21 are thread-specific.
     let sql = format!(
         "SELECT m.email_id, m.subject, m.sender, m.date, m.timestamp,
                 m.is_read, m.is_starred, m.has_attachments, m.thread_id,
                 m.flags_server, m.flags_local, m.pending_op,
                 CASE WHEN v.email_id IS NOT NULL THEN ?2 ELSE m.mailbox_id END,
                 m.message_id, m.in_reply_to, m.reply_to, m.recipient,
-                m.account_id,
+                m.account_id, m.cc,
                 (SELECT GROUP_CONCAT(mm.mailbox_id) FROM message_mailboxes mm
                  WHERE mm.account_id = m.account_id AND mm.email_id = m.email_id),
                 COALESCE(m.thread_id, m.email_id),
@@ -182,8 +182,8 @@ fn load_members(
             Ok(ThreadMember {
                 summary: row_to_summary(row)?,
                 has_membership: row.get::<_, Option<String>>(18)?.is_some(),
-                thread_key: row.get(19)?,
-                in_view: row.get(20)?,
+                thread_key: row.get(20)?,
+                in_view: row.get(21)?,
             })
         })
         .map_err(sqlite("load_threads members query error"))?;

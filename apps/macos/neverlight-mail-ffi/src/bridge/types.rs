@@ -158,6 +158,7 @@ pub fn to_ffi_summary(m: &MessageSummary) -> ffi::FfiMessageSummary {
         subject: m.subject.clone(),
         from: m.from.clone(),
         to: m.to.clone(),
+        cc: m.cc.clone(),
         date: m.date.clone(),
         is_read: m.is_read,
         is_starred: m.is_starred,

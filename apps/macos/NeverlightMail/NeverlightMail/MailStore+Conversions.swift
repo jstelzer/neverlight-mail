@@ -63,7 +63,9 @@ extension MailStore {
             accountId: accountId,
             threadId: m.thread_id?.toString(),
             messageId: { let s = m.message_id.toString(); return s.isEmpty ? nil : s }(),
-            inReplyTo: m.in_reply_to?.toString()
+            inReplyTo: m.in_reply_to?.toString(),
+            cc: m.cc.toString(),
+            replyTo: m.reply_to?.toString()
         )
     }
 
@@ -94,7 +96,9 @@ extension MailStore {
                 accountId: accountId,
                 threadId: threadId,
                 messageId: latest.messageId,
-                inReplyTo: latest.inReplyTo
+                inReplyTo: latest.inReplyTo,
+                cc: latest.cc,
+                replyTo: latest.replyTo
             ))
         }
         return result

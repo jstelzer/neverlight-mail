@@ -31,7 +31,11 @@ pub struct MessageSummary {
     pub email_id: String,
     pub subject: String,
     pub from: String,
+    /// Address lists, `", "`-joined display forms (`address::parse_address_list`
+    /// reads them back).
     pub to: String,
+    #[serde(default)]
+    pub cc: String,
     pub date: String,
     pub is_read: bool,
     pub is_starred: bool,

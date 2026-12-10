@@ -142,6 +142,12 @@ struct MessageContextMenu: View {
         }
 
         Button {
+            state.reply(to: message, scope: .all)
+        } label: {
+            Label("Reply All", systemImage: "arrowshape.turn.up.left.2")
+        }
+
+        Button {
             state.forward(message)
         } label: {
             Label("Forward", systemImage: "arrowshape.turn.up.right")

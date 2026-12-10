@@ -25,12 +25,12 @@ file-size:
     set -euo pipefail
     exempt='
     crates/core/src/store/thread_queries.rs 853
-    crates/core/src/store/folder_queries.rs 837
+    crates/core/src/store/folder_queries.rs 820
     crates/core/src/setup.rs 733
-    crates/core/src/store/message_queries.rs 746
+    crates/core/src/store/message_queries.rs 724
     crates/core/src/config.rs 736
     crates/core/src/mailbox.rs 645
-    crates/core/src/email/query.rs 601
+    crates/core/src/email/query.rs 599
     apps/cosmic/src/app/sync_apply.rs 740
     apps/cosmic/src/app/mod.rs 662
     apps/cosmic/src/app/types.rs 656
