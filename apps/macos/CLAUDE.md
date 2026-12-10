@@ -218,6 +218,15 @@ Files with `#if os(macOS)` / `#else` / `#endif`:
 - **Error rendering:** bridge calls throw `FfiError` (its `errorDescription` is the message); `errorMessage()` also still unwraps a `RustString` error
 - Build script: `swift_bridge_build::parse_bridges(vec!["src/bridge.rs"]).write_all_concatenated(out_dir, crate_name)`
 - The `async` feature provides a global tokio runtime — no manual setup needed
+- **Boundary tests (#33):** `src/bridge/fixtures.rs` exposes `ffi_fixture_*`: each
+  list and result type built from fixed core values through the real
+  conversions, each `FfiError` case, and echoes of every transparent struct
+  and enum shape, `String` and `Vec<u8>`. `FfiBoundaryTests.swift` checks every
+  field both ways. They're in every build (the committed bindings must match
+  in debug and release); the app never calls them. Add a fixture and a test
+  when adding a bridge type. `just all` runs the Swift tests under Address
+  Sanitizer (`just xcode-test-asan-debug`), which catches double frees and
+  use-after-free at the boundary.
 
 ## What to Avoid
 

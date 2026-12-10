@@ -1,0 +1,261 @@
+import XCTest
+
+@testable import NeverlightMail
+
+/// The Rust↔Swift boundary (#33): every bridge type crosses with its fields
+/// intact, in both directions, using the FFI crate's fixtures
+/// (neverlight-mail-ffi/src/bridge/fixtures.rs). `just mac xcode-test-asan-debug`
+/// runs these under Address Sanitizer, which watches the ownership handoffs.
+final class FfiBoundaryTests: XCTestCase {
+    /// The fixtures' non-ASCII sample: strings cross as UTF-8 bytes.
+    private let unicode = "Grüße 📬 — ünïcode"
+
+    func testFolderListCrossesEveryField() throws {
+        let list = ffi_fixture_folders()
+        XCTAssertEqual(list.folder_count(), 2)
+        let inbox = try XCTUnwrap(list.folder_at(0))
+        XCTAssertEqual(inbox.name.toString(), "Inbox")
+        XCTAssertEqual(inbox.path.toString(), "Inbox")
+        XCTAssertEqual(inbox.unread_count, 3)
+        XCTAssertEqual(inbox.total_count, 42)
+        XCTAssertEqual(inbox.mailbox_id.toString(), "inbox")
+        XCTAssertEqual(inbox.role?.toString(), "inbox")
+        XCTAssertEqual(inbox.sort_order, 7)
+        XCTAssertNil(inbox.parent_id)
+        let child = try XCTUnwrap(list.folder_at(1))
+        XCTAssertEqual(child.name.toString(), unicode)
+        XCTAssertNil(child.role)
+        XCTAssertEqual(child.parent_id?.toString(), "inbox")
+        XCTAssertNil(list.folder_at(2))
+    }
+
+    func testMessageListCrossesEveryField() throws {
+        let list = ffi_fixture_messages()
+        XCTAssertEqual(list.message_count(), 2)
+        let m = try XCTUnwrap(list.message_at(0))
+        XCTAssertEqual(m.email_id.toString(), "e1")
+        XCTAssertEqual(m.account_id.toString(), "acct")
+        XCTAssertEqual(m.subject.toString(), "Hello")
+        XCTAssertEqual(m.from.toString(), "Alice <alice@example.test>")
+        XCTAssertEqual(m.to.toString(), "bob@example.test")
+        XCTAssertEqual(m.cc.toString(), "")
+        XCTAssertEqual(m.date.toString(), "2026-12-10")
+        XCTAssertFalse(m.is_read)
+        XCTAssertTrue(m.is_starred)
+        XCTAssertTrue(m.has_attachments)
+        XCTAssertEqual(m.thread_id?.toString(), "t1")
+        XCTAssertEqual(m.mailbox_id.toString(), "inbox")
+        XCTAssertEqual(m.timestamp, 1_796_939_089)
+        XCTAssertEqual(m.message_id.toString(), "m1@example.test")
+        XCTAssertNil(m.in_reply_to)
+        XCTAssertEqual(m.reply_to?.toString(), "replies@example.test")
+        XCTAssertEqual(list.message_at(1)?.subject.toString(), unicode)
+        XCTAssertNil(list.message_at(2))
+    }
+
+    func testThreadListCrossesEveryField() throws {
+        let list = ffi_fixture_threads()
+        XCTAssertEqual(list.thread_count(), 1)
+        XCTAssertTrue(list.has_more())
+        let t = try XCTUnwrap(list.thread_at(0))
+        XCTAssertEqual(t.thread_id.toString(), "t1")
+        XCTAssertEqual(t.account_id.toString(), "acct")
+        XCTAssertEqual(t.mailbox_id.toString(), "inbox")
+        XCTAssertEqual(t.message_count, 5)
+        XCTAssertEqual(t.unread_count, 2)
+        XCTAssertTrue(t.is_starred)
+        XCTAssertFalse(t.has_attachments)
+        XCTAssertEqual(t.participants.toString(), "Alice, Bob")
+        XCTAssertEqual(list.latest_at(0)?.email_id.toString(), "e1")
+        XCTAssertNil(list.thread_at(1))
+        XCTAssertNil(list.latest_at(1))
+    }
+
+    func testAccountListCrossesEveryField() throws {
+        let list = ffi_fixture_accounts()
+        XCTAssertEqual(list.account_count(), 1)
+        let a = try XCTUnwrap(list.account_at(0))
+        XCTAssertEqual(a.id.toString(), "acct")
+        XCTAssertEqual(a.label.toString(), unicode)
+        XCTAssertEqual(a.jmap_url.toString(), "https://jmap.example.test/.well-known/jmap")
+        XCTAssertEqual(a.username.toString(), "alice")
+        XCTAssertEqual(a.email.toString(), "alice@example.test")
+        XCTAssertNil(list.account_at(1))
+    }
+
+    func testBodyCrossesTextAndEveryByte() throws {
+        let body = ffi_fixture_body()
+        XCTAssertEqual(body.body_markdown().toString(), "# \(unicode)\n\nBody")
+        XCTAssertEqual(body.body_plain().toString(), "\(unicode)\n\nBody")
+        XCTAssertEqual(body.attachment_count(), 1)
+        let info = try XCTUnwrap(body.attachment_info_at(0))
+        XCTAssertEqual(info.filename.toString(), "notes.txt")
+        XCTAssertEqual(info.mime_type.toString(), "text/plain")
+        XCTAssertEqual(info.data_size, 256)
+        XCTAssertFalse(info.is_image)
+        XCTAssertEqual(Array(body.attachment_bytes_at(0)), (0...255).map { UInt8($0) })
+        XCTAssertNil(body.attachment_info_at(1))
+    }
+
+    func testResumedDraftCrossesFieldsAndAttachment() throws {
+        let resumed = ffi_fixture_resumed_draft()
+        let d = resumed.draft()
+        XCTAssertEqual(d.draft_id.toString(), "d1")
+        XCTAssertEqual(d.from.toString(), "alice@example.test")
+        XCTAssertEqual(d.to.toString(), "Bob <bob@example.test>, jo")
+        XCTAssertEqual(d.cc.toString(), "")
+        XCTAssertEqual(d.subject.toString(), unicode)
+        XCTAssertEqual(d.body.toString(), "First line\nSecond line")
+        XCTAssertEqual(d.in_reply_to?.toString(), "parent@example.test")
+        XCTAssertNil(d.references)
+        XCTAssertEqual(resumed.attachment_count(), 1)
+        XCTAssertEqual(resumed.attachment_info_at(0)?.data_size, 256)
+        XCTAssertEqual(resumed.attachment_bytes_at(0).len(), 256)
+    }
+
+    func testEveryErrorCaseArrivesWithItsFields() {
+        XCTAssertEqual(ffi_fixture_error_count(), 7)
+        for index in 0..<ffi_fixture_error_count() {
+            XCTAssertThrowsError(try ffi_fixture_error(index), "case \(index)") { error in
+                guard let ffi = error as? FfiError else {
+                    return XCTFail("case \(index): not an FfiError: \(error)")
+                }
+                assertErrorCase(ffi, index: index)
+            }
+        }
+        XCTAssertNoThrow(try ffi_fixture_error(ffi_fixture_error_count()))
+    }
+
+    private func assertErrorCase(_ error: FfiError, index: UInt32) {
+        let message = "case \(index): \(unicode)"
+        switch (index, error) {
+        case (0, .NeedsSetup):
+            break
+        case (1, .TokenNeeded(let accountId, let username, let jmapUrl)):
+            XCTAssertEqual(accountId.toString(), "acct")
+            XCTAssertEqual(username.toString(), "alice")
+            XCTAssertEqual(jmapUrl.toString(), "https://jmap.example.test")
+        case (2, .OAuthReauth(let accountId)):
+            XCTAssertEqual(accountId.toString(), "acct")
+        case (3, .Reconnect(let text)), (4, .RetryLater(let text)), (5, .Resync(let text)),
+            (6, .Failed(let text)):
+            XCTAssertEqual(text.toString(), message)
+        default:
+            XCTFail("case \(index) arrived as \(error)")
+        }
+    }
+
+    func testStringsRoundTrip() {
+        for value in ["", "plain", unicode, String(repeating: "x", count: 100_000)] {
+            XCTAssertEqual(ffi_fixture_echo_string(value).toString(), value)
+        }
+    }
+
+    func testBytesRoundTrip() {
+        for bytes in [[], [0], (0...255).map { UInt8($0) }] as [[UInt8]] {
+            let vec = RustVec<UInt8>()
+            for byte in bytes { vec.push(value: byte) }
+            XCTAssertEqual(Array(ffi_fixture_echo_bytes(vec)), bytes)
+        }
+    }
+
+    func testDraftRoundTripsWithAndWithoutOptionals() {
+        for optional in [nil, "x@example.test"] as [String?] {
+            let sent = FfiDraft(
+                draft_id: "d1".intoRustString(), from: "a@example.test".intoRustString(),
+                to: "b@example.test, jo".intoRustString(), cc: "".intoRustString(),
+                subject: unicode.intoRustString(), body: "one\ntwo".intoRustString(),
+                in_reply_to: optional?.intoRustString(), references: optional?.intoRustString())
+            let back = ffi_fixture_echo_draft(sent)
+            XCTAssertEqual(back.draft_id.toString(), "d1")
+            XCTAssertEqual(back.from.toString(), "a@example.test")
+            XCTAssertEqual(back.to.toString(), "b@example.test, jo")
+            XCTAssertEqual(back.cc.toString(), "")
+            XCTAssertEqual(back.subject.toString(), unicode)
+            XCTAssertEqual(back.body.toString(), "one\ntwo")
+            XCTAssertEqual(back.in_reply_to?.toString(), optional)
+            XCTAssertEqual(back.references?.toString(), optional)
+        }
+    }
+
+    func testSettingsRoundTripWithEnumsAndOptionalNumber() {
+        for (auth, mode, cap) in [(FfiAuthKind.Token, FfiHistorySyncMode.Off, nil), (.OAuth, .On, 500)]
+            as [(FfiAuthKind, FfiHistorySyncMode, UInt32?)]
+        {
+            let back = ffi_fixture_echo_settings(
+                FfiAccountSettings(
+                    id: "acct".intoRustString(), label: unicode.intoRustString(),
+                    jmap_url: "https://jmap.example.test".intoRustString(),
+                    username: "alice".intoRustString(),
+                    email_addresses: "a@example.test, b@example.test".intoRustString(),
+                    auth: auth, history_sync: mode, max_per_mailbox: cap))
+            XCTAssertEqual(back.id.toString(), "acct")
+            XCTAssertEqual(back.label.toString(), unicode)
+            XCTAssertEqual(back.jmap_url.toString(), "https://jmap.example.test")
+            XCTAssertEqual(back.username.toString(), "alice")
+            XCTAssertEqual(back.email_addresses.toString(), "a@example.test, b@example.test")
+            XCTAssertEqual("\(back.auth)", "\(auth)")
+            XCTAssertEqual("\(back.history_sync)", "\(mode)")
+            XCTAssertEqual(back.max_per_mailbox, cap)
+        }
+    }
+
+    func testOAuthCallbackRoundTrips() {
+        for issuerParameter in [FfiIssuerParameter.Sent, .NotAdvertised] {
+            let back = ffi_fixture_echo_callback(
+                FfiOAuthCallback(
+                    callback_url: "app://cb?code=c&state=s".intoRustString(),
+                    redirect_uri: "app://cb".intoRustString(), state: "s".intoRustString(),
+                    issuer: "https://auth.example.test".intoRustString(),
+                    issuer_parameter: issuerParameter,
+                    token_endpoint: "https://auth.example.test/token".intoRustString(),
+                    client_id: "client".intoRustString(), resource: "https://jmap.example.test".intoRustString(),
+                    pkce_verifier: unicode.intoRustString()))
+            XCTAssertEqual(back.callback_url.toString(), "app://cb?code=c&state=s")
+            XCTAssertEqual(back.redirect_uri.toString(), "app://cb")
+            XCTAssertEqual(back.state.toString(), "s")
+            XCTAssertEqual(back.issuer.toString(), "https://auth.example.test")
+            XCTAssertEqual("\(back.issuer_parameter)", "\(issuerParameter)")
+            XCTAssertEqual(back.token_endpoint.toString(), "https://auth.example.test/token")
+            XCTAssertEqual(back.client_id.toString(), "client")
+            XCTAssertEqual(back.resource.toString(), "https://jmap.example.test")
+            XCTAssertEqual(back.pkce_verifier.toString(), unicode)
+        }
+    }
+
+    func testEnumsRoundTrip() {
+        guard case .Everywhere = ffi_fixture_echo_discarded(.Everywhere) else {
+            return XCTFail("Everywhere didn't come back")
+        }
+        guard
+            case .ServerCopyLeft(let message) = ffi_fixture_echo_discarded(
+                .ServerCopyLeft(message: unicode.intoRustString()))
+        else {
+            return XCTFail("ServerCopyLeft didn't come back")
+        }
+        XCTAssertEqual(message.toString(), unicode)
+        XCTAssertEqual("\(ffi_fixture_echo_scope(.Sender))", "Sender")
+        XCTAssertEqual("\(ffi_fixture_echo_scope(.All))", "All")
+    }
+
+    func testOutgoingAttachmentsTakeOwnedBytes() {
+        let attachments = ffi_new_attachments()
+        for name in ["a.txt", unicode] {
+            let bytes = RustVec<UInt8>()
+            for byte in 0...255 { bytes.push(value: UInt8(byte)) }
+            attachments.add(name.intoRustString(), "text/plain".intoRustString(), bytes)
+        }
+        XCTAssertEqual(attachments.count(), 2)
+    }
+
+    /// Many handoffs of each kind, so a leak or a double free shows under ASan.
+    func testRepeatedHandoffs() {
+        for _ in 0..<500 {
+            _ = ffi_fixture_folders().folder_at(1)?.name.toString()
+            _ = ffi_fixture_threads().latest_at(0)?.subject.toString()
+            _ = Array(ffi_fixture_body().attachment_bytes_at(0))
+            _ = ffi_fixture_echo_string(unicode).toString()
+            _ = try? ffi_fixture_error(6)
+        }
+    }
+}
