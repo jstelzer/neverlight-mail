@@ -13,16 +13,22 @@
 #      NL_MAX_IDLE_MIN without a job is replaced, so new images get used.
 #   5. Stop and delete the VM and its runner registration, whatever happened.
 #
+# Stopping (#53): `just tart-install` / `tart-uninstall` create $NL_HOME/drain.
+# An idle VM is released (registration removed first, so no job can arrive)
+# and deleted; a running job finishes first. Then the service exits 0, which
+# launchd leaves stopped. SIGTERM is the hard stop: the VM goes at once.
+#
 # The token comes from the login keychain:
 #   security add-generic-password -s neverlight-ci -a github -w
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 
-LABEL=neverlight-tart
+LABEL=${NL_CI_LABEL:-neverlight-tart}
 REF=${NL_CI_REF:-main}
 MAX_IDLE_MIN=${NL_MAX_IDLE_MIN:-360}
 REBUILD_RETRY_SEC=3600
+DRAIN="$NL_HOME/drain"
 
 vm=""
 runner_id=""
@@ -45,6 +51,13 @@ cleanup() {
     runner_id=""
 }
 trap 'cleanup; exit 0' TERM INT
+
+# sleep that a signal interrupts: bash runs a trap only between commands, and
+# `wait` returns as soon as one arrives.
+nap() {
+    sleep "$1" &
+    wait $!
+}
 
 newest_image() {
     tart list --source local --format json |
@@ -78,8 +91,11 @@ current_image() {
     [ -n "$fallback" ] && echo "$fallback"
 }
 
-runner_busy() {
-    gh_api "repos/$NL_GH_REPO/actions/runners/$runner_id" -q .busy 2>/dev/null
+# Remove the runner's registration if it has no job. GitHub refuses to delete
+# a busy runner, so success also means no job can reach this VM any more.
+release_idle_runner() {
+    gh_api -X DELETE "repos/$NL_GH_REPO/actions/runners/$runner_id" >/dev/null 2>&1 || return 1
+    runner_id=""
 }
 
 run_one() {
@@ -104,14 +120,25 @@ run_one() {
     printf '%s\n' "$cfg" |
         tart exec -i "$vm" zsh -lc 'read -r c; cd ~/actions-runner && export PATH="$(cat .path)" && set -a && . ./.env && set +a && exec ./run.sh --jitconfig "$c"' \
             >>"$NL_HOME/job.log" 2>&1 &
-    local pid=$! started=$SECONDS
+    local pid=$! started=$SECONDS next_release=0 why=""
     while kill -0 "$pid" 2>/dev/null; do
-        sleep 60
-        if [ $((SECONDS - started)) -ge $((MAX_IDLE_MIN * 60)) ] && [ "$(runner_busy)" = false ]; then
-            log "$vm idle for $MAX_IDLE_MIN min; replacing it"
+        nap 5
+        if [ -e "$DRAIN" ]; then
+            why="draining"
+        elif [ $((SECONDS - started)) -ge $((MAX_IDLE_MIN * 60)) ]; then
+            why="idle for $MAX_IDLE_MIN min"
+        else
+            continue
+        fi
+        # Busy: the job finishes and the runner exits by itself; ask again
+        # in a minute rather than every pass.
+        [ "$SECONDS" -ge "$next_release" ] || continue
+        if release_idle_runner; then
+            log "$vm released ($why)"
             kill "$pid" 2>/dev/null
             break
         fi
+        next_release=$((SECONDS + 60))
     done
     wait "$pid" 2>/dev/null
     log "$vm finished"
@@ -119,12 +146,16 @@ run_one() {
 
 log "runner service starting (ref $REF, label $LABEL)"
 while true; do
+    if [ -e "$DRAIN" ]; then
+        log "drained; stopping"
+        exit 0
+    fi
     image=$(current_image)
     if [ -z "$image" ]; then
         log "no image to run; waiting"
-        sleep 300
+        nap 300
         continue
     fi
-    run_one "$image" || sleep 30
+    run_one "$image" || nap 30
     cleanup
 done
