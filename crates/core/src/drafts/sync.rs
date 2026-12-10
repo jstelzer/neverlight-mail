@@ -223,14 +223,7 @@ pub async fn import(
                 .join(" ")
         })
     };
-    let body = email["textBody"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|part| part["partId"].as_str())
-        .filter_map(|part_id| email["bodyValues"][part_id]["value"].as_str())
-        .collect::<Vec<_>>()
-        .join("\n");
+    let body = draft_body(email);
 
     let mut attachments = Vec::new();
     for part in email["attachments"].as_array().into_iter().flatten() {
@@ -354,6 +347,21 @@ fn recipients(input: &str) -> Value {
             None => json!({ "email": r.email }),
         })
         .collect()
+}
+
+/// A draft's text from its `textBody` parts, with LF line endings as the
+/// editors keep them. Servers differ: Stalwart and Cyrus give back what was
+/// sent, James converts it to CRLF, as a message on the wire has it.
+fn draft_body(email: &Value) -> String {
+    email["textBody"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|part| part["partId"].as_str())
+        .filter_map(|part_id| email["bodyValues"][part_id]["value"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replace("\r\n", "\n")
 }
 
 /// A JMAP address list in the form people type: `Name <addr>, addr`.

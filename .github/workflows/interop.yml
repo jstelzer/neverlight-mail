@@ -36,8 +36,9 @@ jobs:
       fail-fast: false
       matrix:
         # stalwart: OAuth sign-in over HTTPS. cyrus: the server Fastmail
-        # runs on (the Cyrus project's test image).
-        server: [stalwart, cyrus]
+        # runs on (the Cyrus project's test image). james: Apache James's
+        # memory image, minus what it's known to do differently (#57).
+        server: [stalwart, cyrus, james]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

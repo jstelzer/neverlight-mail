@@ -1,0 +1,27 @@
+# Ephemeral Apache James JMAP server for the core integration tests: the
+# `memory` distribution (one container, everything in memory, amd64 only;
+# Apple silicon runs it under emulation). Driven by `just james-up` /
+# `just test-james` / `just james-down` in the workspace justfile; don't
+# start it by hand. Nothing persists: every run starts empty.
+#
+# Pinned by digest so a new image is a deliberate change (3.9.1, the same
+# build as memory-latest on 2026-12-10). Tag and digest, and no `platform:`:
+# some Docker engines can't resolve a digest-only reference together with
+# one, and the image has only amd64 anyway.
+name: neverlight-james
+
+services:
+  james:
+    image: apache/james:memory-3.9.1@sha256:093b35e8e11ab63b379799d42cf4a1b095ba43f49da28de5c729c9e848b52e8e
+    hostname: james.local
+    command: ["--generate-keystore"]
+    volumes:
+      # url.prefix: the session must name the host port the tests reach.
+      - ./jmap.properties:/root/conf/jmap.properties:ro
+      # A fixed WebAdmin password instead of one generated per run.
+      - ./webadmin.properties:/root/conf/webadmin.properties:ro
+    ports:
+      # JMAP, over plain HTTP.
+      - "127.0.0.1:18081:80"
+      # WebAdmin: creating the domain and users.
+      - "127.0.0.1:18082:8000"
