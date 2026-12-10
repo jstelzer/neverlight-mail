@@ -274,7 +274,6 @@ Do not add `#[allow(...)]`, `#[cfg_attr(..., allow(...))]`, or `#![allow(...)]` 
 
 - `#[allow(clippy::type_complexity)]` on `CacheCmd`, where the oneshot reply types make signatures long.
 - `#[expect(clippy::unnecessary_cast)]` on the FFI crate's `mod declarations;`: swift-bridge's generated casts (`expect`, so it warns once they're gone).
-- `#![allow(dead_code)]` on `crates/core/tests/common/mod.rs`: each integration test binary compiles the shared helpers and uses only some.
 
 Everything else requires explicit agreement, then an entry in that list.
 
@@ -333,7 +332,7 @@ The extracted function should be testable on its own. If it can't be tested with
 Tests are not optional. New logic gets tests. Changed logic gets updated tests. If a function is pure, it's trivially testable — that's the point.
 
 - Unit tests live in `#[cfg(test)] mod tests` at the bottom of each module.
-- Integration tests live in `tests/` split by behavior (`mailbox_query_body`, `flags_move_delete`, `sync_push_search`, `send_identity`) with shared helpers in `tests/common/mod.rs`. They gate on env vars (`NEVERLIGHT_MAIL_JMAP_TOKEN`, `NEVERLIGHT_MAIL_USER`).
+- Integration tests live in `tests/` split by behavior (`mailbox_query_body`, `flags_move_delete`, `sync_push_search`, `send_identity`) with shared helpers in `crates/test-support` (a dev-dependency, so no dead-code suppression). They gate on env vars (`NEVERLIGHT_MAIL_JMAP_TOKEN`, `NEVERLIGHT_MAIL_USER`).
 - Each test function tests one behavior. Name it after what it asserts: `flags_from_empty_keywords`, `rejects_missing_mail_capability`, `folders_are_isolated_per_account`.
 - Use `assert_eq!` with descriptive messages when the failure isn't obvious from the values alone.
 - Test fixtures (real emails, JSON responses) go in `tests/fixtures/`.

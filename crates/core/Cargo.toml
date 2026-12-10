@@ -57,3 +57,7 @@ jiff = "1.1"
 # Logging
 log = "0.4"
 thiserror = "2.0.18"
+
+[dev-dependencies]
+# Shared helpers for the integration tests (tests/*.rs).
+neverlight-mail-test-support.workspace = true

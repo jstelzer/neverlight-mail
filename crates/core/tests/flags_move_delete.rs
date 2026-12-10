@@ -1,12 +1,10 @@
 //! Integration tests: flag operations, move/trash, mailbox CRUD.
 
-mod common;
-
-use common::{connect_client, session_url, skip_if_no_env};
 use neverlight_mail_core::error::{ConnectError, JmapError, Recovery, SetErrorKind};
 use neverlight_mail_core::session::JmapSession;
 use neverlight_mail_core::types::FlagOp;
 use neverlight_mail_core::{email, mailbox};
+use neverlight_mail_test_support::{connect_client, session_url, skip_if_no_env};
 
 #[tokio::test]
 async fn a_wrong_token_is_a_rejected_credential() {

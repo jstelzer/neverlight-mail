@@ -1,9 +1,7 @@
 //! Integration tests: delta sync, EventSource push, server-side search, capabilities.
 
-mod common;
-
-use common::{connect_client, session_url, skip_if_no_env, test_cache};
 use neverlight_mail_core::{email, mailbox, push, sync};
+use neverlight_mail_test_support::{connect_client, session_url, skip_if_no_env, test_cache};
 
 #[tokio::test]
 async fn sync_mailboxes_full_then_delta() {

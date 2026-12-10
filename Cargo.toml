@@ -6,6 +6,7 @@ members = [
     "crates/core",
     "crates/oauth",
     "crates/html-safe-md",
+    "crates/test-support",
     "apps/cosmic",
     "apps/tui",
     "apps/macos/neverlight-mail-ffi",
@@ -15,3 +16,4 @@ members = [
 neverlight-mail-core = { path = "crates/core" }
 neverlight-mail-oauth = { path = "crates/oauth" }
 neverlight-mail-html-safe-md = { path = "crates/html-safe-md" }
+neverlight-mail-test-support = { path = "crates/test-support" }

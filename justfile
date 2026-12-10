@@ -138,7 +138,6 @@ check-architecture:
     exceptions='
     crates/core/src/store/commands.rs clippy::type_complexity pre-approved in docs/code-conventions.md
     apps/macos/neverlight-mail-ffi/src/bridge/mod.rs clippy::unnecessary_cast swift-bridge generated casts (CLAUDE.md)
-    crates/core/tests/common/mod.rs dead_code each integration test binary uses part of the shared helpers (#32)
     '
     while IFS=$'\t' read -r where attr; do
         path=${where%%:*}

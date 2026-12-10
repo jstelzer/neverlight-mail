@@ -1,9 +1,7 @@
 //! Integration tests: session discovery, mailbox listing, email query, body fetch.
 
-mod common;
-
-use common::{connect_client, skip_if_no_env};
 use neverlight_mail_core::{email, mailbox};
+use neverlight_mail_test_support::{connect_client, skip_if_no_env};
 
 #[tokio::test]
 async fn session_connects_and_discovers_capabilities() {

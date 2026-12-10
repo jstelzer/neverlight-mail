@@ -2,11 +2,8 @@
 //!
 //! Read-only against the server. Each test uses a fresh in-memory cache.
 
-mod common;
-
 use std::collections::HashSet;
 
-use common::{connect_client, skip_if_no_env};
 use neverlight_mail_core::backfill::{self, BackfillStep};
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::models::{
@@ -15,6 +12,7 @@ use neverlight_mail_core::models::{
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::sync::{self, EmailChanges};
 use neverlight_mail_core::threads;
+use neverlight_mail_test_support::{connect_client, skip_if_no_env};
 
 async fn setup() -> (JmapClient, CacheHandle, Vec<Folder>, String) {
     let (_session, client) = connect_client().await;

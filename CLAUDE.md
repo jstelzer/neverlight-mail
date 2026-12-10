@@ -19,6 +19,7 @@ crates/
   core/                 neverlight-mail-core: headless JMAP engine (sync, cache, send, push, config)
   oauth/                neverlight-mail-oauth: OAuth discovery/registration/PKCE flow
   html-safe-md/         neverlight-mail-html-safe-md: untrusted HTML -> safe markdown
+  test-support/         neverlight-mail-test-support: core's integration-test helpers (dev-dependency)
 apps/
   cosmic/               neverlight-mail: COSMIC desktop client
   tui/                  neverlight-mail-tui: ratatui terminal client
@@ -27,7 +28,8 @@ apps/
 ```
 
 Dependency flow: `html-safe-md`, `oauth` -> `core` -> the three frontends
-(`oauth` is also used directly by each frontend).
+(`oauth` is also used directly by each frontend). `test-support` depends on
+`core` and is only `core`'s dev-dependency.
 
 ## Working Rules
 

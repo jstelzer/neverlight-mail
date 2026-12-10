@@ -4489,6 +4489,7 @@ dependencies = [
  "mime_guess",
  "neverlight-mail-html-safe-md",
  "neverlight-mail-oauth",
+ "neverlight-mail-test-support",
  "open",
  "reqwest",
  "rusqlite",
@@ -4533,6 +4534,13 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "neverlight-mail-test-support"
+version = "0.1.0"
+dependencies = [
+ "neverlight-mail-core",
 ]
 
 [[package]]
