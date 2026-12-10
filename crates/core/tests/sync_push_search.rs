@@ -144,12 +144,21 @@ async fn search_by_text() {
         .await
         .expect("search failed");
 
-    assert!(query_result.total > 0, "should find at least one result");
+    assert!(!query_result.ids.is_empty(), "search should return ids");
     assert!(!messages.is_empty(), "should return messages");
+    if let Some(total) = query_result.total {
+        assert!(
+            total as usize >= messages.len(),
+            "total {total} should cover the {} messages returned",
+            messages.len()
+        );
+    }
 
     eprintln!(
         "Search 'neverlight-mail-core': {} total, {} returned",
-        query_result.total,
+        query_result
+            .total
+            .map_or("unknown".to_string(), |n| n.to_string()),
         messages.len()
     );
     for m in &messages {
@@ -177,7 +186,9 @@ async fn search_with_mailbox_filter() {
 
     eprintln!(
         "Search 'test' in inbox: {} total, {} returned",
-        query_result.total,
+        query_result
+            .total
+            .map_or("unknown".to_string(), |n| n.to_string()),
         messages.len()
     );
 }

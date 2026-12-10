@@ -35,7 +35,11 @@ pub struct QueryResult {
     pub state: State,
     /// Object state (from Email/get `state`). Used for Email/changes.
     pub get_state: Option<State>,
-    pub total: u32,
+    /// Count of all matches, as the server reported it. `None` when the
+    /// server omits `total`: RFC 8620 §5.5 makes it required only with
+    /// `calculateTotal`, and some servers (James) omit it anyway. Don't
+    /// treat that as zero.
+    pub total: Option<u32>,
     pub can_calculate_changes: bool,
 }
 
@@ -174,7 +178,7 @@ pub(super) fn parse_query_result(data: &Value) -> Result<QueryResult, JmapError>
         .unwrap_or("")
         .to_string();
 
-    let total = data.get("total").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+    let total = data.get("total").and_then(|v| v.as_u64()).map(|n| n as u32);
 
     let can_calculate_changes = data
         .get("canCalculateChanges")
@@ -441,8 +445,19 @@ mod tests {
 
         assert_eq!(result.ids, vec!["M001", "M002", "M003"]);
         assert_eq!(result.state.0, "qs-abc");
-        assert_eq!(result.total, 42);
+        assert_eq!(result.total, Some(42));
         assert!(result.can_calculate_changes);
+    }
+
+    #[test]
+    fn a_missing_total_is_unknown_not_zero() {
+        // James omits `total` even with calculateTotal (RFC 8620 §5.5).
+        let mut data = sample_query_response();
+        data.as_object_mut().unwrap().remove("total");
+        let result = parse_query_result(&data).unwrap();
+
+        assert_eq!(result.total, None);
+        assert_eq!(result.ids.len(), 3);
     }
 
     #[test]

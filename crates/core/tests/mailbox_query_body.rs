@@ -67,15 +67,27 @@ async fn queries_inbox_messages() {
         .await
         .expect("query_and_get failed");
 
-    assert!(query_result.total > 0, "inbox should have messages");
+    assert!(
+        !query_result.ids.is_empty(),
+        "inbox query should return ids"
+    );
     assert!(!messages.is_empty(), "should return at least one message");
+    if let Some(total) = query_result.total {
+        assert!(
+            total as usize >= messages.len(),
+            "total {total} should cover the {} messages returned",
+            messages.len()
+        );
+    }
 
     let first = &messages[0];
     assert!(!first.email_id.is_empty(), "email_id should be non-empty");
 
     eprintln!(
         "Inbox: {} total, {} returned",
-        query_result.total,
+        query_result
+            .total
+            .map_or("unknown".to_string(), |n| n.to_string()),
         messages.len()
     );
     for m in &messages {
