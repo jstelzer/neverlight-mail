@@ -15,6 +15,7 @@ Target provider: Fastmail.
 - `docs/code-conventions.md` (repo root) — Code style, state modeling, error handling. **Follow this.**
 - `docs/plan.md` — Phased build plan with status. What's done, what's next.
 - `docs/cache.md` — Cache layer design: tables, dual-truth flags, sync interaction, invariants, test coverage.
+- `docs/interop.md` — Server interoperability: what passes on Stalwart, Cyrus and James, and how they differ.
 
 When in doubt about Rust idioms, the Rust Book is canon:
 https://doc.rust-lang.org/book/

@@ -41,6 +41,10 @@ just tui run          # terminal client
 just mac build        # Rust FFI + Swift bindings + Xcode project
 ```
 
+The core's integration suites run against Stalwart and Cyrus in CI; see
+[server interoperability](crates/core/docs/interop.md) for what passes where
+and how the servers differ.
+
 ## License
 
 MIT OR Apache-2.0, per crate (see each crate's `LICENSE*` files).
