@@ -68,6 +68,8 @@ just check          # file sizes, fmt --check, clippy -D warnings, workspace tes
 just clippy-ffi     # FFI crate clippy -D warnings (macOS; part of `just all`)
 just test-ffi       # FFI crate unit tests
 just test-stalwart  # core integration tests (incl. OAuth sign-in) against a throwaway Stalwart over HTTPS (Docker Compose)
+just test-cyrus     # the same suites (minus OAuth) against a throwaway Cyrus, the server Fastmail runs on (Docker Compose)
+just test-interop   # both of the above, one after the other (what the Interop workflow runs)
 just mac build      # FFI release build -> copy .a + Swift bindings -> xcodegen
 just mac xcode-build-debug
 just cosmic run
@@ -86,16 +88,19 @@ just tui run
 
 ## CI
 
-Both workflows run `just all`, the same entry point you use locally:
-everything the host can build and test.
+The Linux and Apple workflows run `just all`, the same entry point you use
+locally: everything the host can build and test. Interop runs the
+integration suites against each test server.
 
-Both jobs install Rust with `rustup toolchain install` (from
+Every job installs Rust with `rustup toolchain install` (from
 `rust-toolchain.toml`) and tools with `jdx/mise-action` (from `mise.lock`).
 
 - `.github/workflows/linux.yml` (ubuntu-24.04): the Rust workspace (fmt,
-  clippy `-D warnings`, tests). Apple targets are reported as skipped. A
-  second job, `stalwart`, runs `just test-stalwart`: the core integration
-  suites against a throwaway Stalwart server in Docker, no secrets.
+  clippy `-D warnings`, tests). Apple targets are reported as skipped.
+- `.github/workflows/interop.yml` (ubuntu-24.04; pushes, PRs, weekly): one
+  job per test server (`stalwart`, `cyrus`), each running `just
+  test-<server>`: the core integration suites against a throwaway server in
+  Docker, no secrets. `just test-interop` runs them all locally.
 - `.github/workflows/apple.yml` (`xcode-27` runner, Xcode pinned through
   `DEVELOPER_DIR`): the Rust workspace built on macOS, plus FFI tests, the
   macOS app (release build + Swift tests), and iOS simulator + device builds.

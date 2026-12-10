@@ -219,6 +219,21 @@ test-stalwart *args: stalwart-up
     export RUST_TEST_THREADS=1
     cargo test -p neverlight-mail-core --features test-ca --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging --test drafts_sync --test oauth_signin {{args}}
 
+# The core integration suites against every test server, one after the
+# other: what the Interop workflow runs, one job per server. Runs them all
+# and fails if any failed.
+test-interop:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    failed=()
+    for server in stalwart cyrus; do
+        just test-${server} || failed+=("${server}")
+    done
+    if (( ${#failed[@]} )); then
+        echo "Interop failed against: ${failed[*]}" >&2
+        exit 1
+    fi
+
 cyrus_dir := "crates/core/tests/cyrus"
 cyrus_port := env("NL_CYRUS_PORT", "18090")
 cyrus_admin_port := env("NL_CYRUS_ADMIN_PORT", "18091")
