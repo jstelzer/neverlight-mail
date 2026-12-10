@@ -128,7 +128,10 @@ The Apple job can run on our own Mac in a throwaway Tart VM per job (#49,
 (`ci/tart/pins.env`, `provision.sh`, `rust-toolchain.toml`, `mise.toml`,
 `mise.lock`, `Cargo.lock` at main); its name carries their hash, and the runner
 service rebuilds it when main changes one. The image has main's dependencies
-compiled, so jobs start warm. Set `APPLE_RUNNER=neverlight-tart` to use it;
+compiled, so jobs start warm. The release's signed macOS DMG and iOS
+TestFlight jobs use it too (#55); `release.yml` also has a manual dry run
+(signed, notarized DMG as a run artifact, no TestFlight, nothing published) to
+try before tagging. Set `APPLE_RUNNER=neverlight-tart` to use it;
 delete the variable when that Mac is off. Fork PRs are routed to GitHub's
 runners, but a fork can edit the workflow: the gate is the repo setting that
 holds every fork PR's workflows for approval. Check `.github/workflows/`

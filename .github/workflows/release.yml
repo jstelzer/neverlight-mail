@@ -6,12 +6,30 @@ name: Release
 # Releases in this repo are immutable: once published, assets can't be added.
 # So the build jobs hand their files to the publish job, which creates the
 # release with everything attached in one step.
+#
+# Dry run (#55): start it by hand (Actions → Release → Run workflow, from
+# main). It builds the Linux tarball and the signed, notarized DMG and keeps
+# them as run artifacts for 7 days; it skips TestFlight (uploads use up build
+# numbers) and publishes nothing.
+#
+# The macOS and iOS jobs run on the self-hosted Tart runner when the repo
+# variable APPLE_RUNNER is set (#49, ci/tart/), GitHub's xcode-27 otherwise.
+# Only maintainers can push a tag or start a run, so unlike apple.yml there's
+# no fork case. Each job gets a fresh VM, deleted afterwards; the signing
+# material goes from secrets into a throwaway keychain there, as on hosted.
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version for the dry run's file names
+        default: v0.0.0
 
 env:
   CARGO_TERM_COLOR: always
+  # The tag, or the dry run's version.
+  VERSION: ${{ inputs.version || github.ref_name }}
 
 permissions:
   contents: read
@@ -56,7 +74,7 @@ jobs:
       - run: just check
 
       - name: Build tarball
-        run: just dist-linux "$GITHUB_REF_NAME"
+        run: just dist-linux "$VERSION"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -69,7 +87,7 @@ jobs:
 
   macos:
     name: macOS DMG (signed, notarized)
-    runs-on: xcode-27
+    runs-on: ${{ vars.APPLE_RUNNER || 'xcode-27' }}
     timeout-minutes: 90
     permissions:
       contents: read
@@ -129,7 +147,17 @@ jobs:
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-        run: just mac dist-macos "$GITHUB_REF_NAME"
+        run: just mac dist-macos "$VERSION"
+      # On the Tart runner builds go to the image's warm CARGO_TARGET_DIR, so
+      # the DMG is in its dist/; upload from ./target/dist either way.
+      - name: Collect the DMG
+        run: |
+          set -euo pipefail
+          src="${CARGO_TARGET_DIR:-target}/dist"
+          if [ "$src" != target/dist ]; then
+            mkdir -p target/dist
+            cp "$src"/*.dmg "$src"/*.dmg.sha256 target/dist/
+          fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -148,7 +176,8 @@ jobs:
 
   ios:
     name: iOS build to TestFlight
-    runs-on: xcode-27
+    if: github.event_name == 'push'
+    runs-on: ${{ vars.APPLE_RUNNER || 'xcode-27' }}
     timeout-minutes: 90
     permissions:
       contents: read
@@ -210,7 +239,7 @@ jobs:
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-        run: just mac testflight "$GITHUB_REF_NAME"
+        run: just mac testflight "$VERSION"
 
       - name: Remove signing credentials
         if: always()
@@ -220,6 +249,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
+    if: github.event_name == 'push'
     needs: [linux, macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
