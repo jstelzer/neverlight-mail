@@ -33,7 +33,14 @@ dependency's `build.rs`) never touches the host.
   contributors** (Settings → Actions → General; on since #50): no fork PR
   workflow runs until you approve it. Before approving, check whether it
   touches `.github/workflows/`. A VM is deleted after its job and never sees
-  the token, but while it runs it's on the host's network.
+  the token.
+- **Network** (#51): every VM, jobs and image builds, runs on
+  [Softnet](https://github.com/cirruslabs/softnet): the internet only. The LAN
+  is blocked, and so is this Mac (Softnet allows the host by default; the
+  rules in `lib.sh` block it except DNS, which the VM resolves through it).
+  So a hostile `build.rs` can reach the internet, as on a hosted runner, but
+  not your router, NAS or this Mac's SSH. `tart exec` doesn't use the VM's
+  network and still works.
 - **Pins**: the weekly Tart pins workflow (`check-pins.sh`) fails when a pin is
   behind. Bump it in `pins.env` (MISE_VERSION together with the workflows'
   `mise-action` version) in a PR; once merged, the runner rebuilds.
@@ -43,17 +50,26 @@ dependency's `build.rs`) never touches the host.
 1. Install Tart: `brew install cirruslabs/cli/tart`. Shorten the DHCP lease so
    many short-lived VMs don't run out of addresses:
    `sudo defaults write /Library/Preferences/SystemConfiguration/com.apple.InternetSharing.default.plist bootpd -dict DHCPLeaseTimeSecs -int 600`
-2. A fine-grained GitHub token for this repo only, with **Administration:
+2. Install Softnet and make it setuid root (Tart starts it from launchd, where
+   it can't ask for a password), then pin it, since an upgrade installs a copy
+   without the bit:
+   `brew install cirruslabs/cli/softnet`,
+   `sudo chown root "$(realpath "$(which softnet)")" && sudo chmod u+s "$(realpath "$(which softnet)")"`,
+   `brew pin softnet`. `just tart-check` says whether it's ready; without it
+   the runner starts no VMs and logs why. A passwordless `sudo` rule for
+   softnet would also work, but `/opt/homebrew` is yours, not root's, so
+   anything running as you could swap the file and get root.
+3. A fine-grained GitHub token for this repo only, with **Administration:
    read and write** (to create single-use runners). Store it in the login
    keychain (it prompts for the token):
    `security add-generic-password -s neverlight-ci -a github -w`
-3. `just tart-image`: builds main's image (about 70 GB pulled the first time,
+4. `just tart-image`: builds main's image (about 70 GB pulled the first time,
    then a full `just all` inside the VM). The service would do this itself;
    doing it by hand shows the output.
-4. `just tart-install`: copies the host scripts to
+5. `just tart-install`: copies the host scripts to
    `~/Library/Application Support/neverlight-ci/bin` and starts the service.
    Rerun it after changing `runner.sh`, `build-image.sh` or `lib.sh`.
-5. In the repo's Settings → Secrets and variables → Actions → Variables, set
+6. In the repo's Settings → Secrets and variables → Actions → Variables, set
    `APPLE_RUNNER` to `neverlight-tart`.
 
 ## Day to day

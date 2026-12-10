@@ -10,6 +10,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
+softnet_ready
 
 ref=${1:-main}
 commit=$(fetch_ref "$ref")
@@ -31,7 +32,7 @@ trap 'discard_vm "$build"' EXIT
 log "building $image from $ref@${commit:0:12} on $BASE_IMAGE"
 tart clone "$BASE_IMAGE" "$build"
 tart set "$build" --cpu "$NL_CPU" --memory "$NL_MEMORY_MB" --random-mac
-tart run --no-graphics --no-audio "$build" >/dev/null 2>&1 &
+tart run --no-graphics --no-audio "${NL_NET_ARGS[@]}" "$build" >/dev/null 2>&1 &
 wait_for_vm "$build" 300 || { log "VM didn't start"; exit 1; }
 
 git -C "$NL_REPO" archive --format=tar "$commit" |
