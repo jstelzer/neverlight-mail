@@ -90,6 +90,10 @@ just tui run
   Swift/C bindings from that file. The macro drops attributes on `mod ffi`, so
   the one lint exception for its generated glue (`#[expect(clippy::unnecessary_cast)]`)
   sits on `mod declarations;` in `bridge/mod.rs`.
+- The generated bindings are committed (`neverlight-mail-ffi/generated/`, #33),
+  so an FFI change shows in its PR as Swift and C. Any FFI build rewrites them;
+  commit them with the `declarations.rs` change. `just all` fails on macOS if
+  they differ from what's committed.
 - The Xcode project is generated (`apps/macos/NeverlightMail/project.yml`);
   never edit `.xcodeproj` by hand.
 
