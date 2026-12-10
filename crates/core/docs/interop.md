@@ -15,22 +15,24 @@ weekly; `just test-interop` runs the same locally.
 | `sync_push_search` | ✅ | ✅ | ✅ | ✅ |
 | `threads_paging` | ✅ | ✅ | ✅ | ✅ |
 | `send_identity` | ✅ | ✅ | not run | ✅ |
-| `drafts_sync` (real send) | ✅ | ✅ | not run | ✅, send not run (3) |
+| `drafts_sync` (real send) | ✅ | ✅ | not run | ✅ (3) |
 | `oauth_signin` | ✅ | n/a (2) | n/a (2) | discovery ✅, sign-in not run (4) |
 
 1. `updating_a_missing_email_is_not_found`: James answers an unknown id with
    `invalidArguments` ("Invalid UUID string"), not `notFound` (#41).
 2. Password (HTTP Basic) only; no OAuth.
-3. `a_sent_draft_moves_to_sent_and_arrives` needs
-   `NEVERLIGHT_MAIL_TEST_SEND=true` and a recipient; it sends real mail, so
-   it runs against Fastmail only when asked for.
+3. `a_sent_draft_moves_to_sent_and_arrives` sends real mail, so it needs
+   `NEVERLIGHT_MAIL_TEST_SEND=true` and a recipient and runs against Fastmail
+   only when asked for. On 2026-12-10 it sent to the account owner's own
+   address; the test confirmed the Sent copy, and the owner confirmed
+   delivery (no recipient token, so the test didn't sign in to check).
 4. Sign-in, refresh and denied consent drive Stalwart's own sign-in API;
    against Fastmail only discovering the authorization server runs.
 
 Fastmail is the production target and a real account, so its column comes
 from `just test-integration`, run by hand with the account owner's go-ahead
-(last: 2026-12-10), never in CI. A test that skips reports `ok`; the notes
-above say which ones skipped.
+(last: 2026-12-10), never in CI. A test that skips reports `ok`; note 4 says
+which ones skipped.
 
 | | Stalwart | Cyrus | Apache James | Fastmail |
 |---|---|---|---|---|
