@@ -20,8 +20,12 @@
     <string>Aqua</string>
     <key>RunAtLoad</key>
     <true/>
+    <!-- Restart after a crash; a drained stop (exit 0) stays stopped (#53). -->
     <key>KeepAlive</key>
-    <true/>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
     <!-- Time to delete the job VM after a stop request. -->
     <key>ExitTimeOut</key>
     <integer>120</integer>

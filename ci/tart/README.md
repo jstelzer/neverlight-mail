@@ -61,6 +61,11 @@ dependency's `build.rs`) never touches the host.
   `~/Library/Application Support/neverlight-ci/job.log`).
 - Mac going offline: delete the `APPLE_RUNNER` variable, or Apple checks
   wait for it. Set it again when it's back.
-- `just tart-uninstall` stops the service. Images stay; `tart delete` them.
+- `just tart-install` (rerun) and `just tart-uninstall` drain the service
+  first: an idle VM stops at once, a running job finishes, then the service
+  stops. Ctrl-C while it waits leaves the service taking no new jobs until
+  `just tart-install` runs again. `tart-uninstall` leaves the images;
+  `tart delete` them. Stopping the service by hand (`launchctl bootout`) is
+  the hard stop: it deletes the VM even mid-job (#53).
 - The Mac must stay awake and logged in (Tart runs VMs in the user session).
 - At most two macOS VMs run at once (Apple's license); the service runs one.

@@ -405,9 +405,41 @@ tart_plist := home_directory() / "Library/LaunchAgents/com.neverlight.ci-runner.
 tart-image ref="main":
     ci/tart/build-image.sh {{ref}}
 
+# Stop the runner service without cutting off a job (#53): an idle VM stops
+# at once, a running job finishes first. Ctrl-C leaves the service draining
+# (no new jobs) until tart-install runs again.
+[private]
+[macos]
+tart-drain:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    svc="gui/$(id -u)/com.neverlight.ci-runner"
+    launchctl print "$svc" >/dev/null 2>&1 || exit 0
+    pid() { launchctl print "$svc" 2>/dev/null | awk '$1 == "pid" { print $3 }'; }
+    if ! grep -q '^DRAIN=' "{{tart_home}}/bin/runner.sh" 2>/dev/null; then
+        # Installed before draining existed: it ignores the file, so this
+        # once it's a hard stop. Check `just tart-status` for a running job.
+        echo "The installed runner can't drain (it predates #53): stopping it directly."
+    elif [ -n "$(pid)" ]; then
+        mkdir -p "{{tart_home}}"
+        touch "{{tart_home}}/drain"
+        echo "Draining the runner: an idle VM stops now, a running job finishes first."
+        waited=0
+        while [ -n "$(pid)" ]; do
+            sleep 5
+            waited=$((waited + 5))
+            if [ $((waited % 60)) -eq 0 ]; then
+                echo "  still finishing a job ($((waited / 60)) min)"
+            fi
+        done
+    fi
+    launchctl bootout "$svc" 2>/dev/null || true
+    while launchctl print "$svc" >/dev/null 2>&1; do sleep 1; done
+    rm -f "{{tart_home}}/drain"
+
 # Install (or update) and start the runner service from this checkout's ci/tart
 [macos]
-tart-install:
+tart-install: tart-drain
     #!/usr/bin/env bash
     set -euo pipefail
     if ! security find-generic-password -s neverlight-ci -a github >/dev/null 2>&1; then
@@ -419,14 +451,12 @@ tart-install:
     cp ci/tart/lib.sh ci/tart/build-image.sh ci/tart/runner.sh "{{tart_home}}/bin/"
     sed -e "s|__NL_HOME__|{{tart_home}}|" -e "s|__LOGS__|{{tart_logs}}|" \
         ci/tart/com.neverlight.ci-runner.plist > "{{tart_plist}}"
-    launchctl bootout "gui/$(id -u)/com.neverlight.ci-runner" 2>/dev/null || true
     launchctl bootstrap "gui/$(id -u)" "{{tart_plist}}"
     echo "Runner started. Log: {{tart_logs}}/runner.log"
 
-# Stop and remove the runner service (images stay; `tart delete` them by hand)
+# Stop (after any running job) and remove the runner service; images stay
 [macos]
-tart-uninstall:
-    -launchctl bootout "gui/$(id -u)/com.neverlight.ci-runner"
+tart-uninstall: tart-drain
     rm -f "{{tart_plist}}"
 
 # The runner service's state, VMs and recent log
