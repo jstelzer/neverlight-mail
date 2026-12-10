@@ -3,7 +3,7 @@ use cosmic::widget;
 use cosmic::widget::text_editor;
 use cosmic::Element;
 
-use crate::app::Message;
+use crate::app::{DraftMsg, Message};
 use neverlight_mail_core::models::AttachmentData;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -11,6 +11,8 @@ pub enum ComposeMode {
     New,
     Reply,
     Forward,
+    /// A saved draft, opened again.
+    Draft,
 }
 
 pub struct ComposeViewState<'a> {
@@ -58,6 +60,7 @@ pub fn view<'a>(state: ComposeViewState<'a>) -> Element<'a, Message> {
         ComposeMode::New => "New Message",
         ComposeMode::Reply => "Reply",
         ComposeMode::Forward => "Forward",
+        ComposeMode::Draft => "Draft",
     };
 
     let mut controls = widget::Column::new().spacing(12);
@@ -151,7 +154,11 @@ pub fn view<'a>(state: ComposeViewState<'a>) -> Element<'a, Message> {
         .title(title)
         .control(controls)
         .primary_action(send_btn)
-        .secondary_action(widget::button::standard("Cancel").on_press(Message::ComposeCancel));
+        // Close keeps the draft (saved here and in Drafts); Discard deletes it.
+        .secondary_action(widget::button::standard("Close").on_press(Message::ComposeCancel))
+        .tertiary_action(
+            widget::button::destructive("Discard").on_press(Message::Draft(DraftMsg::Discard)),
+        );
 
     if let Some(err) = error {
         dialog = dialog.body(err);

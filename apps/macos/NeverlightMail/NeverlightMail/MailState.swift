@@ -94,6 +94,12 @@ final class MailState {
     var composeReferences: String?
     var composeAttachments: [ComposeAttachment] = []
     var isSending: Bool = false
+    /// The draft compose saves to (#10): its account, ID (from the first
+    /// edit), pending save, and last push to the server.
+    var composeAccountId: String?
+    var composeDraftId: String?
+    var draftSaveTask: Task<Void, Never>?
+    var lastDraftPush: Date?
 
     let store = MailStore()
     var autoReadTask: Task<Void, Never>?
@@ -322,14 +328,6 @@ final class MailState {
         Task {
             await store.scheduleLatestLifecycleIntent(.oauthReauth) {
                 await self.submitOAuthReauth()
-            }
-        }
-    }
-
-    func requestSendCompose() {
-        Task {
-            await store.scheduleLatestLifecycleIntent(.sendCompose) {
-                await self.sendCompose()
             }
         }
     }

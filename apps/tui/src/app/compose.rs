@@ -1,12 +1,12 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use crate::compose::{self, ComposeField, ComposeMode, ComposeState};
+use crate::compose::{self, ComposeField, ComposeMode, ComposeState, ComposeStep};
 
-use super::{App, AppEvent, BgResult};
+use super::{App, AppEvent};
 
 impl App {
     pub(super) fn start_compose(&mut self, mode: ComposeMode) {
-        let mut state = ComposeState::new(mode);
+        let mut state = ComposeState::default();
         match mode {
             ComposeMode::New => {}
             ComposeMode::Reply => {
@@ -60,122 +60,64 @@ impl App {
                 }
             }
         }
-        self.compose = Some(state);
-        self.status = match mode {
-            ComposeMode::New => "Compose — Ctrl-S to send, Esc to cancel".into(),
-            ComposeMode::Reply => "Reply — Ctrl-S to send, Esc to cancel".into(),
-            ComposeMode::Forward => "Forward — Ctrl-S to send, Esc to cancel".into(),
-        };
-    }
-
-    pub(super) fn spawn_send(&mut self) {
-        let state = match self.compose.take() {
-            Some(s) => s,
-            None => return,
-        };
-        let account_idx = state
+        let account = state
             .account_id
             .as_deref()
             .and_then(|id| self.account_idx_by_id(id))
             .unwrap_or(self.active_account);
-
-        let client = match self.accounts[account_idx].client.clone() {
-            Some(c) => c,
-            None => {
-                self.status = "No connection — cannot send".into();
-                return;
-            }
-        };
-
-        let configured_from = self.accounts[account_idx]
-            .config
-            .email_addresses
-            .first()
-            .cloned();
-        let to = match neverlight_mail_core::address::parse_address_list(&state.to) {
-            Ok(to) if !to.is_empty() => to,
-            Ok(_) => {
-                self.status = "No recipients".into();
-                self.compose = Some(state);
-                return;
-            }
-            Err(e) => {
-                self.status = format!("To: {e}");
-                self.compose = Some(state);
-                return;
-            }
-        };
-        let body_text = state.body.lines().join("\n");
-
-        let tx = self.bg_tx.clone();
-        self.status = "Sending…".into();
-        tokio::spawn(async move {
-            // Resolve identity for sending
-            let identities = neverlight_mail_core::submit::get_identities(&client)
-                .await
+        if let Some(acct) = self.accounts.get(account) {
+            state.account_id = Some(acct.config.id.clone());
+            state.draft.from = acct
+                .config
+                .email_addresses
+                .first()
+                .cloned()
                 .unwrap_or_default();
-            let Some((identity, from)) = neverlight_mail_core::submit::resolve_sender(
-                &identities,
-                configured_from.as_deref(),
-            ) else {
-                let _ = tx.send(BgResult::SendResult(Err("No sender identity found".into())));
-                return;
-            };
-            let identity_id = identity.id.clone();
-
-            // Find drafts and sent mailbox IDs
-            let folders = neverlight_mail_core::mailbox::fetch_all(&client)
-                .await
-                .unwrap_or_default();
-            let Some(drafts_id) = neverlight_mail_core::mailbox::find_by_role(&folders, "drafts")
-            else {
-                let _ = tx.send(BgResult::SendResult(Err("Drafts folder not found".into())));
-                return;
-            };
-            let Some(sent_id) = neverlight_mail_core::mailbox::find_by_role(&folders, "sent")
-            else {
-                let _ = tx.send(BgResult::SendResult(Err("Sent folder not found".into())));
-                return;
-            };
-
-            let req = neverlight_mail_core::submit::SendRequest {
-                identity_id: &identity_id,
-                from: &from,
-                to: &to,
-                cc: &[],
-                subject: &state.subject,
-                text_body: &body_text,
-                html_body: None,
-                drafts_mailbox_id: &drafts_id,
-                sent_mailbox_id: &sent_id,
-                in_reply_to: None,
-                references: None,
-                attachments: &[],
-            };
-
-            let result = neverlight_mail_core::submit::send(&client, &req)
-                .await
-                .map(|_| ())
-                .map_err(|e| e.to_string());
-            let _ = tx.send(BgResult::SendResult(result));
-        });
+        }
+        self.compose = Some(state);
+        let what = match mode {
+            ComposeMode::New => "Compose",
+            ComposeMode::Reply => "Reply",
+            ComposeMode::Forward => "Forward",
+        };
+        self.status = format!("{what} — {}", super::drafts::COMPOSE_KEYS);
     }
 
     pub(super) fn handle_compose_key(&mut self, key: KeyEvent) -> AppEvent {
-        // Ctrl-S sends
-        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('s') {
-            self.spawn_send();
+        let Some(state) = self.compose.as_mut() else {
             return AppEvent::Continue;
-        }
-
-        let state = match self.compose.as_mut() {
-            Some(s) => s,
-            None => return AppEvent::Continue,
         };
-        match key.code {
+        match state.step {
+            ComposeStep::Sending => return AppEvent::Continue,
+            ComposeStep::ConfirmDiscard => {
+                if key.code == KeyCode::Char('y') {
+                    self.discard_compose();
+                } else {
+                    state.step = ComposeStep::Editing;
+                    self.status = "Kept the draft.".into();
+                }
+                return AppEvent::Continue;
+            }
+            ComposeStep::Editing => {}
+        }
+        if key.modifiers.contains(KeyModifiers::CONTROL) {
+            match key.code {
+                KeyCode::Char('s') => {
+                    self.spawn_send();
+                    return AppEvent::Continue;
+                }
+                KeyCode::Char('x') => {
+                    state.step = ComposeStep::ConfirmDiscard;
+                    self.status = "Discard this draft? y discards, any other key keeps it".into();
+                    return AppEvent::Continue;
+                }
+                _ => {}
+            }
+        }
+        let edited = match key.code {
             KeyCode::Esc => {
-                self.compose = None;
-                self.status = "Compose cancelled.".into();
+                self.close_compose();
+                return AppEvent::Continue;
             }
             KeyCode::Tab => {
                 state.active_field = match state.active_field {
@@ -183,6 +125,7 @@ impl App {
                     ComposeField::Subject => ComposeField::Body,
                     ComposeField::Body => ComposeField::To,
                 };
+                false
             }
             KeyCode::BackTab => {
                 state.active_field = match state.active_field {
@@ -190,30 +133,30 @@ impl App {
                     ComposeField::Subject => ComposeField::To,
                     ComposeField::Body => ComposeField::Subject,
                 };
+                false
             }
-            _ => {
-                match state.active_field {
-                    ComposeField::To => match key.code {
-                        KeyCode::Backspace => {
-                            state.to.pop();
-                        }
-                        KeyCode::Char(c) => state.to.push(c),
-                        _ => {}
-                    },
-                    ComposeField::Subject => match key.code {
-                        KeyCode::Backspace => {
-                            state.subject.pop();
-                        }
-                        KeyCode::Char(c) => state.subject.push(c),
-                        _ => {}
-                    },
-                    ComposeField::Body => {
-                        // Forward full KeyEvent to textarea
-                        state.body.input(key);
-                    }
-                }
-            }
+            _ => match state.active_field {
+                ComposeField::To => edit_line(&mut state.to, key.code),
+                ComposeField::Subject => edit_line(&mut state.subject, key.code),
+                // The textarea says whether the key changed the text.
+                ComposeField::Body => state.body.input(key),
+            },
+        };
+        if edited {
+            self.draft_edited();
         }
         AppEvent::Continue
+    }
+}
+
+/// Apply a key to a one-line field. Returns whether it changed.
+fn edit_line(line: &mut String, code: KeyCode) -> bool {
+    match code {
+        KeyCode::Backspace => line.pop().is_some(),
+        KeyCode::Char(c) => {
+            line.push(c);
+            true
+        }
+        _ => false,
     }
 }

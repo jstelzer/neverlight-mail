@@ -1,4 +1,5 @@
 mod connect;
+mod drafts;
 mod error;
 mod oauth;
 mod session;
@@ -6,6 +7,7 @@ mod settings;
 mod types;
 
 pub use connect::*;
+pub use drafts::FfiResumedDraft;
 pub use oauth::*;
 pub use settings::*;
 pub use types::*;

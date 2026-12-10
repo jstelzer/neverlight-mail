@@ -3,7 +3,6 @@ use cosmic::widget::text_editor;
 
 use super::{AppModel, ComposePhase, Message};
 use neverlight_mail_core::models::AttachmentData;
-use neverlight_mail_core::submit::{self, SendRequest};
 
 use crate::dnd_models::DraggedFiles;
 use crate::ui::compose_dialog::ComposeMode;
@@ -48,7 +47,7 @@ impl AppModel {
     /// What reply and forward act on: the active email of the open
     /// conversation with its body and attachments, or else the selected
     /// row's newest email with no body yet.
-    fn reply_target(
+    pub(super) fn reply_target(
         &self,
     ) -> Option<(
         neverlight_mail_core::models::MessageSummary,
@@ -86,6 +85,7 @@ impl AppModel {
                 self.compose_references = None;
                 self.compose_attachments.clear();
                 self.compose_error = None;
+                self.compose_draft = Default::default();
                 self.compose_phase = ComposePhase::Open;
                 self.refresh_compose_cache();
             }
@@ -122,6 +122,7 @@ impl AppModel {
                 ));
                 self.compose_attachments.clear();
                 self.compose_error = None;
+                self.compose_draft = Default::default();
                 self.compose_phase = ComposePhase::Open;
                 self.refresh_compose_cache();
             }
@@ -155,26 +156,35 @@ impl AppModel {
                 self.compose_references = None;
                 self.compose_attachments = fwd_attachments;
                 self.compose_error = None;
+                self.compose_draft = Default::default();
                 self.compose_phase = ComposePhase::Open;
                 self.refresh_compose_cache();
             }
 
             Message::ComposeAccountChanged(i) => {
-                self.compose_account = i;
+                let old = std::mem::replace(&mut self.compose_account, i);
                 self.compose_from = 0;
                 self.refresh_compose_cache();
+                return self.draft_account_changed(old);
             }
             Message::ComposeFromChanged(i) => {
                 self.compose_from = i;
+                return self.draft_edited();
             }
             Message::ComposeToChanged(v) => {
                 self.compose_to = v;
+                return self.draft_edited();
             }
             Message::ComposeSubjectChanged(v) => {
                 self.compose_subject = v;
+                return self.draft_edited();
             }
             Message::ComposeBodyAction(action) => {
+                let edit = action.is_edit();
                 self.compose_body.perform(action);
+                if edit {
+                    return self.draft_edited();
+                }
             }
 
             Message::ComposeAttach => {
@@ -183,6 +193,7 @@ impl AppModel {
 
             Message::ComposeAttachLoaded(Ok(files)) => {
                 self.compose_attachments.extend(files);
+                return self.attachments_edited();
             }
             Message::ComposeAttachLoaded(Err(e)) => {
                 self.compose_error = Some(e);
@@ -191,6 +202,7 @@ impl AppModel {
             Message::ComposeRemoveAttachment(i) => {
                 if i < self.compose_attachments.len() {
                     self.compose_attachments.remove(i);
+                    return self.attachments_edited();
                 }
             }
 
@@ -231,147 +243,8 @@ impl AppModel {
                 return cosmic::task::future(async move { read_paths_as_attachments(paths).await });
             }
 
-            Message::ComposeSend => {
-                if self.compose_to.trim().is_empty() {
-                    self.compose_error = Some("Recipient is required".into());
-                    return Task::none();
-                }
-
-                let body_text = self.compose_body.text();
-                if body_text.trim().is_empty() {
-                    self.compose_error = Some("Message body is required".into());
-                    return Task::none();
-                }
-
-                let Some(acct) = self.accounts.get(self.compose_account) else {
-                    self.compose_error = Some("No account selected".into());
-                    return Task::none();
-                };
-
-                let Some(client) = acct.client.clone() else {
-                    self.compose_error = Some("Account not connected".into());
-                    return Task::none();
-                };
-
-                // The chosen configured address; with none configured, the
-                // server's identity supplies one.
-                let from_addrs = &acct.config.email_addresses;
-                let configured_from = from_addrs
-                    .get(self.compose_from)
-                    .or_else(|| from_addrs.first())
-                    .cloned();
-
-                // Find drafts and sent mailbox IDs for the batched create+submit
-                let drafts_id =
-                    neverlight_mail_core::mailbox::find_by_role(&acct.folders, "drafts");
-                let sent_id = neverlight_mail_core::mailbox::find_by_role(&acct.folders, "sent");
-
-                let Some(drafts_mailbox_id) = drafts_id else {
-                    self.compose_error = Some("Drafts folder not found".into());
-                    return Task::none();
-                };
-                let Some(sent_mailbox_id) = sent_id else {
-                    self.compose_error = Some("Sent folder not found".into());
-                    return Task::none();
-                };
-
-                let to = match neverlight_mail_core::address::parse_address_list(&self.compose_to) {
-                    Ok(to) if !to.is_empty() => to,
-                    Ok(_) => {
-                        self.compose_error = Some("No recipients".into());
-                        return Task::none();
-                    }
-                    Err(e) => {
-                        self.compose_error = Some(format!("To: {e}"));
-                        return Task::none();
-                    }
-                };
-
-                self.compose_phase = ComposePhase::Sending;
-                self.compose_error = None;
-
-                log::info!("JMAP send: to={}", self.compose_to);
-
-                let subject = self.compose_subject.clone();
-                let in_reply_to = self.compose_in_reply_to.clone();
-                let references = self.compose_references.clone();
-                let attachments = self.compose_attachments.clone();
-
-                return cosmic::task::future(async move {
-                    // Fetch identities to find the right one
-                    let identities = match submit::get_identities(&client).await {
-                        Ok(ids) => ids,
-                        Err(e) => {
-                            return Message::SendComplete(Err(format!(
-                                "Failed to fetch identities: {e}"
-                            )));
-                        }
-                    };
-
-                    let Some((identity, from_addr)) =
-                        submit::resolve_sender(&identities, configured_from.as_deref())
-                    else {
-                        return Message::SendComplete(Err("No sender identity found".into()));
-                    };
-
-                    // Upload attachments to blob store before building the draft
-                    let uploaded = if !attachments.is_empty() {
-                        match submit::upload_attachments(&client, &attachments).await {
-                            Ok(u) => u,
-                            Err(e) => {
-                                return Message::SendComplete(Err(format!(
-                                    "Failed to upload attachments: {e}"
-                                )));
-                            }
-                        }
-                    } else {
-                        Vec::new()
-                    };
-
-                    let req = SendRequest {
-                        identity_id: &identity.id,
-                        from: &from_addr,
-                        to: &to,
-                        cc: &[],
-                        subject: &subject,
-                        text_body: &body_text,
-                        html_body: None,
-                        drafts_mailbox_id: &drafts_mailbox_id,
-                        sent_mailbox_id: &sent_mailbox_id,
-                        in_reply_to: in_reply_to.as_deref(),
-                        references: references.as_deref(),
-                        attachments: &uploaded,
-                    };
-
-                    match submit::send(&client, &req).await {
-                        Ok(_email_id) => Message::SendComplete(Ok(())),
-                        Err(e) => Message::SendComplete(Err(format!("Send failed: {e}"))),
-                    }
-                });
-            }
-
-            Message::ComposeCancel => {
-                self.compose_phase = ComposePhase::Closed;
-            }
-
-            Message::SendComplete(Ok(())) => {
-                self.compose_phase = ComposePhase::Closed;
-                self.compose_to.clear();
-                self.compose_subject.clear();
-                self.compose_body = text_editor::Content::new();
-                self.compose_in_reply_to = None;
-                self.compose_references = None;
-                self.compose_attachments.clear();
-                self.compose_error = None;
-                self.status_message = "Message sent".into();
-                log::info!("JMAP send succeeded");
-            }
-
-            Message::SendComplete(Err(e)) => {
-                self.compose_phase = ComposePhase::Open;
-                self.compose_error = Some(format!("Send failed: {e}"));
-                log::error!("JMAP send failed: {e}");
-            }
+            Message::ComposeSend => return self.send_compose(),
+            Message::ComposeCancel => return self.close_compose(),
 
             _ => {}
         }

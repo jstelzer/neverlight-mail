@@ -12,7 +12,7 @@ struct ContentView: View {
         } detail: {
             MessagePreview(state: state)
         }
-        .sheet(isPresented: $state.isComposing) {
+        .sheet(isPresented: $state.isComposing, onDismiss: { state.composeDismissed() }) {
             ComposeView(state: state)
         }
         .sheet(isPresented: $state.needsSetup) {

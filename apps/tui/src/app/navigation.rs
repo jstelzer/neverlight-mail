@@ -98,6 +98,7 @@ impl App {
             KeyCode::Char('c') => self.start_compose(ComposeMode::New),
             KeyCode::Char('r') => self.start_compose(ComposeMode::Reply),
             KeyCode::Char('f') => self.start_compose(ComposeMode::Forward),
+            KeyCode::Char('e') => self.edit_draft(),
             KeyCode::Char(n @ '1'..='9') => {
                 let idx = (n as usize) - ('1' as usize);
                 if idx < self.accounts.len() && idx != self.active_account {

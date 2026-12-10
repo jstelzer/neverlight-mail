@@ -50,6 +50,9 @@ extension MailStore {
                 let folderList = try await sess.fetch_folders()
                 let liveFolders = Self.convertFolders(folderList, accountId: account.id)
                 foldersByAccount[account.id] = liveFolders
+                // Drafts saved offline or before the app quit go up to Drafts.
+                // A failure leaves them saved here for the next connect.
+                Task { _ = try? await sess.push_pending_drafts() }
             } catch {
                 errors.append(AccountConnectFailure(
                     message: "Failed to connect \(account.label): \(storeErrorMessage(error))",

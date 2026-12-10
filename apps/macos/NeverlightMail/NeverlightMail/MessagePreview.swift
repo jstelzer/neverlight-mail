@@ -166,6 +166,14 @@ struct MessagePreview: View {
     /// the row's thread.
     @ViewBuilder
     private func messageToolbarButtons(_ message: MessageInfo) -> some View {
+        if state.isViewingDrafts {
+            Button {
+                state.requestEditDraft(activeEntry ?? message)
+            } label: {
+                Label("Edit Draft", systemImage: "square.and.pencil")
+            }
+        }
+
         Button {
             state.reply(to: activeEntry ?? message)
         } label: {

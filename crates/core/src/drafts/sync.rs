@@ -3,7 +3,7 @@
 
 use serde_json::{json, Value};
 
-use super::{Draft, DraftId, DraftSync, ImportedDraft, SavedDraft};
+use super::{Draft, DraftId, DraftSync, ImportedDraft, Marked, SavedDraft};
 use crate::address::{format_address, parse_unfinished_address_list};
 use crate::client::JmapClient;
 use crate::error::{check_set, response, JmapError, SetErrorKind};
@@ -13,8 +13,9 @@ use crate::store::CacheHandle;
 /// Copy a draft to the Drafts mailbox `drafts_mailbox_id`, replacing its
 /// last server copy in the same request. Attachments are uploaded once; each
 /// push then records the new copy's attachment blobs, which last as long as
-/// that copy does, and the next push reuses them. Run one push at a time per
-/// draft.
+/// that copy does, and the next push reuses them. Pushes may overlap (an
+/// autosave in flight when compose sends): the newest copy is kept and the
+/// others destroyed.
 ///
 /// Returns where the draft stands afterwards: `Synced`, or `Behind` if it
 /// was edited during the push. `None` if there's no such draft, including
@@ -60,19 +61,11 @@ pub async fn push(
     if let Some(old) = &replaces {
         args["destroy"] = json!([old]);
     }
-    let created_attachments = client.method(
-        "Email/get",
-        json!({
-            "#ids": JmapClient::result_ref("s", "Email/set", "/created/draft/id"),
-            "properties": ["attachments"],
-        }),
-        "g",
-    );
+    // `Email/set` alone: a back-referenced `Email/get` of the new copy
+    // (`#ids` -> `/created/draft/id`, a string, not an array) is refused by
+    // Fastmail after the copy exists, which left the copy behind unrecorded.
     let resp = client
-        .call(vec![
-            client.method("Email/set", args, "s"),
-            created_attachments,
-        ])
+        .call(vec![client.method("Email/set", args, "s")])
         .await?;
     let set = response(&resp, "s", "Email/set")?;
     if let Err(e) = check_set(&json!({ "notCreated": set["notCreated"] }), "Email/set") {
@@ -99,6 +92,61 @@ pub async fn push(
     if let Some(old) = &replaces {
         warn_not_destroyed(set, old);
     }
+
+    // Record the copy before anything else can fail, so it's never orphaned.
+    let sync = match cache
+        .mark_draft_synced(id.clone(), server_email_id.clone(), plan.saved.updated_at)
+        .await?
+    {
+        Marked::Recorded { sync, superseded } => {
+            // An overlapping push recorded a copy this one didn't replace.
+            if let Some(stray) = superseded.filter(|s| Some(s) != replaces.as_ref()) {
+                destroy_server_copy(client, &stray).await?;
+            }
+            sync
+        }
+        // Another push of this version or a newer one won: drop this copy.
+        Marked::Stale(sync) => {
+            destroy_server_copy(client, &server_email_id).await?;
+            return Ok(Some(sync));
+        }
+        Marked::Gone => {
+            destroy_server_copy(client, &server_email_id).await?;
+            return Ok(None);
+        }
+    };
+
+    if !blob_ids.is_empty() {
+        record_copy_blobs(
+            client,
+            cache,
+            id,
+            &server_email_id,
+            plan.attachments_at,
+            blob_ids.len(),
+        )
+        .await?;
+    }
+    Ok(Some(sync))
+}
+
+/// Remember the blob IDs of a pushed copy's attachments (the server gives
+/// each copy its own), so the next push reuses them instead of uploading.
+async fn record_copy_blobs(
+    client: &JmapClient,
+    cache: &CacheHandle,
+    id: &DraftId,
+    email_id: &str,
+    attachments_at: i64,
+    expected: usize,
+) -> Result<(), JmapError> {
+    let resp = client
+        .call(vec![client.method(
+            "Email/get",
+            json!({ "ids": [email_id], "properties": ["attachments"] }),
+            "g",
+        )])
+        .await?;
     let copy_blobs: Vec<Option<String>> = response(&resp, "g", "Email/get")?
         .pointer("/list/0/attachments")
         .and_then(Value::as_array)
@@ -106,19 +154,12 @@ pub async fn push(
         .flatten()
         .map(|part| part["blobId"].as_str().map(str::to_owned))
         .collect();
-    if !copy_blobs.is_empty() && copy_blobs.len() == blob_ids.len() {
+    if copy_blobs.len() == expected {
         cache
-            .record_draft_blobs(id.clone(), plan.attachments_at, copy_blobs)
+            .record_draft_blobs(id.clone(), attachments_at, copy_blobs)
             .await?;
     }
-
-    let marked = cache
-        .mark_draft_synced(id.clone(), server_email_id.clone(), plan.saved.updated_at)
-        .await?;
-    if marked.is_none() {
-        destroy_server_copy(client, &server_email_id).await?;
-    }
-    Ok(marked)
+    Ok(())
 }
 
 /// Destroy a draft's server copy. One already gone is fine.
@@ -226,6 +267,40 @@ pub async fn import(
         server_email_id: email_id.to_owned(),
     };
     Ok(cache.import_draft(imported).await?)
+}
+
+/// Open the Drafts-mailbox message `email_id` for editing: this device's
+/// draft if it has one, else the server's, fetched by [`import`].
+pub async fn resume(
+    client: &JmapClient,
+    cache: &CacheHandle,
+    account_id: &str,
+    email_id: &str,
+) -> Result<SavedDraft, JmapError> {
+    let id = import(client, cache, account_id, email_id).await?;
+    cache
+        .load_draft(id)
+        .await?
+        .ok_or_else(|| JmapError::Protocol("The draft was discarded".into()))
+}
+
+/// Push each of an account's drafts that the server doesn't have as it is
+/// here: ones saved offline, or before the app quit. Returns how many.
+pub async fn push_pending(
+    client: &JmapClient,
+    cache: &CacheHandle,
+    account_id: &str,
+    drafts_mailbox_id: &str,
+) -> Result<usize, JmapError> {
+    let mut pushed = 0;
+    for summary in cache.list_drafts(account_id.to_owned()).await? {
+        if let DraftSync::Synced { .. } = summary.sync {
+            continue;
+        }
+        push(client, cache, &summary.id, drafts_mailbox_id).await?;
+        pushed += 1;
+    }
+    Ok(pushed)
 }
 
 /// The Email/set create object for a draft's server copy (RFC 8621 §4.6).

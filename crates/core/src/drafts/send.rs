@@ -2,12 +2,12 @@
 
 use serde_json::json;
 
-use super::{destroy_server_copy, push, Draft, DraftId, DraftSync};
+use super::{destroy_server_copy, push, DraftId, DraftSync};
 use crate::address::parse_address_list;
 use crate::client::JmapClient;
 use crate::error::{check_set, response, Failure, JmapError, Recovery};
 use crate::store::{CacheError, CacheHandle};
-use crate::submit::Identity;
+use crate::submit::{identity_permitting, Identity};
 
 /// Why a draft wasn't sent.
 #[derive(Debug, thiserror::Error)]
@@ -17,6 +17,11 @@ pub enum SendError {
     Recipients(String),
     #[error("Add a recipient before sending")]
     NoRecipients,
+    #[error("Choose a sender address before sending")]
+    NoSender,
+    /// No identity on the server allows sending as this address.
+    #[error("No sending identity on the server allows {0}")]
+    NoIdentity(String),
     #[error("No draft {0}")]
     NoDraft(String),
     #[error(transparent)]
@@ -27,7 +32,11 @@ impl SendError {
     pub fn recovery(&self) -> Recovery {
         match self {
             Self::Api(e) => e.recovery(),
-            Self::Recipients(_) | Self::NoRecipients | Self::NoDraft(_) => Recovery::Permanent,
+            Self::Recipients(_)
+            | Self::NoRecipients
+            | Self::NoSender
+            | Self::NoIdentity(_)
+            | Self::NoDraft(_) => Recovery::Permanent,
         }
     }
 }
@@ -54,15 +63,17 @@ pub struct SendMailboxes<'a> {
     pub sent: &'a str,
 }
 
-/// Send a saved draft from `identity`. Recipients must all be addresses by
-/// now. The draft is pushed (so its server copy, attachments included, is
-/// what goes out), submitted, and moved from Drafts to Sent; then the local
-/// draft is deleted. Returns the sent email's ID.
+/// Send a saved draft from its From address, with the identity in
+/// `identities` that allows it (an exact match or a `*@domain` one).
+/// Recipients must all be addresses by now. The draft is pushed (so its
+/// server copy, attachments included, is what goes out), submitted, and moved
+/// from Drafts to Sent; then the local draft is deleted. Returns the sent
+/// email's ID.
 pub async fn send(
     client: &JmapClient,
     cache: &CacheHandle,
     id: &DraftId,
-    identity: &Identity,
+    identities: &[Identity],
     mailboxes: SendMailboxes<'_>,
 ) -> Result<String, SendError> {
     let Some(saved) = cache.load_draft(id.clone()).await? else {
@@ -73,13 +84,13 @@ pub async fn send(
     if to.is_empty() && cc.is_empty() {
         return Err(SendError::NoRecipients);
     }
-    if saved.draft.from != identity.email {
-        let draft = Draft {
-            from: identity.email.clone(),
-            ..saved.draft
-        };
-        cache.save_draft(draft).await?;
+    let from = saved.draft.from.trim();
+    if from.is_empty() {
+        return Err(SendError::NoSender);
     }
+    let Some(identity) = identity_permitting(identities, from) else {
+        return Err(SendError::NoIdentity(from.to_owned()));
+    };
 
     // The copy pushed now is the one sent, even if compose saves again
     // meanwhile.
@@ -152,7 +163,7 @@ pub async fn discard(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::drafts::SavedDraft;
+    use crate::drafts::{Draft, SavedDraft};
 
     /// A client whose every request fails before leaving the machine (no
     /// retries): anything that reaches the network is an error.
@@ -170,20 +181,25 @@ mod tests {
         .expect("client")
     }
 
-    fn identity() -> Identity {
-        Identity {
+    /// A catch-all identity: it allows any address at the domain.
+    fn identities() -> Vec<Identity> {
+        vec![Identity {
             id: "I1".into(),
             name: "Me".into(),
-            email: "me@example.com".into(),
+            email: "*@example.com".into(),
             may_delete: false,
-        }
+        }]
     }
 
     async fn saved(cache: &CacheHandle, to: &str) -> DraftId {
+        saved_from(cache, "me@example.com", to).await
+    }
+
+    async fn saved_from(cache: &CacheHandle, from: &str, to: &str) -> DraftId {
         let draft = Draft {
             id: DraftId::new(),
             account_id: "acct".into(),
-            from: String::new(),
+            from: from.into(),
             to: to.into(),
             cc: String::new(),
             subject: "s".into(),
@@ -206,12 +222,22 @@ mod tests {
         let client = offline_client();
         let half = saved(&cache, "Bob <bob@example.com>, jo").await;
         let none = saved(&cache, " ").await;
+        let no_sender = saved_from(&cache, "", "bob@example.com").await;
+        let elsewhere = saved_from(&cache, "me@elsewhere.test", "bob@example.com").await;
+        let ids = identities();
 
-        let err = send(&client, &cache, &half, &identity(), MAILBOXES).await;
+        let err = send(&client, &cache, &half, &ids, MAILBOXES).await;
         assert!(matches!(err, Err(SendError::Recipients(_))), "{err:?}");
-        let err = send(&client, &cache, &none, &identity(), MAILBOXES).await;
+        let err = send(&client, &cache, &none, &ids, MAILBOXES).await;
         assert!(matches!(err, Err(SendError::NoRecipients)), "{err:?}");
-        let gone = send(&client, &cache, &DraftId::new(), &identity(), MAILBOXES).await;
+        let err = send(&client, &cache, &no_sender, &ids, MAILBOXES).await;
+        assert!(matches!(err, Err(SendError::NoSender)), "{err:?}");
+        let err = send(&client, &cache, &elsewhere, &ids, MAILBOXES).await;
+        assert!(
+            matches!(err, Err(SendError::NoIdentity(ref a)) if a == "me@elsewhere.test"),
+            "{err:?}"
+        );
+        let gone = send(&client, &cache, &DraftId::new(), &ids, MAILBOXES).await;
         assert!(matches!(gone, Err(SendError::NoDraft(_))), "{gone:?}");
 
         let kept: Option<SavedDraft> = cache.load_draft(half).await.expect("load");
@@ -222,10 +248,13 @@ mod tests {
     async fn a_failed_send_keeps_the_draft() {
         let cache = CacheHandle::open_in_memory().expect("cache");
         let id = saved(&cache, "bob@example.com").await;
-        let err = send(&offline_client(), &cache, &id, &identity(), MAILBOXES).await;
+        let err = send(&offline_client(), &cache, &id, &identities(), MAILBOXES).await;
         assert!(matches!(err, Err(SendError::Api(_))), "{err:?}");
         let kept = cache.load_draft(id).await.expect("load").expect("kept");
-        assert_eq!(kept.draft.from, "me@example.com", "sent from the identity");
+        assert_eq!(
+            kept.draft.from, "me@example.com",
+            "the From as typed, not *@example.com"
+        );
     }
 
     #[tokio::test]

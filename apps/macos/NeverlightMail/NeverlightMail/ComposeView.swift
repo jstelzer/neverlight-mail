@@ -26,7 +26,10 @@ struct ComposeView: View {
                     if !state.senderChoices.isEmpty {
                         Menu {
                             ForEach(state.senderChoices, id: \.self) { address in
-                                Button(address) { state.composeFrom = address }
+                                Button(address) {
+                                    state.composeFrom = address
+                                    state.composeEdited()
+                                }
                             }
                         } label: {
                             Image(systemName: "chevron.down")
@@ -76,10 +79,18 @@ struct ComposeView: View {
 
             // Toolbar
             HStack {
-                Button("Cancel") {
+                Button("Close") {
                     state.isComposing = false
                 }
                 .keyboardShortcut(.cancelAction)
+                .help("Close, keeping the draft")
+
+                Button(role: .destructive) {
+                    state.discardCompose()
+                } label: {
+                    Label("Discard", systemImage: "trash")
+                }
+                .help("Delete this draft")
 
                 Button {
                     pickFiles()
@@ -119,6 +130,11 @@ struct ComposeView: View {
         .onAppear {
             focusedField = state.composeTo.isEmpty ? .to : .body
         }
+        // Saving a draft starts with the user's first edit, not with the
+        // text a reply or forward fills in.
+        .onChange(of: state.composeTo) { state.composeEdited() }
+        .onChange(of: state.composeSubject) { state.composeEdited() }
+        .onChange(of: state.composeBody) { state.composeEdited() }
         #if os(iOS)
         .fileImporter(
             isPresented: $showFilePicker,

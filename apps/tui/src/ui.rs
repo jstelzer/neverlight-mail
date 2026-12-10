@@ -3,7 +3,7 @@ use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragra
 use ratatui_image::StatefulImage;
 
 use crate::app::{App, Focus, LayoutRects, ListEnd};
-use crate::compose::ComposeField;
+use crate::compose::{ComposeField, ComposeStep};
 
 pub fn render(frame: &mut Frame, app: &mut App) {
     let outer = Layout::default()
@@ -273,8 +273,13 @@ fn render_compose(frame: &mut Frame, app: &App, area: Rect) {
     let popup_area = centered_rect(80, 80, area);
     frame.render_widget(Clear, popup_area);
 
+    let title = match state.step {
+        ComposeStep::Editing => " Compose (Ctrl-S send, Esc close, Ctrl-X discard) ",
+        ComposeStep::ConfirmDiscard => " Discard this draft? y discards, any other key keeps it ",
+        ComposeStep::Sending => " Sending… ",
+    };
     let block = Block::default()
-        .title(" Compose (Ctrl-S send, Esc cancel) ")
+        .title(title)
         .borders(Borders::ALL)
         .border_style(Style::default().fg(Color::Cyan));
     let inner = block.inner(popup_area);

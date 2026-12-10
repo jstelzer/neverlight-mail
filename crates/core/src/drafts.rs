@@ -6,6 +6,8 @@
 //!
 //! [`push`] copies a draft to the account's Drafts mailbox, replacing its last
 //! server copy; [`import`] fetches a server draft to resume it here.
+//! Frontends call [`resume`], [`push_pending`] (after connecting), [`send`]
+//! and [`discard`].
 
 use serde::{Deserialize, Serialize};
 
@@ -15,7 +17,7 @@ mod send;
 mod sync;
 
 pub use send::{discard, send, Discarded, SendError, SendMailboxes};
-pub use sync::{destroy_server_copy, import, push};
+pub use sync::{destroy_server_copy, import, push, push_pending, resume};
 
 /// The most attachment bytes one draft keeps.
 pub const MAX_ATTACHMENT_BYTES: usize = 25 * 1024 * 1024;
@@ -88,6 +90,21 @@ pub(crate) struct PushPlan {
     pub saved: SavedDraft,
     pub attachments_at: i64,
     pub blob_ids: Vec<Option<String>>,
+}
+
+/// What recording a pushed copy found.
+pub(crate) enum Marked {
+    /// Recorded as the draft's server copy. `superseded` is the copy
+    /// recorded before, if any.
+    Recorded {
+        sync: DraftSync,
+        superseded: Option<String>,
+    },
+    /// A push of the same or a newer version already recorded its copy, so
+    /// this one isn't wanted. `DraftSync` is where the draft stands.
+    Stale(DraftSync),
+    /// The draft was discarded.
+    Gone,
 }
 
 /// A server draft fetched to resume here: its content, attachments with

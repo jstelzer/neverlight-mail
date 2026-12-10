@@ -36,7 +36,7 @@ crates/core/
 │   ├── session.rs          — Session discovery, capability negotiation
 │   ├── email.rs            — Email/query, Email/get, Email/set, Email/changes
 │   ├── mailbox.rs          — Mailbox/get, Mailbox/changes, Mailbox/set
-│   ├── submit.rs           — EmailSubmission/set (replaces SMTP)
+│   ├── submit.rs           — Sending identities: fetch, choose From (sending is drafts/send.rs)
 │   ├── sync.rs             — Delta sync loop: Email/changes + Mailbox/changes
 │   ├── threads.rs          — Thread-list paging, conversations, thread row actions
 │   ├── backfill.rs         — Opt-in history sync: extend coverage downward
@@ -76,7 +76,7 @@ crates/core/
 │   ├── mailbox_query_body.rs    — Session, mailbox, query, body tests
 │   ├── flags_move_delete.rs     — Flag ops, move/trash, mailbox CRUD
 │   ├── sync_push_search.rs      — Delta sync, SSE push, search, capabilities
-│   ├── send_identity.rs         — Identity fetch, email sending
+│   ├── send_identity.rs         — Identity fetch
 │   ├── drafts_sync.rs           — Draft push, resume elsewhere, discard, send to Sent
 │   ├── oauth_signin.rs          — OAuth discovery; sign-in + refresh (Stalwart)
 │   └── fixtures/                — Real email fixtures for MIME tests
@@ -139,9 +139,9 @@ just test-stalwart      # integration tests against a local Stalwart server (Doc
 just test-all           # everything
 ```
 
-`just test-integration` takes `NEVERLIGHT_MAIL_JMAP_TOKEN` (a Fastmail API token, `fmu1-`; app passwords are rejected by JMAP) and `NEVERLIGHT_MAIL_USER` from the environment, else reads them from 1Password (`op://Private/fastmail/jmap_token`, `op://Private/fastmail/username`). Without credentials it fails instead of skipping. Sending tests also need `NEVERLIGHT_MAIL_TEST_SEND=true`; `send_to_recipient` also needs `NEVERLIGHT_MAIL_TEST_RECIPIENT`, and with `NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN` it signs in as the recipient to confirm delivery.
+`just test-integration` takes `NEVERLIGHT_MAIL_JMAP_TOKEN` (a Fastmail API token, `fmu1-`; app passwords are rejected by JMAP) and `NEVERLIGHT_MAIL_USER` from the environment, else reads them from 1Password (`op://Private/fastmail/jmap_token`, `op://Private/fastmail/username`). Without credentials it fails instead of skipping. Sending tests also need `NEVERLIGHT_MAIL_TEST_SEND=true`; `drafts_sync`'s `a_sent_draft_moves_to_sent_and_arrives` also needs `NEVERLIGHT_MAIL_TEST_RECIPIENT`, and with `NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN` it signs in as the recipient to confirm delivery.
 
-`just test-stalwart` runs the same suites against a fresh Stalwart server (Docker Compose, `tests/stalwart/`): it replays the setup wizard (`bootstrap.json`), creates `alice` and `bob` (`accounts.json`), seeds alice's inbox (`seed.json`), installs a certificate from a per-run test CA (`target/stalwart/ca.pem`), runs the tests as alice one at a time over HTTPS, and removes the server. No credentials needed. The tests trust that CA only because they're built with the `test-ca` feature (see `crates/oauth/src/http.rs`). `oauth_signin` runs the full OAuth flow: discovery, registration, sign-in and consent through the API Stalwart's own sign-in page uses, code exchange, JMAP with the token, refresh, and a denied consent. Sending tests run: alice sends to herself and to bob, and the test signs in as bob to confirm delivery. Both are local accounts, so no mail leaves the container. `just stalwart-up` / `just stalwart-down` keep a server around for poking at (`https://127.0.0.1:18443`, `curl --cacert target/stalwart/ca.pem`; plain-HTTP admin on `http://127.0.0.1:18080`; users `alice@neverlight.test` / `alice-test-pass`, `bob@neverlight.test` / `bob-test-pass`).
+`just test-stalwart` runs the same suites against a fresh Stalwart server (Docker Compose, `tests/stalwart/`): it replays the setup wizard (`bootstrap.json`), creates `alice` and `bob` (`accounts.json`), seeds alice's inbox (`seed.json`), installs a certificate from a per-run test CA (`target/stalwart/ca.pem`), runs the tests as alice one at a time over HTTPS, and removes the server. No credentials needed. The tests trust that CA only because they're built with the `test-ca` feature (see `crates/oauth/src/http.rs`). `oauth_signin` runs the full OAuth flow: discovery, registration, sign-in and consent through the API Stalwart's own sign-in page uses, code exchange, JMAP with the token, refresh, and a denied consent. Sending tests run: alice sends a draft to bob, and the test signs in as bob to confirm delivery. Both are local accounts, so no mail leaves the container. `just stalwart-up` / `just stalwart-down` keep a server around for poking at (`https://127.0.0.1:18443`, `curl --cacert target/stalwart/ca.pem`; plain-HTTP admin on `http://127.0.0.1:18080`; users `alice@neverlight.test` / `alice-test-pass`, `bob@neverlight.test` / `bob-test-pass`).
 
 Tests include:
 - Unit tests for types, client serialization, session parsing, body extraction

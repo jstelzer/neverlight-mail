@@ -101,6 +101,14 @@ struct MessageContextMenu: View {
     let state: MailState
 
     var body: some View {
+        if state.isViewingDrafts {
+            Button {
+                state.requestEditDraft(message)
+            } label: {
+                Label("Edit Draft", systemImage: "square.and.pencil")
+            }
+        }
+
         Button(role: .destructive) {
             state.requestDeleteMessage(message)
         } label: {

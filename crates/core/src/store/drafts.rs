@@ -86,7 +86,7 @@ pub(super) fn now_ms() -> i64 {
 
 /// `updated_at` only moves forward, so an edit is always newer than the last
 /// sync even within one millisecond.
-fn do_save_draft(conn: &Connection, d: &Draft) -> Result<(), CacheError> {
+pub(super) fn do_save_draft(conn: &Connection, d: &Draft) -> Result<(), CacheError> {
     let changed = conn
         .execute(
             "INSERT INTO drafts.draft (draft_id, account_id, from_addr, to_addrs, cc_addrs,

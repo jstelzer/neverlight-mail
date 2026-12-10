@@ -1,6 +1,7 @@
 mod actions;
 mod apply;
 mod compose;
+mod drafts;
 mod images;
 mod lanes;
 mod navigation;
@@ -90,7 +91,8 @@ pub enum BgResult {
         lane_epoch: u64,
         result: Result<Vec<MessageSummary>, String>,
     },
-    SendResult(Result<(), String>),
+    /// Drafts: saves, sends, discards, resumes (#10).
+    Draft(drafts::DraftResult),
     /// Push state changed — trigger refresh
     PushStateChanged {
         account_idx: usize,
@@ -103,9 +105,7 @@ pub enum BgResult {
         error: Option<String>,
     },
     /// Re-spawn push watcher after a delay
-    PushRetry {
-        account_idx: usize,
-    },
+    PushRetry { account_idx: usize },
     /// Reconnect attempt completed
     Reconnected {
         account_idx: usize,

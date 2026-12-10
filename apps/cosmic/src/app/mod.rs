@@ -3,6 +3,7 @@ mod actions;
 mod backfill;
 mod body;
 mod compose;
+mod drafts;
 mod layout;
 mod navigation;
 mod search;
@@ -12,6 +13,7 @@ mod sync_apply;
 mod types;
 mod watch;
 
+pub use drafts::DraftMsg;
 pub use types::*;
 
 use std::collections::{HashMap, HashSet};
@@ -178,6 +180,7 @@ impl cosmic::Application for AppModel {
             compose_attachments: Vec::new(),
             compose_error: None,
             compose_drag_hover: false,
+            compose_draft: Default::default(),
             compose_account_labels: Vec::new(),
             compose_cached_from: Vec::new(),
 
@@ -218,7 +221,6 @@ impl cosmic::Application for AppModel {
                         }));
                     }
 
-                    // Start connecting
                     let aid = account_id.clone();
                     tasks.push(connect_account(ac, aid));
                 }
@@ -462,7 +464,7 @@ impl cosmic::Application for AppModel {
                         .selected_thread
                         .and_then(|i| self.threads.get(i).map(|t| (i, t)));
                     crate::ui::message_view::view(
-                        self.preview_selectable,
+                        (self.preview_selectable, self.folder_kind()),
                         selected,
                         (
                             &self.conversation,
@@ -488,10 +490,8 @@ impl cosmic::Application for AppModel {
             .height(Length::Fill)
             .into();
 
-        // WARNING: DO NOT move this into dialog(). COSMIC dialog overlays don't
-        // register drag_destinations with the Wayland compositor — dnd_destination
-        // widgets inside dialogs are invisible to the compositor and drops silently
-        // fail (files snap back to file manager). This must live in view().
+        // WARNING: keep this in view(), never dialog(): dialog overlays don't register
+        // drag_destinations with the compositor, so drops there silently snap back.
         let files_drop = widget::dnd_destination::dnd_destination_for_data::<DraggedFiles, _>(
             content,
             |data, _action| match data {
@@ -526,8 +526,8 @@ impl cosmic::Application for AppModel {
             | Message::ComposeDragEnter
             | Message::ComposeDragLeave
             | Message::ComposeSend
-            | Message::ComposeCancel
-            | Message::SendComplete(_) => self.handle_compose(message),
+            | Message::ComposeCancel => self.handle_compose(message),
+            Message::Draft(m) => self.handle_draft(m),
             #[cfg(target_os = "linux")]
             Message::ComposeFileTransfer(_) | Message::ComposeFileTransferResolved(_) => {
                 self.handle_compose(message)

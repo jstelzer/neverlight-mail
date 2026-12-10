@@ -1,3 +1,6 @@
+use std::time::Instant;
+
+use neverlight_mail_core::drafts::DraftId;
 use ratatui_textarea::TextArea;
 
 // ---------------------------------------------------------------------------
@@ -18,6 +21,30 @@ pub enum ComposeField {
     Body,
 }
 
+/// Where compose is: keys mean different things in each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ComposeStep {
+    Editing,
+    /// Ctrl-X asked; `y` discards, any other key keeps editing.
+    ConfirmDiscard,
+    /// Waiting on the server; keys are ignored.
+    Sending,
+}
+
+/// The draft compose saves to (#10).
+#[derive(Debug, Default)]
+pub struct ComposeDraft {
+    /// Made on the first edit: text a reply or forward fills in isn't one.
+    pub id: Option<DraftId>,
+    /// Counts edits; a delayed save runs only if no edit came after it.
+    pub edits: u64,
+    pub last_push: Option<Instant>,
+    /// Empty: the server's identity supplies one at send.
+    pub from: String,
+    /// A resumed draft's Cc. Compose has no Cc field, so it's kept as is.
+    pub cc: String,
+}
+
 pub struct ComposeState {
     pub account_id: Option<String>,
     pub to: String,
@@ -26,10 +53,12 @@ pub struct ComposeState {
     pub in_reply_to: Option<String>,
     pub references: Option<String>,
     pub active_field: ComposeField,
+    pub step: ComposeStep,
+    pub draft: ComposeDraft,
 }
 
-impl ComposeState {
-    pub fn new(_mode: ComposeMode) -> Self {
+impl Default for ComposeState {
+    fn default() -> Self {
         let mut body = TextArea::default();
         body.set_cursor_line_style(ratatui::style::Style::default());
         Self {
@@ -40,6 +69,8 @@ impl ComposeState {
             in_reply_to: None,
             references: None,
             active_field: ComposeField::To,
+            step: ComposeStep::Editing,
+            draft: ComposeDraft::default(),
         }
     }
 }

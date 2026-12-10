@@ -209,82 +209,11 @@ extension MailStore {
         return Self.convertMessages(result)
     }
 
-    func sendMessage(
-        accountHint: String?,
-        from: String,
-        to: String,
-        subject: String,
-        body: String,
-        inReplyTo: String?,
-        references: String?
-    ) async throws {
-        let session: FfiJmapSession?
-        if let accountHint {
-            session = sessions[accountHint]
-        } else {
-            session = sessions.values.first
-        }
-        guard let session else { throw MailStoreError.noSession }
-        let headers = Self.messageHeaders(
-            from: from, to: to, subject: subject, inReplyTo: inReplyTo, references: references
-        )
-        try await session.send_message(headers, body)
-    }
-
-    func sendMessageWithAttachments(
-        accountHint: String?,
-        from: String,
-        to: String,
-        subject: String,
-        body: String,
-        inReplyTo: String?,
-        references: String?,
-        attachments: [ComposeAttachment]
-    ) async throws {
-        let session: FfiJmapSession?
-        if let accountHint {
-            session = sessions[accountHint]
-        } else {
-            session = sessions.values.first
-        }
-        guard let session else { throw MailStoreError.noSession }
-        let ffiAtts = ffi_new_attachments()
-        for att in attachments {
-            let rustVec = RustVec<UInt8>()
-            for byte in att.data {
-                rustVec.push(value: byte)
-            }
-            ffiAtts.add(att.filename, att.mimeType, rustVec)
-        }
-        let headers = Self.messageHeaders(
-            from: from, to: to, subject: subject, inReplyTo: inReplyTo, references: references
-        )
-        try await session.send_message_with_attachments(headers, body, ffiAtts)
-    }
-
     /// Which of `recipients` (a displayed address list) to reply from: one
     /// the account's identities allow. `nil` when none is.
     func replySender(accountId: String, recipients: String) -> String? {
         guard let session = sessions[accountId] else { return nil }
         let sender = session.reply_sender(recipients).toString()
         return sender.isEmpty ? nil : sender
-    }
-
-    /// Headers for an outgoing message. An empty `from` sends as the
-    /// session's default address.
-    private nonisolated static func messageHeaders(
-        from: String,
-        to: String,
-        subject: String,
-        inReplyTo: String?,
-        references: String?
-    ) -> FfiMessageHeaders {
-        FfiMessageHeaders(
-            from: RustString(from),
-            to: RustString(to),
-            subject: RustString(subject),
-            in_reply_to: inReplyTo.map { RustString($0) },
-            references: references.map { RustString($0) }
-        )
     }
 }

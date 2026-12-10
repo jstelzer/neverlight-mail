@@ -222,10 +222,11 @@ async fn discard_destroys_the_server_copy() {
     assert!(server_copy(&client, &copy).await.is_none());
 }
 
-/// Send a draft to `NEVERLIGHT_MAIL_TEST_RECIPIENT`, with the same guards as
-/// `send_identity::send_to_recipient`: nothing goes out unless
+/// Send a draft to `NEVERLIGHT_MAIL_TEST_RECIPIENT`. Nothing goes out unless
 /// NEVERLIGHT_MAIL_TEST_SEND=true and a recipient are set (`just
-/// test-stalwart` sends to a local account).
+/// test-stalwart` sends to a local account). With
+/// `NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN` it signs in as the recipient to
+/// confirm delivery.
 #[tokio::test]
 async fn a_sent_draft_moves_to_sent_and_arrives() {
     skip_if_no_env!();
@@ -243,8 +244,6 @@ async fn a_sent_draft_moves_to_sent_and_arrives() {
     let drafts_id = mailbox::find_by_role(&folders, "drafts").expect("drafts");
     let sent_id = mailbox::find_by_role(&folders, "sent").expect("sent");
     let identities = submit::get_identities(&client).await.expect("identities");
-    let identity = submit::find_identity_for_address(&identities, &user)
-        .unwrap_or_else(|| identities.first().expect("an identity"));
 
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -252,6 +251,7 @@ async fn a_sent_draft_moves_to_sent_and_arrives() {
         .as_nanos();
     let cache = CacheHandle::open_in_memory().expect("cache");
     let mut d = draft(&format!("[neverlight test] sent draft {nonce}"));
+    d.from = user.clone();
     d.to = recipient.clone();
     cache.save_draft(d.clone()).await.expect("save");
     cache
@@ -271,7 +271,7 @@ async fn a_sent_draft_moves_to_sent_and_arrives() {
         drafts: &drafts_id,
         sent: &sent_id,
     };
-    let sent = drafts::send(&client, &cache, &d.id, identity, mailboxes)
+    let sent = drafts::send(&client, &cache, &d.id, &identities, mailboxes)
         .await
         .expect("send");
     assert!(cache

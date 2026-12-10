@@ -1,4 +1,3 @@
-use neverlight_mail_core::address::{self, Recipient};
 use neverlight_mail_core::backfill::BackfillStep;
 use neverlight_mail_core::config::HistorySync;
 use neverlight_mail_core::models::{ThreadCursor, ThreadSummary};
@@ -6,10 +5,7 @@ use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::{backfill, email, mailbox, submit, sync, threads, FlagOp};
 
 use super::ffi::FfiError;
-use super::types::{
-    FfiBodyResult, FfiFolderList, FfiJmapSession, FfiMessageList, FfiOutgoingAttachments,
-    FfiThreadList,
-};
+use super::types::{FfiBodyResult, FfiFolderList, FfiJmapSession, FfiMessageList, FfiThreadList};
 
 fn flag_op(flag: &str, value: bool) -> Result<FlagOp, FfiError> {
     match flag {
@@ -19,46 +15,7 @@ fn flag_op(flag: &str, value: bool) -> Result<FlagOp, FfiError> {
     }
 }
 
-struct SendSetup<'a> {
-    identity_id: String,
-    from: String,
-    drafts: &'a str,
-    sent: &'a str,
-    to_addrs: Vec<Recipient>,
-}
-
 impl FfiJmapSession {
-    /// `from` is the address to send as; empty means the session's default.
-    /// Some identity must allow it: exactly, or by a `*@domain` identity.
-    fn prepare_send(&self, from: &str, to: &str) -> Result<SendSetup<'_>, FfiError> {
-        let from = match from.trim() {
-            "" => self.email_address.as_str(),
-            chosen => chosen,
-        };
-        if from.is_empty() {
-            return Err(
-                "No sender address: add one to the account, or an identity on the server".into(),
-            );
-        }
-        let identity_id = submit::identity_permitting(&self.identities, from)
-            .ok_or_else(|| format!("No sending identity on the server allows {from}"))?
-            .id
-            .clone();
-        let drafts = self.drafts_mailbox_id.as_deref().unwrap_or("");
-        let sent = self.sent_mailbox_id.as_deref().unwrap_or("");
-        let to_addrs = address::parse_address_list(to).map_err(|e| format!("To: {e}"))?;
-        if to_addrs.is_empty() {
-            return Err("No recipients".into());
-        }
-        Ok(SendSetup {
-            identity_id,
-            from: from.to_string(),
-            drafts,
-            sent,
-            to_addrs,
-        })
-    }
-
     pub async fn fetch_folders(&self) -> Result<FfiFolderList, FfiError> {
         if let Some(cache) = &self.cache {
             let folders = sync::sync_mailboxes(&self.client, cache, &self.account_id).await?;
@@ -69,7 +26,7 @@ impl FfiJmapSession {
         Ok(FfiFolderList::new(folders))
     }
 
-    fn cache(&self) -> Result<&CacheHandle, FfiError> {
+    pub(super) fn cache(&self) -> Result<&CacheHandle, FfiError> {
         self.cache
             .as_ref()
             .ok_or_else(|| "Cache not available".into())
@@ -275,49 +232,6 @@ impl FfiJmapSession {
     /// one an identity allows, else empty (use the default sender).
     pub fn reply_sender(&self, recipients: String) -> String {
         submit::reply_sender(&self.identities, &recipients).unwrap_or_default()
-    }
-
-    pub async fn send_message(
-        &self,
-        headers: super::ffi::FfiMessageHeaders,
-        body: String,
-    ) -> Result<(), FfiError> {
-        self.send(headers, body, &[]).await
-    }
-
-    pub async fn send_message_with_attachments(
-        &self,
-        headers: super::ffi::FfiMessageHeaders,
-        body: String,
-        attachments: &FfiOutgoingAttachments,
-    ) -> Result<(), FfiError> {
-        let uploaded = submit::upload_attachments(&self.client, &attachments.items).await?;
-        self.send(headers, body, &uploaded).await
-    }
-
-    async fn send(
-        &self,
-        headers: super::ffi::FfiMessageHeaders,
-        body: String,
-        attachments: &[submit::UploadedAttachment],
-    ) -> Result<(), FfiError> {
-        let setup = self.prepare_send(&headers.from, &headers.to)?;
-        let req = submit::SendRequest {
-            identity_id: &setup.identity_id,
-            from: &setup.from,
-            to: &setup.to_addrs,
-            cc: &[],
-            subject: &headers.subject,
-            text_body: &body,
-            html_body: None,
-            drafts_mailbox_id: setup.drafts,
-            sent_mailbox_id: setup.sent,
-            in_reply_to: headers.in_reply_to.as_deref(),
-            references: headers.references.as_deref(),
-            attachments,
-        };
-        submit::send(&self.client, &req).await?;
-        Ok(())
     }
 
     pub async fn wait_for_changes(&self) -> Result<String, FfiError> {

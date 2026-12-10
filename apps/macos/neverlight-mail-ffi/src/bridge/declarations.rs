@@ -69,15 +69,25 @@ pub(super) mod ffi {
         email: String,
     }
 
-    // An outgoing message's headers. `from` empty means the session's default
-    // sender; `to` is a comma-separated address list.
+    // A draft as compose holds it (#10). `draft_id` is made on the device and
+    // never changes; recipients are as typed.
     #[swift_bridge(swift_repr = "struct")]
-    struct FfiMessageHeaders {
+    struct FfiDraft {
+        draft_id: String,
         from: String,
         to: String,
+        cc: String,
         subject: String,
+        body: String,
         in_reply_to: Option<String>,
         references: Option<String>,
+    }
+
+    // What discarding a draft did: gone everywhere, or gone here with its
+    // server copy left in Drafts (offline), and why.
+    enum FfiDiscarded {
+        Everywhere,
+        ServerCopyLeft { message: String },
     }
 
     // What a history sync batch left to do for its mailbox.
@@ -322,23 +332,22 @@ pub(super) mod ffi {
             dest_mailbox_id: String,
         ) -> Result<(), FfiError>;
 
-        async fn send_message(
-            &self,
-            headers: FfiMessageHeaders,
-            body: String,
-        ) -> Result<(), FfiError>;
-
-        async fn send_message_with_attachments(
-            &self,
-            headers: FfiMessageHeaders,
-            body: String,
-            attachments: &FfiOutgoingAttachments,
-        ) -> Result<(), FfiError>;
-
         fn sender_address(&self) -> String;
         fn sender_choices(&self) -> Vec<String>;
         fn reply_sender(&self, recipients: String) -> String;
         async fn wait_for_changes(&self) -> Result<String, FfiError>;
+
+        async fn save_draft(&self, draft: FfiDraft) -> Result<(), FfiError>;
+        async fn set_draft_attachments(
+            &self,
+            draft_id: String,
+            attachments: &FfiOutgoingAttachments,
+        ) -> Result<(), FfiError>;
+        async fn push_draft(&self, draft_id: String) -> Result<(), FfiError>;
+        async fn push_pending_drafts(&self) -> Result<u32, FfiError>;
+        async fn send_draft(&self, draft_id: String) -> Result<(), FfiError>;
+        async fn discard_draft(&self, draft_id: String) -> Result<FfiDiscarded, FfiError>;
+        async fn resume_draft(&self, email_id: String) -> Result<FfiResumedDraft, FfiError>;
 
         async fn history_sync_folders(&self) -> Result<FfiFolderList, FfiError>;
         async fn backfill_batch(&self, mailbox_id: String) -> Result<FfiBackfillStep, FfiError>;
@@ -387,6 +396,15 @@ pub(super) mod ffi {
 
         fn account_count(&self) -> usize;
         fn account_at(&self, index: usize) -> Option<FfiAccountInfo>;
+    }
+
+    extern "Rust" {
+        type FfiResumedDraft;
+
+        fn draft(&self) -> FfiDraft;
+        fn attachment_count(&self) -> usize;
+        fn attachment_info_at(&self, index: usize) -> Option<FfiAttachmentInfo>;
+        fn attachment_bytes_at(&self, index: usize) -> Vec<u8>;
     }
 
     extern "Rust" {

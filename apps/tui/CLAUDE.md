@@ -26,7 +26,8 @@ src/
 └── app/
     ├── mod.rs       — App state, BgResult enum, AccountState, apply() dispatcher
     ├── actions.rs   — Flag/move handlers (toggle read/star, trash, archive)
-    ├── compose.rs   — Compose key handling + spawn_send (JMAP EmailSubmission)
+    ├── compose.rs   — Compose key handling
+    ├── drafts.rs    — Drafts: autosave, push, Esc keeps / Ctrl-X discards, send, `e` edits (#10)
     ├── images.rs    — Image picker/protocol detection
     ├── lanes.rs     — Lane epoch management, stale apply protection, refresh watchdog
     ├── navigation.rs — Keyboard/mouse handlers, focus cycling, load more at the last row
@@ -71,7 +72,7 @@ All JMAP and cache calls run via `tokio::spawn`, sending results through `BgResu
 - `FlagOp` — thread flag confirmation/rollback (carries the pre-op flags)
 - `MoveOp` — thread trash/archive confirmation/rollback (JMAP moves are atomic — no postcondition check)
 - `SearchResults` — FTS5 search results (one row per hit)
-- `SendResult` — JMAP EmailSubmission confirmation
+- `Draft` — draft saves, sends, discards, resumes, pending pushes
 - `PushStateChanged` — EventSource state change (triggers refresh)
 - `PushEnded` — EventSource stream ended
 - `Reconnected` — reconnect attempt result
@@ -96,9 +97,9 @@ threads::set_thread_flag(&client, &cache, &thread, op) -> Result<()>   // row's 
 threads::move_thread(&client, &cache, &thread, &to_mailbox_id) -> Result<()>
 email::get_body(&client, &email_id) -> Result<(String, String, Vec<AttachmentData>)>
 
-// Sending (replaces SMTP)
+// Drafts and sending (#10): compose is always a draft
+drafts::push / send / discard / resume / push_pending (after folders load)
 submit::get_identities(&client) -> Result<Vec<Identity>>
-submit::send(&client, &SendRequest) -> Result<String>
 
 // Push (replaces IMAP IDLE)
 push::listen(&client, &EventSourceConfig, on_change_callback) -> Result<()>
@@ -113,9 +114,9 @@ EventSource (SSE) replaces IMAP IDLE. When the SSE stream ends or errors, `PushE
 ## Known Limitations
 
 - Pages of 50 threads (`THREAD_PAGE_SIZE`); older pages load at the last row
-- Compose doesn't support attachments
+- Compose doesn't support attachments (a resumed draft keeps its own) or Cc (kept as is)
 - No address book / autocomplete
-- No offline compose — requires active JmapClient
+- Sending needs a connection; offline, Esc keeps the draft and it pushes on reconnect
 
 ## Dependencies
 

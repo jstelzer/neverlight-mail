@@ -247,9 +247,7 @@ pub enum ConversationSource {
     Server,
 }
 
-// ---------------------------------------------------------------------------
-// Per-account state
-// ---------------------------------------------------------------------------
+// --- Per-account state ---
 
 pub struct AccountState {
     pub config: AccountConfig,
@@ -301,9 +299,7 @@ impl AccountState {
     }
 }
 
-// ---------------------------------------------------------------------------
-// AppModel
-// ---------------------------------------------------------------------------
+// --- AppModel ---
 
 pub struct AppModel {
     pub(crate) core: Core,
@@ -396,6 +392,7 @@ pub struct AppModel {
     pub(super) compose_attachments: Vec<AttachmentData>,
     pub(super) compose_error: Option<String>,
     pub(super) compose_drag_hover: bool,
+    pub(super) compose_draft: super::drafts::ComposeDraft,
     // Cached for dialog() lifetime (updated when compose_account changes)
     pub(super) compose_account_labels: Vec<String>,
     pub(super) compose_cached_from: Vec<String>,
@@ -533,7 +530,7 @@ pub enum Message {
     ComposeDragLeave,
     ComposeSend,
     ComposeCancel,
-    SendComplete(Result<(), String>),
+    Draft(super::drafts::DraftMsg),
 
     /// EventSource push: server state changed, trigger delta sync.
     PushStateChanged(AccountId),

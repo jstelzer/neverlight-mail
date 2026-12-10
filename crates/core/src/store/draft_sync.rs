@@ -9,14 +9,14 @@ use super::commands::CacheCmd;
 use super::drafts::{do_load_draft, now_ms, sync_state};
 use super::error::{sqlite, CacheError};
 use super::handle::CacheHandle;
-use crate::drafts::{DraftId, DraftSync, ImportedDraft, PushPlan};
+use crate::drafts::{DraftId, ImportedDraft, Marked, PushPlan};
 
 type Reply<T> = oneshot::Sender<Result<T, CacheError>>;
 
 pub(super) enum DraftSyncCmd {
     Plan(DraftId, Reply<Option<PushPlan>>),
     RecordBlobs(DraftId, i64, Vec<Option<String>>, Reply<()>),
-    MarkSynced(DraftId, String, i64, Reply<Option<DraftSync>>),
+    MarkSynced(DraftId, String, i64, Reply<Marked>),
     FindByServerEmail(String, String, Reply<Option<DraftId>>),
     Import(Box<ImportedDraft>, Reply<DraftId>),
 }
@@ -50,14 +50,15 @@ impl CacheHandle {
     }
 
     /// Record `server_email_id` as the server copy of the draft as it was
-    /// at `synced_at` (its `updated_at` when pushed). Returns where the draft
-    /// now stands, or `None` if it was discarded meanwhile.
+    /// at `synced_at` (its `updated_at` when pushed), unless a push of the
+    /// same or a newer version got there first. Pushes can overlap (an
+    /// autosave still in flight when compose sends); only the newest is kept.
     pub(crate) async fn mark_draft_synced(
         &self,
         id: DraftId,
         server_email_id: String,
         synced_at: i64,
-    ) -> Result<Option<DraftSync>, CacheError> {
+    ) -> Result<Marked, CacheError> {
         self.ask(|reply| {
             CacheCmd::DraftSync(DraftSyncCmd::MarkSynced(
                 id,
@@ -163,15 +164,38 @@ fn do_mark_synced(
     id: &DraftId,
     server_email_id: &str,
     synced_at: i64,
-) -> Result<Option<DraftSync>, CacheError> {
-    conn.query_row(
-        "UPDATE drafts.draft SET server_email_id = ?2, synced_at = ?3 WHERE draft_id = ?1
-         RETURNING server_email_id, synced_at, updated_at",
+) -> Result<Marked, CacheError> {
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(sqlite("Draft tx error"))?;
+    let current: Option<(Option<String>, Option<i64>, i64)> = tx
+        .query_row(
+            "SELECT server_email_id, synced_at, updated_at FROM drafts.draft WHERE draft_id = ?1",
+            [id.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()
+        .map_err(sqlite("Draft sync record error"))?;
+    let Some((recorded, recorded_at, updated_at)) = current else {
+        return Ok(Marked::Gone);
+    };
+    if recorded_at.is_some_and(|at| at >= synced_at) {
+        return Ok(Marked::Stale(sync_state(recorded, recorded_at, updated_at)));
+    }
+    tx.execute(
+        "UPDATE drafts.draft SET server_email_id = ?2, synced_at = ?3 WHERE draft_id = ?1",
         params![id.as_str(), server_email_id, synced_at],
-        |row| Ok(sync_state(row.get(0)?, row.get(1)?, row.get(2)?)),
     )
-    .optional()
-    .map_err(sqlite("Draft sync record error"))
+    .map_err(sqlite("Draft sync record error"))?;
+    tx.commit().map_err(sqlite("Draft tx commit error"))?;
+    Ok(Marked::Recorded {
+        sync: sync_state(
+            Some(server_email_id.to_owned()),
+            Some(synced_at),
+            updated_at,
+        ),
+        superseded: recorded,
+    })
 }
 
 fn do_find_by_server_email(
@@ -228,4 +252,78 @@ fn do_import(conn: &Connection, imported: &ImportedDraft) -> Result<DraftId, Cac
     }
     tx.commit().map_err(sqlite("Draft tx commit error"))?;
     Ok(d.id.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::drafts::{Draft, DraftSync};
+    use crate::store::drafts::do_save_draft;
+    use crate::store::schema::migrated_in_memory;
+
+    fn saved(conn: &Connection) -> (DraftId, i64) {
+        let id = DraftId("d1".into());
+        let draft = Draft {
+            id: id.clone(),
+            account_id: "a".into(),
+            from: String::new(),
+            to: String::new(),
+            cc: String::new(),
+            subject: "s".into(),
+            body: "b".into(),
+            in_reply_to: None,
+            references: None,
+        };
+        do_save_draft(conn, &draft).expect("save");
+        let updated_at = do_load_draft(conn, &id)
+            .expect("load")
+            .expect("saved")
+            .updated_at;
+        (id, updated_at)
+    }
+
+    #[test]
+    fn the_newest_push_is_kept_and_an_older_one_is_stale() {
+        let conn = migrated_in_memory();
+        let (id, v1) = saved(&conn);
+
+        let Marked::Recorded { sync, superseded } =
+            do_mark_synced(&conn, &id, "e1", v1).expect("mark")
+        else {
+            panic!("the first push is recorded");
+        };
+        assert_eq!(
+            sync,
+            DraftSync::Synced {
+                server_email_id: "e1".into()
+            }
+        );
+        assert_eq!(superseded, None);
+
+        // An overlapping push of the same version lost the race.
+        let Marked::Stale(sync) = do_mark_synced(&conn, &id, "e2", v1).expect("mark") else {
+            panic!("a push of the same version is stale");
+        };
+        assert_eq!(
+            sync,
+            DraftSync::Synced {
+                server_email_id: "e1".into()
+            }
+        );
+
+        // A newer version replaces it and names the copy it supersedes.
+        let Marked::Recorded { superseded, .. } =
+            do_mark_synced(&conn, &id, "e3", v1 + 5).expect("mark")
+        else {
+            panic!("a newer push is recorded");
+        };
+        assert_eq!(superseded.as_deref(), Some("e1"));
+        let Marked::Stale(_) = do_mark_synced(&conn, &id, "e4", v1 + 1).expect("mark") else {
+            panic!("an older push finishing late is stale");
+        };
+        assert!(matches!(
+            do_mark_synced(&conn, &DraftId("gone".into()), "e5", v1).expect("mark"),
+            Marked::Gone
+        ));
+    }
 }

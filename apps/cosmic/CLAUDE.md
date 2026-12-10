@@ -41,6 +41,7 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   ├── actions.rs             — Flag/move handlers (toggle read/star, trash, archive)
 │   │   ├── body.rs                — Body/attachment viewing handlers
 │   │   ├── compose.rs             — Compose handlers + quote/forward helpers
+│   │   ├── drafts.rs              — Drafts: autosave, push, close/discard, send, Edit draft (#10)
 │   │   ├── layout.rs              — Pane layout persistence
 │   │   ├── navigation.rs          — Keyboard nav; load more at the last row
 │   │   ├── search.rs              — FTS search handlers
@@ -67,7 +68,7 @@ Organize modules by *who calls whom*, not by domain noun. The app layer dispatch
 There is no `MailBackend` trait, no `MailSession` enum, no protocol dispatch. The app talks directly to `JmapClient`. If you need IMAP, use the `main` branch.
 
 ### Push arg lists into request/command structs
-When a function takes 4+ related parameters, collapse them into a struct. `CacheCmd` already does this for store operations. `SendRequest` does this for email submission.
+When a function takes 4+ related parameters, collapse them into a struct. `CacheCmd` already does this for store operations.
 
 ### Friction-driven polish
 Only fix things that annoy you while actually reading mail. One commit per annoyance. This prevents rewrite spirals and keeps effort proportional to real pain.
@@ -111,9 +112,13 @@ threads::set_thread_flag(&client, &cache, &thread, op) -> Result<()>
 threads::move_thread(&client, &cache, &thread, &to_mailbox_id) -> Result<()>
 email::get_body(&client, &email_id) -> Result<(String, String, Vec<AttachmentData>)>
 
-// Sending (replaces SMTP)
+// Drafts and sending (#10; app/drafts.rs). Compose is always a draft; Send
+// sends the draft, Close keeps it, Discard deletes it.
+CacheHandle::save_draft / set_draft_attachments / discard_draft
+drafts::push(&client, &cache, &draft_id, &drafts_mailbox) -> Result<Option<DraftSync>>
+drafts::send(&client, &cache, &draft_id, &identities, SendMailboxes) -> Result<String, SendError>
+drafts::discard / drafts::resume / drafts::push_pending (after folders load)
 submit::get_identities(&client) -> Result<Vec<Identity>>
-submit::send(&client, &SendRequest) -> Result<String>
 
 // Push (replaces IMAP IDLE)
 push::listen(&client, &EventSourceConfig, on_change_callback) -> Result<()>
@@ -204,4 +209,5 @@ These are hard-won lessons. Do not re-learn them.
 - **App password auth only** — no OAuth; Fastmail app passwords work
 - **No mailbox management** — create/rename/delete mailboxes not supported
 - **Fastmail validated only** — other JMAP providers may work but are untested
-- **No offline compose** — requires active JMAP client for identity resolution and submission
+- **Drafts (#10)** — compose saves locally 1.5 s after an edit (prefilled reply/forward text isn't one) and pushes to Drafts at most every 30 s; Close saves and pushes; "Edit draft" in a Drafts folder resumes one. Compose has no Cc field: a resumed draft keeps its Cc as is
+- **Sending needs a connection** — offline, the draft is saved and pushed when the account reconnects

@@ -25,6 +25,11 @@ extension MailState {
     }
 
     func resetCompose() {
+        draftSaveTask?.cancel()
+        draftSaveTask = nil
+        composeAccountId = composeAccount?.id
+        composeDraftId = nil
+        lastDraftPush = nil
         composeFrom = senderAddress
         composeTo = ""
         composeSubject = ""
@@ -41,6 +46,7 @@ extension MailState {
 
     func reply(to message: MessageInfo) {
         resetCompose()
+        composeAccountId = message.accountId
         composeTo = message.from
         // Reply from the address the original was sent to, if it is one of
         // yours (including a catch-all); resetCompose set the default.
@@ -90,10 +96,12 @@ extension MailState {
             mimeType: mimeType,
             data: data
         ))
+        composeAttachmentsChanged()
     }
 
     func removeComposeAttachment(_ attachment: ComposeAttachment) {
         composeAttachments.removeAll { $0.id == attachment.id }
+        composeAttachmentsChanged()
     }
 
     #if os(iOS)
@@ -127,19 +135,35 @@ extension MailState {
             mimeType: mimeType,
             data: data
         ))
+        composeAttachmentsChanged()
     }
     #endif
 
+    func requestSendCompose() {
+        Task {
+            await store.scheduleLatestLifecycleIntent(.sendCompose) {
+                await self.sendCompose()
+            }
+        }
+    }
+
+    /// Send compose as a draft: save it (attachments too), then send it, so
+    /// a failed send leaves it saved.
     func sendCompose() async {
-        guard !accounts.isEmpty else {
+        if composeDraftId == nil {
+            composeDraftId = UUID().uuidString
+        }
+        guard let snapshot = draftSnapshot() else {
             status = "Not connected"
             return
         }
+        draftSaveTask?.cancel()
+        draftSaveTask = nil
 
         let opId = beginOperation(
             "jmap-send",
             [
-                "accountId": selectedFolder?.accountId ?? "-",
+                "accountId": snapshot.accountId,
                 "attachments": String(composeAttachments.count)
             ]
         )
@@ -149,33 +173,17 @@ extension MailState {
         let sendStartedAt = Date()
 
         do {
-            if composeAttachments.isEmpty {
-                try await store.sendMessage(
-                    accountHint: selectedFolder?.accountId,
-                    from: composeFrom,
-                    to: composeTo,
-                    subject: composeSubject,
-                    body: composeBody,
-                    inReplyTo: composeInReplyTo,
-                    references: composeReferences
-                )
-            } else {
-                try await store.sendMessageWithAttachments(
-                    accountHint: selectedFolder?.accountId,
-                    from: composeFrom,
-                    to: composeTo,
-                    subject: composeSubject,
-                    body: composeBody,
-                    inReplyTo: composeInReplyTo,
-                    references: composeReferences,
-                    attachments: composeAttachments
-                )
-            }
+            let accountId = snapshot.accountId
+            let draftId = snapshot.fields.draftId
+            try await store.saveDraft(accountId: accountId, snapshot.fields)
+            try await store.setDraftAttachments(accountId: accountId, draftId: draftId, composeAttachments)
+            try await store.sendDraft(accountId: accountId, draftId: draftId)
             diagnosticsSendSuccessCount += 1
             diagnosticsLastSendSuccessAt = Date()
             diagnosticsLastSendDurationMs = Int(Date().timeIntervalSince(sendStartedAt) * 1000)
             diagnosticsLastSendError = "-"
             trace(opId, "succeeded", ["durationMs": String(diagnosticsLastSendDurationMs)])
+            composeDraftId = nil  // sent: nothing to keep on close
             isComposing = false
             setTransientStatus("Message sent")
         } catch {

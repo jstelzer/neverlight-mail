@@ -62,7 +62,7 @@ impl App {
             BgResult::SearchResults { lane_epoch, result } => {
                 self.apply_search_results(lane_epoch, result)
             }
-            BgResult::SendResult(result) => self.apply_send_result(result),
+            BgResult::Draft(result) => self.apply_draft(result),
             BgResult::PushStateChanged {
                 account_idx,
                 watch_generation,
@@ -109,6 +109,7 @@ impl App {
                 let acct = &mut self.accounts[account_idx];
                 acct.folders = folders;
                 if !acct.folders.is_empty() {
+                    self.spawn_push_pending_drafts(account_idx);
                     self.spawn_history_sync(account_idx);
                     self.spawn_load_threads();
                 }
@@ -415,20 +416,6 @@ impl App {
             Err(e) => {
                 self.phase = Phase::Error;
                 self.status = format!("Search error: {e}");
-            }
-        }
-    }
-
-    fn apply_send_result(&mut self, result: Result<(), String>) {
-        match result {
-            Ok(()) => {
-                self.phase = Phase::Idle;
-                self.compose = None;
-                self.status = "Message sent.".into();
-            }
-            Err(e) => {
-                self.phase = Phase::Error;
-                self.status = format!("Send error: {e}");
             }
         }
     }

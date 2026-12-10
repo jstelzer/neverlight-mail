@@ -107,13 +107,19 @@ threads::move_thread(&client, &cache, &thread, &to_mailbox) -> Result<()>
 backfill::backfill_order(&folders) -> Vec<String>
 backfill::backfill_batch(&client, &cache, &account_id, &mailbox_id, max_per_mailbox) -> Result<BackfillStep>
 
-// Sending (FFI: send_message(headers: FfiMessageHeaders, body); an empty
-// headers.from sends as sender_address(); sender_choices() feeds the From menu)
+// Drafts and sending (#10; FFI bridge/drafts.rs: save_draft(FfiDraft),
+// set_draft_attachments, push_draft, push_pending_drafts, send_draft,
+// discard_draft -> FfiDiscarded, resume_draft(email_id) -> FfiResumedDraft).
+// Compose is always a draft; sending sends the draft. sender_address() is the
+// default From, sender_choices() feeds the From menu.
+CacheHandle::save_draft / set_draft_attachments / load_draft / list_drafts
+drafts::push(&client, &cache, &draft_id, &drafts_mailbox) -> Result<Option<DraftSync>>
+drafts::send(&client, &cache, &draft_id, &identities, SendMailboxes) -> Result<String, SendError>
+drafts::discard(&client, &cache, &draft_id) -> Result<Discarded>
+drafts::import(&client, &cache, &account_id, &email_id) -> Result<DraftId>
 submit::get_identities(&client) -> Result<Vec<Identity>>
 submit::resolve_sender(&identities, configured) -> Option<(&Identity, String)>   // default From
 submit::sender_choices(&configured, &identities) -> Vec<String>                 // From menu
-submit::identity_permitting(&identities, &from) -> Option<&Identity>            // exact or *@domain
-submit::send(&client, &SendRequest) -> Result<String>
 
 // Push (JMAP EventSource SSE)
 push::listen(&client, &EventSourceConfig, on_change_callback) -> Result<()>
@@ -152,6 +158,7 @@ Cache calls use the same string IDs: `save_messages(account_id, mailbox_id, msgs
 - **No bundled config** — first launch shows setup form, config written to Application Support
 - **Settings** — macOS `Settings` scene (Cmd+,) and an iOS sheet (sidebar gear) share `AccountSettingsView`; `MailState` is owned by the App so both scenes see it. Adding an account opens the existing setup sheet (on iOS after the settings sheet closes)
 - **Setup flow via core** — `ffi_setup_submit` drives `SetupModel` state machine, validates + persists
+- **Drafts (#10)** — compose saves on the device 1.5 s after an edit to To, Subject, Body or the From menu (prefilled reply/forward text isn't an edit) and pushes to Drafts at most every 30 s. Closing compose any way (Close, Escape, iOS swipe) goes through the sheet's `onDismiss` → `composeDismissed()`, which saves and pushes; Send and Discard clear `composeDraftId` first so nothing is kept. In the Drafts folder, Edit Draft (preview toolbar, context menu) resumes a message. Each account pushes its pending drafts after connecting
 - **Typed bridge errors** — every bridge call throws `FfiError` (#14): `NeedsSetup`, `TokenNeeded`, `OAuthReauth` (prompt from the case), and `Reconnect` / `RetryLater` / `Resync` / `Failed` with a message. Decide from the case, never the text; `FfiError: LocalizedError`, so `errorMessage()` shows it
 
 ## State Machine Invariants

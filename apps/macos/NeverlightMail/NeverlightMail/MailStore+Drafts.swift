@@ -1,0 +1,99 @@
+import Foundation
+
+/// Compose's fields, as a draft saves them (#10).
+struct DraftFields: Sendable {
+    let draftId: String
+    let from: String
+    let to: String
+    let subject: String
+    let body: String
+    let inReplyTo: String?
+    let references: String?
+}
+
+/// A Drafts-folder message opened for editing.
+struct ResumedDraft: Sendable {
+    let fields: DraftFields
+    let attachments: [ComposeAttachment]
+}
+
+extension MailStore {
+    private func draftSession(_ accountId: String) throws -> FfiJmapSession {
+        guard let session = sessions[accountId] else { throw MailStoreError.noSession }
+        return session
+    }
+
+    /// Save on the device: no network.
+    func saveDraft(accountId: String, _ fields: DraftFields) async throws {
+        let draft = FfiDraft(
+            draft_id: RustString(fields.draftId),
+            from: RustString(fields.from),
+            to: RustString(fields.to),
+            cc: RustString(""),
+            subject: RustString(fields.subject),
+            body: RustString(fields.body),
+            in_reply_to: fields.inReplyTo.map { RustString($0) },
+            references: fields.references.map { RustString($0) }
+        )
+        try await draftSession(accountId).save_draft(draft)
+    }
+
+    /// Replace a saved draft's attachments.
+    func setDraftAttachments(accountId: String, draftId: String, _ attachments: [ComposeAttachment]) async throws {
+        let items = ffi_new_attachments()
+        for att in attachments {
+            let bytes = RustVec<UInt8>()
+            for byte in att.data {
+                bytes.push(value: byte)
+            }
+            items.add(att.filename, att.mimeType, bytes)
+        }
+        try await draftSession(accountId).set_draft_attachments(draftId, items)
+    }
+
+    /// Copy a saved draft to the Drafts mailbox (no-op when it's current).
+    func pushDraft(accountId: String, draftId: String) async throws {
+        try await draftSession(accountId).push_draft(draftId)
+    }
+
+    func sendDraft(accountId: String, draftId: String) async throws {
+        try await draftSession(accountId).send_draft(draftId)
+    }
+
+    /// Delete a draft here and on the server. Returns why its server copy
+    /// stayed in Drafts, if it did (offline).
+    func discardDraft(accountId: String, draftId: String) async throws -> String? {
+        switch try await draftSession(accountId).discard_draft(draftId) {
+        case .Everywhere:
+            return nil
+        case .ServerCopyLeft(let message):
+            return message.toString()
+        }
+    }
+
+    func resumeDraft(accountId: String, emailId: String) async throws -> ResumedDraft {
+        let resumed = try await draftSession(accountId).resume_draft(emailId)
+        let draft = resumed.draft()
+        var attachments: [ComposeAttachment] = []
+        for index in 0..<resumed.attachment_count() {
+            guard let info = resumed.attachment_info_at(index) else { continue }
+            let bytes = resumed.attachment_bytes_at(index)
+            attachments.append(ComposeAttachment(
+                id: UUID().uuidString,
+                filename: info.filename.toString(),
+                mimeType: info.mime_type.toString(),
+                data: Data(bytes: bytes.as_ptr(), count: bytes.count)
+            ))
+        }
+        let fields = DraftFields(
+            draftId: draft.draft_id.toString(),
+            from: draft.from.toString(),
+            to: draft.to.toString(),
+            subject: draft.subject.toString(),
+            body: draft.body.toString(),
+            inReplyTo: draft.in_reply_to?.toString(),
+            references: draft.references?.toString()
+        )
+        return ResumedDraft(fields: fields, attachments: attachments)
+    }
+}

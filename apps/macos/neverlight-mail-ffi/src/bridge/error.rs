@@ -1,6 +1,7 @@
 //! Turning core errors into the bridge's `FfiError` (#14).
 
 use neverlight_mail_core::config::ConfigNeedsInput;
+use neverlight_mail_core::drafts::SendError;
 use neverlight_mail_core::error::{ConnectError, Failure, JmapError, Recovery};
 use neverlight_mail_core::store::CacheError;
 
@@ -43,6 +44,12 @@ impl From<JmapError> for FfiError {
 
 impl From<ConnectError> for FfiError {
     fn from(e: ConnectError) -> Self {
+        Failure::from(e).into()
+    }
+}
+
+impl From<SendError> for FfiError {
+    fn from(e: SendError) -> Self {
         Failure::from(e).into()
     }
 }

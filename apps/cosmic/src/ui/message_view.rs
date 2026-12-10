@@ -3,13 +3,21 @@ use cosmic::widget;
 use cosmic::widget::{image, markdown, text_editor};
 use cosmic::Element;
 
-use crate::app::{ConversationEntry, Message};
+use crate::app::{ConversationEntry, DraftMsg, Message};
 use neverlight_mail_core::models::{AttachmentData, MessageSummary, ThreadSummary};
 
 /// Render the conversation pane: the selected thread's emails as cards,
 /// with an action toolbar for the row.
+/// Whether the open folder is a Drafts mailbox, whose messages open for
+/// editing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FolderKind {
+    Drafts,
+    Other,
+}
+
 pub fn view<'a>(
-    selectable: bool,
+    (selectable, folder): (bool, FolderKind),
     selected: Option<(usize, &'a ThreadSummary)>,
     conversation_state: (
         &'a [ConversationEntry],
@@ -33,7 +41,7 @@ pub fn view<'a>(
     conversation_view(
         conversation,
         conversation_editors,
-        selectable,
+        (selectable, folder),
         active_email_id,
         selected,
     )
@@ -42,7 +50,7 @@ pub fn view<'a>(
 fn conversation_view<'a>(
     conversation: &'a [ConversationEntry],
     conversation_editors: &'a [text_editor::Content],
-    selectable: bool,
+    (selectable, folder): (bool, FolderKind),
     active_email_id: Option<&'a str>,
     selected: Option<(usize, &'a ThreadSummary)>,
 ) -> Element<'a, Message> {
@@ -50,7 +58,7 @@ fn conversation_view<'a>(
 
     // Toolbar for the thread row
     if let Some((index, thread)) = selected {
-        col = col.push(toolbar(index, thread, selectable));
+        col = col.push(toolbar(index, thread, selectable, folder));
     }
 
     // Stacked message cards
@@ -163,7 +171,12 @@ fn conversation_view<'a>(
         .into()
 }
 
-fn toolbar<'a>(index: usize, thread: &ThreadSummary, selectable: bool) -> Element<'a, Message> {
+fn toolbar<'a>(
+    index: usize,
+    thread: &ThreadSummary,
+    selectable: bool,
+    folder: FolderKind,
+) -> Element<'a, Message> {
     let star_label = if thread.is_starred {
         "\u{2605}"
     } else {
@@ -180,8 +193,12 @@ fn toolbar<'a>(index: usize, thread: &ThreadSummary, selectable: bool) -> Elemen
         "Select text"
     };
 
-    let toolbar = widget::Row::new()
-        .spacing(8)
+    let mut toolbar = widget::Row::new().spacing(8);
+    if folder == FolderKind::Drafts {
+        toolbar = toolbar
+            .push(widget::button::text("Edit draft").on_press(Message::Draft(DraftMsg::Edit)));
+    }
+    let toolbar = toolbar
         .push(widget::button::text("Reply").on_press(Message::ComposeReply))
         .push(widget::button::text("Forward").on_press(Message::ComposeForward))
         .push(widget::button::text(star_label).on_press(Message::ToggleStar(index)))

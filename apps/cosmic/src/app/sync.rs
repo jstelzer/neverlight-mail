@@ -121,7 +121,9 @@ impl AppModel {
                 epoch,
                 result: Ok(folders),
             } => {
-                return self.handle_sync_folders_ok(account_id, epoch, folders);
+                let applied = self.handle_sync_folders_ok(account_id.clone(), epoch, folders);
+                // With the folders in, push drafts saved offline or before the app quit.
+                return Task::batch([applied, self.push_pending_drafts(&account_id)]);
             }
             Message::SyncFoldersComplete {
                 account_id,
