@@ -76,8 +76,9 @@ A blank cell means the behaviour wasn't seen or isn't known on that server.
   runs replayed one container's sync state into the next; it only showed
   against Cyrus, whose account id never changes.
 - **What's cheap to run is what stays tested.** Stalwart and Cyrus are one
-  container each and run on every push. James found real issues but is six
-  services and close to unmaintained, so it stays a hand-run check.
+  container each and run on every push. James found real issues, but its
+  JMAP needs six services, each with its own deployment trap (see its
+  [README](../tests/interop/james/README.md)), so it stays a hand-run check.
 
 ## Adding a server
 
