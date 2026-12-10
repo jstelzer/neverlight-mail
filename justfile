@@ -230,7 +230,7 @@ test-interop:
     #!/usr/bin/env bash
     set -uo pipefail
     failed=()
-    for server in stalwart cyrus; do
+    for server in stalwart cyrus james; do
         just test-${server} || failed+=("${server}")
     done
     if (( ${#failed[@]} )); then
@@ -268,19 +268,28 @@ cyrus-up: cyrus-down
     done
     # The session is at /jmap/, found through the standard /.well-known/jmap.
     wait_for curl -sSfL -u alice@neverlight.test:x -o /dev/null "${url}/.well-known/jmap"
+    just _seed-alice "${url}/.well-known/jmap" x
+    echo "Cyrus up at ${url}/.well-known/jmap (alice, bob @neverlight.test, any password; alice's inbox seeded)"
 
-    # Seed alice's inbox (the Stalwart seed): standard JMAP, as alice.
-    as_alice() { curl -sSf -u alice@neverlight.test:x -H 'Content-Type: application/json' "${url}/jmap/" -d @-; }
+# Seed alice's inbox from the Stalwart seed: standard JMAP, as alice, through
+# the session at SESSION (followed if it redirects) with her PASSWORD.
+_seed-alice session password:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    auth="alice@neverlight.test:{{password}}"
+    session=$(curl -sSfL -u "${auth}" "{{session}}")
+    api=$(jq -er '.apiUrl' <<<"${session}")
+    account=$(jq -er '.primaryAccounts["urn:ietf:params:jmap:mail"]' <<<"${session}")
+    as_alice() { curl -sSf -u "${auth}" -H 'Content-Type: application/json' "${api}" -d @-; }
     mail_using='["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail"]'
-    account=$(curl -sSfL -u alice@neverlight.test:x "${url}/.well-known/jmap" |
-        jq -er '.primaryAccounts["urn:ietf:params:jmap:mail"]')
+    # Mailbox/get, not a query: James creates a new user's mailboxes on the
+    # first get, and until then a query finds no inbox.
     inbox=$(jq -n --argjson u "${mail_using}" --arg a "${account}" \
-        '{using:$u,methodCalls:[["Mailbox/query",{accountId:$a,filter:{role:"inbox"}},"m"]]}' |
-        as_alice | jq -er '.methodResponses[0][1].ids[0]')
+        '{using:$u,methodCalls:[["Mailbox/get",{accountId:$a,properties:["role"]},"m"]]}' |
+        as_alice | jq -er '[.methodResponses[0][1].list[] | select(.role == "inbox") | .id][0]')
     jq --argjson u "${mail_using}" --arg a "${account}" --arg inbox "${inbox}" '{using:$u,methodCalls:[["Email/set",{accountId:$a,create: map_values(
             del(.body) + {mailboxIds: {($inbox): true}, bodyValues: {b: {value: .body}}, textBody: [{partId: "b", type: "text/plain"}]}
         )},"s"]]}' {{stalwart_dir}}/seed.json | as_alice | jq -e '.methodResponses[0][1] | (.notCreated == null) and (.created | length > 0)' >/dev/null
-    echo "Cyrus up at ${url}/.well-known/jmap (alice, bob @neverlight.test, any password; alice's inbox seeded)"
 
 # Stop the Cyrus test server
 cyrus-down:
@@ -310,6 +319,76 @@ test-cyrus *args: cyrus-up
     # One at a time, as with Stalwart: the tests share alice's newest message.
     export RUST_TEST_THREADS=1
     cargo test -p neverlight-mail-core --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging --test drafts_sync {{args}}
+
+james_dir := "crates/core/tests/james"
+
+# Start an empty Apache James JMAP server (the `memory` image, one container)
+# with alice and bob and alice's inbox seeded from the Stalwart seed. JMAP
+# over plain HTTP on 127.0.0.1:18081, WebAdmin on 18082. Replaces any server
+# already running. amd64 only: Apple silicon runs it under emulation.
+# Start an empty James test server with alice and bob
+james-up: james-down
+    #!/usr/bin/env bash
+    set -euo pipefail
+    url="http://127.0.0.1:18081"
+    admin="http://127.0.0.1:18082"
+    compose=(docker compose -f {{james_dir}}/compose.yaml)
+    wait_for() {
+        for _ in $(seq 120); do "$@" >/dev/null 2>&1 && return 0; sleep 1; done
+        echo "James didn't come up; logs:" >&2
+        "${compose[@]}" logs --tail 40 >&2
+        exit 1
+    }
+    webadmin() {
+        curl -sSf -o /dev/null -X PUT -H 'Password: james-admin-test-pass' \
+            -H 'Content-Type: application/json' "${admin}$1" "${@:2}"
+    }
+
+    "${compose[@]}" up -d --quiet-pull
+    # Up once JMAP refuses an anonymous session and WebAdmin answers; the
+    # two come up separately.
+    wait_for bash -c "curl -s -o /dev/null -w '%{http_code}' ${url}/jmap/session | grep -qx 401"
+    wait_for curl -sSf -o /dev/null -H 'Password: james-admin-test-pass' "${admin}/domains"
+    webadmin /domains/neverlight.test
+    for user in alice bob; do
+        webadmin "/users/${user}@neverlight.test" -d "{\"password\":\"${user}-test-pass\"}"
+    done
+    just _seed-alice "${url}/jmap/session" alice-test-pass
+    echo "James up at ${url}/jmap/session (alice, bob @neverlight.test, password <user>-test-pass; alice's inbox seeded)"
+
+# Stop the James test server
+james-down:
+    docker compose -f {{james_dir}}/compose.yaml down -v --remove-orphans
+
+# The core integration tests against a fresh James server, as alice, minus
+# what James is known to do differently (crates/core/docs/interop.md): no
+# OAuth sign-in (passwords only); an unknown email id is invalidArguments, not
+# notFound (#41); and delivery to bob isn't checked, because the memory
+# build's search can't find the test's `[neverlight test]` subject (the send
+# and the Sent copy still are). The server is removed afterwards.
+# The core integration tests against a fresh James server
+test-james *args: james-up
+    #!/usr/bin/env bash
+    set -euo pipefail
+    finish() {
+        local status=$?
+        if [[ ${status} -ne 0 ]]; then
+            docker compose -f {{james_dir}}/compose.yaml logs --no-color --tail 200 >&2 || true
+        fi
+        just james-down >/dev/null 2>&1
+        exit "${status}"
+    }
+    trap finish EXIT
+    export NEVERLIGHT_MAIL_SESSION_URL="http://127.0.0.1:18081/jmap/session"
+    export NEVERLIGHT_MAIL_USER="alice@neverlight.test"
+    export NEVERLIGHT_MAIL_JMAP_TOKEN="alice-test-pass"
+    # Sending stays inside the container: bob is a local account. No
+    # recipient token, so delivery isn't checked (see above).
+    export NEVERLIGHT_MAIL_TEST_SEND=true
+    export NEVERLIGHT_MAIL_TEST_RECIPIENT="bob@neverlight.test"
+    # One at a time, as with Stalwart: the tests share alice's newest message.
+    export RUST_TEST_THREADS=1
+    cargo test -p neverlight-mail-core --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging --test drafts_sync {{args}} -- --skip updating_a_missing_email_is_not_found
 
 # The COSMIC and terminal clients, desktop entry, icons and install script,
 # in target/dist/. VERSION is the release tag (e.g. v0.1.0). Linux only (GNU

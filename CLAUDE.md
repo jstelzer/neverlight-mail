@@ -33,7 +33,7 @@ Dependency flow: `html-safe-md`, `oauth` -> `core` -> the three frontends
 
 - **`main` takes PRs only.** A ruleset rejects direct pushes, with no
   bypass. Work on a branch and open a PR; it merges once every workflow's
-  checks pass: Linux and macOS `just all`, Interop (Stalwart, Cyrus) and
+  checks pass: Linux and macOS `just all`, Interop (Stalwart, Cyrus, James) and
   Security (`just check-security`, `Dependency review`).
 - **Change an API and its consumers in the same commit.** That's why this is
   one repo. After touching `crates/*`, build the whole workspace, not just the
@@ -73,7 +73,8 @@ just clippy-ffi     # FFI crate clippy -D warnings (macOS; part of `just all`)
 just test-ffi       # FFI crate unit tests
 just test-stalwart  # core integration tests (incl. OAuth sign-in) against a throwaway Stalwart over HTTPS (Docker Compose)
 just test-cyrus     # the same suites (minus OAuth) against a throwaway Cyrus, the server Fastmail runs on (Docker Compose)
-just test-interop   # both of the above, one after the other (what the Interop workflow runs)
+just test-james     # the same suites (minus OAuth and James's known differences) against a throwaway Apache James (Docker Compose; amd64, emulated on Apple silicon)
+just test-interop   # all three, one after the other (what the Interop workflow runs)
 just check-security # cargo deny: advisories, licenses, bans, sources (deny.toml; needs network)
 just mac build      # FFI release build -> copy .a + Swift bindings -> xcodegen
 just mac xcode-build-debug
@@ -106,7 +107,7 @@ to a PR cancels its running checks.
 - `.github/workflows/linux.yml` (ubuntu-24.04): the Rust workspace (fmt,
   clippy `-D warnings`, tests). Apple targets are reported as skipped.
 - `.github/workflows/interop.yml` (ubuntu-24.04; pushes, PRs, weekly): one
-  job per test server (`stalwart`, `cyrus`), each running `just
+  job per test server (`stalwart`, `cyrus`, `james`), each running `just
   test-<server>`: the core integration suites against a throwaway server in
   Docker, no secrets. `just test-interop` runs them all locally.
 - `.github/workflows/security.yml` (ubuntu-24.04; pushes, PRs, weekly):
