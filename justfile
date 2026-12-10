@@ -443,11 +443,11 @@ apple: apple-preflight clippy-ffi test-ffi
     #!/usr/bin/env bash
     set -euo pipefail
     export XCODE_SIGNING="${XCODE_SIGNING-CODE_SIGNING_ALLOWED=NO}"
-    for recipe in xcode-build xcode-test-debug xcode-build-ios-sim xcode-build-ios; do
+    for recipe in lint xcode-build xcode-test-debug xcode-build-ios-sim xcode-build-ios; do
         echo "==> just mac $recipe"
         just -f apps/macos/justfile "$recipe"
     done
-    echo "✓ Apple targets: macOS app (release + tests), iOS simulator, iOS device"
+    echo "✓ Apple targets: Swift lint, macOS app (release + tests), iOS simulator, iOS device"
 
 [linux]
 apple:

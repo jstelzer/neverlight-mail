@@ -70,6 +70,7 @@ Dependency flow: `html-safe-md`, `oauth` -> `core` -> the three frontends
 just all            # everything this host can build + test (what CI runs)
 just check          # file sizes, fmt --check, clippy -D warnings, workspace tests (minus FFI)
 just clippy-ffi     # FFI crate clippy -D warnings (macOS; part of `just all`)
+just mac lint       # swift-format check of the Swift sources (macOS; part of `just all`); `just mac fmt` fixes
 just test-ffi       # FFI crate unit tests
 just test-stalwart  # core integration tests (incl. OAuth sign-in) against a throwaway Stalwart over HTTPS (Docker Compose)
 just test-cyrus     # the same suites (minus OAuth) against a throwaway Cyrus, the server Fastmail runs on (Docker Compose)
