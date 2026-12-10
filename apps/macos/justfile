@@ -1,8 +1,9 @@
 # neverlight-mail-macos build automation
 
 ffi_dir         := "neverlight-mail-ffi"
-# Cargo workspace root build output (this crate is a member of the root workspace)
-target_dir      := "../../target"
+# Cargo workspace root build output (this crate is a member of the root
+# workspace), or CARGO_TARGET_DIR when set (the Tart CI image's warm build, #49)
+target_dir      := env("CARGO_TARGET_DIR", "../../target")
 xcode_dir       := "NeverlightMail"
 bridge_dest     := xcode_dir / "BridgeImport"
 bridge_dest_ios := xcode_dir / "BridgeImport-iOS"

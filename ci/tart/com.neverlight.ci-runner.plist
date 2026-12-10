@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The CI runner service (#49). `just tart-install` fills in __NL_HOME__ and
+     __LOGS__ and loads it into the logged-in session (Tart needs one). -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.neverlight.ci-runner</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>__NL_HOME__/bin/runner.sh</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+    <key>LimitLoadToSessionType</key>
+    <string>Aqua</string>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <!-- Time to delete the job VM after a stop request. -->
+    <key>ExitTimeOut</key>
+    <integer>120</integer>
+    <key>StandardOutPath</key>
+    <string>__LOGS__/runner.log</string>
+    <key>StandardErrorPath</key>
+    <string>__LOGS__/runner.log</string>
+</dict>
+</plist>

@@ -26,7 +26,11 @@ permissions:
 jobs:
   all:
     name: just all (macOS)
-    runs-on: xcode-27
+    # The self-hosted Tart runner (a throwaway VM per job, #49, ci/tart/) when
+    # the repo variable APPLE_RUNNER names its label (neverlight-tart);
+    # GitHub's xcode-27 otherwise. Delete the variable when that Mac is off.
+    # PRs from forks always run on GitHub's: their code never reaches it.
+    runs-on: ${{ (vars.APPLE_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && vars.APPLE_RUNNER || 'xcode-27' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,8 +51,10 @@ jobs:
           version: 2026.12.3
 
       # PRs restore main's cache but don't save their own: per-PR saves
-      # overflowed the repo's 10 GB and evicted the macOS cache (#45).
+      # overflowed the repo's 10 GB and evicted the macOS cache (#45). The
+      # Tart image has main's build already (CARGO_TARGET_DIR), so skip it there.
       - uses: Swatinem/rust-cache@49a0bdc70d2e1b713ca9e2869b211fcce03d3c1c # v2
+        if: runner.environment == 'github-hosted'
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
