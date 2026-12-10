@@ -14,6 +14,10 @@ pub struct FfiResumedDraft {
 }
 
 impl FfiResumedDraft {
+    pub(super) fn new(draft: Draft, attachments: Vec<AttachmentData>) -> Self {
+        Self { draft, attachments }
+    }
+
     pub fn draft(&self) -> FfiDraft {
         let d = &self.draft;
         FfiDraft {
@@ -140,9 +144,6 @@ impl FfiJmapSession {
     pub async fn resume_draft(&self, email_id: String) -> Result<FfiResumedDraft, FfiError> {
         let saved =
             drafts::resume(&self.client, self.cache()?, &self.account_id, &email_id).await?;
-        Ok(FfiResumedDraft {
-            draft: saved.draft,
-            attachments: saved.attachments,
-        })
+        Ok(FfiResumedDraft::new(saved.draft, saved.attachments))
     }
 }

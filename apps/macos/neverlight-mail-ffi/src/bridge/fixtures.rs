@@ -1,0 +1,190 @@
+//! Known values across the bridge, for the Swift boundary tests (#33).
+//!
+//! Most bridge calls need a live session, so Swift tests couldn't reach the
+//! list types, most structs or the error cases. These return each one from
+//! fixed core values through the same conversions the app uses, and echo
+//! what Swift sends, so the tests can check every field in both directions
+//! and Address Sanitizer can watch the ownership handoffs. In every build:
+//! the bindings are committed and must not differ between debug and release.
+//! The app never calls them.
+
+use neverlight_mail_core::drafts::{Draft, DraftId};
+use neverlight_mail_core::models::{
+    AttachmentData, Folder, MessageSummary, PageEnd, ThreadCursor, ThreadSummary,
+};
+
+use super::drafts::FfiResumedDraft;
+use super::ffi::{
+    FfiAccountInfo, FfiAccountSettings, FfiDiscarded, FfiDraft, FfiError, FfiOAuthCallback,
+    FfiReplyScope,
+};
+use super::types::{FfiAccountList, FfiBodyResult, FfiFolderList, FfiMessageList, FfiThreadList};
+
+/// Non-ASCII on purpose: strings cross as UTF-8 byte lengths, not characters.
+const UNICODE: &str = "Grüße 📬 — ünïcode";
+
+fn folder(name: &str, mailbox_id: &str, role: Option<&str>, parent_id: Option<&str>) -> Folder {
+    Folder {
+        name: name.to_owned(),
+        path: name.to_owned(),
+        unread_count: 3,
+        total_count: 42,
+        mailbox_id: mailbox_id.to_owned(),
+        role: role.map(str::to_owned),
+        sort_order: 7,
+        parent_id: parent_id.map(str::to_owned),
+    }
+}
+
+fn message(email_id: &str, subject: &str) -> MessageSummary {
+    MessageSummary {
+        account_id: "acct".to_owned(),
+        email_id: email_id.to_owned(),
+        subject: subject.to_owned(),
+        from: "Alice <alice@example.test>".to_owned(),
+        to: "bob@example.test".to_owned(),
+        cc: String::new(),
+        date: "2026-12-10".to_owned(),
+        is_read: false,
+        is_starred: true,
+        has_attachments: true,
+        thread_id: Some("t1".to_owned()),
+        mailbox_ids: vec!["inbox".to_owned()],
+        context_mailbox_id: "inbox".to_owned(),
+        timestamp: 1_796_939_089,
+        message_id: "m1@example.test".to_owned(),
+        in_reply_to: None,
+        reply_to: Some("replies@example.test".to_owned()),
+    }
+}
+
+fn attachment() -> AttachmentData {
+    AttachmentData {
+        filename: "notes.txt".to_owned(),
+        mime_type: "text/plain".to_owned(),
+        // Every byte value, NUL included: bytes cross as bytes.
+        data: (0..=255).collect(),
+    }
+}
+
+/// Two folders: one with a role and no parent, one the other way round.
+pub fn ffi_fixture_folders() -> FfiFolderList {
+    FfiFolderList::new(vec![
+        folder("Inbox", "inbox", Some("inbox"), None),
+        folder(UNICODE, "child", None, Some("inbox")),
+    ])
+}
+
+/// Two messages; the second's subject is the Unicode sample.
+pub fn ffi_fixture_messages() -> FfiMessageList {
+    FfiMessageList::new(vec![message("e1", "Hello"), message("e2", UNICODE)])
+}
+
+/// One thread row, with more to come.
+pub fn ffi_fixture_threads() -> FfiThreadList {
+    let thread = ThreadSummary {
+        account_id: "acct".to_owned(),
+        thread_id: "t1".to_owned(),
+        latest: message("e1", "Hello"),
+        message_count: 5,
+        unread_count: 2,
+        is_starred: true,
+        has_attachments: false,
+        participants: vec!["Alice".to_owned(), "Bob".to_owned()],
+        mailbox_emails: Vec::new(),
+    };
+    let next = ThreadCursor {
+        latest_ts: 1_796_939_089,
+        thread_id: "t1".to_owned(),
+    };
+    FfiThreadList::new(vec![thread], PageEnd::More(next))
+}
+
+pub fn ffi_fixture_accounts() -> FfiAccountList {
+    FfiAccountList::new(vec![FfiAccountInfo {
+        id: "acct".to_owned(),
+        label: UNICODE.to_owned(),
+        jmap_url: "https://jmap.example.test/.well-known/jmap".to_owned(),
+        username: "alice".to_owned(),
+        email: "alice@example.test".to_owned(),
+    }])
+}
+
+/// A body with one attachment holding every byte value.
+pub fn ffi_fixture_body() -> FfiBodyResult {
+    FfiBodyResult::new(
+        format!("# {UNICODE}\n\nBody"),
+        format!("{UNICODE}\n\nBody"),
+        vec![attachment()],
+    )
+}
+
+pub fn ffi_fixture_resumed_draft() -> FfiResumedDraft {
+    let draft = Draft {
+        id: DraftId("d1".to_owned()),
+        account_id: "acct".to_owned(),
+        from: "alice@example.test".to_owned(),
+        to: "Bob <bob@example.test>, jo".to_owned(),
+        cc: String::new(),
+        subject: UNICODE.to_owned(),
+        body: "First line\nSecond line".to_owned(),
+        in_reply_to: Some("parent@example.test".to_owned()),
+        references: None,
+    };
+    FfiResumedDraft::new(draft, vec![attachment()])
+}
+
+/// How many error cases `ffi_fixture_error` has.
+pub fn ffi_fixture_error_count() -> u32 {
+    7
+}
+
+/// Fail with error case `index`, in FfiError's declaration order; past the
+/// last, succeed.
+pub fn ffi_fixture_error(index: u32) -> Result<(), FfiError> {
+    let message = format!("case {index}: {UNICODE}");
+    Err(match index {
+        0 => FfiError::NeedsSetup,
+        1 => FfiError::TokenNeeded {
+            account_id: "acct".to_owned(),
+            username: "alice".to_owned(),
+            jmap_url: "https://jmap.example.test".to_owned(),
+        },
+        2 => FfiError::OAuthReauth {
+            account_id: "acct".to_owned(),
+        },
+        3 => FfiError::Reconnect { message },
+        4 => FfiError::RetryLater { message },
+        5 => FfiError::Resync { message },
+        6 => FfiError::Failed { message },
+        _ => return Ok(()),
+    })
+}
+
+pub fn ffi_fixture_echo_string(value: String) -> String {
+    value
+}
+
+pub fn ffi_fixture_echo_bytes(value: Vec<u8>) -> Vec<u8> {
+    value
+}
+
+pub fn ffi_fixture_echo_draft(value: FfiDraft) -> FfiDraft {
+    value
+}
+
+pub fn ffi_fixture_echo_settings(value: FfiAccountSettings) -> FfiAccountSettings {
+    value
+}
+
+pub fn ffi_fixture_echo_callback(value: FfiOAuthCallback) -> FfiOAuthCallback {
+    value
+}
+
+pub fn ffi_fixture_echo_discarded(value: FfiDiscarded) -> FfiDiscarded {
+    value
+}
+
+pub fn ffi_fixture_echo_scope(value: FfiReplyScope) -> FfiReplyScope {
+    value
+}

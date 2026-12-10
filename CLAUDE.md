@@ -122,7 +122,8 @@ to a PR cancels its running checks.
 - `.github/workflows/apple.yml` (`xcode-27` runner, or the self-hosted Tart
   runner when the repo variable `APPLE_RUNNER` is set; Xcode pinned through
   `DEVELOPER_DIR`): the Rust workspace built on macOS, plus FFI tests, the
-  macOS app (release build + Swift tests), and iOS simulator + device builds.
+  macOS app (release build + Swift tests under Address Sanitizer), and iOS
+  simulator + device builds.
   Hosted runners have no Apple account, so `XCODE_SIGNING` (extra xcodebuild
   settings, read by `apps/macos/justfile`) is `CODE_SIGNING_ALLOWED=NO
   COMPILER_INDEX_STORE_ENABLE=NO`; `just all` defaults to unsigned locally too.

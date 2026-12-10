@@ -430,6 +430,27 @@ pub(super) mod ffi {
         fn attachment_bytes_at(&self, index: usize) -> Vec<u8>;
     }
 
+    // Fixed values and echoes for the Swift boundary tests (fixtures.rs,
+    // #33). In every build, so the bindings don't differ; the app never
+    // calls them.
+    extern "Rust" {
+        fn ffi_fixture_folders() -> FfiFolderList;
+        fn ffi_fixture_messages() -> FfiMessageList;
+        fn ffi_fixture_threads() -> FfiThreadList;
+        fn ffi_fixture_accounts() -> FfiAccountList;
+        fn ffi_fixture_body() -> FfiBodyResult;
+        fn ffi_fixture_resumed_draft() -> FfiResumedDraft;
+        fn ffi_fixture_error_count() -> u32;
+        fn ffi_fixture_error(index: u32) -> Result<(), FfiError>;
+        fn ffi_fixture_echo_string(value: String) -> String;
+        fn ffi_fixture_echo_bytes(value: Vec<u8>) -> Vec<u8>;
+        fn ffi_fixture_echo_draft(value: FfiDraft) -> FfiDraft;
+        fn ffi_fixture_echo_settings(value: FfiAccountSettings) -> FfiAccountSettings;
+        fn ffi_fixture_echo_callback(value: FfiOAuthCallback) -> FfiOAuthCallback;
+        fn ffi_fixture_echo_discarded(value: FfiDiscarded) -> FfiDiscarded;
+        fn ffi_fixture_echo_scope(value: FfiReplyScope) -> FfiReplyScope;
+    }
+
     extern "Rust" {
         type FfiBodyResult;
 

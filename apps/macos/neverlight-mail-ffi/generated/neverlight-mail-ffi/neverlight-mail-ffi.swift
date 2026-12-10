@@ -193,6 +193,51 @@ public func ffi_oauth_reauth_account<GenericIntoRustString: IntoRustString>(_ ac
 public func ffi_new_attachments() -> FfiOutgoingAttachments {
     FfiOutgoingAttachments(ptr: __swift_bridge__$ffi_new_attachments())
 }
+public func ffi_fixture_folders() -> FfiFolderList {
+    FfiFolderList(ptr: __swift_bridge__$ffi_fixture_folders())
+}
+public func ffi_fixture_messages() -> FfiMessageList {
+    FfiMessageList(ptr: __swift_bridge__$ffi_fixture_messages())
+}
+public func ffi_fixture_threads() -> FfiThreadList {
+    FfiThreadList(ptr: __swift_bridge__$ffi_fixture_threads())
+}
+public func ffi_fixture_accounts() -> FfiAccountList {
+    FfiAccountList(ptr: __swift_bridge__$ffi_fixture_accounts())
+}
+public func ffi_fixture_body() -> FfiBodyResult {
+    FfiBodyResult(ptr: __swift_bridge__$ffi_fixture_body())
+}
+public func ffi_fixture_resumed_draft() -> FfiResumedDraft {
+    FfiResumedDraft(ptr: __swift_bridge__$ffi_fixture_resumed_draft())
+}
+public func ffi_fixture_error_count() -> UInt32 {
+    __swift_bridge__$ffi_fixture_error_count()
+}
+public func ffi_fixture_error(_ index: UInt32) throws -> () {
+    try { let val = __swift_bridge__$ffi_fixture_error(index); switch val.tag { case __swift_bridge__$ResultVoidAndFfiError$ResultOk: return case __swift_bridge__$ResultVoidAndFfiError$ResultErr: throw val.payload.err.intoSwiftRepr() default: fatalError() } }()
+}
+public func ffi_fixture_echo_string<GenericIntoRustString: IntoRustString>(_ value: GenericIntoRustString) -> RustString {
+    RustString(ptr: __swift_bridge__$ffi_fixture_echo_string({ let rustString = value.intoRustString(); rustString.isOwned = false; return rustString.ptr }()))
+}
+public func ffi_fixture_echo_bytes(_ value: RustVec<UInt8>) -> RustVec<UInt8> {
+    RustVec(ptr: __swift_bridge__$ffi_fixture_echo_bytes({ let val = value; val.isOwned = false; return val.ptr }()))
+}
+public func ffi_fixture_echo_draft(_ value: FfiDraft) -> FfiDraft {
+    __swift_bridge__$ffi_fixture_echo_draft(value.intoFfiRepr()).intoSwiftRepr()
+}
+public func ffi_fixture_echo_settings(_ value: FfiAccountSettings) -> FfiAccountSettings {
+    __swift_bridge__$ffi_fixture_echo_settings(value.intoFfiRepr()).intoSwiftRepr()
+}
+public func ffi_fixture_echo_callback(_ value: FfiOAuthCallback) -> FfiOAuthCallback {
+    __swift_bridge__$ffi_fixture_echo_callback(value.intoFfiRepr()).intoSwiftRepr()
+}
+public func ffi_fixture_echo_discarded(_ value: FfiDiscarded) -> FfiDiscarded {
+    __swift_bridge__$ffi_fixture_echo_discarded(value.intoFfiRepr()).intoSwiftRepr()
+}
+public func ffi_fixture_echo_scope(_ value: FfiReplyScope) -> FfiReplyScope {
+    __swift_bridge__$ffi_fixture_echo_scope(value.intoFfiRepr()).intoSwiftRepr()
+}
 public struct FfiFolder {
     public var name: RustString
     public var path: RustString
