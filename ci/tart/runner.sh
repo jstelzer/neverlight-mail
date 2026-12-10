@@ -97,9 +97,12 @@ run_one() {
     cfg=$(printf '%s' "$jit" | python3 -c 'import sys, json; print(json.load(sys.stdin)["encoded_jit_config"])')
     log "$vm ($image) waiting for a job as runner $runner_id"
 
-    # The config goes in on stdin, so it's never in a process list.
+    # The config goes in on stdin, so it's never in a process list. A runner
+    # started from a JIT config ignores its .path and .env (provision.sh
+    # writes them), so load them here: every job gets that PATH (cargo, mise)
+    # and CARGO_TARGET_DIR.
     printf '%s\n' "$cfg" |
-        tart exec -i "$vm" zsh -lc 'read -r c; cd ~/actions-runner && exec ./run.sh --jitconfig "$c"' \
+        tart exec -i "$vm" zsh -lc 'read -r c; cd ~/actions-runner && export PATH="$(cat .path)" && set -a && . ./.env && set +a && exec ./run.sh --jitconfig "$c"' \
             >>"$NL_HOME/job.log" 2>&1 &
     local pid=$! started=$SECONDS
     while kill -0 "$pid" 2>/dev/null; do
