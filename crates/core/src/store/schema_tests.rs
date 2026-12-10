@@ -69,9 +69,11 @@ fn a_fresh_cache_gets_every_step() {
 #[test]
 fn an_unversioned_cache_keeps_its_data_and_loses_its_markers() {
     let mut conn = unversioned_cache("_body_cache_v5");
-    migrate(&mut conn).expect("migrate");
+    // Up to the htmd re-render, which drops every body (tested on its own).
+    let before_htmd = STEPS.len() - 1;
+    run(&mut conn, "main", &STEPS[..before_htmd]).expect("migrate");
 
-    assert_eq!(user_version(&conn), STEPS.len());
+    assert_eq!(user_version(&conn), before_htmd);
     assert!(!has_column(&conn, "messages", "thread_depth"));
     assert_eq!(
         count(
@@ -121,6 +123,32 @@ fn bodies_from_an_older_render_are_dropped() {
             "SELECT COUNT(*) FROM messages WHERE body_markdown IS NOT NULL"
         ),
         0
+    );
+}
+
+#[test]
+fn bodies_cached_before_htmd_are_rendered_again() {
+    // A cache one step behind: bodies rendered by html2md.
+    let mut conn = Connection::open_in_memory().expect("open in-memory db");
+    let before = STEPS.len() - 1;
+    run(&mut conn, "main", &STEPS[..before]).expect("migrate to the step before");
+    conn.execute_batch(
+        "INSERT INTO folders (account_id, path, name, mailbox_id) VALUES ('a', 'INBOX', 'INBOX', 'mb1');
+         INSERT INTO messages (account_id, email_id, mailbox_id, subject, body_rendered, body_markdown)
+             VALUES ('a', 'e1', 'mb1', 'kept', 'plain', 'old markdown');",
+    )
+    .expect("cached body");
+
+    migrate(&mut conn).expect("migrate");
+    assert_eq!(user_version(&conn), STEPS.len());
+    let rendered = "SELECT COUNT(*) FROM messages WHERE body_rendered IS NOT NULL OR body_markdown IS NOT NULL";
+    assert_eq!(count(&conn, rendered), 0);
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT COUNT(*) FROM messages WHERE subject = 'kept'"
+        ),
+        1
     );
 }
 

@@ -21,8 +21,10 @@ mail-parser = "0.9"
 # HTML rendering (privacy-safe sanitization)
 neverlight-mail-html-safe-md.workspace = true
 
-# Local cache
-rusqlite = { version = "0.37", features = ["bundled"] }
+# Local cache. `bundled`: SQLite built in, >= 3.54 since 0.41 (RUSTSEC-2026-0459).
+# `fallible_uint`: usize/u64 to and from SQL, as before 0.38 (an error past
+# i64::MAX): attachment positions and the schema version.
+rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
 
 # Async runtime
 tokio = { version = "1", features = ["full"] }

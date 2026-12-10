@@ -34,8 +34,6 @@ file-size:
     apps/cosmic/src/app/types.rs 656
     apps/cosmic/src/app/setup.rs 549
     apps/tui/src/app/apply.rs 560
-    crates/html-safe-md/src/lib.rs 553
-    crates/html-safe-md/src/pipeline.rs 530
     apps/macos/NeverlightMail/NeverlightMail/MailStore.swift 449
     apps/macos/NeverlightMail/NeverlightMail/MailState.swift 442
     '
@@ -73,6 +71,12 @@ clippy:
 
 test:
     cargo test --locked --workspace --exclude neverlight-mail-ffi
+
+# Dependency advisories (RustSec), licenses, bans and sources, per
+# deny.toml. Fetches the advisory database, so it isn't part of `check`;
+# the Security workflow runs it on push, PRs and weekly.
+check-security:
+    cargo deny --locked check
 
 # Clippy for the FFI crate (warnings are errors); part of `apple`
 clippy-ffi:

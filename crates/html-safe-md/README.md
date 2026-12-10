@@ -43,7 +43,7 @@ A middle path: **sanitize HTML down to semantic content, then convert to markdow
 ```text
 untrusted HTML
   → ammonia (allowlist-based sanitizer, strips everything dangerous)
-  → html2md (structural conversion to markdown)
+  → htmd (structural conversion to markdown; text that looks like markdown is escaped)
   → safe markdown string
 ```
 
@@ -137,7 +137,7 @@ View this email in your browser
 ## Dependencies
 
 - [`ammonia`](https://crates.io/crates/ammonia) — HTML sanitization
-- [`html2md`](https://crates.io/crates/html2md) — HTML to markdown conversion
+- [`htmd`](https://crates.io/crates/htmd) — HTML to markdown conversion (Apache-2.0)
 - [`html2text`](https://crates.io/crates/html2text) — HTML to plain text fallback
 
 No UI framework dependencies. Stable Rust. No unsafe.

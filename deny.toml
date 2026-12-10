@@ -1,0 +1,133 @@
+# cargo-deny: what may be in the dependency tree. `just check-security` runs
+# every check; CI runs it on push, on PRs and weekly (security.yml), since
+# advisories appear without a code change. Pinned in mise.toml.
+#
+# An exception here (an ignored advisory, an allowed license, a skipped
+# duplicate) needs a comment saying why. No blanket allows.
+
+[graph]
+# Every feature, on the platforms we ship: Linux (COSMIC, TUI), macOS (TUI,
+# the app through the FFI crate) and iOS. Dependencies for other platforms
+# (Windows) or other cfgs (`cfg(fuzzing)`) aren't in any binary we ship.
+all-features = true
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "aarch64-apple-ios",
+    "aarch64-apple-ios-sim",
+]
+
+[output]
+feature-depth = 1
+
+# RustSec advisories: vulnerabilities, unmaintained and unsound crates, and
+# yanked versions.
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+    # Yanked with no release to move to. Only rav1e (the AV1 encoder behind
+    # `image`'s default AVIF support) uses it, via bitstream-io; libcosmic's
+    # iced turns that on, so it isn't ours to drop. Remove when
+    # bitstream-io or rav1e stops depending on it.
+    { crate = "core2@0.4.0", reason = "yanked, no replacement; via rav1e (image AVIF) from libcosmic" },
+]
+
+# The apps ship as MIT OR Apache-2.0 binaries (Linux tarball, macOS DMG):
+# everything linked in must allow that. Copyleft that would bind the whole
+# binary (GPL, LGPL when statically linked) is not on the list.
+[licenses]
+version = 2
+confidence-threshold = 0.9
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "BSL-1.0",
+    "CC0-1.0",
+    "Unlicense",
+    "Unicode-3.0",
+    # File-level copyleft: MPL-2.0 files stay MPL, the rest of the binary
+    # doesn't. libcosmic and some of its dependencies.
+    "MPL-2.0",
+    # webpki-roots: Mozilla's root certificate list as data.
+    "CDLA-Permissive-2.0",
+]
+
+# Crates from libcosmic's git repos that leave `license` empty; their
+# repositories' LICENSE files say what they are.
+[[licenses.clarify]]
+crate = "libcosmic"
+expression = "MPL-2.0"
+license-files = []
+
+[[licenses.clarify]]
+crate = "cosmic-config"
+expression = "MPL-2.0"
+license-files = []
+
+[[licenses.clarify]]
+crate = "cosmic-config-derive"
+expression = "MPL-2.0"
+license-files = []
+
+[[licenses.clarify]]
+crate = "cosmic-theme"
+expression = "MPL-2.0"
+license-files = []
+
+[[licenses.clarify]]
+crate = "iced_accessibility"
+expression = "MPL-2.0"
+license-files = []
+
+# pop-os/window_clipboard (MIT, like its workspace root).
+[[licenses.clarify]]
+crate = "dnd"
+expression = "MIT"
+license-files = []
+
+[[licenses.clarify]]
+crate = "mime"
+expression = "MIT"
+license-files = []
+
+# apply (via libcosmic): its License.md is the Unlicense; the manifest
+# doesn't say.
+[[licenses.clarify]]
+crate = "apply"
+expression = "Unlicense"
+license-files = []
+
+[licenses.private]
+# The workspace's own crates: publish = false, licensed in their manifests.
+ignore = true
+
+[bans]
+# Duplicates come with libcosmic's tree and aren't ours to fix: report them,
+# don't fail on them.
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = []
+
+# Where crates may come from: crates.io, plus the git repos the COSMIC
+# client's libcosmic pin pulls in. Anything else fails.
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+
+[sources.allow-org]
+github = [
+    "pop-os",    # libcosmic and its forks (winit, softbuffer, clipboard, ...)
+    "iced-rs",   # cryoglyph, via libcosmic's iced
+    "jackpot51", # rust-atomicwrites, via cosmic-config
+    "wash2",     # accesskit fork, via libcosmic's iced
+]

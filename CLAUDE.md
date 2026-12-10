@@ -51,10 +51,10 @@ Dependency flow: `html-safe-md`, `oauth` -> `core` -> the three frontends
   because a new stable can bring clippy lints that fail `-D warnings`. iOS
   targets aren't listed (Linux doesn't need them); add them with
   `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`.
-- **Tools:** `mise.toml` + `mise.lock` pin `just` and `jq` (the Stalwart
-  recipes), plus (macOS only) `xcodegen` and `ripgrep` (the macOS justfile
-  pipes xcodebuild through `rg`). The Stalwart recipes also need Docker with
-  Compose. Run `mise install`. Bump with `mise lock --platform
+- **Tools:** `mise.toml` + `mise.lock` pin `just`, `jq` (the interop
+  recipes) and `cargo-deny` (`check-security`), plus (macOS only)
+  `xcodegen` and `ripgrep` (the macOS justfile pipes xcodebuild through
+  `rg`). The interop recipes also need Docker with Compose. Run `mise install`. Bump with `mise lock --platform
   linux-x64,macos-arm64` after editing `mise.toml`.
 - **Machine-specific:** `mise.local.toml` (gitignored), e.g. `[env]
   DEVELOPER_DIR = "/Applications/Xcode-beta.app/Contents/Developer"` when the
@@ -70,6 +70,7 @@ just test-ffi       # FFI crate unit tests
 just test-stalwart  # core integration tests (incl. OAuth sign-in) against a throwaway Stalwart over HTTPS (Docker Compose)
 just test-cyrus     # the same suites (minus OAuth) against a throwaway Cyrus, the server Fastmail runs on (Docker Compose)
 just test-interop   # both of the above, one after the other (what the Interop workflow runs)
+just check-security # cargo deny: advisories, licenses, bans, sources (deny.toml; needs network)
 just mac build      # FFI release build -> copy .a + Swift bindings -> xcodegen
 just mac xcode-build-debug
 just cosmic run
@@ -101,6 +102,10 @@ Every job installs Rust with `rustup toolchain install` (from
   job per test server (`stalwart`, `cyrus`), each running `just
   test-<server>`: the core integration suites against a throwaway server in
   Docker, no secrets. `just test-interop` runs them all locally.
+- `.github/workflows/security.yml` (ubuntu-24.04; pushes, PRs, weekly):
+  `just check-security`, and on PRs GitHub's dependency review. `deny.toml`
+  is the policy: every exception in it carries its reason. The apps ship as
+  MIT OR Apache-2.0, so GPL/LGPL dependencies fail the license check.
 - `.github/workflows/apple.yml` (`xcode-27` runner, Xcode pinned through
   `DEVELOPER_DIR`): the Rust workspace built on macOS, plus FFI tests, the
   macOS app (release build + Swift tests), and iOS simulator + device builds.

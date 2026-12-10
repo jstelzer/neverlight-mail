@@ -1,0 +1,51 @@
+name: Security
+
+# Dependency checks (deny.toml): RustSec advisories, licenses, bans and
+# sources. Weekly too, since an advisory can land without a code change.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deny:
+    name: just check-security
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      # cargo deny reads the lockfile and metadata; no build, so no system
+      # packages.
+      - name: Install Rust toolchain
+        run: rustup toolchain install && rustc --version
+
+      # Pinned cargo-deny (and just) from mise.toml / mise.lock.
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.12.3
+
+      - run: just check-security
+
+  # On PRs: flag a dependency change that brings in a known vulnerability,
+  # in the PR itself. Licenses are deny.toml's job (the deny job above).
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low
+          license-check: false

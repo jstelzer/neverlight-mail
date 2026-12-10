@@ -167,8 +167,9 @@ mod tests {
         assert!(result.contains("63.44"));
         assert!(result.contains("Families Plan"));
 
-        // A table row reads as one line, not a paragraph per cell.
-        for row in ["Subtotal $59.85", "Tax (6%) $3.59", "Total $63.44"] {
+        // A table row reads as one line, not a paragraph per cell. (`\$`:
+        // markdown specials are escaped; renderers show `$`.)
+        for row in [r"Subtotal \$59.85", r"Tax (6%) \$3.59", r"Total \$63.44"] {
             assert!(
                 result.lines().any(|l| l.trim() == row),
                 "row {row:?} split across lines:\n{result}"

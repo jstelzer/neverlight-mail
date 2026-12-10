@@ -13,6 +13,10 @@ just = "1.59.0"
 # jq: the Stalwart test recipes (all hosts) and deploy-ios.
 jq = "1.8.2"
 
+# cargo-deny: dependency advisories, licenses, bans and sources
+# (`just check-security`, deny.toml).
+cargo-deny = "0.22.3"
+
 # apps/macos: xcodegen generates the Xcode project; the justfile filters
 # xcodebuild output through rg.
 xcodegen = { version = "2.49.0", os = ["macos"] }

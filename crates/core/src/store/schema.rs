@@ -21,6 +21,8 @@ pub(super) const STEPS: &[Step] = &[
     ("baseline", baseline),
     ("drop messages.thread_depth", drop_thread_depth),
     ("messages.cc", add_messages_cc),
+    // html-safe-md renders with htmd instead of html2md (#27).
+    ("re-render bodies: htmd", invalidate_bodies),
 ];
 
 /// The drafts database's migrations (#10), attached as `drafts`. Same rule:
