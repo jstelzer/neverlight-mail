@@ -18,6 +18,12 @@ on:
 env:
   CARGO_TERM_COLOR: always
 
+# A newer push to the same PR replaces its running checks; runs on main,
+# scheduled and manual ones always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -50,8 +56,11 @@ jobs:
         with:
           version: 2026.12.3
 
+      # PRs restore main's cache but don't save their own: per-PR saves
+      # overflowed the repo's 10 GB and evicted the macOS cache (#45).
       - uses: Swatinem/rust-cache@49a0bdc70d2e1b713ca9e2869b211fcce03d3c1c # v2
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           key: interop
 
       - run: just test-${{ matrix.server }}

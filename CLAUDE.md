@@ -95,6 +95,9 @@ integration suites against each test server.
 
 Every job installs Rust with `rustup toolchain install` (from
 `rust-toolchain.toml`) and tools with `jdx/mise-action` (from `mise.lock`).
+Only `main` saves the Rust cache (`save-if`); PRs restore it. Per-PR saves
+overflowed the repo's 10 GB cache and evicted the macOS one (#45). A new push
+to a PR cancels its running checks.
 
 - `.github/workflows/linux.yml` (ubuntu-24.04): the Rust workspace (fmt,
   clippy `-D warnings`, tests). Apple targets are reported as skipped.
@@ -109,8 +112,9 @@ Every job installs Rust with `rustup toolchain install` (from
 - `.github/workflows/apple.yml` (`xcode-27` runner, Xcode pinned through
   `DEVELOPER_DIR`): the Rust workspace built on macOS, plus FFI tests, the
   macOS app (release build + Swift tests), and iOS simulator + device builds.
-  Hosted runners have no Apple account, so `XCODE_SIGNING=CODE_SIGNING_ALLOWED=NO`
-  (read by `apps/macos/justfile`); `just all` defaults to unsigned locally too.
+  Hosted runners have no Apple account, so `XCODE_SIGNING` (extra xcodebuild
+  settings, read by `apps/macos/justfile`) is `CODE_SIGNING_ALLOWED=NO
+  COMPILER_INDEX_STORE_ENABLE=NO`; `just all` defaults to unsigned locally too.
 
 ## History
 

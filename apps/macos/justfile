@@ -9,8 +9,9 @@ bridge_dest_ios := xcode_dir / "BridgeImport-iOS"
 icon_source     := "images/neverlight-mail.png"
 iconset_dir     := xcode_dir / "NeverlightMail/Assets.xcassets/AppIcon.appiconset"
 lib_name        := "libneverlight_mail_ffi.a"
-# Extra xcodebuild signing settings for the macOS recipes. Empty locally (sign
-# with your team). CI has no Apple account: XCODE_SIGNING="CODE_SIGNING_ALLOWED=NO"
+# Extra xcodebuild settings for the macOS recipes. Empty locally (sign
+# with your team). CI has no Apple account and no use for the index store:
+# XCODE_SIGNING="CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO"
 xcode_signing   := env("XCODE_SIGNING", "")
 bundle_id       := "com.neverlight.mail"
 

@@ -10,8 +10,15 @@ env:
   CARGO_TERM_COLOR: always
   # Pin Xcode explicitly; the image default moves.
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-  # No Apple account on hosted runners: build and test unsigned.
-  XCODE_SIGNING: CODE_SIGNING_ALLOWED=NO
+  # No Apple account on hosted runners: build and test unsigned. Nobody reads
+  # the index store in CI, so don't build it (#45).
+  XCODE_SIGNING: CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+
+# A newer push to the same PR replaces its running checks; runs on main,
+# scheduled and manual ones always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -39,7 +46,11 @@ jobs:
         with:
           version: 2026.12.3
 
+      # PRs restore main's cache but don't save their own: per-PR saves
+      # overflowed the repo's 10 GB and evicted the macOS cache (#45).
       - uses: Swatinem/rust-cache@49a0bdc70d2e1b713ca9e2869b211fcce03d3c1c # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Rust workspace (cosmic + tui + crates on macOS), FFI, macOS app + tests, iOS sim + device.
       - run: just all
