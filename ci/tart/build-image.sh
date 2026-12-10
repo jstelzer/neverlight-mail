@@ -1,0 +1,53 @@
+#!/bin/bash
+# Build the CI VM image for a branch's current commit (#49):
+#
+#   build-image.sh [ref]     (default main)
+#
+# The image is `nl-ci-<fingerprint>` (lib.sh): the pinned base image,
+# provisioned by that commit's ci/tart/provision.sh. Prints the image name.
+# Does nothing if that image already exists. Older nl-ci-* images are deleted
+# once the new one is built.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/lib.sh"
+
+ref=${1:-main}
+commit=$(fetch_ref "$ref")
+fp=$(fingerprint "$commit")
+image="nl-ci-$fp"
+if image_exists "$image"; then
+    echo "$image"
+    exit 0
+fi
+
+pins=$(mktemp)
+git -C "$NL_REPO" show "$commit:ci/tart/pins.env" > "$pins"
+. "$pins"
+rm -f "$pins"
+
+build="nl-ci-build-$fp"
+discard_vm "$build"
+trap 'discard_vm "$build"' EXIT
+log "building $image from $ref@${commit:0:12} on $BASE_IMAGE"
+tart clone "$BASE_IMAGE" "$build"
+tart set "$build" --cpu "$NL_CPU" --memory "$NL_MEMORY_MB" --random-mac
+tart run --no-graphics --no-audio "$build" >/dev/null 2>&1 &
+wait_for_vm "$build" 300 || { log "VM didn't start"; exit 1; }
+
+git -C "$NL_REPO" archive --format=tar "$commit" |
+    tart exec -i "$build" bash -c 'rm -rf ~/nl-warm && mkdir ~/nl-warm && tar -x -C ~/nl-warm'
+# `just all` lists tracked files (file-size check): make the export a repo.
+tart exec "$build" bash -c 'cd ~/nl-warm && git init -q && git add -A'
+# Output goes to stderr, so stdout stays the image name.
+tart exec "$build" zsh -lc 'bash ~/nl-warm/ci/tart/provision.sh' >&2
+
+tart stop "$build"
+tart rename "$build" "$image"
+trap - EXIT
+log "built $image"
+
+for old in $(tart list --source local --quiet | grep '^nl-ci-' | grep -vx "$image" | grep -v '^nl-ci-build-'); do
+    log "deleting old image $old"
+    tart delete "$old"
+done
+echo "$image"

@@ -393,3 +393,49 @@ apple-preflight:
         command -v "$tool" >/dev/null || { echo "Missing tool: $tool (run: mise install)" >&2; exit 1; }
     done
     echo "Xcode: $(xcodebuild -version | head -1)"
+
+# Self-hosted CI runner: one throwaway Tart VM per Apple job, on this Mac
+# (#49; scripts and setup in ci/tart/).
+tart_home  := env("NL_CI_HOME", home_directory() / "Library/Application Support/neverlight-ci")
+tart_logs  := home_directory() / "Library/Logs/neverlight-ci"
+tart_plist := home_directory() / "Library/LaunchAgents/com.neverlight.ci-runner.plist"
+
+# Build the CI VM image for a branch (default main); the runner builds main's itself when its inputs change
+[macos]
+tart-image ref="main":
+    ci/tart/build-image.sh {{ref}}
+
+# Install (or update) and start the runner service from this checkout's ci/tart
+[macos]
+tart-install:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if ! security find-generic-password -s neverlight-ci -a github >/dev/null 2>&1; then
+        echo "No GitHub token in the keychain. Add it with:" >&2
+        echo "  security add-generic-password -s neverlight-ci -a github -w" >&2
+        exit 1
+    fi
+    mkdir -p "{{tart_home}}/bin" "{{tart_logs}}" "$(dirname "{{tart_plist}}")"
+    cp ci/tart/lib.sh ci/tart/build-image.sh ci/tart/runner.sh "{{tart_home}}/bin/"
+    sed -e "s|__NL_HOME__|{{tart_home}}|" -e "s|__LOGS__|{{tart_logs}}|" \
+        ci/tart/com.neverlight.ci-runner.plist > "{{tart_plist}}"
+    launchctl bootout "gui/$(id -u)/com.neverlight.ci-runner" 2>/dev/null || true
+    launchctl bootstrap "gui/$(id -u)" "{{tart_plist}}"
+    echo "Runner started. Log: {{tart_logs}}/runner.log"
+
+# Stop and remove the runner service (images stay; `tart delete` them by hand)
+[macos]
+tart-uninstall:
+    -launchctl bootout "gui/$(id -u)/com.neverlight.ci-runner"
+    rm -f "{{tart_plist}}"
+
+# The runner service's state, VMs and recent log
+[macos]
+tart-status:
+    -@launchctl print "gui/$(id -u)/com.neverlight.ci-runner" | grep -E '^\s*(state|pid|last exit code) ='
+    @tart list --source local
+    -@tail -n 20 "{{tart_logs}}/runner.log"
+
+# Compare ci/tart/pins.env with the newest upstream versions
+tart-check:
+    ci/tart/check-pins.sh

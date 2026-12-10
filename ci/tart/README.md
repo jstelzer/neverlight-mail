@@ -1,0 +1,62 @@
+# Self-hosted CI runner: Tart VMs (#49)
+
+The Apple job (`just all (macOS)`) can run on a Mac of ours instead of
+GitHub's `xcode-27` runners, whose queue often times out. Every job gets a
+fresh [Tart](https://tart.run) VM, deleted when the job ends, so a PR (or a
+dependency's `build.rs`) never touches the host.
+
+## How it works
+
+- **Image** `nl-ci-<fingerprint>`: the pinned base image (macOS + Xcode 27.2)
+  plus the pinned toolchain and runner (`pins.env`, `provision.sh`), with
+  `just all` already run once for main, so every dependency is compiled in
+  `~/nl-target` (jobs use it through `CARGO_TARGET_DIR`).
+- **Fingerprint**: a hash of `pins.env`, `provision.sh`, `rust-toolchain.toml`,
+  `mise.toml`, `mise.lock` and `Cargo.lock` at main. When main changes any of
+  them, the runner builds a new image before its next job and deletes the old
+  one. The same inputs always give the same image; nothing upgrades inside it.
+- **Runner service** (`runner.sh`, launchd): for each job, clones the image,
+  starts it, registers a single-use runner (label `neverlight-tart`), waits for
+  it to run one job, then deletes the VM. The GitHub token stays on the host;
+  the VM only gets a one-time registration. A VM idle for 6 hours is replaced,
+  so new images get picked up.
+- **Workflow**: `apple.yml` runs on `vars.APPLE_RUNNER` when it's set, on
+  GitHub's `xcode-27` when it isn't. Fork PRs go to GitHub's, but a fork's PR
+  runs its own copy of the workflow and could name `neverlight-tart`. The
+  gate is the repo setting **Require approval for all external
+  contributors** (Settings → Actions → General; on since #50): no fork PR
+  workflow runs until you approve it. Before approving, check whether it
+  touches `.github/workflows/`. A VM is deleted after its job and never sees
+  the token, but while it runs it's on the host's network.
+- **Pins**: the weekly Tart pins workflow (`check-pins.sh`) fails when a pin is
+  behind. Bump it in `pins.env` (MISE_VERSION together with the workflows'
+  `mise-action` version) in a PR; once merged, the runner rebuilds.
+
+## Setup (once)
+
+1. Install Tart: `brew install cirruslabs/cli/tart`. Shorten the DHCP lease so
+   many short-lived VMs don't run out of addresses:
+   `sudo defaults write /Library/Preferences/SystemConfiguration/com.apple.InternetSharing.default.plist bootpd -dict DHCPLeaseTimeSecs -int 600`
+2. A fine-grained GitHub token for this repo only, with **Administration:
+   read and write** (to create single-use runners). Store it in the login
+   keychain (it prompts for the token):
+   `security add-generic-password -s neverlight-ci -a github -w`
+3. `just tart-image`: builds main's image (about 70 GB pulled the first time,
+   then a full `just all` inside the VM). The service would do this itself;
+   doing it by hand shows the output.
+4. `just tart-install`: copies the host scripts to
+   `~/Library/Application Support/neverlight-ci/bin` and starts the service.
+   Rerun it after changing `runner.sh`, `build-image.sh` or `lib.sh`.
+5. In the repo's Settings → Secrets and variables → Actions → Variables, set
+   `APPLE_RUNNER` to `neverlight-tart`.
+
+## Day to day
+
+- `just tart-status`: service state, VMs, recent log
+  (`~/Library/Logs/neverlight-ci/runner.log`; job output in
+  `~/Library/Application Support/neverlight-ci/job.log`).
+- Mac going offline: delete the `APPLE_RUNNER` variable, or Apple checks
+  wait for it. Set it again when it's back.
+- `just tart-uninstall` stops the service. Images stay; `tart delete` them.
+- The Mac must stay awake and logged in (Tart runs VMs in the user session).
+- At most two macOS VMs run at once (Apple's license); the service runs one.

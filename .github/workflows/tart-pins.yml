@@ -1,0 +1,24 @@
+name: Tart pins
+
+# Weekly: are the Tart CI image's pins (ci/tart/pins.env, #49) behind upstream?
+# Fails, naming them, when one is. Bumping a pin changes the image
+# fingerprint, and the self-hosted runner builds a new image.
+on:
+  schedule:
+    - cron: "53 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ci/tart/check-pins.sh
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/tart/check-pins.sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

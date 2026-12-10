@@ -113,12 +113,28 @@ to a PR cancels its running checks.
   `just check-security`, and on PRs GitHub's dependency review. `deny.toml`
   is the policy: every exception in it carries its reason. The apps ship as
   MIT OR Apache-2.0, so GPL/LGPL dependencies fail the license check.
-- `.github/workflows/apple.yml` (`xcode-27` runner, Xcode pinned through
+- `.github/workflows/apple.yml` (`xcode-27` runner, or the self-hosted Tart
+  runner when the repo variable `APPLE_RUNNER` is set; Xcode pinned through
   `DEVELOPER_DIR`): the Rust workspace built on macOS, plus FFI tests, the
   macOS app (release build + Swift tests), and iOS simulator + device builds.
   Hosted runners have no Apple account, so `XCODE_SIGNING` (extra xcodebuild
   settings, read by `apps/macos/justfile`) is `CODE_SIGNING_ALLOWED=NO
   COMPILER_INDEX_STORE_ENABLE=NO`; `just all` defaults to unsigned locally too.
+
+### Self-hosted Tart runner
+
+The Apple job can run on our own Mac in a throwaway Tart VM per job (#49,
+`ci/tart/README.md`). The VM image is built from pinned inputs only
+(`ci/tart/pins.env`, `provision.sh`, `rust-toolchain.toml`, `mise.toml`,
+`mise.lock`, `Cargo.lock` at main); its name carries their hash, and the runner
+service rebuilds it when main changes one. The image has main's dependencies
+compiled, so jobs start warm. Set `APPLE_RUNNER=neverlight-tart` to use it;
+delete the variable when that Mac is off. Fork PRs are routed to GitHub's
+runners, but a fork can edit the workflow: the gate is the repo setting that
+holds every fork PR's workflows for approval. Check `.github/workflows/`
+changes before approving one.
+`just tart-image` / `tart-install` / `tart-status` / `tart-uninstall` /
+`tart-check`; the weekly Tart pins workflow flags pins that are behind.
 
 ## History
 

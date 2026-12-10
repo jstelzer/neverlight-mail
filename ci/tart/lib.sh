@@ -1,0 +1,51 @@
+# Shared by the CI host scripts (#49). Sourced, not run.
+
+NL_HOME="${NL_CI_HOME:-$HOME/Library/Application Support/neverlight-ci}"
+# NL_CI_REPO_URL (a path) builds from a local clone instead, for testing.
+NL_REPO_URL="${NL_CI_REPO_URL:-https://github.com/jstelzer/neverlight-mail.git}"
+NL_GH_REPO=jstelzer/neverlight-mail
+# The host's own clone: images are built from what's pushed, never from a
+# working tree.
+NL_REPO="$NL_HOME/repo.git"
+# VM size for image builds and jobs. Host: M5 Max, 18 cores, 64 GB.
+NL_CPU="${NL_CPU:-12}"
+NL_MEMORY_MB="${NL_MEMORY_MB:-32768}"
+
+# What goes into an image; see pins.env.
+NL_FINGERPRINT_FILES="ci/tart/pins.env ci/tart/provision.sh rust-toolchain.toml mise.toml mise.lock Cargo.lock"
+
+log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2; }
+
+# Fetch a branch (or other ref) into the host's clone; print its commit.
+fetch_ref() {
+    mkdir -p "$NL_HOME"
+    [ -d "$NL_REPO" ] || git init -q --bare "$NL_REPO"
+    git -C "$NL_REPO" fetch -q --force "$NL_REPO_URL" "+$1:refs/ci/head" &&
+        git -C "$NL_REPO" rev-parse refs/ci/head
+}
+
+# The image fingerprint for a commit: 12 hex digits.
+fingerprint() {
+    local f
+    for f in $NL_FINGERPRINT_FILES; do
+        printf '== %s\n' "$f"
+        git -C "$NL_REPO" show "$1:$f" || return 1
+    done | shasum -a 256 | cut -c1-12
+}
+
+image_exists() { tart list --source local --quiet | grep -qx "$1"; }
+
+# Wait until the guest agent answers, up to $2 seconds.
+wait_for_vm() {
+    local deadline=$((SECONDS + $2))
+    until tart exec "$1" true 2>/dev/null; do
+        [ "$SECONDS" -lt "$deadline" ] || return 1
+        sleep 3
+    done
+}
+
+# Stop and delete a VM; quiet if it's already gone.
+discard_vm() {
+    tart stop "$1" >/dev/null 2>&1 || true
+    tart delete "$1" >/dev/null 2>&1 || true
+}
