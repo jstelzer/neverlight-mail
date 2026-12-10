@@ -102,6 +102,16 @@ them, and the next push uploads again. `import` fetches a server draft
 the same server copy twice resumes the same draft. Recipients go up as
 typed: entries that don't parse yet are kept (`parse_unfinished_address_list`).
 
+**Send and discard** (`drafts/send.rs`): `send` refuses unfinished
+recipients before touching the server (`SendError::Recipients`,
+`NoRecipients`), sets the sender to the identity, pushes (the copy pushed is
+what goes out), submits that email and moves it from Drafts to Sent
+(`onSuccessUpdateEmail`), then deletes the local draft, keeping the server
+copy, which is now the sent message. A failed send keeps the draft.
+`discard` deletes the local draft first, then destroys its server copy; if
+that fails (offline), `Discarded::ServerCopyLeft` says so and the copy stays
+in Drafts, where it can be deleted like any message.
+
 ### `message_mailboxes`
 
 Membership: `(account_id, email_id, mailbox_id)`, foreign key to `messages`

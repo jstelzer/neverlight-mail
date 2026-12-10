@@ -1,0 +1,246 @@
+//! Sending a draft, and discarding one (#10).
+
+use serde_json::json;
+
+use super::{destroy_server_copy, push, Draft, DraftId, DraftSync};
+use crate::address::parse_address_list;
+use crate::client::JmapClient;
+use crate::error::{check_set, response, Failure, JmapError, Recovery};
+use crate::store::{CacheError, CacheHandle};
+use crate::submit::Identity;
+
+/// Why a draft wasn't sent.
+#[derive(Debug, thiserror::Error)]
+pub enum SendError {
+    /// A recipient isn't an address yet; the text says which.
+    #[error("{0}")]
+    Recipients(String),
+    #[error("Add a recipient before sending")]
+    NoRecipients,
+    #[error("No draft {0}")]
+    NoDraft(String),
+    #[error(transparent)]
+    Api(#[from] JmapError),
+}
+
+impl SendError {
+    pub fn recovery(&self) -> Recovery {
+        match self {
+            Self::Api(e) => e.recovery(),
+            Self::Recipients(_) | Self::NoRecipients | Self::NoDraft(_) => Recovery::Permanent,
+        }
+    }
+}
+
+impl From<CacheError> for SendError {
+    fn from(e: CacheError) -> Self {
+        Self::Api(e.into())
+    }
+}
+
+impl From<SendError> for Failure {
+    fn from(e: SendError) -> Self {
+        Self {
+            recovery: e.recovery(),
+            message: e.to_string(),
+        }
+    }
+}
+
+/// The account's mailboxes a send moves the message between.
+#[derive(Debug, Clone, Copy)]
+pub struct SendMailboxes<'a> {
+    pub drafts: &'a str,
+    pub sent: &'a str,
+}
+
+/// Send a saved draft from `identity`. Recipients must all be addresses by
+/// now. The draft is pushed (so its server copy, attachments included, is
+/// what goes out), submitted, and moved from Drafts to Sent; then the local
+/// draft is deleted. Returns the sent email's ID.
+pub async fn send(
+    client: &JmapClient,
+    cache: &CacheHandle,
+    id: &DraftId,
+    identity: &Identity,
+    mailboxes: SendMailboxes<'_>,
+) -> Result<String, SendError> {
+    let Some(saved) = cache.load_draft(id.clone()).await? else {
+        return Err(SendError::NoDraft(id.as_str().to_owned()));
+    };
+    let to = parse_address_list(&saved.draft.to).map_err(SendError::Recipients)?;
+    let cc = parse_address_list(&saved.draft.cc).map_err(SendError::Recipients)?;
+    if to.is_empty() && cc.is_empty() {
+        return Err(SendError::NoRecipients);
+    }
+    if saved.draft.from != identity.email {
+        let draft = Draft {
+            from: identity.email.clone(),
+            ..saved.draft
+        };
+        cache.save_draft(draft).await?;
+    }
+
+    // The copy pushed now is the one sent, even if compose saves again
+    // meanwhile.
+    let email_id = match push(client, cache, id, mailboxes.drafts).await? {
+        Some(DraftSync::Synced { server_email_id } | DraftSync::Behind { server_email_id }) => {
+            server_email_id
+        }
+        Some(DraftSync::LocalOnly) | None => {
+            return Err(SendError::NoDraft(id.as_str().to_owned()));
+        }
+    };
+    let submit = client.method(
+        "EmailSubmission/set",
+        json!({
+            "create": { "send": { "identityId": identity.id, "emailId": email_id } },
+            "onSuccessUpdateEmail": {
+                "#send": {
+                    (format!("mailboxIds/{}", mailboxes.drafts)): null,
+                    (format!("mailboxIds/{}", mailboxes.sent)): true,
+                    "keywords/$draft": null,
+                    "keywords/$seen": true,
+                },
+            },
+        }),
+        "s",
+    );
+    let resp = client.call(vec![submit]).await?;
+    check_set(
+        response(&resp, "s", "EmailSubmission/set")?,
+        "EmailSubmission/set",
+    )?;
+    // Sent: the server copy is the sent message now, so it isn't destroyed.
+    cache.discard_draft(id.clone()).await?;
+    Ok(email_id)
+}
+
+/// What [`discard`] did.
+#[derive(Debug)]
+pub enum Discarded {
+    /// Gone here, and its server copy, if it had one, is gone too.
+    Everywhere,
+    /// Gone here, but its server copy couldn't be destroyed and stays in
+    /// Drafts.
+    ServerCopyLeft {
+        server_email_id: String,
+        failure: Failure,
+    },
+}
+
+/// Delete a draft here, then its server copy. Offline, the local draft
+/// still goes; the server copy stays in Drafts, where it can be deleted
+/// like any message.
+pub async fn discard(
+    client: &JmapClient,
+    cache: &CacheHandle,
+    id: &DraftId,
+) -> Result<Discarded, CacheError> {
+    let Some(server_email_id) = cache.discard_draft(id.clone()).await? else {
+        return Ok(Discarded::Everywhere);
+    };
+    match destroy_server_copy(client, &server_email_id).await {
+        Ok(()) => Ok(Discarded::Everywhere),
+        Err(e) => Ok(Discarded::ServerCopyLeft {
+            server_email_id,
+            failure: e.into(),
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::drafts::SavedDraft;
+
+    /// A client whose every request fails before leaving the machine (no
+    /// retries): anything that reaches the network is an error.
+    fn offline_client() -> JmapClient {
+        let url = "not a url".to_owned();
+        JmapClient::new(
+            url.clone(),
+            url.clone(),
+            url,
+            None,
+            "acct".into(),
+            "Bearer x".into(),
+            true,
+        )
+        .expect("client")
+    }
+
+    fn identity() -> Identity {
+        Identity {
+            id: "I1".into(),
+            name: "Me".into(),
+            email: "me@example.com".into(),
+            may_delete: false,
+        }
+    }
+
+    async fn saved(cache: &CacheHandle, to: &str) -> DraftId {
+        let draft = Draft {
+            id: DraftId::new(),
+            account_id: "acct".into(),
+            from: String::new(),
+            to: to.into(),
+            cc: String::new(),
+            subject: "s".into(),
+            body: "b".into(),
+            in_reply_to: None,
+            references: None,
+        };
+        cache.save_draft(draft.clone()).await.expect("save");
+        draft.id
+    }
+
+    const MAILBOXES: SendMailboxes<'static> = SendMailboxes {
+        drafts: "mb-drafts",
+        sent: "mb-sent",
+    };
+
+    #[tokio::test]
+    async fn unfinished_recipients_stop_a_send_before_the_server() {
+        let cache = CacheHandle::open_in_memory().expect("cache");
+        let client = offline_client();
+        let half = saved(&cache, "Bob <bob@example.com>, jo").await;
+        let none = saved(&cache, " ").await;
+
+        let err = send(&client, &cache, &half, &identity(), MAILBOXES).await;
+        assert!(matches!(err, Err(SendError::Recipients(_))), "{err:?}");
+        let err = send(&client, &cache, &none, &identity(), MAILBOXES).await;
+        assert!(matches!(err, Err(SendError::NoRecipients)), "{err:?}");
+        let gone = send(&client, &cache, &DraftId::new(), &identity(), MAILBOXES).await;
+        assert!(matches!(gone, Err(SendError::NoDraft(_))), "{gone:?}");
+
+        let kept: Option<SavedDraft> = cache.load_draft(half).await.expect("load");
+        assert_eq!(kept.map(|d| d.sync), Some(DraftSync::LocalOnly));
+    }
+
+    #[tokio::test]
+    async fn a_failed_send_keeps_the_draft() {
+        let cache = CacheHandle::open_in_memory().expect("cache");
+        let id = saved(&cache, "bob@example.com").await;
+        let err = send(&offline_client(), &cache, &id, &identity(), MAILBOXES).await;
+        assert!(matches!(err, Err(SendError::Api(_))), "{err:?}");
+        let kept = cache.load_draft(id).await.expect("load").expect("kept");
+        assert_eq!(kept.draft.from, "me@example.com", "sent from the identity");
+    }
+
+    #[tokio::test]
+    async fn discarding_offline_still_deletes_the_local_draft() {
+        let cache = CacheHandle::open_in_memory().expect("cache");
+        let client = offline_client();
+        let never_pushed = saved(&cache, "bob@example.com").await;
+        assert!(matches!(
+            discard(&client, &cache, &never_pushed).await,
+            Ok(Discarded::Everywhere)
+        ));
+        assert!(cache
+            .load_draft(never_pushed)
+            .await
+            .expect("load")
+            .is_none());
+    }
+}

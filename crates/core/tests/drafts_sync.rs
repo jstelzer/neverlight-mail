@@ -2,12 +2,12 @@
 
 mod common;
 
-use common::{connect_client, skip_if_no_env};
+use common::{connect_as, connect_client, skip_if_no_env};
 use neverlight_mail_core::client::JmapClient;
-use neverlight_mail_core::drafts::{self, Draft, DraftId, DraftSync};
-use neverlight_mail_core::mailbox;
+use neverlight_mail_core::drafts::{self, Discarded, Draft, DraftId, DraftSync, SendMailboxes};
 use neverlight_mail_core::models::AttachmentData;
 use neverlight_mail_core::store::CacheHandle;
+use neverlight_mail_core::{email, mailbox, submit};
 use serde_json::{json, Value};
 
 const ACCOUNT: &str = "acct";
@@ -194,4 +194,113 @@ async fn attachments_upload_once_and_a_draft_resumes_elsewhere() {
     drafts::destroy_server_copy(&client, &third)
         .await
         .expect("clean up");
+}
+
+#[tokio::test]
+async fn discard_destroys_the_server_copy() {
+    skip_if_no_env!();
+    let (_session, client) = connect_client().await;
+    let mailbox_id = drafts_mailbox(&client).await;
+    let cache = CacheHandle::open_in_memory().expect("cache");
+    let d = draft("[neverlight test] draft discard");
+    cache.save_draft(d.clone()).await.expect("save");
+    let copy = synced_id(
+        drafts::push(&client, &cache, &d.id, &mailbox_id)
+            .await
+            .expect("push"),
+    );
+
+    let discarded = drafts::discard(&client, &cache, &d.id)
+        .await
+        .expect("discard");
+    assert!(matches!(discarded, Discarded::Everywhere), "{discarded:?}");
+    assert!(cache
+        .load_draft(d.id.clone())
+        .await
+        .expect("load")
+        .is_none());
+    assert!(server_copy(&client, &copy).await.is_none());
+}
+
+/// Send a draft to `NEVERLIGHT_MAIL_TEST_RECIPIENT`, with the same guards as
+/// `send_identity::send_to_recipient`: nothing goes out unless
+/// NEVERLIGHT_MAIL_TEST_SEND=true and a recipient are set (`just
+/// test-stalwart` sends to a local account).
+#[tokio::test]
+async fn a_sent_draft_moves_to_sent_and_arrives() {
+    skip_if_no_env!();
+    if std::env::var("NEVERLIGHT_MAIL_TEST_SEND").as_deref() != Ok("true") {
+        eprintln!("SKIP: NEVERLIGHT_MAIL_TEST_SEND not set to 'true'");
+        return;
+    }
+    let Ok(recipient) = std::env::var("NEVERLIGHT_MAIL_TEST_RECIPIENT") else {
+        eprintln!("SKIP: NEVERLIGHT_MAIL_TEST_RECIPIENT not set");
+        return;
+    };
+    let (_session, client) = connect_client().await;
+    let user = std::env::var("NEVERLIGHT_MAIL_USER").expect("NEVERLIGHT_MAIL_USER");
+    let folders = mailbox::fetch_all(&client).await.expect("fetch mailboxes");
+    let drafts_id = mailbox::find_by_role(&folders, "drafts").expect("drafts");
+    let sent_id = mailbox::find_by_role(&folders, "sent").expect("sent");
+    let identities = submit::get_identities(&client).await.expect("identities");
+    let identity = submit::find_identity_for_address(&identities, &user)
+        .unwrap_or_else(|| identities.first().expect("an identity"));
+
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let cache = CacheHandle::open_in_memory().expect("cache");
+    let mut d = draft(&format!("[neverlight test] sent draft {nonce}"));
+    d.to = recipient.clone();
+    cache.save_draft(d.clone()).await.expect("save");
+    cache
+        .set_draft_attachments(d.id.clone(), vec![attachment()])
+        .await
+        .expect("attach");
+    // An earlier copy, so the send replaces it rather than adding one.
+    let earlier = synced_id(
+        drafts::push(&client, &cache, &d.id, &drafts_id)
+            .await
+            .expect("push"),
+    );
+    d.body.push_str("\nWritten after the last push");
+    cache.save_draft(d.clone()).await.expect("edit");
+
+    let mailboxes = SendMailboxes {
+        drafts: &drafts_id,
+        sent: &sent_id,
+    };
+    let sent = drafts::send(&client, &cache, &d.id, identity, mailboxes)
+        .await
+        .expect("send");
+    assert!(cache
+        .load_draft(d.id.clone())
+        .await
+        .expect("load")
+        .is_none());
+    assert!(server_copy(&client, &earlier).await.is_none());
+    let copy = server_copy(&client, &sent).await.expect("the sent message");
+    assert_eq!(copy["mailboxIds"][&sent_id], true);
+    assert!(copy["mailboxIds"].get(&drafts_id).is_none(), "{copy}");
+    assert!(copy["keywords"].get("$draft").is_none(), "{copy}");
+    assert_eq!(copy["attachments"][0]["name"], "notes.txt");
+
+    let Ok(token) = std::env::var("NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN") else {
+        eprintln!("Not checking delivery: NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN not set");
+        return;
+    };
+    let (_session, inbox) = connect_as(&recipient, &token).await;
+    let filter = email::SearchFilter {
+        subject: Some(d.subject.clone()),
+        ..Default::default()
+    };
+    for _ in 0..40 {
+        let (found, _) = email::search(&inbox, &filter, 5).await.expect("search");
+        if found.iter().any(|m| m.subject == d.subject) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    panic!("{recipient} never received {:?}", d.subject);
 }
