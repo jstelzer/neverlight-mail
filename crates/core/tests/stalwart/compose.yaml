@@ -7,6 +7,11 @@
 # the recipe replays bootstrap.json (what the setup wizard submits), restarts
 # it, creates the accounts in accounts.json, installs a per-run test
 # certificate for 127.0.0.1 (CA in target/stalwart/ca.pem) and restarts it.
+#
+# Pinned by digest on purpose: `oauth_signin` signs in through `/api/auth`,
+# the undocumented API Stalwart's own sign-in page calls. A new image version
+# may change it, so bumping the digest is a deliberate change that reruns the
+# OAuth test, not a side effect of pulling `latest`.
 name: neverlight-stalwart
 
 services:
