@@ -1,0 +1,39 @@
+# Architecture rules for neverlight-mail-core (#32). `just check-architecture` runs
+# `cargo deny check bans` with this file on this crate's manifest, so the graph
+# is this crate's own dependency tree, dev-dependencies included, not the
+# workspace's. Each ban's reason names the rule it enforces; a failure shows it
+# with the path that pulled the crate in. Licenses, advisories and sources are
+# the root deny.toml's (`just check-security`).
+
+[graph]
+all-features = true
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "aarch64-apple-ios",
+    "aarch64-apple-ios-sim",
+]
+
+[bans]
+multiple-versions = "allow"
+deny = [
+    # UI frameworks
+    { crate = "libcosmic", reason = "core is headless: no GUI or terminal UI crate (crates/core/CLAUDE.md: No COSMIC deps)" },
+    { crate = "iced", reason = "core is headless: no GUI or terminal UI crate (crates/core/CLAUDE.md: No COSMIC deps)" },
+    { crate = "iced_core", reason = "core is headless: no GUI or terminal UI crate (crates/core/CLAUDE.md: No COSMIC deps)" },
+    { crate = "iced_runtime", reason = "core is headless: no GUI or terminal UI crate (crates/core/CLAUDE.md: No COSMIC deps)" },
+    { crate = "iced_widget", reason = "core is headless: no GUI or terminal UI crate (crates/core/CLAUDE.md: No COSMIC deps)" },
+    { crate = "iced_winit", reason = "core is headless: no GUI or terminal UI crate (crates/core/CLAUDE.md: No COSMIC deps)" },
+    { crate = "iced_wgpu", reason = "core is headless: no GUI or terminal UI crate (crates/core/CLAUDE.md: No COSMIC deps)" },
+    { crate = "winit", reason = "core is headless: no GUI or terminal UI crate (crates/core/CLAUDE.md: No COSMIC deps)" },
+    { crate = "wgpu", reason = "core is headless: no GUI or terminal UI crate (crates/core/CLAUDE.md: No COSMIC deps)" },
+    { crate = "wgpu-core", reason = "core is headless: no GUI or terminal UI crate (crates/core/CLAUDE.md: No COSMIC deps)" },
+    { crate = "wgpu-hal", reason = "core is headless: no GUI or terminal UI crate (crates/core/CLAUDE.md: No COSMIC deps)" },
+    { crate = "ratatui", reason = "core is headless: no GUI or terminal UI crate (crates/core/CLAUDE.md: No COSMIC deps)" },
+    { crate = "crossterm", reason = "core is headless: no GUI or terminal UI crate (crates/core/CLAUDE.md: No COSMIC deps)" },
+    # Frontends
+    { crate = "neverlight-mail", reason = "core never depends on a frontend: the dependency flow is html-safe-md, oauth -> core -> the frontends (CLAUDE.md)" },
+    { crate = "neverlight-mail-tui", reason = "core never depends on a frontend: the dependency flow is html-safe-md, oauth -> core -> the frontends (CLAUDE.md)" },
+    { crate = "neverlight-mail-ffi", reason = "core never depends on a frontend: the dependency flow is html-safe-md, oauth -> core -> the frontends (CLAUDE.md)" },
+]

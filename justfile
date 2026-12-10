@@ -14,7 +14,7 @@ default: check
 all: check apple
 
 # file sizes, fmt check, clippy (warnings are errors), workspace tests
-check: file-size tart-export-check fmt clippy test
+check: file-size tart-export-check check-architecture fmt clippy test
 
 # Fail on a tracked .rs file over 500 lines or .swift file over 400
 # (docs/code-conventions.md). Files that were already over when the check
@@ -76,6 +76,82 @@ test:
 # Dependency advisories (RustSec), licenses, bans and sources, per
 # deny.toml. Fetches the advisory database, so it isn't part of `check`;
 # the Security workflow runs it on push, PRs and weekly.
+# Crate boundaries and code rules (#32). Each rule's failure says which
+# documented rule it enforces.
+# - Dependencies: every workspace member has a deny.toml of crates its own
+#   tree must not contain (UI crates in core and oauth, HTTP clients in
+#   html-safe-md, keyring in oauth, crates against the dependency flow). It's
+#   checked with `cargo deny check bans` on that member's manifest, so the
+#   graph is that crate's tree, not the workspace's.
+# - HTTP clients: built only through neverlight_mail_oauth::http_client_builder()
+#   (crates/oauth/CLAUDE.md), so TLS trust is decided in one place.
+# - html-safe-md: no sockets in its code either (README: no network activity).
+# - Lint suppressions: no #[allow(...)] or #[expect(...)] but the listed
+#   exceptions (docs/code-conventions.md, "No suppression without discussion").
+check-architecture:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    rc=0
+    fail() { echo "check-architecture: $*" >&2; rc=1; }
+
+    # Dependencies, per member.
+    while read -r dir; do
+        if [ ! -f "$dir/deny.toml" ]; then
+            fail "$dir has no deny.toml: every workspace member states the crates it must not depend on (#32)"
+            continue
+        fi
+        if out=$(cargo deny --manifest-path "$dir/Cargo.toml" --offline --log-level error \
+            --config "$dir/deny.toml" check bans 2>&1); then
+            echo "dependencies ok: $dir"
+        else
+            echo "$out" >&2
+            fail "$dir: a dependency breaks a rule in $dir/deny.toml (above: the rule, and the path that pulled it in)"
+        fi
+    done < <(cargo metadata --no-deps --format-version 1 --locked |
+        jq -r --arg root "$PWD/" '.packages[].manifest_path | ltrimstr($root) | rtrimstr("/Cargo.toml")')
+
+    files=$(git ls-files '*.rs')
+
+    # HTTP clients start from http_client_builder().
+    http_rule="every HTTP client starts from neverlight_mail_oauth::http_client_builder() (crates/oauth/CLAUDE.md)"
+    for f in $files; do
+        [ "$f" = crates/oauth/src/http.rs ] && continue
+        hits=$(grep -nE 'reqwest::(Client|ClientBuilder)::(new|builder)|reqwest::(get|blocking)([^A-Za-z0-9_]|$)' "$f")
+        if grep -qE '^use reqwest|[^A-Za-z0-9_]reqwest::\{' "$f"; then
+            hits+=$(grep -nE '(^|[^A-Za-z0-9_:])(Client|ClientBuilder)::(new|builder)\(' "$f")
+        fi
+        [ -z "$hits" ] || fail "$f: $http_rule:"$'\n'"$hits"
+    done
+
+    # html-safe-md opens no sockets.
+    hits=$(git ls-files 'crates/html-safe-md/*.rs' | xargs grep -nE 'std::net|TcpStream|UdpSocket|TcpListener')
+    [ -z "$hits" ] || fail "html-safe-md makes no network requests (crates/html-safe-md/README.md):"$'\n'"$hits"
+
+    # Lint suppressions: each attribute, joined if it spans lines, must be
+    # one of these (path, lint, why). New ones need agreement first.
+    exceptions='
+    crates/core/src/store/commands.rs clippy::type_complexity pre-approved in docs/code-conventions.md
+    apps/macos/neverlight-mail-ffi/src/bridge/mod.rs clippy::unnecessary_cast swift-bridge generated casts (CLAUDE.md)
+    crates/core/tests/common/mod.rs dead_code each integration test binary uses part of the shared helpers (#32)
+    '
+    while IFS=$'\t' read -r where attr; do
+        path=${where%%:*}
+        ok=""
+        while read -r epath elint _; do
+            [ -n "$epath" ] || continue
+            [ "$path" = "$epath" ] && [[ $attr == *"($elint"* || $attr == *" $elint"* ]] && ok=1
+        done <<< "$exceptions"
+        [ -n "$ok" ] || fail "$where: $attr: no #[allow] or #[expect] without discussion (docs/code-conventions.md); fix the warning, or agree an exception and list it in this recipe"
+    done < <(awk '
+        FNR == 1 { open = 0 }
+        !open && /#!?\[(cfg_attr\(.*)?(allow|expect)\(/ { open = 1; at = FILENAME ":" FNR; text = "" }
+        open { line = $0; gsub(/^[ \t]+|[ \t]+$/, "", line); text = text (text == "" ? "" : " ") line
+               if ($0 ~ /\)\]/) { print at "\t" text; open = 0 } }
+    ' $files)
+
+    [ $rc = 0 ] && echo "architecture ok: dependency rules for every member, HTTP clients, html-safe-md sockets, lint suppressions"
+    exit $rc
+
 # The Tart image build runs `just all` in a `git archive` export made a repo by
 # ci/tart/export-repo.sh, not in a checkout. Make HEAD's export that way and
 # check it's the same: HEAD's tree, nothing in `git status`. A difference

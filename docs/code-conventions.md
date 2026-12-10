@@ -270,7 +270,13 @@ Do not add `#[allow(...)]`, `#[cfg_attr(..., allow(...))]`, or `#![allow(...)]` 
 - `#[allow(unused_variables)]` — prefix with `_` if intentionally unused, or remove the variable.
 - `#[allow(clippy::...)]` — clippy is usually right. If it's wrong for a specific case, explain why in a comment next to the suppression.
 
-The only pre-approved exception is `#[allow(clippy::type_complexity)]` on `CacheCmd` where the oneshot reply types make signatures long. Everything else requires explicit agreement.
+`#[expect(...)]` is a suppression too: it counts the same. `just check-architecture` (in `just check`) fails on any suppression that isn't in its exception list, which holds the agreed ones:
+
+- `#[allow(clippy::type_complexity)]` on `CacheCmd`, where the oneshot reply types make signatures long.
+- `#[expect(clippy::unnecessary_cast)]` on the FFI crate's `mod declarations;`: swift-bridge's generated casts (`expect`, so it warns once they're gone).
+- `#![allow(dead_code)]` on `crates/core/tests/common/mod.rs`: each integration test binary compiles the shared helpers and uses only some.
+
+Everything else requires explicit agreement, then an entry in that list.
 
 ### Clippy
 

@@ -1,0 +1,24 @@
+# Architecture rules for neverlight-mail-tui (TUI client) (#32). `just check-architecture` runs
+# `cargo deny check bans` with this file on this crate's manifest, so the graph
+# is this crate's own dependency tree, dev-dependencies included, not the
+# workspace's. Each ban's reason names the rule it enforces; a failure shows it
+# with the path that pulled the crate in. Licenses, advisories and sources are
+# the root deny.toml's (`just check-security`).
+
+[graph]
+all-features = true
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "aarch64-apple-ios",
+    "aarch64-apple-ios-sim",
+]
+
+[bans]
+multiple-versions = "allow"
+deny = [
+    # Other frontends
+    { crate = "neverlight-mail", reason = "frontends don't depend on each other: shared code goes in core (the dependency flow is html-safe-md, oauth -> core -> the frontends (CLAUDE.md))" },
+    { crate = "neverlight-mail-ffi", reason = "frontends don't depend on each other: shared code goes in core (the dependency flow is html-safe-md, oauth -> core -> the frontends (CLAUDE.md))" },
+]

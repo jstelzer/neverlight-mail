@@ -219,7 +219,11 @@ impl OAuthRedirectHandler for StalwartSignIn {
                 Ok(location) => location,
                 Err(why) => error_callback(&redirect_uri, &url, &why),
             };
-            if let Err(e) = reqwest::get(&callback).await {
+            let delivered = match http_client_builder().build() {
+                Ok(http) => http.get(&callback).send().await.map(drop),
+                Err(e) => Err(e),
+            };
+            if let Err(e) = delivered {
                 eprintln!("Couldn't deliver the redirect to the listener: {e}");
             }
         });
