@@ -113,3 +113,19 @@ fn recipients_take_decoded_names_and_survive_folding() {
     );
     assert_eq!(draft_recipients(&json!(null), None), "");
 }
+
+#[test]
+fn a_resumed_body_has_lf_line_endings() {
+    // James returns CRLF; Stalwart and Cyrus return what was sent.
+    let email = json!({
+        "textBody": [{"partId": "1"}, {"partId": "2"}],
+        "bodyValues": {
+            "1": {"value": "First line\r\nSecond line"},
+            "2": {"value": "Third line\nFourth line"},
+        },
+    });
+    assert_eq!(
+        draft_body(&email),
+        "First line\nSecond line\nThird line\nFourth line"
+    );
+}
