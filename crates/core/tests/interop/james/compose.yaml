@@ -1,0 +1,85 @@
+# Apache James POC for the neverlight-mail interop check.
+# Based on apache/james-project's server/apps/distributed-app/docker-compose.yml,
+# with fixed test-only secrets and loopback-only ports.
+name: neverlight-james-poc
+
+services:
+  james:
+    depends_on:
+      cassandra:
+        condition: service_healthy
+      opensearch:
+        condition: service_started
+      tika:
+        condition: service_started
+      rabbitmq:
+        condition: service_started
+      s3:
+        condition: service_started
+    image: apache/james:distributed-latest
+    hostname: james.local
+    environment:
+      - JAMES_AMQP_USERNAME=james
+      - JAMES_AMQP_PASSWORD=james-test-pass
+      - OBJECTSTORAGE_S3_ACCESSKEYID=james
+      - OBJECTSTORAGE_S3_SECRETKEY=james-test-pass
+    command:
+      - --generate-keystore
+    volumes:
+      # url.prefix: the session must name the host port our tests reach.
+      - ./jmap.properties:/root/conf/jmap.properties:ro
+    ports:
+      - "127.0.0.1:18081:80"
+      - "127.0.0.1:18082:8000"
+    networks:
+      - james
+
+  opensearch:
+    image: opensearchproject/opensearch:3.10.0
+    environment:
+      - discovery.type=single-node
+      - DISABLE_INSTALL_DEMO_CONFIG=true
+      - DISABLE_SECURITY_PLUGIN=true
+      - OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m
+    networks:
+      james:
+        aliases:
+          - elasticsearch
+
+  cassandra:
+    image: cassandra:4.1.9
+    healthcheck:
+      test: [ "CMD", "cqlsh", "-e", "describe keyspaces" ]
+      interval: 3s
+      timeout: 20s
+      retries: 5
+    environment:
+      - JVM_OPTS=-Dcassandra.skip_wait_for_gossip_to_settle=0 -Dcassandra.initial_token=1
+    networks:
+      - james
+
+  tika:
+    image: apache/tika:3.2.3.0
+    networks:
+      - james
+
+  rabbitmq:
+    image: rabbitmq:4.2.9-management
+    networks:
+      - james
+
+  s3:
+    image: ghcr.io/scality/cloudserver:c1ba296859690c1cbbec609aaae430f6b04b4745
+    environment:
+      - SCALITY_ACCESS_KEY_ID=accessKey1
+      - SCALITY_SECRET_ACCESS_KEY=secretKey1
+      - S3BACKEND=mem
+      - LOG_LEVEL=trace
+      - REMOTE_MANAGEMENT_DISABLE=1
+    networks:
+      james:
+        aliases:
+          - s3.docker.test
+
+networks:
+  james:
