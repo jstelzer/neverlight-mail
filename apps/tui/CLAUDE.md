@@ -27,7 +27,7 @@ src/
     ├── mod.rs       — App state, BgResult enum, AccountState, apply() dispatcher
     ├── actions.rs   — Flag/move handlers (toggle read/star, trash, archive)
     ├── compose.rs   — Compose key handling
-    ├── drafts.rs    — Drafts: autosave, push, Esc keeps / Ctrl-X discards, send, `e` edits (#10)
+    ├── drafts.rs    — Drafts: autosave, push, Esc keeps / Ctrl-X discards, send, `e` edits (#10), Ctrl-A attaches (#38)
     ├── images.rs    — Image picker/protocol detection
     ├── lanes.rs     — Lane epoch management, stale apply protection, refresh watchdog
     ├── navigation.rs — Keyboard/mouse handlers, focus cycling, load more at the last row
@@ -114,7 +114,7 @@ EventSource (SSE) replaces IMAP IDLE. When the SSE stream ends or errors, `PushE
 ## Known Limitations
 
 - Pages of 50 threads (`THREAD_PAGE_SIZE`); older pages load at the last row
-- Compose doesn't support attachments (a resumed draft keeps its own; #38)
+- Attachments are added by typed path (Ctrl-A); there's no file picker or path completion
 - No address book / autocomplete
 - Sending needs a connection; offline, Esc keeps the draft and it pushes on reconnect
 

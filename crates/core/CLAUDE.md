@@ -41,6 +41,7 @@ crates/core/
 │   ├── threads.rs          — Thread-list paging, conversations, thread row actions
 │   ├── backfill.rs         — Opt-in history sync: extend coverage downward
 │   ├── address.rs          — Address lists: parse To/Cc, quote display names
+│   ├── attachment.rs       — Files from disk as attachments (MIME type by extension)
 │   ├── reply.rs            — Reply / reply-all recipients (#39)
 │   ├── datefmt.rs          — Display dates in local time (list and full forms)
 │   ├── push.rs             — EventSource SSE (RFC 8620 §7.3)

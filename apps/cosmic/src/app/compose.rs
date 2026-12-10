@@ -3,6 +3,7 @@ use cosmic::widget::text_editor;
 
 use super::drafts::ComposeDraft;
 use super::{AppModel, ComposePhase, Message};
+use neverlight_mail_core::attachment;
 use neverlight_mail_core::models::AttachmentData;
 use neverlight_mail_core::reply::{self, Own, ReplyScope};
 
@@ -14,42 +15,6 @@ pub(super) fn reply_scope(key: &str) -> ReplyScope {
     match key {
         "R" => ReplyScope::All,
         _ => ReplyScope::Sender,
-    }
-}
-
-/// Guess MIME type from file extension.
-fn mime_from_ext(path: &std::path::Path) -> &'static str {
-    match path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.to_ascii_lowercase())
-        .as_deref()
-    {
-        Some("pdf") => "application/pdf",
-        Some("zip") => "application/zip",
-        Some("gz" | "gzip") => "application/gzip",
-        Some("tar") => "application/x-tar",
-        Some("png") => "image/png",
-        Some("jpg" | "jpeg") => "image/jpeg",
-        Some("gif") => "image/gif",
-        Some("webp") => "image/webp",
-        Some("svg") => "image/svg+xml",
-        Some("txt") => "text/plain",
-        Some("html" | "htm") => "text/html",
-        Some("css") => "text/css",
-        Some("csv") => "text/csv",
-        Some("json") => "application/json",
-        Some("xml") => "application/xml",
-        Some("doc") => "application/msword",
-        Some("docx") => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        Some("xls") => "application/vnd.ms-excel",
-        Some("xlsx") => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        Some("odt") => "application/vnd.oasis.opendocument.text",
-        Some("ods") => "application/vnd.oasis.opendocument.spreadsheet",
-        Some("mp3") => "audio/mpeg",
-        Some("mp4") => "video/mp4",
-        Some("webm") => "video/webm",
-        _ => "application/octet-stream",
     }
 }
 
@@ -316,26 +281,10 @@ fn parse_uri_list(uri_list: &str) -> Vec<String> {
 async fn read_paths_as_attachments(paths: Vec<String>) -> Message {
     let mut attachments = Vec::new();
     for p in &paths {
-        let path = std::path::Path::new(p);
-        let data = match tokio::fs::read(path).await {
-            Ok(d) => d,
-            Err(e) => {
-                return Message::ComposeAttachLoaded(Err(format!(
-                    "Failed to read {}: {e}",
-                    path.display()
-                )));
-            }
-        };
-        let filename = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "attachment".into());
-        let mime_type = mime_from_ext(path).to_owned();
-        attachments.push(AttachmentData {
-            filename,
-            mime_type,
-            data,
-        });
+        match attachment::read_file(std::path::Path::new(p)).await {
+            Ok(a) => attachments.push(a),
+            Err(e) => return Message::ComposeAttachLoaded(Err(e)),
+        }
     }
     Message::ComposeAttachLoaded(Ok(attachments))
 }
@@ -354,25 +303,10 @@ async fn pick_attachments() -> Message {
                     Ok(p) => p,
                     Err(_) => continue,
                 };
-                let data = match tokio::fs::read(&path).await {
-                    Ok(d) => d,
-                    Err(e) => {
-                        return Message::ComposeAttachLoaded(Err(format!(
-                            "Failed to read {}: {e}",
-                            path.display()
-                        )));
-                    }
-                };
-                let filename = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "attachment".into());
-                let mime_type = mime_from_ext(&path).to_owned();
-                attachments.push(AttachmentData {
-                    filename,
-                    mime_type,
-                    data,
-                });
+                match attachment::read_file(&path).await {
+                    Ok(a) => attachments.push(a),
+                    Err(e) => return Message::ComposeAttachLoaded(Err(e)),
+                }
             }
             Message::ComposeAttachLoaded(Ok(attachments))
         }
@@ -432,30 +366,5 @@ mod tests {
         let input = "  file:///home/user/doc.pdf  \n";
         let paths = parse_uri_list(input);
         assert_eq!(paths, vec!["/home/user/doc.pdf"]);
-    }
-
-    #[test]
-    fn mime_from_ext_common_types() {
-        assert_eq!(
-            mime_from_ext(std::path::Path::new("file.pdf")),
-            "application/pdf"
-        );
-        assert_eq!(
-            mime_from_ext(std::path::Path::new("photo.jpg")),
-            "image/jpeg"
-        );
-        assert_eq!(
-            mime_from_ext(std::path::Path::new("photo.JPEG")),
-            "image/jpeg"
-        );
-        assert_eq!(mime_from_ext(std::path::Path::new("doc.txt")), "text/plain");
-        assert_eq!(
-            mime_from_ext(std::path::Path::new("unknown.xyz")),
-            "application/octet-stream"
-        );
-        assert_eq!(
-            mime_from_ext(std::path::Path::new("noext")),
-            "application/octet-stream"
-        );
     }
 }

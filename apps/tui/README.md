@@ -20,7 +20,7 @@ Shares the same email engine, config files, and credential resolution as [neverl
 - Full-text search (FTS5 via cache)
 - Flag operations (read/unread, star)
 - Trash and archive
-- Compose, reply, and forward with SMTP send
+- Compose, reply, reply all, and forward; drafts with attachments; JMAP send
 - Body scrolling
 - Messages sorted newest-first
 
@@ -84,9 +84,13 @@ Multiple accounts are supported. All accounts from config resolution are connect
 | `r`      | Reply to selected message        |
 | `g`      | Reply to all                     |
 | `f`      | Forward selected message         |
+| `e`      | Edit a draft (in the Drafts folder) |
 | `Ctrl-S` | Send (in compose mode)           |
-| `Esc`    | Cancel compose                   |
-| `Tab`    | Next field (To → Subject → Body) |
+| `Ctrl-A` | Attach a file by path            |
+| `Esc`    | Close compose, keeping the draft |
+| `Ctrl-X` | Discard the draft (`y` confirms) |
+| `Tab`    | Next field (To → Cc → Subject → Body → Attachments) |
+| `←` `→` `Delete` | Pick and remove an attachment (Attachments field) |
 
 ### Multi-Account
 

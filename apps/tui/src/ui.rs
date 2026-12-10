@@ -273,8 +273,9 @@ fn render_compose(frame: &mut Frame, app: &App, area: Rect) {
     let popup_area = centered_rect(80, 80, area);
     frame.render_widget(Clear, popup_area);
 
-    let title = match state.step {
-        ComposeStep::Editing => " Compose (Ctrl-S send, Esc close, Ctrl-X discard) ",
+    let title = match &state.step {
+        ComposeStep::Editing => " Compose (Ctrl-S send, Ctrl-A attach, Esc close, Ctrl-X discard) ",
+        ComposeStep::Attaching(_) => " Attach a file (Enter attaches, Esc cancels) ",
         ComposeStep::ConfirmDiscard => " Discard this draft? y discards, any other key keeps it ",
         ComposeStep::Sending => " Sending… ",
     };
@@ -285,7 +286,7 @@ fn render_compose(frame: &mut Frame, app: &App, area: Rect) {
     let inner = block.inner(popup_area);
     frame.render_widget(block, popup_area);
 
-    // Split inner into: To | Cc | Subject (1 line each) | Body (rest)
+    // Split inner into: To | Cc | Subject (1 line each) | Body (rest) | Attachments
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -293,6 +294,7 @@ fn render_compose(frame: &mut Frame, app: &App, area: Rect) {
             Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Min(1),
+            Constraint::Length(1),
         ])
         .split(inner);
 
@@ -332,6 +334,55 @@ fn render_compose(frame: &mut Frame, app: &App, area: Rect) {
     );
     frame.render_widget(&state.body, body_block.inner(rows[3]));
     frame.render_widget(body_block, rows[3]);
+
+    frame.render_widget(Paragraph::new(attachments_line(state)), rows[4]);
+}
+
+/// The attachments row: the path being typed after Ctrl-A, else the list,
+/// the picked one highlighted while the row has focus.
+fn attachments_line(state: &crate::compose::ComposeState) -> Line<'static> {
+    let focused = state.active_field == ComposeField::Attachments;
+    let label_style = if focused {
+        Style::default().fg(Color::Cyan)
+    } else {
+        Style::default()
+    };
+    if let ComposeStep::Attaching(path) = &state.step {
+        return Line::from(vec![
+            Span::styled("Attach: ", Style::default().fg(Color::Cyan)),
+            Span::raw(format!("{path}_")),
+        ]);
+    }
+    let mut spans = vec![Span::styled("Attachments: ", label_style)];
+    if state.attachments.is_empty() {
+        spans.push(Span::styled(
+            "none (Ctrl-A attaches a file)",
+            Style::default().fg(Color::DarkGray),
+        ));
+    }
+    for (i, a) in state.attachments.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::raw("  "));
+        }
+        let text = format!(
+            "{} ({})",
+            a.filename,
+            crate::compose::human_size(a.data.len())
+        );
+        let style = if focused && i == state.selected_attachment {
+            Style::default().add_modifier(Modifier::REVERSED)
+        } else {
+            Style::default()
+        };
+        spans.push(Span::styled(text, style));
+    }
+    if focused && !state.attachments.is_empty() {
+        spans.push(Span::styled(
+            "   ←/→ pick, Delete removes",
+            Style::default().fg(Color::DarkGray),
+        ));
+    }
+    Line::from(spans)
 }
 
 fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {

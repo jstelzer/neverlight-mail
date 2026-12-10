@@ -1,5 +1,6 @@
 pub mod account_identity;
 pub mod address;
+pub mod attachment;
 pub mod backfill;
 pub mod client;
 pub mod config;

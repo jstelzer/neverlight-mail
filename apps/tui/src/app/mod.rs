@@ -365,13 +365,17 @@ impl App {
     /// What reply and forward act on: the newest email of the open
     /// conversation with its body, or else the selected row's newest email.
     pub(super) fn reply_target(&self) -> Option<(MessageSummary, Option<String>)> {
-        let selected = self.selected()?;
-        if self.open_thread.as_deref() == Some(selected.thread_id.as_str()) {
-            if let Some(email) = self.conversation.last() {
-                return Some((email.summary.clone(), Some(email.body.clone())));
-            }
+        if let Some(email) = self.open_email() {
+            return Some((email.summary.clone(), Some(email.body.clone())));
         }
-        Some((selected.latest.clone(), None))
+        Some((self.selected()?.latest.clone(), None))
+    }
+
+    /// The newest email of the selected row's thread, if it's open.
+    pub(super) fn open_email(&self) -> Option<&ConversationEmail> {
+        let selected = self.selected()?;
+        let open = self.open_thread.as_deref() == Some(selected.thread_id.as_str());
+        self.conversation.last().filter(|_| open)
     }
 
     /// Clear the body pane.

@@ -2,7 +2,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use neverlight_mail_core::reply::{self, Own, ReplyScope};
 
-use crate::compose::{self, ComposeField, ComposeMode, ComposeState, ComposeStep};
+use crate::compose::{self, Attachments, ComposeField, ComposeMode, ComposeState, ComposeStep};
 
 use super::{App, AppEvent};
 
@@ -67,6 +67,9 @@ impl App {
                                 .collect(),
                         );
                     }
+                    state.attachments = self
+                        .open_email()
+                        .map_or_else(Vec::new, |e| e.attachments.clone());
                     state.active_field = ComposeField::To;
                 }
             }
@@ -99,8 +102,25 @@ impl App {
         let Some(state) = self.compose.as_mut() else {
             return AppEvent::Continue;
         };
-        match state.step {
+        match &mut state.step {
             ComposeStep::Sending => return AppEvent::Continue,
+            ComposeStep::Attaching(path) => {
+                match key.code {
+                    KeyCode::Enter => {
+                        let path = std::mem::take(path);
+                        state.step = ComposeStep::Editing;
+                        self.spawn_attach(&path);
+                    }
+                    KeyCode::Esc => {
+                        state.step = ComposeStep::Editing;
+                        self.status = format!("Not attached — {}", super::drafts::COMPOSE_KEYS);
+                    }
+                    code => {
+                        edit_line(path, code);
+                    }
+                }
+                return AppEvent::Continue;
+            }
             ComposeStep::ConfirmDiscard => {
                 if key.code == KeyCode::Char('y') {
                     self.discard_compose();
@@ -116,6 +136,12 @@ impl App {
             match key.code {
                 KeyCode::Char('s') => {
                     self.spawn_send();
+                    return AppEvent::Continue;
+                }
+                KeyCode::Char('a') => {
+                    state.step = ComposeStep::Attaching(String::new());
+                    self.status =
+                        "Attach a file: type its path, Enter attaches, Esc cancels".into();
                     return AppEvent::Continue;
                 }
                 KeyCode::Char('x') => {
@@ -136,16 +162,18 @@ impl App {
                     ComposeField::To => ComposeField::Cc,
                     ComposeField::Cc => ComposeField::Subject,
                     ComposeField::Subject => ComposeField::Body,
-                    ComposeField::Body => ComposeField::To,
+                    ComposeField::Body => ComposeField::Attachments,
+                    ComposeField::Attachments => ComposeField::To,
                 };
                 false
             }
             KeyCode::BackTab => {
                 state.active_field = match state.active_field {
-                    ComposeField::To => ComposeField::Body,
+                    ComposeField::To => ComposeField::Attachments,
                     ComposeField::Cc => ComposeField::To,
                     ComposeField::Subject => ComposeField::Cc,
                     ComposeField::Body => ComposeField::Subject,
+                    ComposeField::Attachments => ComposeField::Body,
                 };
                 false
             }
@@ -155,6 +183,7 @@ impl App {
                 ComposeField::Subject => edit_line(&mut state.subject, key.code),
                 // The textarea says whether the key changed the text.
                 ComposeField::Body => state.body.input(key),
+                ComposeField::Attachments => edit_attachments(state, key.code),
             },
         };
         if edited {
@@ -162,6 +191,25 @@ impl App {
         }
         AppEvent::Continue
     }
+}
+
+/// Left/Right pick an attachment; Delete or Backspace removes it. Returns
+/// whether the list changed.
+fn edit_attachments(state: &mut ComposeState, code: KeyCode) -> bool {
+    let last = state.attachments.len().saturating_sub(1);
+    let at = state.selected_attachment.min(last);
+    match code {
+        KeyCode::Left => state.selected_attachment = at.saturating_sub(1),
+        KeyCode::Right => state.selected_attachment = (at + 1).min(last),
+        KeyCode::Delete | KeyCode::Backspace if at < state.attachments.len() => {
+            state.attachments.remove(at);
+            state.selected_attachment = at.min(state.attachments.len().saturating_sub(1));
+            state.draft.attachments = Attachments::Changed;
+            return true;
+        }
+        _ => {}
+    }
+    false
 }
 
 /// Apply a key to a one-line field. Returns whether it changed.

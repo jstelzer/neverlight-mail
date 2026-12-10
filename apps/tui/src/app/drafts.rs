@@ -1,21 +1,27 @@
 //! Drafts (#10): compose saves on this device a moment after each edit,
 //! pushes to the Drafts mailbox now and then, and sends or discards through
 //! core. Esc keeps the draft; `e` on a Drafts-folder message edits it.
+//! Ctrl-A attaches a file by path (#38).
 
 use std::time::{Duration, Instant};
 
+use neverlight_mail_core::attachment;
 use neverlight_mail_core::client::JmapClient;
-use neverlight_mail_core::drafts::{self, Discarded, Draft, DraftId, SavedDraft, SendMailboxes};
+use neverlight_mail_core::drafts::{
+    self, Discarded, Draft, DraftId, SavedDraft, SendMailboxes, MAX_ATTACHMENT_BYTES,
+};
 use neverlight_mail_core::mailbox::{self, find_by_role};
+use neverlight_mail_core::models::AttachmentData;
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::submit;
 use ratatui_textarea::TextArea;
 
 use super::{App, BgResult, Phase};
-use crate::compose::{ComposeDraft, ComposeField, ComposeState, ComposeStep};
+use crate::compose::{Attachments, ComposeDraft, ComposeField, ComposeState, ComposeStep};
 
 /// Compose's keys, for the status line.
-pub(super) const COMPOSE_KEYS: &str = "Ctrl-S send, Esc close (keeps the draft), Ctrl-X discard";
+pub(super) const COMPOSE_KEYS: &str =
+    "Ctrl-S send, Ctrl-A attach, Esc close (keeps the draft), Ctrl-X discard";
 
 /// How long after an edit compose saves.
 const SAVE_DELAY: Duration = Duration::from_millis(1500);
@@ -26,6 +32,8 @@ pub enum DraftResult {
     /// The save delay after edit number `.0` ran out.
     SaveDue(u64),
     Saved(Result<(), String>),
+    /// A file read for Ctrl-A.
+    Attached(Result<AttachmentData, String>),
     Resumed(Result<Box<SavedDraft>, String>),
     /// `Ok(Some(why))`: discarded here, but the server copy stayed.
     Discarded(Result<Option<String>, String>),
@@ -54,9 +62,15 @@ impl App {
             }
             DraftResult::Saved(Ok(())) => {}
             DraftResult::Saved(Err(e)) => {
+                // Save the attachments again with the next save.
+                if let Some(state) = self.compose.as_mut() {
+                    state.draft.attachments = Attachments::Changed;
+                }
                 log::error!("{e}");
                 self.status = e;
             }
+            DraftResult::Attached(Ok(file)) => self.attach(file),
+            DraftResult::Attached(Err(e)) => self.status = e,
             DraftResult::Resumed(Ok(saved)) => self.open_resumed(*saved),
             DraftResult::Resumed(Err(e)) => self.status = e,
             DraftResult::Discarded(result) => {
@@ -78,6 +92,7 @@ impl App {
                 self.phase = Phase::Error;
                 if let Some(state) = self.compose.as_mut() {
                     state.step = ComposeStep::Editing;
+                    state.draft.attachments = Attachments::Changed;
                 }
                 self.status = format!("Send error: {e}");
             }
@@ -100,6 +115,47 @@ impl App {
             tokio::time::sleep(SAVE_DELAY).await;
             let _ = tx.send(BgResult::Draft(DraftResult::SaveDue(edit)));
         });
+    }
+
+    /// Read the file at `path` (`~/` is your home directory) to attach it.
+    pub(super) fn spawn_attach(&mut self, path: &str) {
+        let path = path.trim();
+        if path.is_empty() {
+            self.status = format!("No file given — {COMPOSE_KEYS}");
+            return;
+        }
+        let path = match (path.strip_prefix("~/"), std::env::var_os("HOME")) {
+            (Some(rest), Some(home)) => std::path::PathBuf::from(home).join(rest),
+            _ => std::path::PathBuf::from(path),
+        };
+        self.status = format!("Reading {}…", path.display());
+        let tx = self.bg_tx.clone();
+        tokio::spawn(async move {
+            let result = attachment::read_file(&path).await;
+            let _ = tx.send(BgResult::Draft(DraftResult::Attached(result)));
+        });
+    }
+
+    /// Add a file read for Ctrl-A, unless compose closed meanwhile or it
+    /// would take the attachments over the size limit.
+    fn attach(&mut self, file: AttachmentData) {
+        let Some(state) = self.compose.as_mut() else {
+            return;
+        };
+        let total: usize = state.attachments.iter().map(|a| a.data.len()).sum();
+        if total + file.data.len() > MAX_ATTACHMENT_BYTES {
+            self.status = format!(
+                "Not attached: {} would take the attachments over {} MB",
+                file.filename,
+                MAX_ATTACHMENT_BYTES / (1024 * 1024)
+            );
+            return;
+        }
+        self.status = format!("Attached {} — {COMPOSE_KEYS}", file.filename);
+        state.attachments.push(file);
+        state.selected_attachment = state.attachments.len() - 1;
+        state.draft.attachments = Attachments::Changed;
+        self.draft_edited();
     }
 
     /// Esc: close compose, keeping the draft, saved here and pushed to Drafts.
@@ -157,6 +213,7 @@ impl App {
             self.status = "No connection — cannot send".into();
             return;
         };
+        let attachments = self.take_changed_attachments();
         let folders = &self.accounts[account].folders;
         let known = find_by_role(folders, "drafts").zip(find_by_role(folders, "sent"));
         if let Some(state) = self.compose.as_mut() {
@@ -165,7 +222,7 @@ impl App {
         let (cache, tx) = (self.cache.clone(), self.bg_tx.clone());
         self.status = "Sending…".into();
         tokio::spawn(async move {
-            let result = send(&client, &cache, draft, known).await;
+            let result = send(&client, &cache, draft, attachments, known).await;
             let _ = tx.send(BgResult::Draft(DraftResult::Sent(result)));
         });
     }
@@ -224,6 +281,8 @@ impl App {
             cc: d.cc,
             subject: d.subject,
             body,
+            attachments: saved.attachments,
+            selected_attachment: 0,
             in_reply_to: d.in_reply_to,
             references: d.references,
             active_field: ComposeField::Body,
@@ -233,14 +292,10 @@ impl App {
                 edits: 0,
                 last_push: Some(Instant::now()),
                 from: d.from,
+                attachments: Attachments::Saved,
             },
         });
-        // Compose can't show attachments; the saved draft keeps them.
-        let kept = match saved.attachments.len() {
-            0 => String::new(),
-            n => format!(" ({n} attachments kept)"),
-        };
-        self.status = format!("Draft{kept} — {COMPOSE_KEYS}");
+        self.status = format!("Draft — {COMPOSE_KEYS}");
     }
 
     fn compose_account(&self, state: &ComposeState) -> usize {
@@ -277,6 +332,15 @@ impl App {
         Some((acct.client.clone()?, find_by_role(&acct.folders, "drafts")?))
     }
 
+    /// Compose's attachments if the saved draft doesn't have them yet.
+    fn take_changed_attachments(&mut self) -> Option<Vec<AttachmentData>> {
+        let state = self.compose.as_mut()?;
+        match std::mem::replace(&mut state.draft.attachments, Attachments::Saved) {
+            Attachments::Changed => Some(state.attachments.clone()),
+            Attachments::Saved => None,
+        }
+    }
+
     fn spawn_save(&mut self, push: Push) {
         let Some((account, draft)) = self.draft_snapshot() else {
             return;
@@ -296,20 +360,22 @@ impl App {
         if target.is_some() {
             state.draft.last_push = Some(Instant::now());
         }
+        let attachments = self.take_changed_attachments();
         let (cache, tx) = (self.cache.clone(), self.bg_tx.clone());
         tokio::spawn(async move {
-            let result = save(&cache, draft, target).await;
+            let result = save(&cache, draft, attachments, target).await;
             let _ = tx.send(BgResult::Draft(DraftResult::Saved(result)));
         });
     }
 }
 
-/// Save a draft here, then push it to `target` if given. A failed push is
-/// only logged: the draft is safe here and goes up with the next push, or
-/// when the account next connects.
+/// Save a draft here, with its attachments if given, then push it to
+/// `target` if given. A failed push is only logged: the draft is safe here
+/// and goes up with the next push, or when the account next connects.
 async fn save(
     cache: &CacheHandle,
     draft: Draft,
+    attachments: Option<Vec<AttachmentData>>,
     target: Option<(JmapClient, String)>,
 ) -> Result<(), String> {
     let id = draft.id.clone();
@@ -317,6 +383,12 @@ async fn save(
         .save_draft(draft)
         .await
         .map_err(|e| format!("Couldn't save the draft: {e}"))?;
+    if let Some(attachments) = attachments {
+        cache
+            .set_draft_attachments(id.clone(), attachments)
+            .await
+            .map_err(|e| format!("Couldn't save the attachments: {e}"))?;
+    }
     if let Some((client, mailbox)) = target {
         if let Err(e) = drafts::push(&client, cache, &id, &mailbox).await {
             log::warn!("Draft push failed: {e}");
@@ -331,6 +403,7 @@ async fn send(
     client: &JmapClient,
     cache: &CacheHandle,
     mut draft: Draft,
+    attachments: Option<Vec<AttachmentData>>,
     mailboxes: Option<(String, String)>,
 ) -> Result<(), String> {
     let (drafts_mailbox, sent_mailbox) = match mailboxes {
@@ -354,7 +427,7 @@ async fn send(
         }
     }
     let id = draft.id.clone();
-    save(cache, draft, None).await?;
+    save(cache, draft, attachments, None).await?;
     let mailboxes = SendMailboxes {
         drafts: &drafts_mailbox,
         sent: &sent_mailbox,
