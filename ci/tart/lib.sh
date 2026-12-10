@@ -33,6 +33,18 @@ fingerprint() {
     done | shasum -a 256 | cut -c1-12
 }
 
+# Read BASE_IMAGE from a pins.env on stdin as data, not shell: exactly one
+# `BASE_IMAGE=registry/path@sha256:<64 hex>` line, nothing else on it.
+base_image_pin() {
+    local lines
+    lines=$(grep -E '^BASE_IMAGE=' || true)
+    [ "$(printf '%s' "$lines" | grep -c '')" = 1 ] || return 1
+    printf '%s\n' "$lines" |
+        grep -xE 'BASE_IMAGE=[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+@sha256:[0-9a-f]{64}' >/dev/null ||
+        return 1
+    printf '%s\n' "${lines#BASE_IMAGE=}"
+}
+
 image_exists() { tart list --source local --quiet | grep -qx "$1"; }
 
 # Wait until the guest agent answers, up to $2 seconds.
