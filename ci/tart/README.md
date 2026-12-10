@@ -15,6 +15,10 @@ dependency's `build.rs`) never touches the host.
   `mise.toml`, `mise.lock` and `Cargo.lock` at main. When main changes any of
   them, the runner builds a new image before its next job and deletes the old
   one. The same inputs always give the same image; nothing upgrades inside it.
+- **Host and guest**: only the scripts `just tart-install` copied to the host
+  run there. What comes from the commit being built stays data on the host
+  (`pins.env` is parsed for `BASE_IMAGE` alone, never sourced) and runs only
+  inside the VM (`provision.sh`).
 - **Runner service** (`runner.sh`, launchd): for each job, clones the image,
   starts it, registers a single-use runner (label `neverlight-tart`), waits for
   it to run one job, then deletes the VM. The GitHub token stays on the host;

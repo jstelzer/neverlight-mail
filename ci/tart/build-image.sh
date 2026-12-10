@@ -20,10 +20,10 @@ if image_exists "$image"; then
     exit 0
 fi
 
-pins=$(mktemp)
-git -C "$NL_REPO" show "$commit:ci/tart/pins.env" > "$pins"
-. "$pins"
-rm -f "$pins"
+# pins.env comes from the commit, so on the host it's data, never sourced:
+# only BASE_IMAGE is needed here (provision.sh reads the rest in the VM).
+BASE_IMAGE=$(git -C "$NL_REPO" show "$commit:ci/tart/pins.env" | base_image_pin) ||
+    { log "ci/tart/pins.env at ${commit:0:12}: no valid BASE_IMAGE"; exit 1; }
 
 build="nl-ci-build-$fp"
 discard_vm "$build"
