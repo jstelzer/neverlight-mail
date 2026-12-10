@@ -41,6 +41,21 @@ dependency's `build.rs`) never touches the host.
   So a hostile `build.rs` can reach the internet, as on a hosted runner, but
   not your router, NAS or this Mac's SSH. `tart exec` doesn't use the VM's
   network and still works.
+- **Source in the image**: the build unpacks the commit with `git archive` and
+  makes it a repo as clean as a checkout (`export-repo.sh`) before
+  `provision.sh` runs `just all`, whose checks read git. `just
+  tart-export-check`, part of `just check`, does the same to HEAD on every PR
+  and fails unless the result matches HEAD (#69); otherwise a change could
+  break only the image build, after merge, as #64 did.
+- **Build results** (#69, `notify.sh`): a failed build used to show only in the
+  log, since the runner keeps serving jobs from the previous image and retries
+  hourly. Each result now goes to `image-state` in the service's home (read
+  by `tart-status` and `tart-check`), and a failure to a macOS notification.
+  With the optional `github-notify` token (setup step 4), it also becomes a
+  `tart/image` commit status on the commit built, and an issue labelled
+  `tart-image`, opened by a failure and closed by the next good build. It
+  alerts once per image, not on every retry. The issue has no log excerpt,
+  since the repo is public and the log has this Mac's paths.
 - **Pins**: the weekly Tart pins workflow (`check-pins.sh`) fails when a pin is
   behind. Bump it in `pins.env` (MISE_VERSION together with the workflows'
   `mise-action` version) in a PR; once merged, the runner rebuilds.
@@ -63,20 +78,31 @@ dependency's `build.rs`) never touches the host.
    read and write** (to create single-use runners). Store it in the login
    keychain (it prompts for the token):
    `security add-generic-password -s neverlight-ci -a github -w`
-4. `just tart-image`: builds main's image (about 70 GB pulled the first time,
+4. Optional, for build alerts on GitHub: a second fine-grained token for this
+   repo only, with **Commit statuses** and **Issues: read and write** (nothing
+   else; the runner's token stays as it is). Store it as
+   `security add-generic-password -s neverlight-ci -a github-notify -w`.
+   Without it the runner logs "GitHub alerts off" and does everything else.
+5. `just tart-image`: builds main's image (about 70 GB pulled the first time,
    then a full `just all` inside the VM). The service would do this itself;
    doing it by hand shows the output.
-5. `just tart-install`: copies the host scripts to
+6. `just tart-install`: copies the host scripts to
    `~/Library/Application Support/neverlight-ci/bin` and starts the service.
-   Rerun it after changing `runner.sh`, `build-image.sh` or `lib.sh`.
-6. In the repo's Settings → Secrets and variables → Actions → Variables, set
+   Rerun it after changing `runner.sh`, `build-image.sh`, `lib.sh` or
+   `notify.sh`.
+7. In the repo's Settings → Secrets and variables → Actions → Variables, set
    `APPLE_RUNNER` to `neverlight-tart`.
 
 ## Day to day
 
-- `just tart-status`: service state, VMs, recent log
-  (`~/Library/Logs/neverlight-ci/runner.log`; job output in
-  `~/Library/Application Support/neverlight-ci/job.log`).
+- `just tart-status`: service state, whether main's image is built
+  (`image-status.sh`: current, or behind because it's building, failed or not
+  tried yet), the tokens and their expiry, VMs, recent log
+  (`~/Library/Logs/neverlight-ci/runner.log`, which `tail -f` follows; job
+  output in `~/Library/Application Support/neverlight-ci/job.log`).
+- `just tart-check`: fails unless everything is current: softnet ready,
+  main's image built, tokens accepted and unexpired (a warning 14 days
+  ahead), every pin the newest upstream.
 - Mac going offline: delete the `APPLE_RUNNER` variable, or Apple checks
   wait for it. Set it again when it's back.
 - `just tart-install` (rerun) and `just tart-uninstall` drain the service
