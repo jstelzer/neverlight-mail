@@ -468,4 +468,5 @@ tart-status:
 
 # Compare ci/tart/pins.env with the newest upstream versions
 tart-check:
+    @bash -c '. ci/tart/lib.sh && softnet_ready && echo "softnet: setuid root, ready"'
     ci/tart/check-pins.sh

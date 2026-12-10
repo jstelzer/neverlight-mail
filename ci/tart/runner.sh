@@ -6,7 +6,9 @@
 #   1. Make sure the image for main's fingerprint exists; build it if not
 #      (between jobs, never during one). If the build fails, keep using the
 #      newest image that exists and try again an hour later.
-#   2. Clone the image to a job VM and start it.
+#   2. Clone the image to a job VM and start it on Softnet (lib.sh,
+#      NL_NET_ARGS): internet only, no LAN, no host. Without a setuid
+#      softnet it starts nothing and says why.
 #   3. Register a single-use runner for it (generate-jitconfig). The token that
 #      can do that stays here; the VM only sees the one-time config.
 #   4. The VM's runner takes one job and exits. A VM that waits longer than
@@ -103,7 +105,7 @@ run_one() {
     vm="nl-job-$(date +%Y%m%d-%H%M%S)"
     tart clone "$image" "$vm" || return 1
     tart set "$vm" --cpu "$NL_CPU" --memory "$NL_MEMORY_MB" --random-mac || return 1
-    tart run --no-graphics --no-audio "$vm" >/dev/null 2>&1 &
+    tart run --no-graphics --no-audio "${NL_NET_ARGS[@]}" "$vm" >/dev/null 2>&1 &
     wait_for_vm "$vm" 300 || { log "$vm didn't start"; return 1; }
 
     jit=$(gh_api -X POST "repos/$NL_GH_REPO/actions/runners/generate-jitconfig" \
@@ -149,6 +151,10 @@ while true; do
     if [ -e "$DRAIN" ]; then
         log "drained; stopping"
         exit 0
+    fi
+    if ! softnet_ready; then
+        nap 300
+        continue
     fi
     image=$(current_image)
     if [ -z "$image" ]; then

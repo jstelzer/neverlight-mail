@@ -45,6 +45,25 @@ base_image_pin() {
     printf '%s\n' "${lines#BASE_IMAGE=}"
 }
 
+# Every VM (jobs and image builds) runs on Softnet (#51): internet only.
+# Softnet blocks private addresses, so the LAN, by default. It allows the host
+# (the VM's gateway, for SSH into a VM); these rules block it too, except DNS,
+# which the VM resolves through it. DHCP is answered before rules apply.
+# `tart exec` doesn't use the VM's network, so it still works.
+NL_NET_ARGS=(--net-softnet-block='@host'
+    --net-softnet-allow='out proto udp @host port 53,out proto tcp @host port 53')
+
+# Softnet must be setuid root: from launchd, Tart can't ask for a password.
+# `brew upgrade softnet` installs a copy without the bit (`brew pin softnet`).
+softnet_ready() {
+    local bin
+    bin=$(command -v softnet) || { log "softnet isn't installed: brew install cirruslabs/cli/softnet"; return 1; }
+    bin=$(realpath "$bin")
+    [ "$(stat -f %u "$bin")" = 0 ] && [ -u "$bin" ] && return 0
+    log "softnet isn't setuid root: sudo chown root $bin && sudo chmod u+s $bin"
+    return 1
+}
+
 image_exists() { tart list --source local --quiet | grep -qx "$1"; }
 
 # Wait until the guest agent answers, up to $2 seconds.
