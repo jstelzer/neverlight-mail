@@ -36,7 +36,10 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   ├── main.rs                    — Entry point, env_logger init, cosmic::app::run
 │   ├── dnd_models.rs              — DraggedFiles, DraggedThread (COSMIC DnD types)
 │   ├── app/
-│   │   ├── mod.rs                 — AppModel struct, Message enum, trait impl, dispatcher
+│   │   ├── mod.rs                 — Application trait impl (delegates), update dispatcher, status helpers
+│   │   ├── init.rs                — Startup: cache, layout, the model, connect accounts (connect_account)
+│   │   ├── subscriptions.rs       — Keyboard shortcuts, push streams, history sync, periodic refresh
+│   │   ├── view.rs                — Main window (panes, status bar, file drop) and the dialog over it
 │   │   ├── accounts.rs            — Account state management, folder revalidation
 │   │   ├── actions.rs             — Flag/move handlers (toggle read/star, trash, archive)
 │   │   ├── body.rs                — Body/attachment viewing handlers

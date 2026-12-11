@@ -1,0 +1,145 @@
+//! The main window (panes, status bar, file drop target) and the dialog over
+//! it (delete account, setup, compose).
+
+use cosmic::iced::Length;
+use cosmic::widget;
+use cosmic::widget::pane_grid;
+use cosmic::Element;
+
+use crate::dnd_models::DraggedFiles;
+
+use super::*;
+
+impl AppModel {
+    /// The main window, for `Application::view`.
+    pub(super) fn main_view(&self) -> Element<'_, Message> {
+        let main_content = widget::PaneGrid::new(&self.panes, |_pane, kind, _is_maximized| {
+            let body: Element<'_, Message> = match kind {
+                PaneKind::Sidebar => crate::ui::sidebar::view(
+                    &self.accounts,
+                    self.active_account,
+                    self.selected_folder,
+                    self.folder_drag_target,
+                    crate::ui::sidebar::DiagnosticsState {
+                        collapsed: self.diagnostics_collapsed,
+                        phase: self.phase,
+                        selected_folder_evicted: self.selected_folder_evicted,
+                        stale_apply_drop_count: self.stale_apply_drop_count,
+                        toc_drift_count: self.toc_drift_count,
+                        postcondition_failure_count: self.postcondition_failure_count,
+                        refresh_timeout_count: self.refresh_timeout_count,
+                        refresh_stuck_count: self.refresh_stuck_count,
+                        reconnect_count: self.reconnect_count,
+                        error_surface: self.error_surface.as_ref(),
+                        accounts: &self.accounts,
+                        last_sync_at: self.last_sync_at,
+                        last_refresh_at: self.last_refresh_at,
+                        refresh_in_flight: self.refresh_phase.is_in_flight(),
+                    },
+                ),
+                PaneKind::MessageList => {
+                    crate::ui::message_list::view(crate::ui::message_list::MessageListState {
+                        threads: &self.threads,
+                        selected: self.selected_thread,
+                        list_end: &self.list_end,
+                        search_active: self.search_phase.is_active(),
+                        search_query: &self.search_query,
+                    })
+                }
+                PaneKind::MessageView => {
+                    let selected = self
+                        .selected_thread
+                        .and_then(|i| self.threads.get(i).map(|t| (i, t)));
+                    crate::ui::message_view::view(
+                        (self.preview_selectable, self.folder_kind()),
+                        selected,
+                        (
+                            &self.conversation,
+                            &self.conversation_editors,
+                            self.active_conversation_id.as_deref(),
+                        ),
+                    )
+                }
+            };
+            pane_grid::Content::new(body)
+        })
+        .on_resize(10.0, Message::PaneResized)
+        .width(Length::Fill)
+        .height(Length::Fill);
+
+        let status_bar = widget::container(widget::text::caption(&self.status_message))
+            .padding([4, 8])
+            .width(Length::Fill);
+
+        let content: Element<'_, Message> = widget::Column::new()
+            .push(main_content)
+            .push(status_bar)
+            .height(Length::Fill)
+            .into();
+
+        // WARNING: keep this in view(), never dialog(): dialog overlays don't register
+        // drag_destinations with the compositor, so drops there silently snap back.
+        let files_drop = widget::dnd_destination::dnd_destination_for_data::<DraggedFiles, _>(
+            content,
+            |data, _action| match data {
+                Some(files) => Message::ComposeFilesDropped(files),
+                None => Message::Noop,
+            },
+        );
+        // Portal file transfer exists only where the XDG portal does (Linux).
+        #[cfg(target_os = "linux")]
+        let files_drop = files_drop.on_file_transfer(Message::ComposeFileTransfer);
+        files_drop
+            .on_enter(|_x, _y, _mimes| Message::ComposeDragEnter)
+            .on_leave(|| Message::ComposeDragLeave)
+            .into()
+    }
+
+    /// The dialog shown over the window, if any, for `Application::dialog`.
+    pub(super) fn dialog_view(&self) -> Option<Element<'_, Message>> {
+        if let Some(account_id) = &self.confirm_delete_account_id {
+            let label = self
+                .accounts
+                .iter()
+                .find(|a| &a.config.id == account_id)
+                .map(|a| a.config.label.clone())
+                .unwrap_or_else(|| account_id.clone());
+            let dialog = widget::dialog()
+                .title("Delete Account")
+                .body(format!(
+                    "Delete account \"{}\"? This removes local cache and saved credentials.",
+                    label
+                ))
+                .primary_action(
+                    widget::button::destructive("Delete").on_press(Message::ConfirmDeleteAccount),
+                )
+                .secondary_action(
+                    widget::button::standard("Cancel").on_press(Message::CancelDeleteAccount),
+                );
+            return Some(dialog.into());
+        }
+        if self.setup_model.is_some() {
+            return Some(self.setup_dialog());
+        }
+        if self.compose_phase.is_open() {
+            return Some(crate::ui::compose_dialog::view(
+                crate::ui::compose_dialog::ComposeViewState {
+                    mode: &self.compose_mode,
+                    account_labels: &self.compose_account_labels,
+                    selected_account: self.compose_account,
+                    from_addresses: &self.compose_cached_from,
+                    from_selected: self.compose_from,
+                    to: &self.compose_to,
+                    cc: self.compose_draft.cc(),
+                    subject: &self.compose_subject,
+                    body: &self.compose_body,
+                    attachments: &self.compose_attachments,
+                    error: self.compose_error.as_deref(),
+                    is_sending: self.compose_phase == ComposePhase::Sending,
+                    drag_hover: self.compose_drag_hover,
+                },
+            ));
+        }
+        None
+    }
+}
