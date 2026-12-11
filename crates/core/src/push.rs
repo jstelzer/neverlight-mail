@@ -4,6 +4,7 @@
 //! when data changes, allowing the client to trigger delta sync only when needed.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -23,8 +24,19 @@ pub struct EventSourceConfig {
     pub types: Vec<String>,
     /// Close after receiving this many events (0 = no limit).
     pub close_after: u32,
-    /// Ping interval in seconds (from session capabilities).
+    /// Seconds between the server's pings when nothing else is sent
+    /// (RFC 8620 §7.3). `listen` takes twice this without a byte as a dead
+    /// stream. 0 asks for no pings, and nothing then notices a stream that
+    /// died quietly, beyond TCP keepalive: avoid it.
     pub ping: u32,
+}
+
+impl EventSourceConfig {
+    /// How long `listen` waits for the next byte before giving up on the
+    /// stream: two ping intervals, so one late ping isn't fatal.
+    fn idle_limit(&self) -> Option<Duration> {
+        (self.ping > 0).then(|| Duration::from_secs(2 * u64::from(self.ping)))
+    }
 }
 
 impl Default for EventSourceConfig {
@@ -32,7 +44,9 @@ impl Default for EventSourceConfig {
         Self {
             types: vec!["Email".into(), "Mailbox".into()],
             close_after: 0,
-            ping: 0,
+            // Servers may not require more than 30 (RFC 8620 §7.3), so 30
+            // is honoured as asked.
+            ping: 30,
         }
     }
 }
@@ -101,16 +115,23 @@ struct SseEvent {
     data: String,
 }
 
-/// Split the buffer at the first SSE event boundary (blank line).
-/// Returns (event_block, remaining_buffer) or None if no complete event yet.
-fn split_sse_event(buf: &str) -> Option<(String, String)> {
-    // Try \r\n\r\n first (CRLF), then \n\n (LF)
-    buf.find("\r\n\r\n")
-        .map(|pos| (buf[..pos].to_string(), buf[pos + 4..].to_string()))
-        .or_else(|| {
-            buf.find("\n\n")
-                .map(|pos| (buf[..pos].to_string(), buf[pos + 2..].to_string()))
-        })
+/// Take the first complete SSE event (up to a blank line, CRLF or LF) off
+/// the front of `buf` and decode it. `None` until one has fully arrived.
+/// The buffer holds bytes, so a character split across two network reads
+/// is decoded whole.
+fn split_sse_event(buf: &mut Vec<u8>) -> Option<String> {
+    let find = |needle: &[u8]| {
+        buf.windows(needle.len())
+            .position(|w| w == needle)
+            .map(|pos| (pos, needle.len()))
+    };
+    let (pos, len) = match (find(b"\r\n\r\n"), find(b"\n\n")) {
+        (Some(crlf), Some(lf)) => crlf.min(lf),
+        (crlf, lf) => crlf.or(lf)?,
+    };
+    let block = String::from_utf8_lossy(&buf[..pos]).into_owned();
+    buf.drain(..pos + len);
+    Some(block)
 }
 
 /// Parse an SSE event block into its `event:` type and concatenated `data:` payload.
@@ -140,7 +161,9 @@ fn parse_sse_block(block: &str) -> SseEvent {
 /// Listen to the EventSource stream and call `on_change` for each state change.
 ///
 /// This is a long-lived connection. Call from a spawned task.
-/// Returns when the connection closes or an error occurs.
+/// Returns when the connection closes or an error occurs, including no byte
+/// for `config`'s idle limit (two ping intervals): the stream is taken as
+/// dead and the caller reconnects.
 pub async fn listen(
     client: &JmapClient,
     config: &EventSourceConfig,
@@ -155,7 +178,7 @@ pub async fn listen(
 
     let auth = client.auth_header().await;
     let mut resp = client
-        .http
+        .stream_http
         .get(&url)
         .header("Accept", "text/event-stream")
         .header("Authorization", &auth)
@@ -172,20 +195,23 @@ pub async fn listen(
     // Stream SSE events as they arrive (long-lived connection).
     // reqwest::Response::chunk() reads the next chunk from the response body
     // without buffering the entire response.
-    let mut buffer = String::new();
+    let mut buffer: Vec<u8> = Vec::new();
     let mut events_received: u32 = 0;
+    let idle_limit = config.idle_limit();
 
-    while let Some(chunk) = resp
-        .chunk()
-        .await
-        .map_err(|e| format!("EventSource read error: {e}"))?
-    {
-        buffer.push_str(&String::from_utf8_lossy(&chunk));
+    loop {
+        let next = match idle_limit {
+            Some(limit) => tokio::time::timeout(limit, resp.chunk())
+                .await
+                .map_err(|_| format!("EventSource: nothing for {limit:?}, not even a ping"))?,
+            None => resp.chunk().await,
+        };
+        let Some(chunk) = next.map_err(|e| format!("EventSource read error: {e}"))? else {
+            break;
+        };
+        buffer.extend_from_slice(&chunk);
 
-        // Split on blank lines (SSE event boundary). Accept both \n\n and \r\n\r\n.
-        while let Some((block, rest)) = split_sse_event(&buffer) {
-            buffer = rest;
-
+        while let Some(block) = split_sse_event(&mut buffer) {
             let parsed = parse_sse_block(&block);
 
             // Only process "state" events (or events with no explicit type, per SSE spec default)
@@ -215,128 +241,5 @@ pub async fn listen(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn builds_event_source_url() {
-        let template = "https://api.fastmail.com/jmap/event/?types={types}&closeafter={closeafter}&ping={ping}";
-        let config = EventSourceConfig {
-            types: vec!["Email".into(), "Mailbox".into()],
-            close_after: 300,
-            ping: 60,
-        };
-
-        let url = build_event_source_url(template, &config);
-        assert_eq!(
-            url,
-            "https://api.fastmail.com/jmap/event/?types=Email,Mailbox&closeafter=300&ping=60"
-        );
-    }
-
-    #[test]
-    fn builds_url_with_defaults() {
-        let template =
-            "https://example.com/event/?types={types}&closeafter={closeafter}&ping={ping}";
-        let config = EventSourceConfig::default();
-        let url = build_event_source_url(template, &config);
-        assert!(url.contains("types=Email,Mailbox"));
-        assert!(url.contains("closeafter=0"));
-    }
-
-    #[test]
-    fn parses_state_change_event() {
-        let data = r#"{"changed":{"u1234":{"Email":"s42","Mailbox":"s15"}}}"#;
-        let change = parse_state_change(data, "u1234").unwrap();
-
-        assert_eq!(change.changed.get("Email").unwrap(), "s42");
-        assert_eq!(change.changed.get("Mailbox").unwrap(), "s15");
-    }
-
-    #[test]
-    fn parses_single_type_change() {
-        let data = r#"{"changed":{"u1234":{"Email":"s99"}}}"#;
-        let change = parse_state_change(data, "u1234").unwrap();
-
-        assert_eq!(change.changed.len(), 1);
-        assert_eq!(change.changed.get("Email").unwrap(), "s99");
-    }
-
-    #[test]
-    fn ignores_other_accounts() {
-        let data = r#"{"changed":{"u9999":{"Email":"s42"}}}"#;
-        let result = parse_state_change(data, "u1234");
-        assert!(result.is_none());
-    }
-
-    #[test]
-    fn handles_invalid_json() {
-        assert!(parse_state_change("not json", "u1234").is_none());
-        assert!(parse_state_change("{}", "u1234").is_none());
-        assert!(parse_state_change(r#"{"changed":{}}"#, "u1234").is_none());
-    }
-
-    // -- SSE block parsing ---------------------------------------------------
-
-    #[test]
-    fn splits_lf_events() {
-        let buf = "data: hello\n\ndata: world\n\n";
-        let (block, rest) = split_sse_event(buf).unwrap();
-        assert_eq!(block, "data: hello");
-        assert_eq!(rest, "data: world\n\n");
-    }
-
-    #[test]
-    fn splits_crlf_events() {
-        let buf = "data: hello\r\n\r\ndata: world\r\n\r\n";
-        let (block, rest) = split_sse_event(buf).unwrap();
-        assert_eq!(block, "data: hello");
-        assert_eq!(rest, "data: world\r\n\r\n");
-    }
-
-    #[test]
-    fn no_split_on_incomplete() {
-        assert!(split_sse_event("data: partial\n").is_none());
-        assert!(split_sse_event("data: partial").is_none());
-    }
-
-    #[test]
-    fn parses_sse_block_with_event_type() {
-        let block = "event: state\ndata: {\"foo\":1}";
-        let parsed = parse_sse_block(block);
-        assert_eq!(parsed.event_type.as_deref(), Some("state"));
-        assert_eq!(parsed.data, r#"{"foo":1}"#);
-    }
-
-    #[test]
-    fn parses_sse_block_no_event_type() {
-        let block = "data: {\"foo\":1}";
-        let parsed = parse_sse_block(block);
-        assert!(parsed.event_type.is_none());
-        assert_eq!(parsed.data, r#"{"foo":1}"#);
-    }
-
-    #[test]
-    fn parses_multiline_data() {
-        let block = "data: line1\ndata: line2\ndata: line3";
-        let parsed = parse_sse_block(block);
-        assert_eq!(parsed.data, "line1\nline2\nline3");
-    }
-
-    #[test]
-    fn handles_crlf_lines_in_block() {
-        let block = "event: state\r\ndata: payload";
-        let parsed = parse_sse_block(block);
-        assert_eq!(parsed.event_type.as_deref(), Some("state"));
-        assert_eq!(parsed.data, "payload");
-    }
-
-    #[test]
-    fn ignores_non_state_event_types() {
-        // Verifies the parse_sse_block captures the event type correctly
-        // so the caller can filter on it
-        let block = "event: ping\ndata: {}";
-        let parsed = parse_sse_block(block);
-        assert_eq!(parsed.event_type.as_deref(), Some("ping"));
-    }
-}
+#[path = "push_tests.rs"]
+mod tests;

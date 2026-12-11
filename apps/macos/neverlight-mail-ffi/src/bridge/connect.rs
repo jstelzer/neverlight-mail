@@ -107,11 +107,9 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, F
         let push_client = client.clone();
         tokio::spawn(async move {
             use neverlight_mail_core::push;
-            let config = push::EventSourceConfig {
-                close_after: 0, // persistent — never auto-close
-                ping: 60,
-                ..Default::default()
-            };
+            // Persistent (no close_after), with core's default ping, which
+            // `listen` also uses to notice a dead stream (#100).
+            let config = push::EventSourceConfig::default();
             let mut backoff_secs = 1u64;
             loop {
                 let tx = push_tx.clone();

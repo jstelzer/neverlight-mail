@@ -53,7 +53,11 @@ use crate::session::JmapSession;
 /// server drops it, calls fail with `accountNotFound`, which says reconnect.
 #[derive(Debug, Clone)]
 pub struct JmapClient {
+    /// API calls, under `API_TIMEOUT`.
     pub(crate) http: reqwest::Client,
+    /// The push stream and blob transfers: a connect timeout and TCP
+    /// keepalive, no total timeout (#100). Push watches for its pings itself.
+    pub(crate) stream_http: reqwest::Client,
     auth: Arc<RwLock<String>>,
     session_url: Arc<str>,
     endpoints: Arc<std::sync::RwLock<Endpoints>>,
@@ -91,6 +95,22 @@ impl Endpoints {
     }
 }
 
+/// The longest one API call may take, connecting through reading the whole
+/// response. Tests use a short one, so a test can show a push stream
+/// outliving it.
+#[cfg(not(test))]
+const API_TIMEOUT: Duration = Duration::from_secs(60);
+#[cfg(test)]
+pub(crate) const API_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Connecting, for the push stream and blob transfers, which have no total
+/// timeout: they take as long as they take.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// TCP keepalive on long connections, so the OS notices a peer that's gone
+/// (sleep and wake, a network change) on a transfer with nothing to read.
+const TCP_KEEPALIVE: Duration = Duration::from_secs(30);
+
 /// Whether a `reqwest::Error` represents a transient transport failure worth retrying.
 fn is_transient_transport(e: &reqwest::Error) -> bool {
     e.is_connect() || e.is_timeout() || e.is_request()
@@ -115,11 +135,16 @@ impl JmapClient {
 
         let http = neverlight_mail_oauth::http_client_builder()
             .default_headers(headers)
-            .timeout(std::time::Duration::from_secs(60))
+            .timeout(API_TIMEOUT)
+            .build()?;
+        let stream_http = neverlight_mail_oauth::http_client_builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .tcp_keepalive(TCP_KEEPALIVE)
             .build()?;
 
         Ok(JmapClient {
             http,
+            stream_http,
             auth: Arc::new(RwLock::new(auth_header)),
             session_url: session_url.into(),
             endpoints: Arc::new(std::sync::RwLock::new(Endpoints::new(
@@ -312,7 +337,7 @@ impl JmapClient {
 
         let auth = self.auth_header().await;
         let resp = self
-            .http
+            .stream_http
             .post(&url)
             .header(reqwest::header::AUTHORIZATION, &auth)
             .header("Content-Type", content_type)
@@ -343,7 +368,7 @@ impl JmapClient {
 
         let auth = self.auth_header().await;
         let resp = self
-            .http
+            .stream_http
             .get(&url)
             .header(reqwest::header::AUTHORIZATION, &auth)
             .send()

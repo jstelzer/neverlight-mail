@@ -46,7 +46,8 @@ crates/core/
 │   ├── attachment.rs       — Files to attach; received ones saved (never overwrite) or opened (documents and media only)
 │   ├── reply.rs            — Reply / reply-all recipients (#39)
 │   ├── datefmt.rs          — Display dates in local time (list and full forms)
-│   ├── push.rs             — EventSource SSE (RFC 8620 §7.3)
+│   ├── push.rs             — EventSource SSE (RFC 8620 §7.3); pings every 30 s, a stream silent
+│   │                         for two intervals is dead; no total timeout (#100)
 │   ├── parse.rs            — RFC 5322 body extraction via mail-parser
 │   ├── mime.rs             — render_body, render_body_markdown, open_link
 │   ├── config/             — mod.rs re-exports; file.rs (config.json: accounts, credential storage),
