@@ -28,7 +28,7 @@ pub(super) fn setup_conn() -> Connection {
     conn
 }
 
-fn folder(mailbox_id: &str, role: Option<&str>) -> Folder {
+pub(super) fn folder(mailbox_id: &str, role: Option<&str>) -> Folder {
     Folder {
         parent_id: None,
         name: mailbox_id.to_string(),
