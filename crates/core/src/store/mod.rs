@@ -10,6 +10,7 @@ mod flags;
 mod folder_queries;
 mod handle;
 mod message_queries;
+mod outbox;
 mod schema;
 mod search_queries;
 #[cfg(test)]
@@ -19,3 +20,4 @@ mod thread_queries;
 pub use error::CacheError;
 pub use flags::{flags_from_u8, flags_to_u8};
 pub use handle::CacheHandle;
+pub use outbox::Unqueued;

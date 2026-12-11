@@ -198,7 +198,7 @@ test-integration *args:
         NEVERLIGHT_MAIL_USER="$(from_1password NEVERLIGHT_MAIL_USER op://Private/fastmail/username)"
     fi
     export NEVERLIGHT_MAIL_JMAP_TOKEN NEVERLIGHT_MAIL_USER
-    exec cargo test --locked -p neverlight-mail-core --features server-tests --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging --test drafts_sync --test oauth_signin {{args}}
+    exec cargo test --locked -p neverlight-mail-core --features server-tests --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging --test drafts_sync --test outbox --test oauth_signin {{args}}
 
 # The core integration suites against Fastmail as two test users on our own
 # account (#110): alice runs them and sends to bob, and the delivery check
@@ -226,7 +226,7 @@ test-fastmail *args:
     # MB cap, so the over-limit refusal can't be the server's; nothing can
     # sign in on Fastmail's page (OAuth discovery still runs); and Fastmail
     # shares no mailboxes over JMAP (neither RFC 9670 nor James's extension).
-    exec crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push_search send_identity threads_paging drafts_sync oauth_signin" \
+    exec crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push_search send_identity threads_paging drafts_sync outbox oauth_signin" \
         "attachments_over_the_servers_limit_are_refused_before_upload signs_in_then_refreshes denied_consent_ends_the_flow a_mailbox_shared_read_only_refuses_changes" {{args}}
 
 # Seed the Fastmail test user alice's inbox with the local servers' seed
@@ -357,7 +357,7 @@ test-stalwart *args: stalwart-up
     # oauth_signin's sign-in tests sign in through Stalwart's own sign-in
     # API. Left out: Stalwart's per-message limit (50 MB) is above the local
     # 25 MB cap, so the over-limit refusal can't be the server's.
-    crates/core/tests/run-server-suites.sh test-ca,server-tests "mailbox_query_body flags_move_delete sync_push_search send_identity threads_paging drafts_sync oauth_signin" \
+    crates/core/tests/run-server-suites.sh test-ca,server-tests "mailbox_query_body flags_move_delete sync_push_search send_identity threads_paging drafts_sync outbox oauth_signin" \
         "attachments_over_the_servers_limit_are_refused_before_upload" {{args}}
 
 # The core integration suites against every test server, one after the
@@ -461,7 +461,7 @@ test-cyrus *args: cyrus-up
     # One at a time, as with Stalwart: the tests share alice's newest message.
     export RUST_TEST_THREADS=1
     # Not oauth_signin: Cyrus takes passwords only. Nothing left out.
-    crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push_search send_identity threads_paging drafts_sync" "" {{args}}
+    crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push_search send_identity threads_paging drafts_sync outbox" "" {{args}}
 
 james_dir := "crates/core/tests/james"
 
@@ -533,7 +533,7 @@ test-james *args: james-up
     export RUST_TEST_THREADS=1
     # Not oauth_signin: James takes passwords only. Left out: James answers
     # an unknown id with invalidArguments, not notFound (#41).
-    crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push_search send_identity threads_paging drafts_sync" \
+    crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push_search send_identity threads_paging drafts_sync outbox" \
         "updating_a_missing_email_is_not_found" {{args}}
 
 # Release builds remap the build machine's paths (dependency sources under

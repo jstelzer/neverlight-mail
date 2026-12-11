@@ -1,0 +1,275 @@
+//! The outbox (#11): every send is queued, then drained.
+//!
+//! [`queue`] checks what can be checked offline and marks a saved draft for
+//! sending. [`drain`] sends an account's due messages, one at a time, each
+//! claimed first so two apps sharing the drafts database never both send it.
+//! A failure the connection explains (`Reconnect`, `RetryLater`, …) queues the
+//! message again with [`backoff`] and stops the drain; a permanent one marks
+//! it failed, visible with its error until [`retry`]. [`unqueue`] makes a
+//! queued or failed message a draft again, to edit it.
+//!
+//! Frontends drain after queueing, after connecting or reconnecting, and at
+//! [`Drained::next_attempt_at`].
+
+use serde_json::json;
+
+use super::{DraftId, DraftSync, OutboxItem, SendError, SendMailboxes, SendState, send};
+use crate::address::parse_address_list;
+use crate::client::JmapClient;
+use crate::error::{JmapError, Recovery, response};
+use crate::mailbox::{self, find_by_role};
+use crate::store::{CacheHandle, Unqueued};
+use crate::submit::{self, Identity};
+
+/// How long a claim lasts before it's taken to be from an app that died
+/// mid-send (ms). Before sending again, [`drain`] checks the server copy, so
+/// a message that did go out isn't sent twice.
+pub const CLAIM_EXPIRES_MS: i64 = 10 * 60 * 1000;
+
+/// What a [`drain`] did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Drained {
+    /// Sent now, or found already sent.
+    pub sent: Vec<DraftId>,
+    /// Refused for good now, with the error.
+    pub failed: Vec<(DraftId, String)>,
+    /// When the next queued message is due (ms since the epoch), if any.
+    pub next_attempt_at: Option<i64>,
+}
+
+/// The wait before attempt `attempts + 1`, after `attempts` failures (ms):
+/// 30 s, 1 min, 2 min, 5 min, then every 15 min.
+pub fn backoff(attempts: u32) -> i64 {
+    const SECS: [i64; 4] = [30, 60, 120, 300];
+    let index = usize::try_from(attempts.saturating_sub(1)).unwrap_or(usize::MAX);
+    SECS.get(index).copied().unwrap_or(900) * 1000
+}
+
+pub(crate) fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+/// Queue a saved draft for sending now. Its recipients must all be
+/// addresses; the From address and identity are settled when it's sent.
+/// Call [`drain`] next when connected.
+pub async fn queue(cache: &CacheHandle, id: &DraftId) -> Result<(), SendError> {
+    let Some(saved) = cache.load_draft(id.clone()).await? else {
+        return Err(SendError::NoDraft(id.as_str().to_owned()));
+    };
+    let to = parse_address_list(&saved.draft.to).map_err(SendError::Recipients)?;
+    let cc = parse_address_list(&saved.draft.cc).map_err(SendError::Recipients)?;
+    if to.is_empty() && cc.is_empty() {
+        return Err(SendError::NoRecipients);
+    }
+    put_in_queue(cache, id).await
+}
+
+/// Queue a failed (or waiting) message to be sent now.
+pub async fn retry(cache: &CacheHandle, id: &DraftId) -> Result<(), SendError> {
+    put_in_queue(cache, id).await
+}
+
+async fn put_in_queue(cache: &CacheHandle, id: &DraftId) -> Result<(), SendError> {
+    if cache.outbox_queue(id.clone(), now_ms()).await? {
+        return Ok(());
+    }
+    match cache.load_draft(id.clone()).await? {
+        Some(_) => Err(SendError::BeingSent),
+        None => Err(SendError::NoDraft(id.as_str().to_owned())),
+    }
+}
+
+/// Take a queued or failed message out of the outbox, leaving it a draft.
+pub async fn unqueue(cache: &CacheHandle, id: &DraftId) -> Result<Unqueued, JmapError> {
+    Ok(cache.outbox_unqueue(id.clone()).await?)
+}
+
+/// The account's outbox, oldest first.
+pub async fn list(cache: &CacheHandle, account_id: &str) -> Result<Vec<OutboxItem>, JmapError> {
+    Ok(cache.list_outbox(account_id.to_owned()).await?)
+}
+
+/// Send the account's due messages. An error is returned only when nothing
+/// could be tried (the cache, or fetching identities or mailboxes); the
+/// messages then stay queued as they were.
+pub async fn drain(
+    client: &JmapClient,
+    cache: &CacheHandle,
+    account_id: &str,
+) -> Result<Drained, JmapError> {
+    let now = now_ms();
+    let due = cache
+        .outbox_due(account_id.to_owned(), now, now - CLAIM_EXPIRES_MS)
+        .await?;
+    let mut drained = Drained::default();
+    if due.is_empty() {
+        drained.next_attempt_at = next_attempt(cache, account_id, None).await?;
+        return Ok(drained);
+    }
+
+    let identities = submit::get_identities(client).await?;
+    let (drafts_mailbox, sent_mailbox) = send_mailboxes(client, cache, account_id).await?;
+    let mailboxes = SendMailboxes {
+        drafts: &drafts_mailbox,
+        sent: &sent_mailbox,
+    };
+    let attempts = attempts_by_id(&cache.list_outbox(account_id.to_owned()).await?);
+
+    let mut held_until = None;
+    for id in due {
+        let now = now_ms();
+        if !cache
+            .outbox_claim(id.clone(), now, now - CLAIM_EXPIRES_MS)
+            .await?
+        {
+            continue; // Another app has it, or it changed meanwhile.
+        }
+        match send_one(client, cache, &id, &identities, mailboxes).await {
+            Ok(()) => drained.sent.push(id),
+            Err(SendError::NoDraft(_)) => {} // Discarded meanwhile.
+            Err(e) if retries(&e) => {
+                let tried = attempts.iter().find(|(i, _)| *i == id).map_or(0, |a| a.1) + 1;
+                let next_at = now_ms() + backoff(tried);
+                log::info!("Send of {} will retry: {e}", id.as_str());
+                cache.outbox_requeue(id, next_at, e.to_string()).await?;
+                // The connection is the problem: the rest would fail too.
+                held_until = Some(next_at);
+                break;
+            }
+            Err(e) => {
+                log::warn!("Send of {} failed: {e}", id.as_str());
+                cache.outbox_fail(id.clone(), e.to_string()).await?;
+                drained.failed.push((id, e.to_string()));
+            }
+        }
+    }
+    drained.next_attempt_at = next_attempt(cache, account_id, held_until).await?;
+    Ok(drained)
+}
+
+/// Whether a failure is the connection's or the server's for now, so the
+/// message waits and tries again, rather than being refused for good.
+fn retries(e: &SendError) -> bool {
+    match e.recovery() {
+        Recovery::Reconnect
+        | Recovery::RetryLater
+        | Recovery::NeedsCredentials
+        | Recovery::Resync => true,
+        Recovery::Permanent => false,
+    }
+}
+
+/// Send one claimed message: settle its From if it has none, skip the send
+/// if its server copy already went out, else send it.
+async fn send_one(
+    client: &JmapClient,
+    cache: &CacheHandle,
+    id: &DraftId,
+    identities: &[Identity],
+    mailboxes: SendMailboxes<'_>,
+) -> Result<(), SendError> {
+    let Some(saved) = cache.load_draft(id.clone()).await? else {
+        return Err(SendError::NoDraft(id.as_str().to_owned()));
+    };
+    if let DraftSync::Synced { server_email_id } | DraftSync::Behind { server_email_id } =
+        &saved.sync
+        && already_sent(client, server_email_id, mailboxes.drafts).await?
+    {
+        log::info!(
+            "{} was already sent (its copy {server_email_id} left Drafts)",
+            id.as_str()
+        );
+        cache.discard_draft(id.clone()).await?;
+        return Ok(());
+    }
+    if saved.draft.from.trim().is_empty() {
+        // No address chosen: the server's identity supplies one.
+        let Some((_, from)) = submit::resolve_sender(identities, None) else {
+            return Err(SendError::NoSender);
+        };
+        let mut draft = saved.draft;
+        draft.from = from;
+        cache.save_draft(draft).await?;
+    }
+    send(client, cache, id, identities, mailboxes).await?;
+    Ok(())
+}
+
+/// Whether the server copy `email_id` was sent: it exists but is no longer
+/// a draft in Drafts (a send moves it to Sent and clears `$draft`). A copy
+/// that's gone isn't taken as sent.
+async fn already_sent(
+    client: &JmapClient,
+    email_id: &str,
+    drafts_mailbox: &str,
+) -> Result<bool, JmapError> {
+    let call = client.method(
+        "Email/get",
+        json!({ "ids": [email_id], "properties": ["keywords", "mailboxIds"] }),
+        "g",
+    );
+    let resp = client.call(vec![call]).await?;
+    let got = response(&resp, "g", "Email/get")?;
+    let Some(copy) = got["list"].as_array().and_then(|l| l.first()) else {
+        return Ok(false);
+    };
+    let is_draft = copy["keywords"]["$draft"].as_bool() == Some(true);
+    let in_drafts = copy["mailboxIds"][drafts_mailbox].as_bool() == Some(true);
+    Ok(!(is_draft && in_drafts))
+}
+
+/// The account's Drafts and Sent mailboxes, from the cache, else the server.
+async fn send_mailboxes(
+    client: &JmapClient,
+    cache: &CacheHandle,
+    account_id: &str,
+) -> Result<(String, String), JmapError> {
+    let cached = cache.load_folders(account_id.to_owned()).await?;
+    if let Some(both) = find_by_role(&cached, "drafts").zip(find_by_role(&cached, "sent")) {
+        return Ok(both);
+    }
+    let folders = mailbox::fetch_all(client).await?;
+    find_by_role(&folders, "drafts")
+        .zip(find_by_role(&folders, "sent"))
+        .ok_or_else(|| JmapError::Protocol("This account has no Drafts or Sent mailbox".into()))
+}
+
+fn attempts_by_id(items: &[OutboxItem]) -> Vec<(DraftId, u32)> {
+    items
+        .iter()
+        .map(|item| {
+            let attempts = match item.state {
+                SendState::Queued { attempts, .. } | SendState::Failed { attempts, .. } => attempts,
+                SendState::Sending { .. } => 0,
+            };
+            (item.id.clone(), attempts)
+        })
+        .collect()
+}
+
+/// When the next queued message is due: the earliest, but not before
+/// `held_until` (a drain stopped by the connection holds the rest).
+async fn next_attempt(
+    cache: &CacheHandle,
+    account_id: &str,
+    held_until: Option<i64>,
+) -> Result<Option<i64>, JmapError> {
+    let items = cache.list_outbox(account_id.to_owned()).await?;
+    let earliest = items
+        .iter()
+        .filter_map(|item| match item.state {
+            SendState::Queued {
+                next_attempt_at, ..
+            } => Some(next_attempt_at),
+            SendState::Sending { since } => Some(since + CLAIM_EXPIRES_MS),
+            SendState::Failed { .. } => None,
+        })
+        .min();
+    Ok(earliest.map(|at| held_until.map_or(at, |held| at.max(held))))
+}
+
+#[cfg(test)]
+#[path = "outbox_tests.rs"]
+mod tests;

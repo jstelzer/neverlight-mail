@@ -24,6 +24,9 @@ pub enum SendError {
     NoIdentity(String),
     #[error("No draft {0}")]
     NoDraft(String),
+    /// The outbox is sending it right now (#11).
+    #[error("It's being sent")]
+    BeingSent,
     #[error(transparent)]
     Api(#[from] JmapError),
 }
@@ -36,7 +39,8 @@ impl SendError {
             | Self::NoRecipients
             | Self::NoSender
             | Self::NoIdentity(_)
-            | Self::NoDraft(_) => Recovery::Permanent,
+            | Self::NoDraft(_)
+            | Self::BeingSent => Recovery::Permanent,
         }
     }
 }

@@ -33,6 +33,7 @@ const DRAFT_STEPS: &[Step] = &[
     ("drafts", create_drafts),
     ("draft.attachments_at", add_attachments_at),
     ("draft.responds_to", add_responds_to),
+    ("draft.send_state", add_send_state),
 ];
 
 /// Bring the cache to the current schema.
@@ -400,6 +401,22 @@ fn add_responds_to(tx: &Transaction) -> rusqlite::Result<()> {
     tx.execute_batch(
         "ALTER TABLE drafts.draft ADD COLUMN responds_to TEXT;
          ALTER TABLE drafts.draft ADD COLUMN responds_how TEXT;",
+    )
+}
+
+/// Drafts step 4: the outbox (#11). A draft with a `send_state` is queued
+/// (`queued`: due at `send_next_at`), being sent (`sending`: claimed at
+/// `send_claimed_at` by one process), or `failed` (`send_error`). NULL is a
+/// draft. `send_attempts` counts failed attempts; times are milliseconds
+/// since the epoch.
+fn add_send_state(tx: &Transaction) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "ALTER TABLE drafts.draft ADD COLUMN send_state TEXT;
+         ALTER TABLE drafts.draft ADD COLUMN queued_at INTEGER;
+         ALTER TABLE drafts.draft ADD COLUMN send_attempts INTEGER NOT NULL DEFAULT 0;
+         ALTER TABLE drafts.draft ADD COLUMN send_next_at INTEGER;
+         ALTER TABLE drafts.draft ADD COLUMN send_claimed_at INTEGER;
+         ALTER TABLE drafts.draft ADD COLUMN send_error TEXT;",
     )
 }
 

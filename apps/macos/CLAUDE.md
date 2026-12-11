@@ -127,6 +127,10 @@ drafts::AttachmentLimits::check(attached, filename, size) -> Result<(), Attachme
 // opaque); ffi_flag_refusal / ffi_move_refusal answer before an action (MailStore moveRefusal,
 // deleteRefusal, flagRefusal). Core's set_thread_flag / move_thread check them too.
 rights::check_flag(&folders, mailbox_id, op) / rights::check_move(&folders, from, to) -> Result<(), NotAllowed>
+// Outbox (#11; FFI bridge/outbox.rs, declared in bridge/declarations/outbox.rs):
+// queue_draft, drain_outbox -> FfiDrained (next_attempt_at: when to drain again),
+// outbox() -> FfiOutboxList (FfiOutboxItem, FfiSendState), retry_outbox, unqueue_outbox -> FfiUnqueued.
+drafts::outbox::queue / drain / retry / unqueue / list
 drafts::push(&client, &cache, &draft_id, &drafts_mailbox) -> Result<Option<DraftSync>>
 drafts::send(&client, &cache, &draft_id, &identities, SendMailboxes) -> Result<String, SendError>
 drafts::discard(&client, &cache, &draft_id) -> Result<Discarded>

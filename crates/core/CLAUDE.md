@@ -62,6 +62,8 @@ crates/core/
 │   ├── discovery.rs        — .well-known/jmap probe (RFC 8620 §2.2)
 │   ├── drafts.rs           — Drafts (#10): types
 │   ├── drafts/sync.rs      — push a draft to the server, import one, destroy a copy
+│   ├── drafts/outbox.rs    — the outbox (#11): every send is queued, then drained; claims, backoff,
+│   │                         failed sends kept with their error, no resend of a copy already sent
 │   ├── drafts/send.rs      — send a draft (SendError), discard one (Discarded); a sent reply or
 │   │                         forward marks its original $answered / $forwarded (RespondsTo, #102)
 │   ├── keyring.rs          — OS keyring credential backend
@@ -86,6 +88,7 @@ crates/core/
 │       ├── dispatch.rs          — Background thread run_loop
 │       ├── drafts.rs            — Drafts: CacheHandle methods, DraftCmd, queries (attached drafts db)
 │       ├── draft_sync.rs        — Draft sync bookkeeping: push plan, blobs, server copy, import
+│       ├── outbox.rs            — Outbox queries (#11): queue, claim, due, requeue, fail, unqueue
 │       ├── message_queries.rs   — Message CRUD, save/load/prune/delta
 │       ├── body_queries.rs      — Body cache load/save
 │       ├── flag_queries.rs      — Flag ops, pending-op expiry
@@ -101,6 +104,7 @@ crates/core/
 │   ├── sync_push_search.rs      — Delta sync, SSE push, search, capabilities
 │   ├── send_identity.rs         — Identity fetch
 │   ├── drafts_sync.rs           — Draft push, resume elsewhere, discard, send to Sent
+│   ├── outbox.rs                — Queue offline, wait, send on reconnecting (#11)
 │   ├── oauth_signin.rs          — OAuth discovery; sign-in + refresh (Stalwart)
 │   ├── run-server-suites.sh     — Runs the suites for a server recipe; fails unless every test ran (#42)
 │   └── fixtures/                — Real email fixtures for MIME tests

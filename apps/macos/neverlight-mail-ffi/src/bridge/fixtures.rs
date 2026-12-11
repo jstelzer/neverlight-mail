@@ -207,3 +207,47 @@ pub fn ffi_fixture_echo_discarded(value: FfiDiscarded) -> FfiDiscarded {
 pub fn ffi_fixture_echo_scope(value: FfiReplyScope) -> FfiReplyScope {
     value
 }
+
+/// One outbox message in each state (#11).
+pub fn ffi_fixture_outbox() -> super::FfiOutboxList {
+    use neverlight_mail_core::drafts::{OutboxItem, SendState};
+    let item = |id: &str, state| OutboxItem {
+        id: DraftId(id.to_owned()),
+        account_id: "acct".to_owned(),
+        to: "Bob <bob@example.test>".to_owned(),
+        subject: UNICODE.to_owned(),
+        queued_at: 1_796_939_000_000,
+        state,
+    };
+    super::FfiOutboxList::new(vec![
+        item(
+            "q1",
+            SendState::Queued {
+                attempts: 2,
+                next_attempt_at: 1_796_939_060_000,
+                last_error: Some("offline".to_owned()),
+            },
+        ),
+        item(
+            "s1",
+            SendState::Sending {
+                since: 1_796_939_001_000,
+            },
+        ),
+        item(
+            "f1",
+            SendState::Failed {
+                attempts: 1,
+                error: "No sending identity".to_owned(),
+            },
+        ),
+    ])
+}
+
+pub fn ffi_fixture_echo_drained(value: super::FfiDrained) -> super::FfiDrained {
+    value
+}
+
+pub fn ffi_fixture_echo_unqueued(value: super::FfiUnqueued) -> super::FfiUnqueued {
+    value
+}

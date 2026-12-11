@@ -122,6 +122,21 @@ them, and the next push uploads again. `import` fetches a server draft
 the same server copy twice resumes the same draft. Recipients go up as
 typed: entries that don't parse yet are kept (`parse_unfinished_address_list`).
 
+**Outbox** (#11, `drafts/outbox.rs`, queries in `store/outbox.rs`): every
+send is queued, then drained. Drafts step 4 adds the send state to
+`drafts.draft`: `send_state` NULL (a draft), `queued` (due at
+`send_next_at`), `sending` (claimed at `send_claimed_at`) or `failed`
+(`send_error`), with `queued_at` and `send_attempts`. A drain claims each due
+message with one `UPDATE … WHERE send_state = 'queued'`, so two apps sharing
+the drafts file never both send it; a claim older than
+`outbox::CLAIM_EXPIRES_MS` is taken to be from an app that died mid-send.
+Before sending a message with a server copy, the drain checks that copy: if
+it has left Drafts or lost `$draft`, it was sent, and the local draft is just
+deleted. A failure the connection explains is requeued with
+`outbox::backoff` and stops the drain; a permanent one is `failed` until
+retried. Unqueueing (to edit) makes it a plain draft again, except while
+it's being sent.
+
 **Send and discard** (`drafts/send.rs`): `send` refuses unfinished
 recipients before touching the server (`SendError::Recipients`,
 `NoRecipients`), sets the sender to the identity, pushes (the copy pushed is

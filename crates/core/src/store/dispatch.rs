@@ -9,6 +9,7 @@ use super::drafts;
 use super::flag_queries;
 use super::folder_queries;
 use super::message_queries;
+use super::outbox;
 use super::search_queries;
 use super::thread_queries;
 
@@ -333,6 +334,7 @@ pub(super) fn run_loop(conn: Connection, mut rx: mpsc::UnboundedReceiver<CacheCm
             }
             CacheCmd::Drafts(cmd) => drafts::run(&conn, cmd),
             CacheCmd::DraftSync(cmd) => draft_sync::run(&conn, cmd),
+            CacheCmd::Outbox(cmd) => outbox::run(&conn, cmd),
         }
     }
     log::debug!("Cache thread exiting");

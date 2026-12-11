@@ -63,7 +63,7 @@ restrict another. A member without a `deny.toml` fails the check.
 
 ## Across the FFI
 
-The Swift app sees only what `neverlight-mail-ffi/src/bridge/declarations.rs`
+The Swift app sees only what `neverlight-mail-ffi/src/bridge/declarations/`
 declares. The Swift and C bindings generated from it are committed
 (`neverlight-mail-ffi/generated/`), so an FFI change shows in its PR as Swift
 too, and `just all` on macOS fails if they're out of date.

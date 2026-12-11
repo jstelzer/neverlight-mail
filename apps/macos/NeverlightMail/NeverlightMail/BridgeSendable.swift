@@ -8,6 +8,7 @@ extension FfiMessageList: @unchecked Sendable {}
 extension FfiThreadList: @unchecked Sendable {}
 extension FfiBodyResult: @unchecked Sendable {}
 extension FfiResumedDraft: @unchecked Sendable {}
+extension FfiOutboxList: @unchecked Sendable {}
 
 // Transparent structs containing RustString (a class) need explicit Sendable
 // so they can cross async boundaries in generated swift-bridge wrappers.
@@ -21,6 +22,9 @@ extension FfiBackfillStep: @unchecked Sendable {}
 extension FfiIssuerParameter: @unchecked Sendable {}
 extension FfiError: @unchecked Sendable {}
 extension FfiDiscarded: @unchecked Sendable {}
+extension FfiOutboxItem: @unchecked Sendable {}
+extension FfiDrained: @unchecked Sendable {}
+extension FfiUnqueued: @unchecked Sendable {}
 
 // Every bridge call throws FfiError. Its text is the description, so
 // errorMessage() and localizedDescription show it; decide from the case.

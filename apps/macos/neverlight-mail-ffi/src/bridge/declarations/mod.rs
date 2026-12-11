@@ -1,8 +1,13 @@
-//! The swift-bridge declaration: every type and function exposed to Swift.
-//! Kept alone in this file so the lint expectation in `bridge/mod.rs` covers
-//! only the bridge and its generated glue, not hand-written code.
+//! The swift-bridge declarations: every type and function exposed to Swift.
+//! Kept alone in this module so the lint expectation in `bridge/mod.rs`
+//! covers only the bridges and their generated glue, not hand-written code.
+//! One bridge per file: this one, and `outbox.rs` (#11), which reuses this
+//! one's types (`already_declared`).
 
 use super::*;
+
+mod outbox;
+pub(super) use outbox::{FfiDrained, FfiOutboxItem, FfiSendState, FfiUnqueued};
 
 #[swift_bridge::bridge]
 pub(super) mod ffi {
