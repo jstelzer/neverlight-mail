@@ -59,7 +59,6 @@ pub(super) fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Messag
 pub(super) fn save_messages_in_tx(
     tx: &rusqlite::Transaction<'_>,
     account_id: &str,
-    mailbox_id: &str,
     messages: &[MessageSummary],
 ) -> Result<(), CacheError> {
     // Upsert: insert new messages or update existing ones.
@@ -69,12 +68,11 @@ pub(super) fn save_messages_in_tx(
     let mut upsert_stmt = tx
         .prepare(
             "INSERT INTO messages
-             (account_id, email_id, mailbox_id, subject, sender, date, timestamp,
+             (account_id, email_id, subject, sender, date, timestamp,
               is_read, is_starred, has_attachments, thread_id, flags_server, flags_local,
               message_id, in_reply_to, reply_to, recipient, cc)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
              ON CONFLICT(account_id, email_id) DO UPDATE SET
-                 mailbox_id = excluded.mailbox_id,
                  subject = excluded.subject,
                  sender = excluded.sender,
                  date = excluded.date,
@@ -115,7 +113,6 @@ pub(super) fn save_messages_in_tx(
             .execute(rusqlite::params![
                 account_id,
                 m.email_id,
-                mailbox_id,
                 m.subject,
                 m.from,
                 m.date,
@@ -139,44 +136,16 @@ pub(super) fn save_messages_in_tx(
             .execute(rusqlite::params![account_id, m.email_id])
             .map_err(sqlite("Cache mbox delete error"))?;
 
-        if m.mailbox_ids.is_empty() {
-            // Fallback: use the mailbox_id parameter (legacy callers)
+        // An email with no mailbox_ids is cached with unknown membership.
+        for mid in &m.mailbox_ids {
             insert_mbox_stmt
-                .execute(rusqlite::params![account_id, m.email_id, mailbox_id])
+                .execute(rusqlite::params![account_id, m.email_id, mid])
                 .map_err(sqlite("Cache mbox insert error"))?;
-        } else {
-            for mid in &m.mailbox_ids {
-                insert_mbox_stmt
-                    .execute(rusqlite::params![account_id, m.email_id, mid])
-                    .map_err(sqlite("Cache mbox insert error"))?;
-            }
         }
     }
     drop(upsert_stmt);
     drop(delete_mbox_stmt);
     drop(insert_mbox_stmt);
-    Ok(())
-}
-
-/// Save messages grouped by their first mailbox, so the legacy
-/// `messages.mailbox_id` column names a mailbox each email is actually in.
-/// Membership comes from each message's `mailbox_ids`.
-pub(super) fn save_by_context_in_tx(
-    tx: &rusqlite::Transaction<'_>,
-    account_id: &str,
-    messages: &[MessageSummary],
-) -> Result<(), CacheError> {
-    let mut groups: std::collections::BTreeMap<&str, Vec<MessageSummary>> =
-        std::collections::BTreeMap::new();
-    for m in messages {
-        groups
-            .entry(m.mailbox_ids.first().map_or("", String::as_str))
-            .or_default()
-            .push(m.clone());
-    }
-    for (mailbox_id, group) in &groups {
-        save_messages_in_tx(tx, account_id, mailbox_id, group)?;
-    }
     Ok(())
 }
 
@@ -199,13 +168,12 @@ pub(super) fn set_state_in_tx(
 pub(super) fn do_save_messages(
     conn: &Connection,
     account_id: &str,
-    mailbox_id: &str,
     messages: &[MessageSummary],
 ) -> Result<(), CacheError> {
     let tx = conn
         .unchecked_transaction()
         .map_err(sqlite("Cache tx error"))?;
-    save_messages_in_tx(&tx, account_id, mailbox_id, messages)?;
+    save_messages_in_tx(&tx, account_id, messages)?;
     tx.commit().map_err(sqlite("Cache commit error"))?;
     Ok(())
 }
@@ -236,7 +204,7 @@ pub(super) fn do_delta_email_batch(
     conn: &Connection,
     account_id: &str,
     remove_ids: &[String],
-    save_groups: &[(String, Vec<MessageSummary>)],
+    messages: &[MessageSummary],
     resource: &str,
     state: &str,
 ) -> Result<(), CacheError> {
@@ -263,10 +231,7 @@ pub(super) fn do_delta_email_batch(
         .map_err(sqlite("Cache remove_message error"))?;
     }
 
-    // Save each group of messages
-    for (mailbox_id, messages) in save_groups {
-        save_messages_in_tx(&tx, account_id, mailbox_id, messages)?;
-    }
+    save_messages_in_tx(&tx, account_id, messages)?;
 
     // Set state
     set_state_in_tx(&tx, account_id, resource, state)?;

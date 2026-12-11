@@ -47,20 +47,10 @@ fn messages_bodies_flags_and_removal_are_isolated_per_account() {
     do_save_folders(&conn, "a", &[sample_folder("mb1")]).expect("save folder a");
     do_save_folders(&conn, "b", &[sample_folder("mb1")]).expect("save folder b");
 
-    do_save_messages(
-        &conn,
-        "a",
-        "mb1",
-        &[sample_message("e42", "mb1", "subject-a")],
-    )
-    .expect("save messages a");
-    do_save_messages(
-        &conn,
-        "b",
-        "mb1",
-        &[sample_message("e42", "mb1", "subject-b")],
-    )
-    .expect("save messages b");
+    do_save_messages(&conn, "a", &[sample_message("e42", "mb1", "subject-a")])
+        .expect("save messages a");
+    do_save_messages(&conn, "b", &[sample_message("e42", "mb1", "subject-b")])
+        .expect("save messages b");
 
     let a_before = do_load_messages(&conn, "a", "mb1", 50, 0).expect("load a before");
     let b_before = do_load_messages(&conn, "b", "mb1", 50, 0).expect("load b before");
@@ -107,7 +97,7 @@ fn pending_op_preserved_during_sync_upsert() {
     do_save_folders(&conn, "a", &[sample_folder("mb1")]).expect("save folder");
 
     // Insert a message (unread, unstarred)
-    do_save_messages(&conn, "a", "mb1", &[sample_message("e1", "mb1", "test")]).expect("save");
+    do_save_messages(&conn, "a", &[sample_message("e1", "mb1", "test")]).expect("save");
 
     // User marks it read+starred (optimistic)
     do_update_flags(
@@ -125,7 +115,7 @@ fn pending_op_preserved_during_sync_upsert() {
 
     // Background sync upserts the same message (server still shows unread)
     let server_msg = sample_message("e1", "mb1", "test — updated subject");
-    do_save_messages(&conn, "a", "mb1", &[server_msg]).expect("sync upsert");
+    do_save_messages(&conn, "a", &[server_msg]).expect("sync upsert");
 
     // Optimistic flags must survive the sync upsert
     let after = do_load_messages(&conn, "a", "mb1", 50, 0).expect("load after");
@@ -147,7 +137,7 @@ fn upsert_preserves_cached_body() {
     let conn = setup_conn();
     do_save_folders(&conn, "a", &[sample_folder("mb1")]).expect("save folder");
 
-    do_save_messages(&conn, "a", "mb1", &[sample_message("e1", "mb1", "test")]).expect("save");
+    do_save_messages(&conn, "a", &[sample_message("e1", "mb1", "test")]).expect("save");
 
     // Cache a body
     do_save_body(&conn, "a", "e1", "# Hello", "Hello", &[]).expect("save body");
@@ -158,7 +148,7 @@ fn upsert_preserves_cached_body() {
     // Sync upserts the same message (new subject from server)
     let mut updated = sample_message("e1", "mb1", "updated subject");
     updated.timestamp = 200;
-    do_save_messages(&conn, "a", "mb1", &[updated]).expect("sync upsert");
+    do_save_messages(&conn, "a", &[updated]).expect("sync upsert");
 
     // Body should still be cached
     let body_after = do_load_body(&conn, "a", "e1").expect("load body after");
@@ -182,20 +172,10 @@ fn folder_removal_cascades_to_messages_and_attachments() {
     )
     .expect("save folders");
 
-    do_save_messages(
-        &conn,
-        "a",
-        "mb1",
-        &[sample_message("e1", "mb1", "inbox msg")],
-    )
-    .expect("save mb1 msg");
-    do_save_messages(
-        &conn,
-        "a",
-        "mb2",
-        &[sample_message("e2", "mb2", "trash msg")],
-    )
-    .expect("save mb2 msg");
+    do_save_messages(&conn, "a", &[sample_message("e1", "mb1", "inbox msg")])
+        .expect("save mb1 msg");
+    do_save_messages(&conn, "a", &[sample_message("e2", "mb2", "trash msg")])
+        .expect("save mb2 msg");
 
     // Save a body+attachment for the trash message
     do_save_body(
@@ -248,7 +228,7 @@ fn message_in_multiple_mailboxes_loads_from_both() {
 
     let mut msg = sample_message("e1", "mb1", "multi-mailbox msg");
     msg.mailbox_ids = vec!["mb1".into(), "mb2".into()];
-    do_save_messages(&conn, "a", "mb1", &[msg]).expect("save");
+    do_save_messages(&conn, "a", &[msg]).expect("save");
 
     let from_mb1 = do_load_messages(&conn, "a", "mb1", 50, 0).expect("load mb1");
     assert_eq!(from_mb1.len(), 1, "message should appear in mb1");
@@ -278,7 +258,7 @@ fn delta_sync_move_removes_junction_row() {
     // Message starts in both mb1 and mb2
     let mut msg = sample_message("e1", "mb1", "will be moved");
     msg.mailbox_ids = vec!["mb1".into(), "mb2".into()];
-    do_save_messages(&conn, "a", "mb1", &[msg]).expect("save initial");
+    do_save_messages(&conn, "a", &[msg]).expect("save initial");
 
     let from_mb1 = do_load_messages(&conn, "a", "mb1", 50, 0).expect("load mb1 before");
     assert_eq!(from_mb1.len(), 1);
@@ -286,7 +266,7 @@ fn delta_sync_move_removes_junction_row() {
     // Simulate delta sync: message updated to only be in mb2
     let mut moved = sample_message("e1", "mb2", "will be moved");
     moved.mailbox_ids = vec!["mb2".into()];
-    do_save_messages(&conn, "a", "mb2", &[moved]).expect("save after move");
+    do_save_messages(&conn, "a", &[moved]).expect("save after move");
 
     // Message should be gone from mb1
     let from_mb1 = do_load_messages(&conn, "a", "mb1", 50, 0).expect("load mb1 after");
@@ -313,7 +293,6 @@ fn delta_email_batch_removes_and_saves_atomically() {
     do_save_messages(
         &conn,
         "a",
-        "mb1",
         &[
             sample_message("e1", "mb1", "msg 1"),
             sample_message("e2", "mb1", "msg 2"),
@@ -323,15 +302,8 @@ fn delta_email_batch_removes_and_saves_atomically() {
 
     // Delta: remove e1, add e3, set state
     let new_msg = sample_message("e3", "mb1", "msg 3");
-    do_delta_email_batch(
-        &conn,
-        "a",
-        &["e1".to_string()],
-        &[("mb1".to_string(), vec![new_msg])],
-        "Email",
-        "s99",
-    )
-    .expect("delta batch");
+    do_delta_email_batch(&conn, "a", &["e1".to_string()], &[new_msg], "Email", "s99")
+        .expect("delta batch");
 
     let msgs = do_load_messages(&conn, "a", "mb1", 50, 0).expect("load");
     let ids: Vec<&str> = msgs.iter().map(|m| m.email_id.as_str()).collect();
@@ -361,7 +333,6 @@ fn delta_batch_saves_cross_mailbox_messages() {
     do_save_messages(
         &conn,
         "a",
-        "inbox",
         &[sample_message("e1", "inbox", "existing inbox msg")],
     )
     .expect("seed inbox");
@@ -369,15 +340,7 @@ fn delta_batch_saves_cross_mailbox_messages() {
     // Delta batch: new message arrived in Sent, not Inbox.
     let mut sent_msg = sample_message("e2", "sent", "new mail in sent");
     sent_msg.mailbox_ids = vec!["sent".into()];
-    do_delta_email_batch(
-        &conn,
-        "a",
-        &[],
-        &[("sent".to_string(), vec![sent_msg])],
-        "Email",
-        "s6",
-    )
-    .expect("delta batch");
+    do_delta_email_batch(&conn, "a", &[], &[sent_msg], "Email", "s6").expect("delta batch");
 
     // New message should be loadable from Sent
     let from_sent = do_load_messages(&conn, "a", "sent", 50, 0).expect("load sent");

@@ -8,7 +8,7 @@ use rusqlite::Connection;
 use super::members::{counts_toward_conversation, excluded_mailboxes, load_members};
 use crate::models::MessageSummary;
 use crate::store::error::{CacheError, sqlite};
-use crate::store::message_queries::save_by_context_in_tx;
+use crate::store::message_queries::save_messages_in_tx;
 
 /// A thread's cached emails for the conversation view, oldest first. Trash
 /// and Junk are left out unless the viewed mailbox is one of them.
@@ -46,7 +46,7 @@ pub(in crate::store) fn do_save_conversation(
         .unchecked_transaction()
         .map_err(sqlite("Cache tx error"))?;
 
-    save_by_context_in_tx(&tx, account_id, messages)?;
+    save_messages_in_tx(&tx, account_id, messages)?;
 
     let live: HashSet<&str> = messages.iter().map(|m| m.email_id.as_str()).collect();
     let cached: Vec<String> = {

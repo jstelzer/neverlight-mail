@@ -10,11 +10,7 @@ async fn cache() -> CacheHandle {
         .await
         .expect("save folders");
     cache
-        .save_messages(
-            ACCOUNT.into(),
-            "inbox".into(),
-            vec![email("e1", "t1", &["inbox"], 100)],
-        )
+        .save_messages(ACCOUNT.into(), vec![email("e1", "t1", &["inbox"], 100)])
         .await
         .expect("save");
     cache

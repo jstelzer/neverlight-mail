@@ -24,6 +24,7 @@ pub(super) const STEPS: &[Step] = &[
     // html-safe-md renders with htmd instead of html2md (#27).
     ("re-render bodies: htmd", invalidate_bodies),
     ("folders.rights", add_folders_rights),
+    ("drop messages.mailbox_id", drop_messages_mailbox_id),
 ];
 
 /// The drafts database's migrations (#10), attached as `drafts`. Same rule:
@@ -52,7 +53,23 @@ pub(super) fn attach_drafts(conn: &mut Connection, path: &str) -> Result<(), Cac
     run(conn, "drafts", DRAFT_STEPS)
 }
 
+/// Apply the steps `db` hasn't had. Foreign keys are off while they run, so a
+/// step can rebuild a table without `DROP TABLE` cascading to the rows that
+/// reference it; each step must leave none broken (`foreign_key_check`)
+/// before it commits.
 pub(super) fn run(conn: &mut Connection, db: &str, steps: &[Step]) -> Result<(), CacheError> {
+    let enforced: bool = conn
+        .pragma_query_value(None, "foreign_keys", |row| row.get(0))
+        .map_err(sqlite("Failed to read foreign_keys"))?;
+    conn.pragma_update(None, "foreign_keys", false)
+        .map_err(sqlite("Failed to turn foreign keys off for migrating"))?;
+    let result = run_steps(conn, db, steps);
+    conn.pragma_update(None, "foreign_keys", enforced)
+        .map_err(sqlite("Failed to restore foreign keys after migrating"))?;
+    result
+}
+
+fn run_steps(conn: &mut Connection, db: &str, steps: &[Step]) -> Result<(), CacheError> {
     let done: usize = conn
         .pragma_query_value(Some(db), "user_version", |row| row.get(0))
         .map_err(sqlite("Failed to read cache schema version"))?;
@@ -69,6 +86,7 @@ pub(super) fn run(conn: &mut Connection, db: &str, steps: &[Step]) -> Result<(),
             .transaction()
             .map_err(sqlite("Failed to start cache migration"))?;
         step(&tx)
+            .and_then(|()| foreign_keys_hold(&tx, db))
             .and_then(|()| tx.pragma_update(Some(db), "user_version", version))
             .and_then(|()| tx.commit())
             .map_err(|source| CacheError::Migration {
@@ -76,6 +94,20 @@ pub(super) fn run(conn: &mut Connection, db: &str, steps: &[Step]) -> Result<(),
                 name,
                 source,
             })?;
+    }
+    Ok(())
+}
+
+/// Fails if any row in `db` references one that doesn't exist.
+fn foreign_keys_hold(tx: &Transaction, db: &str) -> rusqlite::Result<()> {
+    let broken = tx
+        .prepare(&format!("PRAGMA \"{db}\".foreign_key_check"))?
+        .exists([])?;
+    if broken {
+        return Err(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY),
+            Some("the step left a foreign key broken".into()),
+        ));
     }
     Ok(())
 }
@@ -259,6 +291,67 @@ fn add_messages_cc(tx: &Transaction) -> rusqlite::Result<()> {
 /// folders cached before it, allows all until the next folder sync.
 fn add_folders_rights(tx: &Transaction) -> rusqlite::Result<()> {
     tx.execute_batch("ALTER TABLE folders ADD COLUMN rights INTEGER")
+}
+
+/// Step 6: drop the legacy `messages.mailbox_id` (#21). Membership is
+/// `message_mailboxes`; the column was written but never read, and its
+/// foreign key to `folders` refused an email whose first mailbox wasn't
+/// cached, or the removal of a folder an email named there but had left.
+///
+/// The column has an index and a foreign key, so `DROP COLUMN` can't remove
+/// it: the table is rebuilt, the way SQLite documents (`run` turns foreign
+/// keys off, so dropping the old table doesn't cascade to attachments and
+/// membership). Rowids are kept, so the full-text index still matches.
+fn drop_messages_mailbox_id(tx: &Transaction) -> rusqlite::Result<()> {
+    const COLUMNS: &str = "rowid, account_id, email_id, subject, sender, date, timestamp, \
+        is_read, is_starred, has_attachments, thread_id, body_rendered, flags_server, \
+        flags_local, pending_op, message_id, in_reply_to, body_markdown, reply_to, \
+        recipient, pending_op_at, cc";
+    tx.execute_batch(&format!(
+        "CREATE TABLE messages_new (
+            account_id TEXT NOT NULL,
+            email_id TEXT NOT NULL,
+            subject TEXT,
+            sender TEXT,
+            date TEXT,
+            timestamp INTEGER NOT NULL DEFAULT 0,
+            is_read INTEGER DEFAULT 0,
+            is_starred INTEGER DEFAULT 0,
+            has_attachments INTEGER DEFAULT 0,
+            thread_id TEXT,
+            body_rendered TEXT,
+            flags_server INTEGER DEFAULT 0,
+            flags_local INTEGER DEFAULT 0,
+            pending_op TEXT,
+            message_id TEXT,
+            in_reply_to TEXT,
+            body_markdown TEXT,
+            reply_to TEXT,
+            recipient TEXT,
+            pending_op_at INTEGER,
+            cc TEXT,
+            PRIMARY KEY (account_id, email_id)
+        );
+        INSERT INTO messages_new ({COLUMNS}) SELECT {COLUMNS} FROM messages;
+        DROP TABLE messages;
+        ALTER TABLE messages_new RENAME TO messages;
+        CREATE INDEX idx_messages_message_id ON messages(message_id);
+        CREATE INDEX idx_messages_thread ON messages(account_id, thread_id);
+        CREATE TRIGGER messages_fts_ai AFTER INSERT ON messages BEGIN
+            INSERT INTO message_fts(rowid, subject, sender, body_rendered)
+            VALUES (new.rowid, new.subject, new.sender, new.body_rendered);
+        END;
+        CREATE TRIGGER messages_fts_ad AFTER DELETE ON messages BEGIN
+            INSERT INTO message_fts(message_fts, rowid, subject, sender, body_rendered)
+            VALUES ('delete', old.rowid, old.subject, old.sender, old.body_rendered);
+        END;
+        CREATE TRIGGER messages_fts_au AFTER UPDATE ON messages BEGIN
+            INSERT INTO message_fts(message_fts, rowid, subject, sender, body_rendered)
+            VALUES ('delete', old.rowid, old.subject, old.sender, old.body_rendered);
+            INSERT INTO message_fts(rowid, subject, sender, body_rendered)
+            VALUES (new.rowid, new.subject, new.sender, new.body_rendered);
+        END;"
+    ))
 }
 
 /// Drafts step 1. `to_addrs`/`cc_addrs` hold recipients as typed.

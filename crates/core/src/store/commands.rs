@@ -21,7 +21,6 @@ pub(super) enum CacheCmd {
     },
     SaveMessages {
         account_id: String,
-        mailbox_id: String,
         messages: Vec<MessageSummary>,
         reply: oneshot::Sender<Result<(), CacheError>>,
     },
@@ -163,7 +162,7 @@ pub(super) enum CacheCmd {
     DeltaEmailBatch {
         account_id: String,
         remove_ids: Vec<String>,
-        save_groups: Vec<(String, Vec<MessageSummary>)>,
+        messages: Vec<MessageSummary>,
         resource: String,
         state: String,
         reply: oneshot::Sender<Result<(), CacheError>>,

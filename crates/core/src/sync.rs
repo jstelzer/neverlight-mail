@@ -260,22 +260,11 @@ pub async fn sync_email_changes(
         changed += fetched.len();
         destroyed += changes.destroyed.len();
 
-        let mut groups: Vec<(String, Vec<MessageSummary>)> = Vec::new();
-        for m in fetched {
-            // Placed emails (stamp_and_keep_placed) have a mailbox; the
-            // first names the legacy messages.mailbox_id column.
-            let first = m.mailbox_ids.first().cloned().unwrap_or_default();
-            match groups.iter_mut().find(|(mb, _)| *mb == first) {
-                Some((_, group)) => group.push(m),
-                None => groups.push((first, vec![m])),
-            }
-        }
-
         cache
             .delta_email_batch(
                 account_id.to_string(),
                 changes.destroyed,
-                groups,
+                fetched,
                 "Email".to_string(),
                 changes.new_state.0.clone(),
             )

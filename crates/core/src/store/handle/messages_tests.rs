@@ -28,7 +28,6 @@ async fn saved_messages_are_listed_and_a_removed_one_is_not() {
     cache
         .save_messages(
             ACCOUNT.into(),
-            "inbox".into(),
             vec![
                 email("e1", "t1", &["inbox"], 100),
                 email("e2", "t2", &["inbox"], 200),
@@ -49,18 +48,14 @@ async fn saved_messages_are_listed_and_a_removed_one_is_not() {
 async fn a_delta_batch_removes_saves_and_sets_state() {
     let cache = cache().await;
     cache
-        .save_messages(
-            ACCOUNT.into(),
-            "inbox".into(),
-            vec![email("gone", "t1", &["inbox"], 100)],
-        )
+        .save_messages(ACCOUNT.into(), vec![email("gone", "t1", &["inbox"], 100)])
         .await
         .expect("save");
     cache
         .delta_email_batch(
             ACCOUNT.into(),
             vec!["gone".into()],
-            vec![("inbox".into(), vec![email("new", "t2", &["inbox"], 200)])],
+            vec![email("new", "t2", &["inbox"], 200)],
             "Email".into(),
             "e9".into(),
         )
@@ -78,11 +73,7 @@ async fn a_delta_batch_removes_saves_and_sets_state() {
 async fn a_saved_body_loads_back_with_its_attachments() {
     let cache = cache().await;
     cache
-        .save_messages(
-            ACCOUNT.into(),
-            "inbox".into(),
-            vec![email("e1", "t1", &["inbox"], 100)],
-        )
+        .save_messages(ACCOUNT.into(), vec![email("e1", "t1", &["inbox"], 100)])
         .await
         .expect("save");
     assert_eq!(
@@ -125,7 +116,6 @@ async fn search_finds_a_saved_message_by_subject() {
     cache
         .save_messages(
             ACCOUNT.into(),
-            "inbox".into(),
             vec![wanted, email("e2", "t2", &["inbox"], 200)],
         )
         .await
