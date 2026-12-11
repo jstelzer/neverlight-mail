@@ -2,7 +2,7 @@ use cosmic::app::Task;
 use neverlight_mail_core::FlagOp;
 use neverlight_mail_core::error::{Failure, Recovery};
 use neverlight_mail_core::models::ThreadSummary;
-use neverlight_mail_core::threads;
+use neverlight_mail_core::{rights, threads};
 
 use super::{
     ActionKind, AppModel, FlagIntentKind, MailboxIdentity, Message, PendingFlagIntent,
@@ -293,6 +293,12 @@ impl AppModel {
             }
             FlagIntentKind::ToggleStar => FlagOp::SetFlagged(!thread.is_starred),
         };
+        let mailbox = &thread.latest.context_mailbox_id;
+        if let Err(refused) = rights::check_flag(self.folders_of(&identity.account_id), mailbox, op)
+        {
+            self.status_message = refused.to_string();
+            return self.try_run_next_flag_intent_for(&identity.account_id);
+        }
         let changes = threads::thread_flag_changes(&thread, op);
         if changes.is_empty() {
             return self.try_run_next_flag_intent_for(&identity.account_id);
@@ -358,6 +364,13 @@ impl AppModel {
             );
             return self.try_run_next_move_intent_for(&source_account_id);
         };
+        let folders = self.folders_of(&source_account_id);
+        if let Err(refused) =
+            rights::check_move(folders, &intent.source.mailbox_id, &intent.dest.mailbox_id)
+        {
+            self.status_message = refused.to_string();
+            return self.try_run_next_move_intent_for(&source_account_id);
+        }
         let Some(removed) = self.remove_thread_optimistic(index) else {
             return self.try_run_next_move_intent_for(&source_account_id);
         };

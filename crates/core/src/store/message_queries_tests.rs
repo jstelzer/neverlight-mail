@@ -16,6 +16,7 @@ fn setup_conn() -> Connection {
 fn sample_folder(mailbox_id: &str) -> Folder {
     Folder {
         parent_id: None,
+        rights: Default::default(),
         name: "INBOX".into(),
         path: "INBOX".into(),
         unread_count: 0,
@@ -29,6 +30,7 @@ fn sample_folder(mailbox_id: &str) -> Folder {
 fn sample_folder_named(mailbox_id: &str, name: &str) -> Folder {
     Folder {
         parent_id: None,
+        rights: Default::default(),
         name: name.into(),
         path: name.into(),
         unread_count: 0,

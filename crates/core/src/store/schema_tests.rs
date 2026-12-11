@@ -3,6 +3,14 @@ use rusqlite::{Connection, Transaction};
 use super::{BASELINE, STEPS, Step, migrate, migrated_in_memory, run};
 use crate::store::error::CacheError;
 
+/// The index of the htmd re-render step (#27).
+fn htmd_step() -> usize {
+    STEPS
+        .iter()
+        .position(|(name, _)| *name == "re-render bodies: htmd")
+        .expect("the htmd step")
+}
+
 fn user_version(conn: &Connection) -> usize {
     conn.pragma_query_value(None, "user_version", |row| row.get(0))
         .expect("user_version")
@@ -70,7 +78,7 @@ fn a_fresh_cache_gets_every_step() {
 fn an_unversioned_cache_keeps_its_data_and_loses_its_markers() {
     let mut conn = unversioned_cache("_body_cache_v5");
     // Up to the htmd re-render, which drops every body (tested on its own).
-    let before_htmd = STEPS.len() - 1;
+    let before_htmd = htmd_step();
     run(&mut conn, "main", &STEPS[..before_htmd]).expect("migrate");
 
     assert_eq!(user_version(&conn), before_htmd);
@@ -128,9 +136,9 @@ fn bodies_from_an_older_render_are_dropped() {
 
 #[test]
 fn bodies_cached_before_htmd_are_rendered_again() {
-    // A cache one step behind: bodies rendered by html2md.
+    // A cache from before the htmd step: bodies rendered by html2md.
     let mut conn = Connection::open_in_memory().expect("open in-memory db");
-    let before = STEPS.len() - 1;
+    let before = htmd_step();
     run(&mut conn, "main", &STEPS[..before]).expect("migrate to the step before");
     conn.execute_batch(
         "INSERT INTO folders (account_id, path, name, mailbox_id) VALUES ('a', 'INBOX', 'INBOX', 'mb1');

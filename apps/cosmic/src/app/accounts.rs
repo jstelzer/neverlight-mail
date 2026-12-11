@@ -185,6 +185,12 @@ impl AppModel {
     }
 
     /// Find account index by ID.
+    /// The account's folders; none if it's gone.
+    pub(super) fn folders_of(&self, account_id: &str) -> &[Folder] {
+        self.account_index(account_id)
+            .map_or(&[], |i| self.accounts[i].folders.as_slice())
+    }
+
     pub(super) fn account_index(&self, account_id: &str) -> Option<usize> {
         self.accounts.iter().position(|a| a.config.id == account_id)
     }
@@ -288,6 +294,7 @@ mod tests {
     fn folder(mailbox_id: &str, name: &str) -> Folder {
         Folder {
             parent_id: None,
+            rights: Default::default(),
             mailbox_id: mailbox_id.to_string(),
             path: name.to_string(),
             name: name.to_string(),

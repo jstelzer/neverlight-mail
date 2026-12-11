@@ -46,6 +46,8 @@ crates/core/
 │   ├── address.rs          — Address lists: parse To/Cc, quote display names
 │   ├── attachment.rs       — Files to attach; received ones saved (never overwrite) or opened (documents and media only)
 │   ├── reply.rs            — Reply / reply-all recipients (#39)
+│   ├── rights.rs           — Mailbox myRights (MailboxRights, #103): check_flag / check_move, which
+│   │                         the thread actions and every frontend ask before changing mail
 │   ├── datefmt.rs          — Display dates in local time (list and full forms)
 │   ├── push.rs             — EventSource SSE (RFC 8620 §7.3); pings every 30 s, a stream silent
 │   │                         for two intervals is dead; no total timeout (#100)

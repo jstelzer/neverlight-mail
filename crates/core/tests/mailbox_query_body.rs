@@ -84,6 +84,18 @@ async fn fetches_mailboxes_with_inbox() {
         Some("inbox"),
         "inbox should be first after sorting"
     );
+    // The user's own inbox allows everything the apps do there (#103): the
+    // server's myRights parse, and none of it is refused.
+    use neverlight_mail_core::rights::Right;
+    for right in [
+        Right::ReadItems,
+        Right::AddItems,
+        Right::RemoveItems,
+        Right::SetSeen,
+        Right::SetKeywords,
+    ] {
+        assert!(folders[0].rights.may(right), "the inbox refuses {right:?}");
+    }
 
     eprintln!("Mailboxes ({}):", folders.len());
     for f in &folders {

@@ -26,6 +26,21 @@ final class FfiBoundaryTests: XCTestCase {
         XCTAssertEqual(child.name.toString(), unicode)
         XCTAssertNil(child.role)
         XCTAssertEqual(child.parent_id?.toString(), "inbox")
+        // Rights cross as core's bits and come back as core's answers (#103).
+        XCTAssertEqual(inbox.rights, ffi_all_rights())
+        XCTAssertNil(ffi_flag_refusal(inbox.rights, "Inbox", "seen"))
+        XCTAssertEqual(
+            ffi_flag_refusal(child.rights, unicode, "flagged")?.toString(),
+            "You can't star or unstar messages in \(unicode)"
+        )
+        XCTAssertEqual(
+            ffi_move_refusal(inbox.rights, "Inbox", child.rights, unicode)?.toString(),
+            "You can't move messages into \(unicode)"
+        )
+        XCTAssertEqual(
+            ffi_move_refusal(child.rights, unicode, inbox.rights, "Inbox")?.toString(),
+            "You can't move or delete messages from \(unicode)"
+        )
         XCTAssertNil(list.folder_at(2))
     }
 

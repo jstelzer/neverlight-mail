@@ -148,6 +148,7 @@ mod tests {
     fn folder(mailbox_id: &str, role: Option<&str>) -> Folder {
         Folder {
             parent_id: None,
+            rights: Default::default(),
             name: mailbox_id.into(),
             path: mailbox_id.into(),
             unread_count: 0,

@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use crate::client::{JmapClient, JmapError};
 use crate::models::Folder;
+use crate::rights::MailboxRights;
 
 /// Properties requested from Mailbox/get (RFC 8621 §2.1).
 const MAILBOX_PROPERTIES: &[&str] = &[
@@ -79,6 +80,7 @@ pub fn parse_mailboxes_from_list(list: &[Value]) -> Result<Vec<Folder>, JmapErro
             .get("unreadEmails")
             .and_then(|v| v.as_u64())
             .unwrap_or(0) as u32;
+        let rights = MailboxRights::from_json(item.get("myRights"));
 
         raw.push(RawMailbox {
             id,
@@ -88,6 +90,7 @@ pub fn parse_mailboxes_from_list(list: &[Value]) -> Result<Vec<Folder>, JmapErro
             sort_order,
             total_emails,
             unread_emails,
+            rights,
         });
     }
 
@@ -105,6 +108,7 @@ pub fn parse_mailboxes_from_list(list: &[Value]) -> Result<Vec<Folder>, JmapErro
                 total_count: mb.total_emails,
                 unread_count: mb.unread_emails,
                 parent_id: mb.parent_id.clone(),
+                rights: mb.rights,
             }
         })
         .collect();
@@ -227,6 +231,7 @@ struct RawMailbox {
     sort_order: u32,
     total_emails: u32,
     unread_emails: u32,
+    rights: MailboxRights,
 }
 
 /// Fetch specific mailboxes by ID.

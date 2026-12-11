@@ -82,6 +82,30 @@ actor MailStore {
         return sessions.values.first
     }
 
+    func folder(for mailboxId: String) -> FolderInfo? {
+        guard let accountId = accountId(for: mailboxId) else { return nil }
+        return foldersByAccount[accountId]?.first { $0.mailboxId == mailboxId }
+    }
+
+    /// Why the folders' rights refuse moving `message` to `destination`
+    /// (Trash for a delete), or nil (#103). An unknown folder is the
+    /// server's to refuse.
+    func moveRefusal(_ message: MessageInfo, to destination: FolderInfo) -> String? {
+        guard let source = folder(for: message.mailboxId) else { return nil }
+        return ffi_move_refusal(source.rights, source.name, destination.rights, destination.name)?.toString()
+    }
+
+    func deleteRefusal(_ message: MessageInfo) -> String? {
+        guard let trash = trashFolder(for: message.mailboxId) else { return nil }
+        return moveRefusal(message, to: trash)
+    }
+
+    /// `flag` is "seen" or "flagged".
+    func flagRefusal(_ message: MessageInfo, flag: String) -> String? {
+        guard let source = folder(for: message.mailboxId) else { return nil }
+        return ffi_flag_refusal(source.rights, source.name, flag)?.toString()
+    }
+
     func trashFolder(for mailboxId: String) -> FolderInfo? {
         guard let accountId = accountId(for: mailboxId),
             let folders = foldersByAccount[accountId]

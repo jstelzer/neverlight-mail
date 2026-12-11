@@ -76,6 +76,9 @@ struct FolderInfo: Identifiable, Hashable, Sendable {
     let sortOrder: UInt32
     /// The parent folder's mailbox ID; nil for a top-level folder.
     var parentId: String? = nil
+    /// What the user may do here (`myRights`, #103), as core's bits: pass
+    /// them to the store's refusal checks, don't read them.
+    var rights: UInt16 = ffi_all_rights()
 
     static func == (lhs: FolderInfo, rhs: FolderInfo) -> Bool {
         lhs.accountId == rhs.accountId && lhs.mailboxId == rhs.mailboxId

@@ -23,6 +23,7 @@ pub(super) const STEPS: &[Step] = &[
     ("messages.cc", add_messages_cc),
     // html-safe-md renders with htmd instead of html2md (#27).
     ("re-render bodies: htmd", invalidate_bodies),
+    ("folders.rights", add_folders_rights),
 ];
 
 /// The drafts database's migrations (#10), attached as `drafts`. Same rule:
@@ -252,6 +253,12 @@ fn drop_thread_depth(tx: &Transaction) -> rusqlite::Result<()> {
 /// load that includes them), as `recipient` held only the first To.
 fn add_messages_cc(tx: &Transaction) -> rusqlite::Result<()> {
     tx.execute_batch("ALTER TABLE messages ADD COLUMN cc TEXT")
+}
+
+/// Step 5: a mailbox's `myRights` as `MailboxRights` bits (#103). NULL, for
+/// folders cached before it, allows all until the next folder sync.
+fn add_folders_rights(tx: &Transaction) -> rusqlite::Result<()> {
+    tx.execute_batch("ALTER TABLE folders ADD COLUMN rights INTEGER")
 }
 
 /// Drafts step 1. `to_addrs`/`cc_addrs` hold recipients as typed.

@@ -16,6 +16,7 @@ pub mod models;
 pub mod parse;
 pub mod push;
 pub mod reply;
+pub mod rights;
 pub mod session;
 pub mod setup;
 pub mod store;
