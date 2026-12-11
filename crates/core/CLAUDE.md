@@ -71,7 +71,9 @@ crates/core/
 │       ├── body_queries.rs      — Body cache load/save
 │       ├── flag_queries.rs      — Flag ops, pending-op expiry
 │       ├── search_queries.rs    — FTS search
-│       ├── thread_queries.rs    — Thread list pages, single rows, conversations
+│       ├── thread_queries/      — mod.rs re-exports; list.rs (thread list pages, single rows),
+│       │                          conversation.rs (load/save a conversation), members.rs (a
+│       │                          thread's cached emails, what counts toward it); tests in *_tests.rs
 │       ├── coverage_queries.rs  — Mailbox coverage, thread-page saves
 │       └── folder_queries.rs    — Folder CRUD, sync state, account removal
 ├── tests/

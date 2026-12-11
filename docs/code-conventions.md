@@ -238,7 +238,7 @@ email/
 - `mod.rs` contains **only** `pub mod` declarations and `pub use` re-exports. No logic.
 - Each submodule has a single clear responsibility. Name it after what it does, not what type it touches.
 - The public API doesn't change — callers still write `email::query_and_get(...)`. The split is internal organization, not a breaking change.
-- Move tests with the code they test. Each submodule gets its own `#[cfg(test)] mod tests` block.
+- Move tests with the code they test. Each submodule's tests live beside it in `<module>_tests.rs`, wired in at the bottom of the module with `#[cfg(test)] #[path = "<module>_tests.rs"] mod tests;`, so they stay a child module (private items in reach) and the code file stays about the code.
 - Shared helpers used by multiple submodules go in a private `helpers.rs` or stay in `mod.rs` if they're small.
 
 **For app/UI modules** (TUI `app/mod.rs`, COSMIC `app/sync.rs`):
@@ -331,7 +331,7 @@ The extracted function should be testable on its own. If it can't be tested with
 
 Tests are not optional. New logic gets tests. Changed logic gets updated tests. If a function is pure, it's trivially testable — that's the point.
 
-- Unit tests live in `#[cfg(test)] mod tests` at the bottom of each module.
+- Unit tests live in `mod tests`, a child of the module they test: in a sibling `<module>_tests.rs` (`#[cfg(test)] #[path = "<module>_tests.rs"] mod tests;`), or inline at the bottom when they're short. Tests count toward the file-size limit like any other code.
 - Integration tests live in `tests/` split by behavior (`mailbox_query_body`, `flags_move_delete`, `sync_push_search`, `send_identity`) with shared helpers in `crates/test-support` (a dev-dependency, so no dead-code suppression). They gate on env vars (`NEVERLIGHT_MAIL_JMAP_TOKEN`, `NEVERLIGHT_MAIL_USER`).
 - Each test function tests one behavior. Name it after what it asserts: `flags_from_empty_keywords`, `rejects_missing_mail_capability`, `folders_are_isolated_per_account`.
 - Use `assert_eq!` with descriptive messages when the failure isn't obvious from the values alone.

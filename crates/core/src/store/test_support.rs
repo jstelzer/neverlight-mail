@@ -2,9 +2,12 @@
 
 use rusqlite::Connection;
 
+use super::coverage_queries::do_save_thread_page;
 use super::folder_queries::do_save_folders;
 use super::schema::migrated_in_memory;
-use crate::models::{Folder, MessageSummary};
+use crate::models::{
+    CoverageEnd, CoverageMark, FetchedThreadPage, Folder, MessageSummary, ThreadPageRequest,
+};
 
 pub(super) const ACCOUNT: &str = "acct";
 
@@ -87,4 +90,25 @@ pub(super) fn sample_message(email_id: &str, mailbox_id: &str, subject: &str) ->
         in_reply_to: None,
         reply_to: None,
     }
+}
+
+/// Save `messages` as a head page for `mailbox`, with the given coverage.
+pub(super) fn save_head(
+    conn: &Connection,
+    mailbox: &str,
+    messages: Vec<MessageSummary>,
+    oldest: Option<(&str, i64)>,
+    end: CoverageEnd,
+) {
+    let page = FetchedThreadPage {
+        thread_count: 0,
+        messages,
+        oldest: oldest.map(|(email_id, received_at)| CoverageMark {
+            email_id: email_id.to_string(),
+            received_at,
+        }),
+        end,
+        email_state: None,
+    };
+    do_save_thread_page(conn, ACCOUNT, mailbox, ThreadPageRequest::Head, &page).expect("save head");
 }
