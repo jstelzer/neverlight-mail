@@ -16,7 +16,7 @@ weekly; `just test-interop` runs the same locally.
 | `threads_paging` | ✅ | ✅ | ✅ | ✅ |
 | `send_identity` | ✅ | ✅ | ✅ | ✅ |
 | `drafts_sync` (real send) | ✅, 1 left out (5) | ✅ | ✅ | ✅ (3), 1 left out (5) |
-| `oauth_signin` | ✅ | n/a (2) | n/a (2) | discovery ✅, sign-in left out (4) |
+| `oauth_signin` | ✅ | n/a (2) | n/a (2) | discovery ✅, sign-in by hand (4) |
 
 1. `updating_a_missing_email_is_not_found` is left out (`just test-james`): James answers an unknown id with `invalidArguments`
    ("For input string" on the memory build, "Invalid UUID string" on the
@@ -25,8 +25,12 @@ weekly; `just test-interop` runs the same locally.
 3. Against two test users on our own Fastmail account (#110):
    `alice@neverlight.com` runs the suites and sends to `bob@neverlight.com`,
    and the test signs in as bob to confirm delivery.
-4. Sign-in, refresh and denied consent drive Stalwart's own sign-in API;
-   against Fastmail only discovering the authorization server runs.
+4. A column says what the suites check, not what the client supports.
+   Sign-in, refresh and denied consent need someone at the server's sign-in
+   page; against Stalwart the test plays that part through Stalwart's own
+   sign-in API, and nothing can for Fastmail's page. So `just test-fastmail`
+   checks discovery only, and Fastmail sign-in (the apps' OAuth, which
+   macOS uses) is checked by hand.
 5. `attachments_over_the_servers_limit_are_refused_before_upload`: the
    server's per-message limit (50 MB) is above the local 25 MB cap, so the
    refusal can't be the server's.
@@ -38,8 +42,10 @@ test-fastmail`: the Fastmail workflow (`.github/workflows/fastmail.yml`) runs
 it weekly, on demand, and on a PR that changes the workflow, with the two
 users' API tokens as the secrets `NEVERLIGHT_MAIL_ALICE` and
 `NEVERLIGHT_MAIL_BOB` (locally, from 1Password:
-`op://Private/neverlight-mail-test-users/{alice,bob}_jmap_token`). `just
-test-integration` runs the suites against any account by hand; don't point it
+`op://Private/neverlight-mail-test-users/{alice,bob}_jmap_token`). Alice's
+inbox holds the local servers' seed mail, put there once by `just
+fastmail-seed` (the suites search it; Fastmail indexes new mail too slowly to
+wait on). `just test-integration` runs the suites against any account by hand; don't point it
 at one with mail you care about; it leaves the sending and Stalwart sign-in
 tests ignored, and lists them so.
 

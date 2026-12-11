@@ -229,6 +229,19 @@ test-fastmail *args:
     exec crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push_search send_identity threads_paging drafts_sync oauth_signin" \
         "attachments_over_the_servers_limit_are_refused_before_upload signs_in_then_refreshes denied_consent_ends_the_flow a_mailbox_shared_read_only_refuses_changes" {{args}}
 
+# Seed the Fastmail test user alice's inbox with the local servers' seed
+# mail, once (#110): the suites search it, and Fastmail indexes new mail
+# too slowly for a test to wait on. Running it again adds a second copy.
+fastmail-seed:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -z "${NEVERLIGHT_MAIL_ALICE:-}" ]]; then
+        command -v op >/dev/null || { echo "error: NEVERLIGHT_MAIL_ALICE not set and the 1Password CLI (op) isn't installed" >&2; exit 1; }
+        NEVERLIGHT_MAIL_ALICE=$(op read op://Private/neverlight-mail-test-users/alice_jmap_token)
+    fi
+    NL_SEED_TOKEN="${NEVERLIGHT_MAIL_ALICE}" just _seed-alice https://api.fastmail.com/jmap/session ""
+    echo "alice@neverlight.com's inbox seeded"
+
 stalwart_dir := "crates/core/tests/stalwart"
 stalwart_port := env("NL_STALWART_PORT", "18080")
 stalwart_tls_port := env("NL_STALWART_TLS_PORT", "18443")
@@ -397,14 +410,20 @@ cyrus-up: cyrus-down
 
 # Seed alice's inbox from the Stalwart seed: standard JMAP, as alice, through
 # the session at SESSION (followed if it redirects) with her PASSWORD.
+# With an empty PASSWORD, as the account whose API token is in NL_SEED_TOKEN
+# (a bearer token, kept off the command line): `just fastmail-seed`.
 _seed-alice session password:
     #!/usr/bin/env bash
     set -euo pipefail
-    auth="alice@neverlight.test:{{password}}"
-    session=$(curl -sSfL -u "${auth}" "{{session}}")
+    if [[ -n "{{password}}" ]]; then
+        auth=(-u "alice@neverlight.test:{{password}}")
+    else
+        auth=(-H "Authorization: Bearer ${NL_SEED_TOKEN:?NL_SEED_TOKEN not set}")
+    fi
+    session=$(curl -sSfL "${auth[@]}" "{{session}}")
     api=$(jq -er '.apiUrl' <<<"${session}")
     account=$(jq -er '.primaryAccounts["urn:ietf:params:jmap:mail"]' <<<"${session}")
-    as_alice() { curl -sSf -u "${auth}" -H 'Content-Type: application/json' "${api}" -d @-; }
+    as_alice() { curl -sSf "${auth[@]}" -H 'Content-Type: application/json' "${api}" -d @-; }
     mail_using='["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail"]'
     # Mailbox/get, not a query: James creates a new user's mailboxes on the
     # first get, and until then a query finds no inbox.
