@@ -34,6 +34,15 @@ dev: bridge-debug copy-lib-debug copy-bindings xcodegen open-debug
 bridge:
     cd {{ffi_dir}} && cargo build --release
 
+# The release FFI build for a DMG: the build machine's paths remapped, as in
+# the root justfile's dist-linux (#29)
+cargo_home        := env("CARGO_HOME", home_directory() / ".cargo")
+repo_root         := justfile_directory() / ".." / ".."
+release_rustflags := "--remap-path-prefix=" + cargo_home + "=/cargo --remap-path-prefix=" + canonicalize(repo_root) + "=/build" + if env("CARGO_TARGET_DIR", "") == "" { "" } else { " --remap-path-prefix=" + env("CARGO_TARGET_DIR", "") + "=/target" }
+
+bridge-dist:
+    cd {{ffi_dir}} && RUSTFLAGS="{{release_rustflags}}" cargo build --locked --release
+
 # Build the Rust FFI static library (debug) + generate Swift bindings
 bridge-debug:
     cd {{ffi_dir}} && cargo build
@@ -147,7 +156,7 @@ icon:
 # and an App Store Connect API key in ASC_KEY_PATH / ASC_KEY_ID /
 # ASC_ISSUER_ID (CI sets all of this up from repository secrets).
 # Build, sign and notarize the macOS release DMG
-dist-macos version: build
+dist-macos version: bridge-dist copy-lib copy-bindings xcodegen
     #!/usr/bin/env bash
     set -euo pipefail
     : "${ASC_KEY_PATH:?set ASC_KEY_PATH to the App Store Connect API key (.p8)}"
