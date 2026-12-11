@@ -49,15 +49,15 @@ async fn session_provides_event_source_url() {
     let (_session, client) = connect_client().await;
 
     assert!(
-        client.event_source_url.is_some(),
+        client.event_source_url().is_some(),
         "the server should provide an eventSourceUrl"
     );
 
-    let template = client.event_source_url.as_ref().unwrap();
+    let template = client.event_source_url().unwrap();
     eprintln!("EventSource template: {template}");
 
     let config = push::EventSourceConfig::default();
-    let url = push::build_event_source_url(template, &config);
+    let url = push::build_event_source_url(&template, &config);
 
     assert!(!url.is_empty(), "URL should be non-empty");
     assert!(!url.contains("{types}"), "template vars should be replaced");
@@ -112,7 +112,7 @@ async fn server_advertises_push_and_submission() {
 
     let (_session_parsed, client) = connect_client().await;
     assert!(
-        client.event_source_url.is_some(),
+        client.event_source_url().is_some(),
         "JmapClient should have event_source_url"
     );
 

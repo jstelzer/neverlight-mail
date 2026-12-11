@@ -146,11 +146,11 @@ pub async fn listen(
     config: &EventSourceConfig,
     mut on_change: impl FnMut(StateChange),
 ) -> Result<(), String> {
-    let Some(template) = &client.event_source_url else {
+    let Some(template) = client.event_source_url() else {
         return Err("Server does not support EventSource push".into());
     };
 
-    let url = build_event_source_url(template, config);
+    let url = build_event_source_url(&template, config);
     log::info!("Connecting EventSource: {}", url);
 
     let auth = client.auth_header().await;

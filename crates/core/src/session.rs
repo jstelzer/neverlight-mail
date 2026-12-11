@@ -191,21 +191,15 @@ impl JmapSession {
             .map_err(|e| ConnectError::InvalidSession(format!("JMAP session parse error: {e}")))?;
 
         let session = Self::parse(&body).map_err(ConnectError::InvalidSession)?;
-        let client = JmapClient::new(
-            session.api_url.clone(),
-            session.upload_url.clone(),
-            session.download_url.clone(),
-            session.event_source_url.clone(),
-            session.account_id.clone(),
-            auth.to_string(),
-            session.supports_submission,
-        )
-        .map_err(|e| ConnectError::InvalidSession(format!("Failed to build JMAP client: {e}")))?;
+        let client =
+            JmapClient::new(session_url.to_owned(), &session, auth.to_owned()).map_err(|e| {
+                ConnectError::InvalidSession(format!("Failed to build JMAP client: {e}"))
+            })?;
 
         Ok((session, client))
     }
 
-    fn parse(json: &serde_json::Value) -> Result<Self, String> {
+    pub(crate) fn parse(json: &serde_json::Value) -> Result<Self, String> {
         let capabilities = json
             .get("capabilities")
             .and_then(|v| v.as_object())

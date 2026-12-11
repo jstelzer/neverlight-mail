@@ -26,6 +26,28 @@ async fn session_connects_and_discovers_capabilities() {
     );
 }
 
+/// Every response's `sessionState` should match the Session object's `state`
+/// while nothing changes (RFC 8620 §3.4). The client copes if a server's
+/// don't (one session fetch per change), but this records which servers agree.
+#[tokio::test]
+async fn responses_report_the_session_state() {
+    skip_if_no_env!();
+    let (session, client) = connect_client().await;
+
+    let response = client
+        .call(vec![client.method(
+            "Mailbox/get",
+            serde_json::json!({"ids": []}),
+            "0",
+        )])
+        .await
+        .expect("Mailbox/get");
+    assert_eq!(
+        response.session_state.as_deref(),
+        Some(session.state.as_str())
+    );
+}
+
 #[tokio::test]
 async fn fetches_mailboxes_with_inbox() {
     skip_if_no_env!();
