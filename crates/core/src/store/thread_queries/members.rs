@@ -14,7 +14,6 @@ pub(super) struct ThreadMember {
     pub(super) summary: MessageSummary,
     pub(super) thread_key: String,
     pub(super) in_view: bool,
-    pub(super) has_membership: bool,
 }
 
 /// Every cached email of the given threads, in any mailbox, newest first.
@@ -33,12 +32,11 @@ pub(super) fn load_members(
         .collect();
     let in_clause = placeholders.join(", ");
 
-    // Columns 0..=19 follow `row_to_summary`; 20..=21 are thread-specific.
+    // Columns 0..=18 follow `row_to_summary`; 19..=20 are thread-specific.
     let sql = format!(
         "SELECT m.email_id, m.subject, m.sender, m.date, m.timestamp,
                 m.is_read, m.is_starred, m.has_attachments, m.thread_id,
                 m.flags_server, m.flags_local, m.pending_op,
-                CASE WHEN v.email_id IS NOT NULL THEN ?2 ELSE m.mailbox_id END,
                 m.message_id, m.in_reply_to, m.reply_to, m.recipient,
                 m.account_id, m.cc,
                 (SELECT GROUP_CONCAT(mm.mailbox_id) FROM message_mailboxes mm
@@ -67,9 +65,8 @@ pub(super) fn load_members(
         .query_map(&*params, |row| {
             Ok(ThreadMember {
                 summary: row_to_summary(row)?,
-                has_membership: row.get::<_, Option<String>>(18)?.is_some(),
-                thread_key: row.get(20)?,
-                in_view: row.get(21)?,
+                thread_key: row.get(19)?,
+                in_view: row.get(20)?,
             })
         })
         .map_err(sqlite("load_threads members query error"))?;
@@ -110,7 +107,7 @@ pub(super) fn counts_toward_conversation(
     member: &ThreadMember,
     excluded: &HashSet<String>,
 ) -> bool {
-    member.has_membership
+    !member.summary.mailbox_ids.is_empty()
         && (member.in_view
             || member
                 .summary

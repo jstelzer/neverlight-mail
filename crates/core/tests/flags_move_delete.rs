@@ -60,7 +60,7 @@ async fn toggle_read_flag() {
         .await
         .expect("set_flag failed");
 
-    let updated = email::get_summaries(&client, std::slice::from_ref(email_id), &inbox_id)
+    let updated = email::get_summaries(&client, std::slice::from_ref(email_id))
         .await
         .expect("get_summaries");
     assert_eq!(
@@ -99,7 +99,7 @@ async fn move_message_to_trash_and_back() {
         .await
         .expect("trash failed");
 
-    let in_trash = email::get_summaries(&client, std::slice::from_ref(email_id), &trash_id)
+    let in_trash = email::get_summaries(&client, std::slice::from_ref(email_id))
         .await
         .expect("get from trash");
     assert_eq!(in_trash.len(), 1, "message should be in trash");
@@ -108,7 +108,7 @@ async fn move_message_to_trash_and_back() {
         .await
         .expect("move back failed");
 
-    let in_inbox = email::get_summaries(&client, std::slice::from_ref(email_id), &inbox_id)
+    let in_inbox = email::get_summaries(&client, std::slice::from_ref(email_id))
         .await
         .expect("get from inbox");
     assert_eq!(in_inbox.len(), 1, "message should be back in inbox");

@@ -42,7 +42,7 @@ pub(in crate::store) fn do_load_threads(
 
     let members = load_members(conn, account_id, mailbox_id, &page_keys)?;
     let excluded = excluded_mailboxes(conn, account_id, mailbox_id)?;
-    let threads = summarize(account_id, &page_keys, members, &excluded);
+    let threads = summarize(account_id, mailbox_id, &page_keys, members, &excluded);
 
     let end = match (&coverage, full_page, threads.last()) {
         (Coverage::Uncovered, _, _) => CachedPageEnd::NeedsFetch,
@@ -76,7 +76,7 @@ pub(in crate::store) fn do_load_thread_row(
         return Ok(None);
     }
     let excluded = excluded_mailboxes(conn, account_id, mailbox_id)?;
-    Ok(summarize(account_id, &keys, members, &excluded).pop())
+    Ok(summarize(account_id, mailbox_id, &keys, members, &excluded).pop())
 }
 
 /// Thread keys (thread_id, or email_id for a thread-less email) on the page,
@@ -125,6 +125,7 @@ fn load_page_keys(
 
 fn summarize(
     account_id: &str,
+    mailbox_id: &str,
     page_keys: &[String],
     members: Vec<ThreadMember>,
     excluded: &HashSet<String>,
@@ -143,7 +144,8 @@ fn summarize(
             log::warn!("load_threads: no members for listed thread {key}");
             continue;
         };
-        let Some(summary) = summarize_thread(account_id, key, &members, excluded) else {
+        let Some(summary) = summarize_thread(account_id, mailbox_id, key, &members, excluded)
+        else {
             log::warn!("load_threads: thread {key} has no email in the viewed mailbox");
             continue;
         };
@@ -155,6 +157,7 @@ fn summarize(
 /// `members` are newest first.
 fn summarize_thread(
     account_id: &str,
+    mailbox_id: &str,
     thread_key: &str,
     members: &[ThreadMember],
     excluded: &HashSet<String>,
@@ -190,6 +193,7 @@ fn summarize_thread(
     Some(ThreadSummary {
         account_id: account_id.to_string(),
         thread_id: thread_key.to_string(),
+        mailbox_id: mailbox_id.to_string(),
         latest,
         message_count: counted.len() as u32,
         unread_count: mailbox_emails.iter().filter(|e| !e.is_read).count() as u32,

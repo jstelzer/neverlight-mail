@@ -84,7 +84,7 @@ impl App {
         let same_folder = self
             .threads
             .first()
-            .is_some_and(|t| t.latest.context_mailbox_id == mailbox_id);
+            .is_some_and(|t| t.mailbox_id == mailbox_id);
         if !same_folder {
             self.threads.clear();
             self.selected_thread = 0;
@@ -213,7 +213,7 @@ impl App {
         let tx = self.bg_tx.clone();
         let account_id = thread.account_id.clone();
         let thread_id = thread.thread_id.clone();
-        let viewed = thread.latest.context_mailbox_id.clone();
+        let viewed = thread.mailbox_id.clone();
         let handle = tokio::spawn(async move {
             let send = |result: Result<Vec<ConversationEmail>, Failure>| {
                 let _ = tx.send(BgResult::Conversation {

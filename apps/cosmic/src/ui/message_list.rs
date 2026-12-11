@@ -74,7 +74,7 @@ pub fn view<'a>(state: MessageListState<'a>) -> Element<'a, Message> {
         }
 
         let thread_id = thread.thread_id.clone();
-        let mailbox_id = thread.latest.context_mailbox_id.clone();
+        let mailbox_id = thread.mailbox_id.clone();
         let source_account_id = thread.account_id.clone();
         let source = widget::dnd_source::<Message, DraggedThread>(btn)
             .drag_content(move || DraggedThread {

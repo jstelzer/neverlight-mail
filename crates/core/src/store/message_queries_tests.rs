@@ -253,14 +253,13 @@ fn message_in_multiple_mailboxes_loads_from_both() {
     let from_mb1 = do_load_messages(&conn, "a", "mb1", 50, 0).expect("load mb1");
     assert_eq!(from_mb1.len(), 1, "message should appear in mb1");
     assert_eq!(from_mb1[0].email_id, "e1");
-    assert_eq!(from_mb1[0].context_mailbox_id, "mb1");
     assert!(from_mb1[0].mailbox_ids.contains(&"mb1".to_string()));
     assert!(from_mb1[0].mailbox_ids.contains(&"mb2".to_string()));
 
     let from_mb2 = do_load_messages(&conn, "a", "mb2", 50, 0).expect("load mb2");
     assert_eq!(from_mb2.len(), 1, "message should appear in mb2");
     assert_eq!(from_mb2[0].email_id, "e1");
-    assert_eq!(from_mb2[0].context_mailbox_id, "mb2");
+    assert_eq!(from_mb2[0].mailbox_ids, ["mb1", "mb2"]);
 }
 
 #[test]

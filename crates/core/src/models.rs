@@ -48,13 +48,23 @@ pub struct MessageSummary {
     /// All JMAP mailbox IDs this message belongs to (from `mailboxIds` object).
     #[serde(default)]
     pub mailbox_ids: Vec<String>,
-    /// Which folder the UI is showing this message in. Set by the query context
-    /// (the mailbox being viewed), not by the server.
-    pub context_mailbox_id: String,
     pub timestamp: i64,
     pub message_id: String,
     pub in_reply_to: Option<String>,
     pub reply_to: Option<String>,
+}
+
+impl MessageSummary {
+    /// The mailbox to show this email in: `viewed` if the email is in it,
+    /// else the first mailbox it is in (sorted, so stable), else empty when
+    /// its membership is unknown. Where it's shown is the caller's view, not
+    /// the email's (#21).
+    pub fn shown_in<'a>(&'a self, viewed: &'a str) -> &'a str {
+        if self.mailbox_ids.iter().any(|m| m == viewed) {
+            return viewed;
+        }
+        self.mailbox_ids.first().map_or("", String::as_str)
+    }
 }
 
 /// Where a thread-list page fetch starts on the server.
@@ -108,6 +118,9 @@ pub struct ThreadCursor {
 pub struct ThreadSummary {
     pub account_id: String,
     pub thread_id: String,
+    /// The mailbox this row is listed in (the viewed mailbox): where the row's
+    /// actions move from and whose rights they need (#21).
+    pub mailbox_id: String,
     /// Newest email of the thread that is in the viewed mailbox.
     pub latest: MessageSummary,
     /// Emails in the whole conversation (all mailboxes), excluding Trash and
@@ -148,6 +161,7 @@ impl ThreadSummary {
         Self {
             account_id: message.account_id.clone(),
             thread_id,
+            mailbox_id: message.shown_in("").to_string(),
             message_count: 1,
             unread_count: u32::from(!message.is_read),
             is_starred: message.is_starred,
