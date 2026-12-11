@@ -1,5 +1,10 @@
 # Neverlight Mail
 
+[![Linux](https://github.com/jstelzer/neverlight-mail/actions/workflows/linux.yml/badge.svg?branch=main)](https://github.com/jstelzer/neverlight-mail/actions/workflows/linux.yml)
+[![Apple](https://github.com/jstelzer/neverlight-mail/actions/workflows/apple.yml/badge.svg?branch=main)](https://github.com/jstelzer/neverlight-mail/actions/workflows/apple.yml)
+[![Interop](https://github.com/jstelzer/neverlight-mail/actions/workflows/interop.yml/badge.svg?branch=main)](https://github.com/jstelzer/neverlight-mail/actions/workflows/interop.yml)
+[![Release](https://img.shields.io/github/v/release/jstelzer/neverlight-mail)](https://github.com/jstelzer/neverlight-mail/releases/latest)
+
 A personal, privacy-first JMAP mail client for Linux and macOS/iOS. Where
 privacy and strict RFC conformance conflict, privacy wins.
 
@@ -24,7 +29,8 @@ All three share one engine and the same config and credential handling.
 | [neverlight-mail-oauth](crates/oauth) | OAuth 2.0 for native public clients (discovery, dynamic registration, PKCE) |
 | [neverlight-mail-html-safe-md](crates/html-safe-md) | Untrusted HTML to safe markdown: no remote fetches, no scripts, no tracking pixels |
 
-None of them are published to crates.io.
+None of them are published to crates.io. [docs/architecture.md](docs/architecture.md)
+has the crate graph and the boundaries `just check-architecture` enforces.
 
 ## Building
 
@@ -35,15 +41,61 @@ macOS app also needs Xcode.
 
 ```sh
 mise install          # pinned dev tools (rustup picks up the toolchain on first cargo run)
-just check            # fmt, clippy (warnings are errors), tests
+just all              # everything this machine can build and test (what CI runs)
 just cosmic run       # COSMIC client (Linux; see apps/cosmic for system packages)
 just tui run          # terminal client
 just mac build        # Rust FFI + Swift bindings + Xcode project
 ```
 
-The core's integration suites run against Stalwart and Cyrus in CI; see
-[server interoperability](crates/core/docs/interop.md) for what passes where
-and how the servers differ.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the checks and how CI runs them.
+
+## Server interoperability
+
+The core's integration suites run in CI against throwaway Stalwart, Cyrus and
+Apache James servers, and by hand against Fastmail:
+
+| Suite | Stalwart | Cyrus | Apache James | Fastmail |
+|---|---|---|---|---|
+| mailboxes, query, bodies | ✅ | ✅ | ✅ | ✅ |
+| flags, move, delete | ✅ | ✅ | ✅, 1 skipped | ✅ |
+| sync, push, search | ✅ | ✅ | ✅ | ✅ |
+| threads, paging | ✅ | ✅ | ✅ | ✅ |
+| send, identities | ✅ | ✅ | ✅ | ✅ |
+| drafts (real send) | ✅ | ✅ | ✅, delivery not checked | ✅ |
+| OAuth sign-in | ✅ | n/a | n/a | discovery only |
+
+[crates/core/docs/interop.md](crates/core/docs/interop.md) explains each
+exception and how the servers differ.
+
+## Verifying a release
+
+[Releases](https://github.com/jstelzer/neverlight-mail/releases) carry a Linux
+tarball and a macOS DMG, each with a `.sha256` file. Check the download:
+
+```sh
+sha256sum -c neverlight-mail-vX.Y.Z-linux-x86_64.tar.gz.sha256    # Linux
+shasum -a 256 -c NeverlightMail-vX.Y.Z-macos-arm64.dmg.sha256      # macOS
+```
+
+Releases after v0.2.0 are also attested: GitHub records, in its attestation
+store and the public Sigstore log, that this repository's release workflow
+built the file from a given commit. With the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify NeverlightMail-vX.Y.Z-macos-arm64.dmg -R jstelzer/neverlight-mail
+```
+
+It fails if the file was changed after the build, or was built anywhere
+else. Each release also ships CycloneDX SBOMs (`*.cdx.json`) of the Rust
+dependencies, one per binary, each attested against its artifact
+(`--predicate-type https://cyclonedx.org/bom` shows them).
+
+The DMG and the app inside it are signed with a Developer ID and notarized by
+Apple; macOS checks both on first launch, and
+`spctl --assess --type open --context context:primary-signature -v <dmg>`
+checks the DMG by hand.
+
+Report security problems as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
