@@ -538,6 +538,41 @@ dist-linux version:
     (cd "${dist}" && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
     echo "${dist}/${name}.tar.gz"
 
+# CycloneDX SBOMs of a release artifact's Rust dependencies, in DIR (#28):
+# PLATFORM linux gives one per binary in the tarball
+# (<artifact>.neverlight-mail.cdx.json, <artifact>.neverlight-mail-tui.cdx.json),
+# macos one for the FFI library linked into the app (<artifact>.cdx.json).
+# release.yml attests each against its artifact and publishes them with it.
+# cargo-cyclonedx writes a file into every workspace member; only the shipped
+# ones are kept, the rest removed.
+sbom version platform dir="target/dist":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "{{platform}}" in
+    linux)
+        arch="$(uname -m)"
+        [ "$arch" != arm64 ] || arch=aarch64 # macOS's name; Rust and Linux say aarch64
+        target="${arch}-unknown-linux-gnu"
+        artifact="neverlight-mail-{{version}}-linux-${arch}"
+        keep="apps/cosmic:.neverlight-mail apps/tui:.neverlight-mail-tui"
+        ;;
+    macos)
+        target=aarch64-apple-darwin
+        artifact="NeverlightMail-{{version}}-macos-arm64"
+        keep="apps/macos/neverlight-mail-ffi:"
+        ;;
+    *) echo "sbom: platform is linux or macos, got {{platform}}" >&2; exit 1 ;;
+    esac
+    trap 'find . -name release-sbom.json -not -path "./target/*" -delete' EXIT
+    cargo cyclonedx --format json --spec-version 1.5 --target "$target" \
+        --override-filename release-sbom --quiet
+    mkdir -p "{{dir}}"
+    for entry in $keep; do
+        out="{{dir}}/${artifact}${entry#*:}.cdx.json"
+        cp "${entry%%:*}/release-sbom.json" "$out"
+        echo "$out"
+    done
+
 # Inspect the release artifacts for VERSION in DIR before publishing (#29):
 # checksums, the tarball's files and binaries, the DMG's signatures,
 # notarization, version, and that the app launches. release.yml runs the same

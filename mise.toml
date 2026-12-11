@@ -17,6 +17,11 @@ jq = "1.8.2"
 # (`just check-security`, deny.toml).
 cargo-deny = "0.22.3"
 
+# cargo-cyclonedx: a CycloneDX SBOM of each released binary's Rust
+# dependencies (`just sbom`, release.yml, #28). From its GitHub releases,
+# which tag it cargo-cyclonedx-<version>.
+"github:CycloneDX/cyclonedx-rust-cargo" = { version = "0.5.10", version_prefix = "cargo-cyclonedx-" }
+
 # apps/macos: xcodegen generates the Xcode project; the justfile filters
 # xcodebuild output through rg.
 xcodegen = { version = "2.49.0", os = ["macos"] }
