@@ -11,7 +11,7 @@ weekly; `just test-interop` runs the same locally.
 | Suite | Stalwart | Cyrus | Apache James | Fastmail |
 |---|---|---|---|---|
 | `mailbox_query_body` | ✅ | ✅ | ✅ | ✅ |
-| `flags_move_delete` | ✅ | ✅ | ✅, 1 left out (1) | ✅ |
+| `flags_move_delete` | ✅ | ✅ | ✅, 1 left out (1) | ✅, 1 left out (6) |
 | `sync_push_search` | ✅ | ✅ | ✅ | ✅ |
 | `threads_paging` | ✅ | ✅ | ✅ | ✅ |
 | `send_identity` | ✅ | ✅ | ✅ | ✅ |
@@ -30,6 +30,8 @@ weekly; `just test-interop` runs the same locally.
 5. `attachments_over_the_servers_limit_are_refused_before_upload`: the
    server's per-message limit (50 MB) is above the local 25 MB cap, so the
    refusal can't be the server's.
+6. `a_mailbox_shared_read_only_refuses_changes`: Fastmail offers no JMAP
+   mailbox sharing (it refuses both RFC 9670's capability and James's).
 
 Fastmail is the production target, so its column comes from `just
 test-fastmail`: the Fastmail workflow (`.github/workflows/fastmail.yml`) runs
@@ -43,7 +45,7 @@ tests ignored, and lists them so.
 
 **Nothing skips quietly (#42).** A test that can't apply to a server panics
 there, and that server's recipe leaves it out (`--skip`, with the reason in
-a comment: notes 1, 4 and 5). A missing credential, recipient or inbox mail
+a comment: notes 1, 4, 5 and 6). A missing credential, recipient or inbox mail
 panics too. Each server recipe runs through
 `crates/core/tests/run-server-suites.sh`, which ends with a line like
 `Inventory: 32 passed of 32 expected; 0 ignored; skipped here: …` and fails
