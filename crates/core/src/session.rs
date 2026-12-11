@@ -28,6 +28,14 @@ pub struct JmapSession {
     pub max_objects_in_get: u32,
     pub max_objects_in_set: u32,
     pub max_calls_in_request: u32,
+    /// The largest API request body, in bytes (`maxSizeRequest`). `None` if
+    /// the server doesn't say.
+    pub max_size_request: Option<u64>,
+    /// How many API requests may be in flight at once
+    /// (`maxConcurrentRequests`). `None` if the server doesn't say.
+    pub max_concurrent_requests: Option<u32>,
+    /// How many uploads may be in flight at once (`maxConcurrentUpload`).
+    pub max_concurrent_upload: Option<u32>,
     /// The largest blob the upload endpoint takes, in bytes (`maxSizeUpload`,
     /// RFC 8620 §2). `None` if the server doesn't say.
     pub max_size_upload: Option<u64>,
@@ -266,9 +274,13 @@ impl JmapSession {
             .and_then(|v| v.as_u64())
             .unwrap_or(16) as u32;
 
-        let max_size_upload = core_caps
-            .and_then(|c| c.get("maxSizeUpload"))
-            .and_then(|v| v.as_u64());
+        let core_limit = |name: &str| core_caps.and_then(|c| c.get(name)).and_then(|v| v.as_u64());
+        let max_size_upload = core_limit("maxSizeUpload");
+        let max_size_request = core_limit("maxSizeRequest");
+        let max_concurrent_requests =
+            core_limit("maxConcurrentRequests").map(|n| n.clamp(1, u32::MAX.into()) as u32);
+        let max_concurrent_upload =
+            core_limit("maxConcurrentUpload").map(|n| n.clamp(1, u32::MAX.into()) as u32);
         let max_size_attachments_per_email = account
             .pointer("/accountCapabilities/urn:ietf:params:jmap:mail/maxSizeAttachmentsPerEmail")
             .and_then(|v| v.as_u64());
@@ -286,6 +298,9 @@ impl JmapSession {
             max_objects_in_get,
             max_objects_in_set,
             max_calls_in_request,
+            max_size_request,
+            max_concurrent_requests,
+            max_concurrent_upload,
             max_size_upload,
             max_size_attachments_per_email,
             supports_push,
@@ -351,6 +366,9 @@ impl JmapSession {
             max_objects_in_get: 500,
             max_objects_in_set: 500,
             max_calls_in_request: 16,
+            max_size_request: None,
+            max_concurrent_requests: None,
+            max_concurrent_upload: None,
             max_size_upload: None,
             max_size_attachments_per_email: None,
             supports_push: true,

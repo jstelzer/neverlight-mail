@@ -40,6 +40,7 @@ pub struct JmapResponse {
 use crate::drafts::AttachmentLimits;
 pub use crate::error::JmapError;
 use crate::error::MethodErrorKind;
+use crate::limits::{Gates, ServerLimits};
 use crate::session::JmapSession;
 
 /// JMAP HTTP client. Holds the session's URLs and sends batched requests.
@@ -82,11 +83,16 @@ struct Endpoints {
     event_source_url: Option<String>,
     using: Vec<String>,
     attachment_limits: AttachmentLimits,
+    limits: ServerLimits,
+    gates: Gates,
 }
 
 impl Endpoints {
     fn new(session: &JmapSession, state: String) -> Self {
+        let limits = ServerLimits::from_session(session);
         Endpoints {
+            gates: Gates::new(&limits),
+            limits,
             state,
             api_url: session.api_url.clone(),
             upload_url: session.upload_url.clone(),
@@ -170,6 +176,12 @@ impl JmapClient {
         self.endpoints().attachment_limits
     }
 
+    /// The server's request limits, as of the session the client last
+    /// fetched (#98).
+    pub fn limits(&self) -> ServerLimits {
+        self.endpoints().limits
+    }
+
     fn endpoints(&self) -> Endpoints {
         self.endpoints
             .read()
@@ -196,24 +208,53 @@ impl JmapClient {
     ///
     /// A response whose `sessionState` differs from the one the client knows
     /// makes it fetch the session again before returning (`note_session_state`).
+    ///
+    /// A request over `maxCallsInRequest` or `maxSizeRequest` fails before
+    /// it's sent; at most `maxConcurrentRequests` are in flight per client
+    /// (#98).
     pub async fn call(&self, method_calls: Vec<MethodCall>) -> Result<JmapResponse, JmapError> {
         let endpoints = self.endpoints();
-        let request = JmapRequest {
+        let limits = endpoints.limits;
+        if method_calls.len() > limits.max_calls_in_request {
+            return Err(JmapError::over_limit(
+                "maxCallsInRequest",
+                format!(
+                    "{} method calls; the server takes up to {}",
+                    method_calls.len(),
+                    limits.max_calls_in_request
+                ),
+            ));
+        }
+        let body = serde_json::to_vec(&JmapRequest {
             using: endpoints.using,
             method_calls,
-        };
+        })?;
+        if let Some(max) = limits.max_size_request
+            && body.len() as u64 > max
+        {
+            return Err(JmapError::over_limit(
+                "maxSizeRequest",
+                format!("{} bytes; the server takes up to {max}", body.len()),
+            ));
+        }
 
         let mut delay = Duration::from_secs(1);
         let max_retries = 3u32;
         let mut attempt = 0u32;
 
         loop {
+            let _in_flight = endpoints
+                .gates
+                .requests
+                .acquire()
+                .await
+                .map_err(|_| JmapError::Protocol("request gate closed".into()))?;
             let auth = self.auth_header().await;
             let sent = self
                 .http
                 .post(&endpoints.api_url)
                 .header(reqwest::header::AUTHORIZATION, &auth)
-                .json(&request)
+                .body(body.clone())
                 .send()
                 .await;
             let resp = match sent {
@@ -239,21 +280,22 @@ impl JmapClient {
                 let retry_after = retry_after(&resp);
                 let busy = status == reqwest::StatusCode::TOO_MANY_REQUESTS
                     || status == reqwest::StatusCode::SERVICE_UNAVAILABLE;
-                if busy && attempt < max_retries {
+                let failed = JmapError::from_failed_call(status, retry_after, &resp.bytes().await?);
+                if (busy || failed.is_concurrency_limit()) && attempt < max_retries {
                     let wait = retry_after.unwrap_or(delay);
                     log::warn!(
-                        "JMAP HTTP {} — retry {}/{} in {:?}",
-                        status,
+                        "JMAP {failed} — retry {}/{} in {:?}",
                         attempt + 1,
                         max_retries,
                         wait
                     );
+                    drop(_in_flight);
                     tokio::time::sleep(wait).await;
                     delay *= 2;
                     attempt += 1;
                     continue;
                 }
-                return Err(JmapError::from_status(status, retry_after));
+                return Err(failed);
             }
 
             let jmap_resp: JmapResponse = resp.json().await?;
@@ -302,7 +344,11 @@ impl JmapClient {
                     );
                 }
                 log::info!("JMAP session state {old} -> {reported}: fetched the session again");
-                Endpoints::new(&session, reported.to_owned())
+                let fresh = Endpoints::new(&session, reported.to_owned());
+                Endpoints {
+                    gates: self.endpoints().gates.carry(&fresh.limits),
+                    ..fresh
+                }
             }
             Err(e) => {
                 log::warn!(
@@ -339,10 +385,16 @@ impl JmapClient {
 
     /// Upload a blob (RFC 8620 §6.1). Returns the blob ID.
     pub async fn upload_blob(&self, data: &[u8], content_type: &str) -> Result<String, JmapError> {
-        let url = self
-            .endpoints()
+        let endpoints = self.endpoints();
+        let url = endpoints
             .upload_url
             .replace("{accountId}", &self.account_id);
+        let _in_flight = endpoints
+            .gates
+            .uploads
+            .acquire()
+            .await
+            .map_err(|_| JmapError::Protocol("upload gate closed".into()))?;
 
         let auth = self.auth_header().await;
         let resp = self
