@@ -19,6 +19,16 @@ name: Release
 # Only maintainers can push a tag or start a run, so unlike apple.yml there's
 # no fork case. Each job gets a fresh VM, deleted afterwards; the signing
 # material goes from secrets into a throwaway keychain there, as on hosted.
+#
+# Provenance (#28): the signing secrets live in the `release` environment,
+# which only v* tags and main may use (Settings → Environments), so no other
+# branch's workflow can read them, edited or not. Each artifact ships with
+# CycloneDX SBOMs of its Rust dependencies (`just sbom`). The attest job
+# records, in GitHub's attestation store and the public Sigstore log, that
+# this workflow built each artifact at this commit, and which SBOM describes
+# it; `gh attestation verify FILE -R jstelzer/neverlight-mail` checks it. It
+# runs for tags, and for a dry run only with the `attest` input: entries in
+# the public log are permanent.
 on:
   push:
     tags: ['v*']
@@ -27,6 +37,10 @@ on:
       version:
         description: Version for the dry run's file names
         default: v0.0.0
+      attest:
+        description: Attest the dry run's artifacts too (permanent, public Sigstore log entries)
+        type: boolean
+        default: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -78,12 +92,16 @@ jobs:
       - name: Build tarball
         run: just dist-linux "$VERSION"
 
+      - name: SBOMs (one per binary)
+        run: just sbom "$VERSION" linux
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux
           path: |
             target/dist/*.tar.gz
             target/dist/*.tar.gz.sha256
+            target/dist/*.cdx.json
           if-no-files-found: error
           retention-days: 7
 
@@ -91,6 +109,8 @@ jobs:
     name: macOS DMG (signed, notarized)
     runs-on: ${{ vars.APPLE_RUNNER || 'xcode-27' }}
     timeout-minutes: 90
+    # The signing secrets: v* tags and main only.
+    environment: release
     permissions:
       contents: read
     env:
@@ -161,12 +181,16 @@ jobs:
             cp "$src"/*.dmg "$src"/*.dmg.sha256 target/dist/
           fi
 
+      - name: SBOM (the Rust library linked into the app)
+        run: just sbom "$VERSION" macos
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos
           path: |
             target/dist/*.dmg
             target/dist/*.dmg.sha256
+            target/dist/*.cdx.json
           if-no-files-found: error
           retention-days: 7
 
@@ -181,6 +205,7 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ${{ vars.APPLE_RUNNER || 'xcode-27' }}
     timeout-minutes: 90
+    environment: release
     permissions:
       contents: read
     env:
@@ -305,10 +330,63 @@ jobs:
 
       - run: bash dist/verify-artifacts.sh "$VERSION" target/dist
 
+  # Only verified artifacts are attested. Provenance for each artifact, and
+  # each SBOM against its artifact.
+  attest:
+    name: Attest provenance and SBOMs
+    if: github.event_name == 'push' || inputs.attest
+    needs: [verify-linux, verify-macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # sign with this workflow's identity (Sigstore)
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Name the artifacts
+        id: files
+        run: |
+          set -euo pipefail
+          tarball=$(ls dist/neverlight-mail-"$VERSION"-linux-*.tar.gz)
+          dmg=$(ls dist/NeverlightMail-"$VERSION"-macos-*.dmg)
+          {
+            echo "tarball=$tarball"
+            echo "dmg=$dmg"
+            echo "sbom_cosmic=${tarball%.tar.gz}.neverlight-mail.cdx.json"
+            echo "sbom_tui=${tarball%.tar.gz}.neverlight-mail-tui.cdx.json"
+            echo "sbom_mac=${dmg%.dmg}.cdx.json"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ steps.files.outputs.tarball }}
+            ${{ steps.files.outputs.dmg }}
+
+      - uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: ${{ steps.files.outputs.tarball }}
+          sbom-path: ${{ steps.files.outputs.sbom_cosmic }}
+
+      - uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: ${{ steps.files.outputs.tarball }}
+          sbom-path: ${{ steps.files.outputs.sbom_tui }}
+
+      - uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: ${{ steps.files.outputs.dmg }}
+          sbom-path: ${{ steps.files.outputs.sbom_mac }}
+
   publish:
     name: Publish GitHub Release
     if: github.event_name == 'push'
-    needs: [verify-linux, verify-macos]
+    needs: [attest]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

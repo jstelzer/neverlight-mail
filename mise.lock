@@ -19,6 +19,26 @@ checksum_source = "mise-versions"
 url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-aarch64-apple-darwin.tar.gz"
 url_api = "https://api.github.com/repos/EmbarkStudios/cargo-deny/releases/assets/826475150"
 
+[[tools."github:CycloneDX/cyclonedx-rust-cargo"]]
+version = "0.5.10"
+backend = "github:CycloneDX/cyclonedx-rust-cargo"
+specifiers = ["0.5.10"]
+
+[tools."github:CycloneDX/cyclonedx-rust-cargo".options]
+version_prefix = "cargo-cyclonedx-"
+
+[tools."github:CycloneDX/cyclonedx-rust-cargo"."platforms.linux-x64"]
+checksum = "sha256:2e4ef64a53c0a38d4b7d805c593b5f47ecd29821e98d81e484d03abaa0edb95f"
+url = "https://github.com/CycloneDX/cyclonedx-rust-cargo/releases/download/cargo-cyclonedx-0.5.10/cargo-cyclonedx-x86_64-unknown-linux-gnu.tar.xz"
+url_api = "https://api.github.com/repos/CycloneDX/cyclonedx-rust-cargo/releases/assets/730879213"
+provenance = "github-attestations"
+
+[tools."github:CycloneDX/cyclonedx-rust-cargo"."platforms.macos-arm64"]
+checksum = "sha256:4c39e13494d51c9d7f63e2923e7afdb5648a7a806a9ed7684dbe3786d2e2d1da"
+url = "https://github.com/CycloneDX/cyclonedx-rust-cargo/releases/download/cargo-cyclonedx-0.5.10/cargo-cyclonedx-aarch64-apple-darwin.tar.xz"
+url_api = "https://api.github.com/repos/CycloneDX/cyclonedx-rust-cargo/releases/assets/730879159"
+provenance = "github-attestations"
+
 [[tools.jq]]
 version = "1.8.2"
 backend = "aqua:jqlang/jq"
