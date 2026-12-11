@@ -414,6 +414,12 @@ test-james *args: james-up
     export RUST_TEST_THREADS=1
     cargo test -p neverlight-mail-core --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging --test drafts_sync {{args}} -- --skip updating_a_missing_email_is_not_found
 
+# Release builds remap the build machine's paths (dependency sources under
+# CARGO_HOME, the checkout, the target dir) so no home directory ends up in a
+# shipped binary (#29). `trim-paths` would do this, but isn't stable yet.
+cargo_home        := env("CARGO_HOME", home_directory() / ".cargo")
+release_rustflags := "--remap-path-prefix=" + cargo_home + "=/cargo --remap-path-prefix=" + justfile_directory() + "=/build" + if env("CARGO_TARGET_DIR", "") == "" { "" } else { " --remap-path-prefix=" + env("CARGO_TARGET_DIR", "") + "=/target" }
+
 # The COSMIC and terminal clients, desktop entry, icons and install script,
 # in target/dist/. VERSION is the release tag (e.g. v0.1.0). Linux only (GNU
 # tar). Built against this host's glibc: runs on distros as new or newer.
@@ -428,7 +434,7 @@ dist-linux version:
     res="apps/cosmic/resources"
     app_id="com.neverlight.email"
 
-    cargo build --locked --release -p neverlight-mail -p neverlight-mail-tui
+    RUSTFLAGS="{{release_rustflags}}" cargo build --locked --release -p neverlight-mail -p neverlight-mail-tui
 
     rm -rf "${stage}" "${dist}/${name}.tar.gz" "${dist}/${name}.tar.gz.sha256"
     install -Dm755 target/release/neverlight-mail "${stage}/bin/neverlight-mail"
@@ -450,6 +456,13 @@ dist-linux version:
         -C "${dist}" -cf - "${name}" | gzip -n > "${dist}/${name}.tar.gz"
     (cd "${dist}" && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
     echo "${dist}/${name}.tar.gz"
+
+# Inspect the release artifacts for VERSION in DIR before publishing (#29):
+# checksums, the tarball's files and binaries, the DMG's signatures,
+# notarization, version, and that the app launches. release.yml runs the same
+# script; this reproduces a failure locally. The DMG checks need macOS.
+verify-artifacts version dir="target/dist":
+    bash dist/verify-artifacts.sh {{version}} {{dir}}
 
 cosmic *args:
     just -f apps/cosmic/justfile {{args}}
