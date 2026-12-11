@@ -25,7 +25,6 @@ file-size:
     #!/usr/bin/env bash
     set -euo pipefail
     exempt='
-    crates/core/src/setup.rs 733
     crates/core/src/store/message_queries.rs 724
     crates/core/src/mailbox.rs 645
     apps/cosmic/src/app/mod.rs 662
