@@ -33,24 +33,36 @@ pub async fn set_flag(client: &JmapClient, email_id: &str, op: &FlagOp) -> Resul
     check_set_errors(&resp, "f0")
 }
 
-/// Apply flag operations to multiple emails in a single request.
+/// One `Email/set` per `maxObjectsInSet` of `items`, in order (#98). Stops
+/// at the first failure; the chunks before it stay applied, so a large
+/// change isn't all-or-nothing.
+async fn set_in_chunks<T>(
+    client: &JmapClient,
+    items: &[T],
+    call_id: &str,
+    args: impl Fn(&[T]) -> Value,
+) -> Result<(), JmapError> {
+    for chunk in items.chunks(client.limits().max_objects_in_set) {
+        let call = client.method("Email/set", args(chunk), call_id);
+        let resp = client.call(vec![call]).await?;
+        check_set_errors(&resp, call_id)?;
+    }
+    Ok(())
+}
+
+/// Apply flag operations to multiple emails, `maxObjectsInSet` at a time.
 pub async fn set_flags_batch(
     client: &JmapClient,
     ops: &[(String, FlagOp)],
 ) -> Result<(), JmapError> {
-    if ops.is_empty() {
-        return Ok(());
-    }
-
-    let mut update = serde_json::Map::new();
-    for (email_id, op) in ops {
-        update.insert(email_id.clone(), flag_op_to_patch(op));
-    }
-
-    let call = client.method("Email/set", serde_json::json!({ "update": update }), "fb0");
-
-    let resp = client.call(vec![call]).await?;
-    check_set_errors(&resp, "fb0")
+    set_in_chunks(client, ops, "fb0", |chunk| {
+        let update: serde_json::Map<String, Value> = chunk
+            .iter()
+            .map(|(email_id, op)| (email_id.clone(), flag_op_to_patch(op)))
+            .collect();
+        serde_json::json!({ "update": update })
+    })
+    .await
 }
 
 /// Convert a FlagOp to a JMAP keyword patch object.
@@ -90,8 +102,8 @@ pub async fn move_to(
     check_set_errors(&resp, "mv0")
 }
 
-/// Move several emails from one mailbox to another in one request, with
-/// the spam training the move implies (#104).
+/// Move several emails from one mailbox to another, `maxObjectsInSet` at a
+/// time, with the spam training the move implies (#104).
 pub async fn move_batch(
     client: &JmapClient,
     email_ids: &[String],
@@ -99,17 +111,13 @@ pub async fn move_batch(
     to_mailbox: &str,
     junk: JunkTraining,
 ) -> Result<(), JmapError> {
-    if email_ids.is_empty() {
-        return Ok(());
-    }
     let patch = move_patch(from_mailbox, to_mailbox, junk);
-    let update: serde_json::Map<String, Value> = email_ids
-        .iter()
-        .map(|id| (id.clone(), patch.clone()))
-        .collect();
-    let call = client.method("Email/set", serde_json::json!({ "update": update }), "mvb0");
-    let resp = client.call(vec![call]).await?;
-    check_set_errors(&resp, "mvb0")
+    set_in_chunks(client, email_ids, "mvb0", |chunk| {
+        let update: serde_json::Map<String, Value> =
+            chunk.iter().map(|id| (id.clone(), patch.clone())).collect();
+        serde_json::json!({ "update": update })
+    })
+    .await
 }
 
 /// Move an email to the trash mailbox.
@@ -122,23 +130,16 @@ pub async fn trash(
     move_to(client, email_id, current_mailbox, trash_mailbox).await
 }
 
-/// Permanently destroy emails (cannot be undone).
+/// Permanently destroy emails (cannot be undone), `maxObjectsInSet` at a
+/// time.
 pub async fn destroy(client: &JmapClient, email_ids: &[String]) -> Result<(), JmapError> {
-    if email_ids.is_empty() {
-        return Ok(());
-    }
-
-    let call = client.method(
-        "Email/set",
-        serde_json::json!({
-            "destroy": email_ids,
-        }),
+    set_in_chunks(
+        client,
+        email_ids,
         "d0",
-    );
-
-    let resp = client.call(vec![call]).await?;
-
-    check_set_errors(&resp, "d0")
+        |chunk| serde_json::json!({ "destroy": chunk }),
+    )
+    .await
 }
 
 // ---------------------------------------------------------------------------

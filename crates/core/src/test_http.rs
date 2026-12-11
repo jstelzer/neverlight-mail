@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
+use tokio::sync::mpsc;
 
 use crate::client::JmapClient;
 use crate::session::JmapSession;
@@ -32,37 +33,48 @@ pub(crate) async fn serve_once(steps: Vec<Step>) -> String {
 /// [`serve_once`], also handing back the request's body once it's read.
 pub(crate) async fn serve_once_recording(
     steps: Vec<Step>,
-) -> (String, tokio::sync::oneshot::Receiver<Vec<u8>>) {
+) -> (String, mpsc::UnboundedReceiver<Vec<u8>>) {
+    serve_each(vec![steps]).await
+}
+
+/// Serve one request per entry of `responses`, in order, each on its own
+/// connection: read its head and any `Content-Length` body, run its steps,
+/// close. Hands back each request's body as it's read.
+pub(crate) async fn serve_each(
+    responses: Vec<Vec<Step>>,
+) -> (String, mpsc::UnboundedReceiver<Vec<u8>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let base = format!("http://{}", listener.local_addr().expect("addr"));
-    let (sent_body, received) = tokio::sync::oneshot::channel();
+    let (sent_body, received) = mpsc::unbounded_channel();
     tokio::spawn(async move {
-        let (stream, _) = listener.accept().await.expect("accept");
-        let mut stream = BufReader::new(stream);
-        let mut length = 0;
-        loop {
-            let mut line = String::new();
-            stream.read_line(&mut line).await.expect("read");
-            if line.trim().is_empty() {
-                break;
-            }
-            if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                length = v.trim().parse().expect("length");
-            }
-        }
-        let mut body = vec![0; length];
-        stream.read_exact(&mut body).await.expect("body");
-        let _ = sent_body.send(body);
-        let stream = stream.get_mut();
-        for step in steps {
-            match step {
-                Step::Send(bytes) => {
-                    if stream.write_all(&bytes).await.is_err() {
-                        return;
-                    }
-                    let _ = stream.flush().await;
+        for steps in responses {
+            let (stream, _) = listener.accept().await.expect("accept");
+            let mut stream = BufReader::new(stream);
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                stream.read_line(&mut line).await.expect("read");
+                if line.trim().is_empty() {
+                    break;
                 }
-                Step::Wait(d) => tokio::time::sleep(d).await,
+                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = v.trim().parse().expect("length");
+                }
+            }
+            let mut body = vec![0; length];
+            stream.read_exact(&mut body).await.expect("body");
+            let _ = sent_body.send(body);
+            let stream = stream.get_mut();
+            for step in steps {
+                match step {
+                    Step::Send(bytes) => {
+                        if stream.write_all(&bytes).await.is_err() {
+                            break;
+                        }
+                        let _ = stream.flush().await;
+                    }
+                    Step::Wait(d) => tokio::time::sleep(d).await,
+                }
             }
         }
     });

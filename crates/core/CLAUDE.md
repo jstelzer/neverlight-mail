@@ -63,6 +63,10 @@ crates/core/
 │   ├── drafts/send.rs      — send a draft (SendError), discard one (Discarded); a sent reply or
 │   │                         forward marks its original $answered / $forwarded (RespondsTo, #102)
 │   ├── keyring.rs          — OS keyring credential backend
+│   ├── limits.rs           — The server's request limits (ServerLimits, #98): Email/get and Email/set
+│   │                         split to maxObjectsInGet/Set, Email/changes capped with maxChanges,
+│   │                         maxCallsInRequest and maxSizeRequest checked before sending, in-flight
+│   │                         calls and uploads capped (Gates); request-level errors in error.rs
 │   ├── models.rs           — Folder, MessageSummary, AttachmentData
 │   ├── setup/              — UI-agnostic setup state machine. mod.rs re-exports; form.rs (fields,
 │   │                         input/output events), request.rs (what prompted setup), model.rs

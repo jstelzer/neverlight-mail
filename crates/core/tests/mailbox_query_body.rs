@@ -26,6 +26,27 @@ async fn session_connects_and_discovers_capabilities() {
     );
 }
 
+/// The request limits (#98), printed: the three servers differ. The client
+/// keeps to whatever they are, so only their shape is asserted.
+#[tokio::test]
+async fn session_reports_its_request_limits() {
+    skip_if_no_env!();
+    let (session, client) = connect_client().await;
+    let limits = client.limits();
+    eprintln!(
+        "Request limits: maxObjectsInGet={} maxObjectsInSet={} maxCallsInRequest={} \
+         maxSizeRequest={:?} maxConcurrentRequests={:?} maxConcurrentUpload={:?}",
+        session.max_objects_in_get,
+        session.max_objects_in_set,
+        session.max_calls_in_request,
+        session.max_size_request,
+        session.max_concurrent_requests,
+        session.max_concurrent_upload
+    );
+    assert!(limits.max_objects_in_get >= 1 && limits.max_objects_in_set >= 1);
+    assert!(limits.max_calls_in_request >= 1);
+}
+
 /// The attachment limits (#99). `maxSizeUpload` is required (RFC 8620 §2);
 /// `maxSizeAttachmentsPerEmail` (RFC 8621 §1.3.1) is printed, as each test
 /// server's value is worth knowing.

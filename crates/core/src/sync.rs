@@ -219,9 +219,14 @@ pub async fn sync_email_changes(
     let mut changed = 0;
     let mut destroyed = 0;
     for iteration in 0..50 {
+        // At most one Email/get's worth of changes per round (#98): the
+        // server pages the rest with hasMoreChanges.
         let call = client.method(
             "Email/changes",
-            serde_json::json!({ "sinceState": since_state }),
+            serde_json::json!({
+                "sinceState": since_state,
+                "maxChanges": client.limits().max_objects_in_get,
+            }),
             "ec0",
         );
         let resp = match client.call(vec![call]).await {
@@ -398,7 +403,7 @@ mod tests {
             }, "m0"]],
             "sessionState": "s1",
         });
-        let (base, request) =
+        let (base, mut requests) =
             test_http::serve_once_recording(vec![test_http::json_response(&response)]).await;
         let client = test_http::client(&base, JmapSession::for_test(&base));
         let cache = CacheHandle::open_in_memory().expect("cache");
@@ -406,7 +411,7 @@ mod tests {
         let folders = sync_mailboxes(&client, &cache, "a").await.expect("sync");
 
         let request: Value =
-            serde_json::from_slice(&request.await.expect("request")).expect("json");
+            serde_json::from_slice(&requests.recv().await.expect("request")).expect("json");
         let properties = &request["methodCalls"][0][1]["properties"];
         assert!(
             properties

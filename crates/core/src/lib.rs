@@ -10,6 +10,7 @@ pub mod drafts;
 pub mod email;
 pub mod error;
 pub mod keyring;
+pub mod limits;
 pub mod mailbox;
 pub mod mime;
 pub mod models;

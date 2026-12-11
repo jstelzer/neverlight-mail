@@ -127,33 +127,31 @@ pub async fn query_and_get(
     Ok((messages, query_result))
 }
 
-/// Fetch summaries for specific email IDs.
+/// Fetch summaries for specific email IDs, `maxObjectsInGet` per request
+/// (#98).
 pub async fn get_summaries(
     client: &JmapClient,
     ids: &[String],
     mailbox_id: &str,
 ) -> Result<Vec<MessageSummary>, JmapError> {
-    if ids.is_empty() {
-        return Ok(Vec::new());
+    let mut summaries = Vec::with_capacity(ids.len());
+    for chunk in ids.chunks(client.limits().max_objects_in_get) {
+        let call = client.method(
+            "Email/get",
+            serde_json::json!({
+                "ids": chunk,
+                "properties": SUMMARY_PROPERTIES,
+            }),
+            "g0",
+        );
+        let resp = client.call(vec![call]).await?;
+        let result = resp
+            .method_responses
+            .first()
+            .ok_or_else(|| JmapError::Protocol("Empty response from Email/get".into()))?;
+        summaries.extend(parse_email_list(&result.1, mailbox_id)?);
     }
-
-    let call = client.method(
-        "Email/get",
-        serde_json::json!({
-            "ids": ids,
-            "properties": SUMMARY_PROPERTIES,
-        }),
-        "g0",
-    );
-
-    let resp = client.call(vec![call]).await?;
-
-    let result = resp
-        .method_responses
-        .first()
-        .ok_or_else(|| JmapError::Protocol("Empty response from Email/get".into()))?;
-
-    parse_email_list(&result.1, mailbox_id)
+    Ok(summaries)
 }
 
 // ---------------------------------------------------------------------------
