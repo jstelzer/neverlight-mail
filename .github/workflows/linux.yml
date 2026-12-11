@@ -30,6 +30,9 @@ jobs:
 
       - name: Install system dependencies
         run: |
+          # The runner image's Microsoft apt source (PowerShell, .NET) sometimes
+          # answers 403 and fails apt-get update. Nothing here comes from it.
+          sudo grep -rlZ packages.microsoft.com /etc/apt/sources.list.d | sudo xargs -0r rm -f
           sudo apt-get update
           sudo apt-get install -y \
             libdbus-1-dev \
