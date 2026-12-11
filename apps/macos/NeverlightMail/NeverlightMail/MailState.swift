@@ -93,6 +93,8 @@ final class MailState {
     var composeSubject: String = ""
     var composeBody: String = ""
     var composeInReplyTo: String?
+    /// The message replied to or forwarded, marked when compose is sent.
+    var composeRespondsTo: RespondsTo?
     var composeReferences: String?
     var composeAttachments: [ComposeAttachment] = []
     var isSending: Bool = false

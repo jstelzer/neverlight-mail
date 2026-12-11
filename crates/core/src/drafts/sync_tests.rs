@@ -14,6 +14,7 @@ fn saved(to: &str, attachments: Vec<AttachmentData>) -> SavedDraft {
             body: "Half a thought".into(),
             in_reply_to: Some("parent@example.com".into()),
             references: Some("<root@example.com> parent@example.com".into()),
+            responds_to: None,
         },
         attachments,
         sync: DraftSync::LocalOnly,

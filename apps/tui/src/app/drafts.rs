@@ -289,6 +289,7 @@ impl App {
             selected_attachment: 0,
             in_reply_to: d.in_reply_to,
             references: d.references,
+            responds_to: d.responds_to,
             active_field: ComposeField::Body,
             step: ComposeStep::Editing,
             draft: ComposeDraft {
@@ -325,6 +326,7 @@ impl App {
             body: state.body.lines().join("\n"),
             in_reply_to: state.in_reply_to.clone(),
             references: state.references.clone(),
+            responds_to: state.responds_to.clone(),
         };
         Some((account, draft))
     }

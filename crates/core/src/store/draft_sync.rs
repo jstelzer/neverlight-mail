@@ -273,6 +273,7 @@ mod tests {
             body: "b".into(),
             in_reply_to: None,
             references: None,
+            responds_to: None,
         };
         do_save_draft(conn, &draft).expect("save");
         let updated_at = do_load_draft(conn, &id)

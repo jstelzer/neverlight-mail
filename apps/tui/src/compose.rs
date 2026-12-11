@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use neverlight_mail_core::drafts::DraftId;
+use neverlight_mail_core::drafts::{DraftId, RespondsTo};
 use neverlight_mail_core::models::AttachmentData;
 use neverlight_mail_core::reply::ReplyScope;
 use ratatui_textarea::TextArea;
@@ -72,6 +72,8 @@ pub struct ComposeState {
     pub selected_attachment: usize,
     pub in_reply_to: Option<String>,
     pub references: Option<String>,
+    /// The message replied to or forwarded, marked when this is sent.
+    pub responds_to: Option<RespondsTo>,
     pub active_field: ComposeField,
     pub step: ComposeStep,
     pub draft: ComposeDraft,
@@ -91,6 +93,7 @@ impl Default for ComposeState {
             selected_attachment: 0,
             in_reply_to: None,
             references: None,
+            responds_to: None,
             active_field: ComposeField::To,
             step: ComposeStep::Editing,
             draft: ComposeDraft::default(),

@@ -63,6 +63,34 @@ pub struct Draft {
     pub in_reply_to: Option<String>,
     /// Space-separated Message-ID chain, for threading; same form.
     pub references: Option<String>,
+    /// The message this draft replies to or forwards, marked when it's sent
+    /// (#102).
+    pub responds_to: Option<RespondsTo>,
+}
+
+/// The message a draft replies to or forwards, by its JMAP email ID. Sending
+/// the draft sets `$answered` or `$forwarded` on it (RFC 8621 §4.1.1), so
+/// every client shows the mark.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RespondsTo {
+    Reply { email_id: String },
+    Forward { email_id: String },
+}
+
+impl RespondsTo {
+    pub fn email_id(&self) -> &str {
+        match self {
+            Self::Reply { email_id } | Self::Forward { email_id } => email_id,
+        }
+    }
+
+    /// The keyword sending sets on the original.
+    pub fn keyword(&self) -> &'static str {
+        match self {
+            Self::Reply { .. } => "$answered",
+            Self::Forward { .. } => "$forwarded",
+        }
+    }
 }
 
 /// Where a draft's copy on the server stands.

@@ -70,6 +70,15 @@ pub(super) mod ffi {
         email: String,
     }
 
+    // The message a draft replies to or forwards, by email ID: sending the
+    // draft marks it $answered or $forwarded (#102).
+    // Declared before FfiDraft: the C header needs it complete there.
+    enum FfiRespondsTo {
+        Nothing,
+        Reply { email_id: String },
+        Forward { email_id: String },
+    }
+
     // A draft as compose holds it (#10). `draft_id` is made on the device and
     // never changes; recipients are as typed.
     #[swift_bridge(swift_repr = "struct")]
@@ -82,6 +91,7 @@ pub(super) mod ffi {
         body: String,
         in_reply_to: Option<String>,
         references: Option<String>,
+        responds_to: FfiRespondsTo,
     }
 
     // What discarding a draft did: gone everywhere, or gone here with its

@@ -108,6 +108,7 @@ final class FfiBoundaryTests: XCTestCase {
         XCTAssertEqual(d.body.toString(), "First line\nSecond line")
         XCTAssertEqual(d.in_reply_to?.toString(), "parent@example.test")
         XCTAssertNil(d.references)
+        XCTAssertEqual(RespondsTo(d.responds_to), .reply(emailId: "M1"))
         XCTAssertEqual(resumed.attachment_count(), 1)
         XCTAssertEqual(resumed.attachment_info_at(0)?.data_size, 256)
         XCTAssertEqual(resumed.attachment_bytes_at(0).len(), 256)
@@ -160,12 +161,14 @@ final class FfiBoundaryTests: XCTestCase {
     }
 
     func testDraftRoundTripsWithAndWithoutOptionals() {
-        for optional in [nil, "x@example.test"] as [String?] {
+        let originals: [RespondsTo?] = [nil, .reply(emailId: unicode), .forward(emailId: "M2")]
+        for (optional, original) in zip([nil, "x@example.test", "y@example.test"] as [String?], originals) {
             let sent = FfiDraft(
                 draft_id: "d1".intoRustString(), from: "a@example.test".intoRustString(),
                 to: "b@example.test, jo".intoRustString(), cc: "".intoRustString(),
                 subject: unicode.intoRustString(), body: "one\ntwo".intoRustString(),
-                in_reply_to: optional?.intoRustString(), references: optional?.intoRustString())
+                in_reply_to: optional?.intoRustString(), references: optional?.intoRustString(),
+                responds_to: RespondsTo.ffi(original))
             let back = ffi_fixture_echo_draft(sent)
             XCTAssertEqual(back.draft_id.toString(), "d1")
             XCTAssertEqual(back.from.toString(), "a@example.test")
@@ -175,6 +178,7 @@ final class FfiBoundaryTests: XCTestCase {
             XCTAssertEqual(back.body.toString(), "one\ntwo")
             XCTAssertEqual(back.in_reply_to?.toString(), optional)
             XCTAssertEqual(back.references?.toString(), optional)
+            XCTAssertEqual(RespondsTo(back.responds_to), original)
         }
     }
 

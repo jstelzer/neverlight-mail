@@ -498,6 +498,55 @@ extension __swift_bridge__$Option$FfiAccountInfo {
         }
     }
 }
+public enum FfiRespondsTo {
+    case Nothing
+    case Reply(email_id: RustString)
+    case Forward(email_id: RustString)
+}
+extension FfiRespondsTo {
+    func intoFfiRepr() -> __swift_bridge__$FfiRespondsTo {
+        switch self {
+            case FfiRespondsTo.Nothing:
+                return {var val = __swift_bridge__$FfiRespondsTo(); val.tag = __swift_bridge__$FfiRespondsTo$Nothing; return val }()
+            case FfiRespondsTo.Reply(let email_id):
+                return __swift_bridge__$FfiRespondsTo(tag: __swift_bridge__$FfiRespondsTo$Reply, payload: __swift_bridge__$FfiRespondsToFields(Reply: __swift_bridge__$FfiRespondsTo$FieldOfReply(email_id: { let rustString = email_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }())))
+            case FfiRespondsTo.Forward(let email_id):
+                return __swift_bridge__$FfiRespondsTo(tag: __swift_bridge__$FfiRespondsTo$Forward, payload: __swift_bridge__$FfiRespondsToFields(Forward: __swift_bridge__$FfiRespondsTo$FieldOfForward(email_id: { let rustString = email_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }())))
+        }
+    }
+}
+extension __swift_bridge__$FfiRespondsTo {
+    func intoSwiftRepr() -> FfiRespondsTo {
+        switch self.tag {
+            case __swift_bridge__$FfiRespondsTo$Nothing:
+                return FfiRespondsTo.Nothing
+            case __swift_bridge__$FfiRespondsTo$Reply:
+                return FfiRespondsTo.Reply(email_id: RustString(ptr: self.payload.Reply.email_id))
+            case __swift_bridge__$FfiRespondsTo$Forward:
+                return FfiRespondsTo.Forward(email_id: RustString(ptr: self.payload.Forward.email_id))
+            default:
+                fatalError("Unreachable")
+        }
+    }
+}
+extension __swift_bridge__$Option$FfiRespondsTo {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiRespondsTo> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiRespondsTo>) -> __swift_bridge__$Option$FfiRespondsTo {
+        if let v = val {
+            return __swift_bridge__$Option$FfiRespondsTo(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiRespondsTo(is_some: false, val: __swift_bridge__$FfiRespondsTo())
+        }
+    }
+}
 public struct FfiDraft {
     public var draft_id: RustString
     public var from: RustString
@@ -507,8 +556,9 @@ public struct FfiDraft {
     public var body: RustString
     public var in_reply_to: Optional<RustString>
     public var references: Optional<RustString>
+    public var responds_to: FfiRespondsTo
 
-    public init(draft_id: RustString,from: RustString,to: RustString,cc: RustString,subject: RustString,body: RustString,in_reply_to: Optional<RustString>,references: Optional<RustString>) {
+    public init(draft_id: RustString,from: RustString,to: RustString,cc: RustString,subject: RustString,body: RustString,in_reply_to: Optional<RustString>,references: Optional<RustString>,responds_to: FfiRespondsTo) {
         self.draft_id = draft_id
         self.from = from
         self.to = to
@@ -517,17 +567,18 @@ public struct FfiDraft {
         self.body = body
         self.in_reply_to = in_reply_to
         self.references = references
+        self.responds_to = responds_to
     }
 
     @inline(__always)
     func intoFfiRepr() -> __swift_bridge__$FfiDraft {
-        { let val = self; return __swift_bridge__$FfiDraft(draft_id: { let rustString = val.draft_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), from: { let rustString = val.from.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), to: { let rustString = val.to.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), cc: { let rustString = val.cc.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), subject: { let rustString = val.subject.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), body: { let rustString = val.body.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), in_reply_to: { if let rustString = optionalStringIntoRustString(val.in_reply_to) { rustString.isOwned = false; return rustString.ptr } else { return nil } }(), references: { if let rustString = optionalStringIntoRustString(val.references) { rustString.isOwned = false; return rustString.ptr } else { return nil } }()); }()
+        { let val = self; return __swift_bridge__$FfiDraft(draft_id: { let rustString = val.draft_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), from: { let rustString = val.from.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), to: { let rustString = val.to.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), cc: { let rustString = val.cc.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), subject: { let rustString = val.subject.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), body: { let rustString = val.body.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), in_reply_to: { if let rustString = optionalStringIntoRustString(val.in_reply_to) { rustString.isOwned = false; return rustString.ptr } else { return nil } }(), references: { if let rustString = optionalStringIntoRustString(val.references) { rustString.isOwned = false; return rustString.ptr } else { return nil } }(), responds_to: val.responds_to.intoFfiRepr()); }()
     }
 }
 extension __swift_bridge__$FfiDraft {
     @inline(__always)
     func intoSwiftRepr() -> FfiDraft {
-        { let val = self; return FfiDraft(draft_id: RustString(ptr: val.draft_id), from: RustString(ptr: val.from), to: RustString(ptr: val.to), cc: RustString(ptr: val.cc), subject: RustString(ptr: val.subject), body: RustString(ptr: val.body), in_reply_to: { let val = val.in_reply_to; if val != nil { return RustString(ptr: val!) } else { return nil } }(), references: { let val = val.references; if val != nil { return RustString(ptr: val!) } else { return nil } }()); }()
+        { let val = self; return FfiDraft(draft_id: RustString(ptr: val.draft_id), from: RustString(ptr: val.from), to: RustString(ptr: val.to), cc: RustString(ptr: val.cc), subject: RustString(ptr: val.subject), body: RustString(ptr: val.body), in_reply_to: { let val = val.in_reply_to; if val != nil { return RustString(ptr: val!) } else { return nil } }(), references: { let val = val.references; if val != nil { return RustString(ptr: val!) } else { return nil } }(), responds_to: val.responds_to.intoSwiftRepr()); }()
     }
 }
 extension __swift_bridge__$Option$FfiDraft {

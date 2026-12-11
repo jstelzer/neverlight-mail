@@ -121,6 +121,7 @@ impl AppModel {
             compose_body: text_editor::Content::new(),
             compose_in_reply_to: None,
             compose_references: None,
+            compose_responds_to: None,
             compose_attachments: Vec::new(),
             compose_error: None,
             compose_drag_hover: false,

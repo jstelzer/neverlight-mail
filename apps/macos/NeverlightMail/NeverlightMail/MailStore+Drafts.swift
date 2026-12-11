@@ -10,6 +10,30 @@ struct DraftFields: Sendable {
     let body: String
     let inReplyTo: String?
     let references: String?
+    let respondsTo: RespondsTo?
+}
+
+/// The message a draft replies to or forwards, by email ID: sending the
+/// draft marks it answered or forwarded (#102).
+enum RespondsTo: Sendable, Equatable {
+    case reply(emailId: String)
+    case forward(emailId: String)
+
+    init?(_ ffi: FfiRespondsTo) {
+        switch ffi {
+        case .Nothing: return nil
+        case .Reply(let emailId): self = .reply(emailId: emailId.toString())
+        case .Forward(let emailId): self = .forward(emailId: emailId.toString())
+        }
+    }
+
+    static func ffi(_ respondsTo: RespondsTo?) -> FfiRespondsTo {
+        switch respondsTo {
+        case nil: return .Nothing
+        case .reply(let emailId): return .Reply(email_id: RustString(emailId))
+        case .forward(let emailId): return .Forward(email_id: RustString(emailId))
+        }
+    }
 }
 
 /// A Drafts-folder message opened for editing.
@@ -34,7 +58,8 @@ extension MailStore {
             subject: RustString(fields.subject),
             body: RustString(fields.body),
             in_reply_to: fields.inReplyTo.map { RustString($0) },
-            references: fields.references.map { RustString($0) }
+            references: fields.references.map { RustString($0) },
+            responds_to: RespondsTo.ffi(fields.respondsTo)
         )
         try await draftSession(accountId).save_draft(draft)
     }
@@ -108,7 +133,8 @@ extension MailStore {
             subject: draft.subject.toString(),
             body: draft.body.toString(),
             inReplyTo: draft.in_reply_to?.toString(),
-            references: draft.references?.toString()
+            references: draft.references?.toString(),
+            respondsTo: RespondsTo(draft.responds_to)
         )
         return ResumedDraft(fields: fields, attachments: attachments)
     }

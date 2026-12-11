@@ -30,6 +30,7 @@ pub(super) const STEPS: &[Step] = &[
 const DRAFT_STEPS: &[Step] = &[
     ("drafts", create_drafts),
     ("draft.attachments_at", add_attachments_at),
+    ("draft.responds_to", add_responds_to),
 ];
 
 /// Bring the cache to the current schema.
@@ -290,6 +291,15 @@ fn create_drafts(tx: &Transaction) -> rusqlite::Result<()> {
 fn add_attachments_at(tx: &Transaction) -> rusqlite::Result<()> {
     tx.execute_batch(
         "ALTER TABLE drafts.draft ADD COLUMN attachments_at INTEGER NOT NULL DEFAULT 0",
+    )
+}
+
+/// Drafts step 3 (#102): the message a draft replies to or forwards.
+/// `responds_how` is `reply` or `forward`; both are NULL for a new message.
+fn add_responds_to(tx: &Transaction) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "ALTER TABLE drafts.draft ADD COLUMN responds_to TEXT;
+         ALTER TABLE drafts.draft ADD COLUMN responds_how TEXT;",
     )
 }
 

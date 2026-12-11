@@ -7,7 +7,9 @@ use tokio::sync::oneshot;
 use super::commands::CacheCmd;
 use super::error::{CacheError, sqlite};
 use super::handle::CacheHandle;
-use crate::drafts::{Draft, DraftId, DraftSummary, DraftSync, MAX_ATTACHMENT_BYTES, SavedDraft};
+use crate::drafts::{
+    Draft, DraftId, DraftSummary, DraftSync, MAX_ATTACHMENT_BYTES, RespondsTo, SavedDraft,
+};
 use crate::models::AttachmentData;
 
 type Reply<T> = oneshot::Sender<Result<T, CacheError>>;
@@ -84,19 +86,39 @@ pub(super) fn now_ms() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
+fn responds_how(r: &RespondsTo) -> &'static str {
+    match r {
+        RespondsTo::Reply { .. } => "reply",
+        RespondsTo::Forward { .. } => "forward",
+    }
+}
+
+/// The stored columns back into a [`RespondsTo`]. Anything else is no
+/// original: the draft still sends, just without marking one.
+fn responds_to(email_id: Option<String>, how: Option<String>) -> Option<RespondsTo> {
+    let email_id = email_id?;
+    match how.as_deref() {
+        Some("reply") => Some(RespondsTo::Reply { email_id }),
+        Some("forward") => Some(RespondsTo::Forward { email_id }),
+        _ => None,
+    }
+}
+
 /// `updated_at` only moves forward, so an edit is always newer than the last
 /// sync even within one millisecond.
 pub(super) fn do_save_draft(conn: &Connection, d: &Draft) -> Result<(), CacheError> {
     let changed = conn
         .execute(
             "INSERT INTO drafts.draft (draft_id, account_id, from_addr, to_addrs, cc_addrs,
-                 subject, body, in_reply_to, reference_ids, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                 subject, body, in_reply_to, reference_ids, responds_to, responds_how,
+                 updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
              ON CONFLICT (draft_id) DO UPDATE SET
                  from_addr = excluded.from_addr, to_addrs = excluded.to_addrs,
                  cc_addrs = excluded.cc_addrs, subject = excluded.subject,
                  body = excluded.body, in_reply_to = excluded.in_reply_to,
                  reference_ids = excluded.reference_ids,
+                 responds_to = excluded.responds_to, responds_how = excluded.responds_how,
                  updated_at = MAX(excluded.updated_at, draft.updated_at + 1)
              WHERE draft.account_id = excluded.account_id",
             params![
@@ -109,6 +131,8 @@ pub(super) fn do_save_draft(conn: &Connection, d: &Draft) -> Result<(), CacheErr
                 d.body,
                 d.in_reply_to,
                 d.references,
+                d.responds_to.as_ref().map(RespondsTo::email_id),
+                d.responds_to.as_ref().map(responds_how),
                 now_ms(),
             ],
         )
@@ -185,7 +209,8 @@ pub(super) fn do_load_draft(
     let row = conn
         .query_row(
             "SELECT account_id, from_addr, to_addrs, cc_addrs, subject, body, in_reply_to,
-                    reference_ids, server_email_id, synced_at, updated_at
+                    reference_ids, server_email_id, synced_at, updated_at,
+                    responds_to, responds_how
              FROM drafts.draft WHERE draft_id = ?1",
             [id.as_str()],
             |row| {
@@ -201,6 +226,7 @@ pub(super) fn do_load_draft(
                         body: row.get(5)?,
                         in_reply_to: row.get(6)?,
                         references: row.get(7)?,
+                        responds_to: responds_to(row.get(11)?, row.get(12)?),
                     },
                     sync_state(row.get(8)?, row.get(9)?, updated_at),
                     updated_at,

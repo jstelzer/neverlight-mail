@@ -124,6 +124,7 @@ impl AppModel {
                 self.compose_body = text_editor::Content::new();
                 self.compose_in_reply_to = None;
                 self.compose_references = None;
+                self.compose_responds_to = None;
                 self.compose_attachments.clear();
                 self.compose_error = None;
                 self.status_message = "Message sent".into();
@@ -306,6 +307,7 @@ impl AppModel {
         self.compose_body = text_editor::Content::with_text(&d.body);
         self.compose_in_reply_to = d.in_reply_to;
         self.compose_references = d.references;
+        self.compose_responds_to = d.responds_to;
         self.compose_attachments = saved.attachments;
         self.compose_error = None;
         self.compose_draft = ComposeDraft {
@@ -370,6 +372,7 @@ impl AppModel {
             body: self.compose_body.text(),
             in_reply_to: self.compose_in_reply_to.clone(),
             references: self.compose_references.clone(),
+            responds_to: self.compose_responds_to.clone(),
         })
     }
 

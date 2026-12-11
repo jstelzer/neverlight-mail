@@ -9,6 +9,7 @@ use cosmic::widget::{pane_grid, text_editor};
 use futures::future::AbortHandle;
 
 use neverlight_mail_core::config::AccountId;
+use neverlight_mail_core::drafts::RespondsTo;
 use neverlight_mail_core::models::{AttachmentData, ThreadSummary};
 use neverlight_mail_core::setup::SetupModel;
 use neverlight_mail_core::store::CacheHandle;
@@ -112,6 +113,8 @@ pub struct AppModel {
     pub(in crate::app) compose_body: text_editor::Content,
     pub(in crate::app) compose_in_reply_to: Option<String>,
     pub(in crate::app) compose_references: Option<String>,
+    /// The message replied to or forwarded, marked when compose is sent.
+    pub(in crate::app) compose_responds_to: Option<RespondsTo>,
     pub(in crate::app) compose_attachments: Vec<AttachmentData>,
     pub(in crate::app) compose_error: Option<String>,
     pub(in crate::app) compose_drag_hover: bool,
