@@ -4,7 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::PathBuf;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 
 use super::account::AccountId;
 use crate::account_identity::ServerIdentity;
@@ -121,9 +122,6 @@ impl MultiAccountFileConfig {
 
     pub fn save(&self) -> Result<(), String> {
         let path = config_path();
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|e| format!("create config dir: {e}"))?;
-        }
         let data =
             serde_json::to_string_pretty(self).map_err(|e| format!("serialize config: {e}"))?;
         atomic_write(&path, data.as_bytes())
@@ -169,13 +167,59 @@ fn config_path() -> PathBuf {
 
 /// Write data to a temp file then atomically rename into place.
 /// Prevents truncation/corruption on crash or concurrent access.
-pub(super) fn atomic_write(path: &std::path::Path, data: &[u8]) -> Result<(), String> {
+///
+/// The config file can hold a credential (the plaintext fallback when the
+/// keyring is unavailable), so on Unix the file is the owner's alone (0600)
+/// and so is its directory (0700), whatever the umask. The temp file is
+/// created fresh with that mode, so the rename also tightens a file an older
+/// version left readable.
+pub(super) fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        private_dir(parent).map_err(|e| format!("create config dir: {e}"))?;
+    }
     let tmp = path.with_extension("tmp");
-    fs::write(&tmp, data).map_err(|e| format!("write temp file: {e}"))?;
+    write_private(&tmp, data).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("write temp file: {e}")
+    })?;
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         format!("rename config: {e}")
     })
+}
+
+/// Create `dir` (and missing parents) owner-only, and make an existing `dir`
+/// owner-only.
+fn private_dir(dir: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        builder.mode(0o700).create(dir)?;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+    }
+    #[cfg(not(unix))]
+    builder.create(dir)
+}
+
+/// Write `data` to a new owner-only file at `path`, replacing a leftover one
+/// (whose mode would otherwise carry over), and flush it to disk.
+fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    file.write_all(data)?;
+    file.sync_all()
 }
 
 #[cfg(test)]

@@ -40,9 +40,6 @@ impl LayoutConfig {
 
     pub fn save(&self) {
         let path = config_dir().join("layout.json");
-        if let Some(parent) = path.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
         if let Ok(data) = serde_json::to_string_pretty(self) {
             let _ = atomic_write(&path, data.as_bytes());
         }
