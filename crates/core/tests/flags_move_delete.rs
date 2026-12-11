@@ -3,10 +3,12 @@
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::email::JunkTraining;
 use neverlight_mail_core::error::{ConnectError, JmapError, Recovery, SetErrorKind};
+use neverlight_mail_core::models::Folder;
+use neverlight_mail_core::rights::{self, Right};
 use neverlight_mail_core::session::JmapSession;
 use neverlight_mail_core::types::FlagOp;
 use neverlight_mail_core::{email, mailbox};
-use neverlight_mail_test_support::{connect_client, session_url};
+use neverlight_mail_test_support::{connect_as, connect_client, session_url};
 use serde_json::json;
 
 #[tokio::test]
@@ -214,4 +216,180 @@ async fn create_rename_delete_mailbox() {
     let found = folders.iter().find(|f| f.mailbox_id == mailbox_id);
     assert!(found.is_none(), "deleted mailbox should not appear in list");
     eprintln!("Deleted mailbox {mailbox_id}");
+}
+
+const SHARE: &str = "urn:ietf:params:jmap:mail:share";
+const JAMES_SHARES: &str = "urn:apache:james:params:jmap:mail:shares";
+
+/// A mailbox bob shares read-only with alice (#103, #110): alice's
+/// `myRights` parse as read-only, the checks the thread actions make refuse
+/// a flag change and a move, and the server refuses the change too, so the
+/// rights mean what core takes them to mean.
+///
+/// RFC 9670 servers (Stalwart, Cyrus) share with `shareWith` and show the
+/// mailbox in bob's account, which core doesn't open yet; James shares with
+/// its own `sharedWith` (IMAP ACL letters) and shows it in alice's account,
+/// to a request using its capability. Either way the apps don't show shared
+/// mailboxes yet: the test reaches them itself.
+#[tokio::test]
+#[ignore = "needs a second user: NEVERLIGHT_MAIL_TEST_RECIPIENT and _RECIPIENT_TOKEN; the server recipes run it"]
+async fn a_mailbox_shared_read_only_refuses_changes() {
+    let (_session, alice) = connect_client().await;
+    let bob_user =
+        std::env::var("NEVERLIGHT_MAIL_TEST_RECIPIENT").expect("NEVERLIGHT_MAIL_TEST_RECIPIENT");
+    let bob_token = std::env::var("NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN")
+        .expect("NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN");
+    let (_session, bob) = connect_as(&bob_user, &bob_token).await;
+    let alice_user = std::env::var("NEVERLIGHT_MAIL_USER").expect("NEVERLIGHT_MAIL_USER");
+    let name = format!(
+        "nl-shared-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_millis()
+    );
+
+    // Bob makes the mailbox and shares it: read, nothing else. RFC 9670
+    // first; a server without it refuses the capability, and James has its
+    // own.
+    let share = json!({ &alice.account_id: { "mayReadItems": true } });
+    let rfc = json!({ "create": { "s": { "name": &name, "shareWith": share } } });
+    let (capability, resp) = match bob
+        .call_with(&[SHARE], vec![bob.method("Mailbox/set", rfc, "m")])
+        .await
+    {
+        Ok(resp) => (SHARE, resp),
+        Err(JmapError::Request { .. }) => {
+            let plain = json!({ "create": { "s": { "name": &name } } });
+            let resp = bob
+                .call_with(&[JAMES_SHARES], vec![bob.method("Mailbox/set", plain, "m")])
+                .await
+                .expect("the server shares no mailboxes: leave this test out for it");
+            (JAMES_SHARES, resp)
+        }
+        Err(e) => panic!("Mailbox/set: {e}"),
+    };
+    let shared_id = resp.method_responses[0].1["created"]["s"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("not created: {}", resp.method_responses[0].1))
+        .to_owned();
+    if capability == JAMES_SHARES {
+        let sharing = json!({ "update": { &shared_id: {
+            "sharedWith": { &alice_user: ["l", "r"] },
+        }}});
+        let resp = bob
+            .call_with(&[capability], vec![bob.method("Mailbox/set", sharing, "m")])
+            .await
+            .expect("share");
+        assert!(
+            resp.method_responses[0].1["updated"]
+                .get(&shared_id)
+                .is_some(),
+            "not shared: {}",
+            resp.method_responses[0].1
+        );
+    }
+    let created = bob
+        .call(vec![bob.method(
+            "Email/set",
+            json!({ "create": { "e": {
+                "mailboxIds": { &shared_id: true },
+                "from": [{ "email": "carol@neverlight.test" }],
+                "subject": "[neverlight test] shared read-only",
+                "bodyValues": { "b": { "value": "Look, don't touch" } },
+                "textBody": [{ "partId": "b", "type": "text/plain" }],
+            }}}),
+            "c",
+        )])
+        .await
+        .expect("Email/set");
+    let email_id = created.method_responses[0].1["created"]["e"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("not created: {}", created.method_responses[0].1))
+        .to_owned();
+
+    // Alice finds it where her server shows it: her account, else bob's.
+    // James lists a delegated mailbox only to a request using its
+    // capability, which core's fetch_all doesn't send.
+    let own = if capability == JAMES_SHARES {
+        let get = alice.method("Mailbox/get", json!({}), "m");
+        let resp = alice
+            .call_with(&[JAMES_SHARES], vec![get])
+            .await
+            .expect("Mailbox/get");
+        let list = resp.method_responses[0].1["list"].as_array().cloned();
+        mailbox::parse_mailboxes_from_list(&list.unwrap_or_default()).expect("parse")
+    } else {
+        mailbox::fetch_all(&alice).await.expect("alice's mailboxes")
+    };
+    let mut view = alice.clone();
+    let shared_folders = if own.iter().any(|f| f.name == name) {
+        own.clone()
+    } else {
+        view.account_id = bob.account_id.clone();
+        mailbox::fetch_all(&view)
+            .await
+            .expect("bob's account, as alice")
+    };
+    let outcome = check_read_only(&view, &own, &shared_folders, &name, &email_id).await;
+
+    let cleanup = bob
+        .call(vec![bob.method(
+            "Mailbox/set",
+            json!({ "destroy": [&shared_id], "onDestroyRemoveEmails": true }),
+            "d",
+        )])
+        .await
+        .expect("destroy the shared mailbox");
+    assert!(
+        cleanup.method_responses[0].1["destroyed"]
+            .as_array()
+            .is_some_and(|d| d.contains(&json!(shared_id))),
+        "not destroyed: {}",
+        cleanup.method_responses[0].1
+    );
+    outcome.unwrap_or_else(|why| panic!("{why}"));
+}
+
+/// The checks of `a_mailbox_shared_read_only_refuses_changes`, as alice
+/// (`view`): an error says which failed, so the caller can clean up first.
+async fn check_read_only(
+    view: &JmapClient,
+    own: &[Folder],
+    shared_folders: &[Folder],
+    name: &str,
+    email_id: &str,
+) -> Result<(), String> {
+    let shared = shared_folders
+        .iter()
+        .find(|f| f.name == name)
+        .ok_or_else(|| format!("alice can't see {name}"))?;
+    let rights = shared.rights;
+    if !rights.may(Right::ReadItems) {
+        return Err(format!("alice can't read {name}: {rights:?}"));
+    }
+    for right in [
+        Right::AddItems,
+        Right::RemoveItems,
+        Right::SetSeen,
+        Right::SetKeywords,
+    ] {
+        if rights.may(right) {
+            return Err(format!("alice may {right:?} in {name}: {rights:?}"));
+        }
+    }
+    let all: Vec<Folder> = own.iter().chain(shared_folders).cloned().collect();
+    let inbox = mailbox::find_by_role(own, "inbox").ok_or("alice has no inbox")?;
+    rights::check_flag(&all, &shared.mailbox_id, FlagOp::SetSeen(true))
+        .err()
+        .ok_or("check_flag allowed marking read")?;
+    rights::check_move(&all, &shared.mailbox_id, &inbox)
+        .err()
+        .ok_or("check_move allowed moving out")?;
+    // The server agrees: changing it anyway is refused (Cyrus and Stalwart
+    // say forbidden, James notFound).
+    match email::set_flags_batch(view, &[(email_id.to_owned(), FlagOp::SetSeen(true))]).await {
+        Err(JmapError::SetFailed { .. }) => Ok(()),
+        other => Err(format!("the server let alice mark it read: {other:?}")),
+    }
 }

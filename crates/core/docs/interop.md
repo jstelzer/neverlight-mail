@@ -82,6 +82,7 @@ what catch a regression.
 | EventSource `closeafter` other than `state` / `no` (a count) | 400 | accepted | 400 | Sends `state` or `no` only (`push::CloseAfter`, #110); Fastmail accepted the count core sent before |
 | A change pushed over EventSource | at once | on the next `jmap_pushpoll` (60 s on the test image; its `idled` can't bind its socket) | at once | None; `push_delivers_a_change_made_elsewhere` waits up to 90 s |
 | Request limits (`maxObjectsInGet`/`Set`, `maxCallsInRequest`, `maxSizeRequest`, `maxConcurrentRequests`) | 500, 500, 16, 10 MB, 4 | 4096, 4096, 256, 50 MiB, 5 | 500, 500, 16, 10 MB, 4 | Kept to (#98) |
+| Sharing a mailbox (bob → alice, read-only) | `shareWith` (RFC 9670); in bob's account, a second account in alice's session; a flag change refused `forbidden` | as Stalwart | `sharedWith` (IMAP ACL letters, its own capability); in alice's account, listed only to a request using that capability; a flag change refused `notFound` | Core reads only the session's mail account and sends neither capability, so shared mailboxes don't show yet. `a_mailbox_shared_read_only_refuses_changes` reaches them itself and checks `myRights` is read-only and both core and the server refuse a change |
 | Session URL | `/jmap/session` | `/jmap/` via `/.well-known/jmap` (redirect) | `/jmap/session`; `url.prefix` must be set | Discovery follows `/.well-known/jmap` |
 
 A blank cell means the behaviour wasn't seen or isn't known on that server.

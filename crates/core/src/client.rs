@@ -201,19 +201,28 @@ impl JmapClient {
 
     /// Execute a batch of JMAP method calls in a single HTTP POST.
     ///
-    /// Retries automatically on HTTP 429 (rate limit) and 503 (service
-    /// unavailable), and on transient transport errors: max 3 retries, after
-    /// the server's `Retry-After` when it gives seconds (capped at 60s), else
-    /// with exponential backoff (1s, 2s, 4s).
+    /// Retries on 429, 503 and transient transport errors, at most 3 times:
+    /// after `Retry-After` seconds (up to 60), else backing off 1, 2, 4 s.
     ///
-    /// A response whose `sessionState` differs from the one the client knows
-    /// makes it fetch the session again before returning (`note_session_state`).
+    /// A changed `sessionState` fetches the session again (`note_session_state`).
     ///
     /// A request over `maxCallsInRequest` or `maxSizeRequest` fails before
     /// it's sent; at most `maxConcurrentRequests` are in flight per client
     /// (#98).
     pub async fn call(&self, method_calls: Vec<MethodCall>) -> Result<JmapResponse, JmapError> {
-        let endpoints = self.endpoints();
+        self.call_with(&[], method_calls).await
+    }
+
+    /// [`Self::call`], also using `capabilities` (e.g. a sharing extension).
+    pub async fn call_with(
+        &self,
+        capabilities: &[&str],
+        method_calls: Vec<MethodCall>,
+    ) -> Result<JmapResponse, JmapError> {
+        let mut endpoints = self.endpoints();
+        endpoints
+            .using
+            .extend(capabilities.iter().map(ToString::to_string));
         let limits = endpoints.limits;
         if method_calls.len() > limits.max_calls_in_request {
             return Err(JmapError::over_limit(
