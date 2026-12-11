@@ -18,6 +18,7 @@ mod view;
 mod watch;
 
 pub use drafts::DraftMsg;
+pub use navigation::{KeyHelp, Triage};
 pub use outbox::{Outbox, OutboxMsg};
 pub use types::*;
 
@@ -144,9 +145,16 @@ impl cosmic::Application for AppModel {
             | Message::MoveOpComplete { .. } => self.handle_actions(message),
 
             // Keyboard navigation
-            Message::SelectionUp | Message::SelectionDown | Message::ActivateSelection => {
-                self.handle_navigation(message)
+            // Esc closes the list of keys before it clears a search.
+            Message::SearchClear if self.key_help == KeyHelp::Shown => {
+                self.key_help = KeyHelp::Hidden;
+                Task::none()
             }
+            Message::SelectionUp
+            | Message::SelectionDown
+            | Message::ActivateSelection
+            | Message::Triage(_)
+            | Message::ToggleKeyHelp => self.handle_navigation(message),
 
             // Search
             Message::SearchActivate

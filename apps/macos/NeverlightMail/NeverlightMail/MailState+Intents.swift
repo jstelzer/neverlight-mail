@@ -195,4 +195,39 @@ extension MailState {
             enqueueMailboxFlag { await self.toggleStar(message) }
         }
     }
+
+    /// Archive: move to the message's account's Archive (by role, #12).
+    func requestArchiveMessage(_ message: MessageInfo) {
+        let folders = foldersByAccount[message.accountId] ?? []
+        guard let archive = folders.first(where: { $0.role == "archive" }) else {
+            setTransientStatus("This account has no Archive folder")
+            return
+        }
+        requestMoveMessage(message, to: archive)
+    }
+
+    /// Select the next (or previous) conversation in the list (#12).
+    func selectAdjacentMessage(_ step: ListStep) {
+        guard !messages.isEmpty else { return }
+        let current = selectedMessage.flatMap { selected in messages.firstIndex(where: { $0.id == selected.id }) }
+        let next: Int
+        switch (current, step) {
+        case (nil, _): next = 0
+        case (let i?, .next): next = min(i + 1, messages.count - 1)
+        case (let i?, .previous): next = max(i - 1, 0)
+        }
+        selectedMessage = messages[next]
+    }
+
+    /// Whether the triage commands apply: a conversation is selected and
+    /// compose isn't open (its keys are compose's).
+    var canTriage: Bool {
+        selectedMessage != nil && !isComposing
+    }
+}
+
+/// A step through the conversation list.
+enum ListStep {
+    case next
+    case previous
 }

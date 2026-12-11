@@ -6,19 +6,12 @@ use super::{AppModel, ComposePhase, Message};
 use neverlight_mail_core::attachment;
 use neverlight_mail_core::drafts::{AttachmentLimits, RespondsTo};
 use neverlight_mail_core::models::AttachmentData;
-use neverlight_mail_core::reply::{self, Own, ReplyScope};
+use neverlight_mail_core::reply::{self, Own};
 
 use crate::dnd_models::DraggedFiles;
 use crate::ui::compose_dialog::ComposeMode;
 
 /// `r` replies, `R` (Shift-r) replies to all.
-pub(super) fn reply_scope(key: &str) -> ReplyScope {
-    match key {
-        "R" => ReplyScope::All,
-        _ => ReplyScope::Sender,
-    }
-}
-
 impl AppModel {
     /// Add `files` to the compose attachments, each only if it fits the
     /// compose account's limits: the server's when it's connected, and what

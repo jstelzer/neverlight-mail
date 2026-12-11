@@ -25,7 +25,7 @@ Built for users who prefer native, privacy-respecting desktop software over webm
 - **Drag and drop** — attach files to compose, move messages between folders
 - **Flags & actions** — read/unread, star, archive, trash with optimistic UI
 - **JMAP EventSource** — real-time push notifications via SSE (replaces IMAP IDLE)
-- **Keyboard driven** — vim-style navigation (j/k), action shortcuts, search with `/`
+- **Keyboard driven** — the terminal client's keys: j/k, archive, delete, star, read, reply, search with `/`; `?` lists them
 - **OS keyring** — credentials stored in gnome-keyring/libsecret, setup dialog on first run
 - **Desktop notifications** — notify on new mail arrival
 - **OAuth 2.0** — via [neverlight-mail-oauth](../../crates/oauth) for providers that require it
@@ -113,18 +113,27 @@ You see the message — formatted text, links, structure. What you don't get is 
 
 ## Keyboard shortcuts
 
-| Key       | Action                    |
-|-----------|---------------------------|
-| `j` / `↓` | Next message              |
-| `k` / `↑` | Previous message          |
-| `Enter`   | Open selected message     |
-| `Space`   | Collapse/expand thread    |
-| `/`       | Focus search              |
-| `Escape`  | Clear search              |
-| `c`       | Compose new message       |
-| `r`       | Reply to selected message |
-| `R`       | Reply to all              |
-| `f`       | Forward selected message  |
+The same keys as the terminal client. `?` lists them in the app. Keys held
+with Ctrl, Alt or Super are left to the system, and none of these act while
+you type in a field or compose is open.
+
+| Key       | Action                          |
+|-----------|---------------------------------|
+| `j` / `↓` | Next conversation               |
+| `k` / `↑` | Previous conversation           |
+| `Enter`   | Open it                         |
+| `a`       | Archive                         |
+| `d`       | Delete (to Trash)               |
+| `s`       | Star / unstar                   |
+| `R`       | Mark read / unread              |
+| `c`       | Compose new message             |
+| `r`       | Reply                           |
+| `g`       | Reply all                       |
+| `f`       | Forward                         |
+| `/`       | Search                          |
+| `Escape`  | Clear search, close the key list |
+| `F5`      | Refresh                         |
+| `?`       | List the keys                   |
 
 Message actions (buttons in preview pane): reply, reply all, forward, toggle read, toggle star, archive, trash, copy body, save attachment.
 

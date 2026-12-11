@@ -65,6 +65,13 @@ struct MessageListView: View {
                         state.requestMessageSelection(message)
                     }
                 }
+                #if os(macOS)
+                // Delete with the list focused (#12); the menu's is ⌘⌫.
+                .onDeleteCommand {
+                    guard let message = state.selectedMessage, state.canTriage else { return }
+                    state.requestDeleteMessage(message)
+                }
+                #endif
                 .refreshable {
                     await state.requestRefreshAndWait(force: true)
                 }

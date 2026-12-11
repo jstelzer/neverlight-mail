@@ -14,7 +14,7 @@ macOS + iOS SwiftUI frontend for [neverlight-mail-core](../../crates/core). Nati
 - **Full-text search** — SQLite FTS5 across subject, sender, body
 - **Drag and drop** — drag messages onto folders to move
 - **Context menu** — right-click for delete, move, read/star toggle, reply, forward
-- **Keyboard shortcuts** — Cmd+N compose, Cmd+R refresh, delete, archive, read/star toggles
+- **Keyboard shortcuts** — in the menus: ⌘N compose, ⌘R refresh, ⌥⌘↓ / ⌥⌘↑ next / previous, ⌘⌫ delete (or Delete in the list), ⌘E archive, ⌘U read, ⇧⌘S star, ⇧⌘R reply, ⌥⇧⌘R reply all, ⇧⌘F forward
 - **Transparent caching** — offline-first with cache fallback, background refresh
 - **Auto-mark read** — marks messages read after 5 seconds of viewing
 - **Auto-reconnect** — re-establishes stale JMAP sessions transparently

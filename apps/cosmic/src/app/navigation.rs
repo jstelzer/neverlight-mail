@@ -14,6 +14,24 @@ fn stepped_selection(selected: Option<usize>, len: usize, step: Step) -> Option<
     })
 }
 
+/// What a triage key does to the selected conversation (#12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Triage {
+    Archive,
+    /// To Trash.
+    Delete,
+    Star,
+    Read,
+}
+
+/// Whether the list of keys is shown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum KeyHelp {
+    #[default]
+    Hidden,
+    Shown,
+}
+
 #[derive(Debug, Clone, Copy)]
 enum Step {
     Up,
@@ -25,6 +43,14 @@ impl AppModel {
         let step = match message {
             Message::SelectionDown => Step::Down,
             Message::SelectionUp => Step::Up,
+            Message::Triage(triage) => return self.triage(triage),
+            Message::ToggleKeyHelp => {
+                self.key_help = match self.key_help {
+                    KeyHelp::Hidden => KeyHelp::Shown,
+                    KeyHelp::Shown => KeyHelp::Hidden,
+                };
+                return Task::none();
+            }
             Message::ActivateSelection => {
                 let Some(index) = self.selected_thread else {
                     return Task::none();
@@ -45,6 +71,23 @@ impl AppModel {
             return cosmic::task::batch(vec![open, self.dispatch(Message::LoadMoreThreads)]);
         }
         open
+    }
+
+    /// Act on the selected conversation, unless a dialog is open: a key
+    /// meant for compose or setup never reaches the list.
+    fn triage(&mut self, triage: Triage) -> Task<Message> {
+        if self.compose_phase.is_open() || self.setup_model.is_some() {
+            return Task::none();
+        }
+        let Some(index) = self.selected_thread else {
+            return Task::none();
+        };
+        self.dispatch(match triage {
+            Triage::Archive => Message::Archive(index),
+            Triage::Delete => Message::Trash(index),
+            Triage::Star => Message::ToggleStar(index),
+            Triage::Read => Message::ToggleRead(index),
+        })
     }
 }
 

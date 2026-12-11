@@ -135,6 +135,9 @@ pub struct AppModel {
     // DnD state
     pub(in crate::app) folder_drag_target: Option<usize>,
 
+    /// The list of keys (`?`, #12).
+    pub(in crate::app) key_help: crate::app::KeyHelp,
+
     /// Auto-mark-read: suppressed when user manually toggles back to unread
     pub(in crate::app) auto_read_suppressed: bool,
 

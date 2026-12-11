@@ -127,6 +127,7 @@ impl AppModel {
             compose_drag_hover: false,
             compose_draft: Default::default(),
             outbox: Default::default(),
+            key_help: Default::default(),
             compose_account_labels: Vec::new(),
             compose_cached_from: Vec::new(),
 

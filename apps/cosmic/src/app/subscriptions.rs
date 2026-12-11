@@ -5,6 +5,7 @@ use cosmic::iced::keyboard;
 use cosmic::iced::{Event, Subscription};
 
 use neverlight_mail_core::config::HistorySync;
+use neverlight_mail_core::reply::ReplyScope;
 
 use super::*;
 
@@ -31,6 +32,57 @@ fn periodic_refresh_stream() -> impl futures::Stream<Item = Message> {
             let _ = output.send(Message::Refresh).await;
         }
     })
+}
+
+/// The keys and what they do, as in the TUI (#12); `?` shows this list.
+pub(crate) const KEYS: &[(&str, &str)] = &[
+    ("j / ↓, k / ↑", "Next / previous conversation"),
+    ("Enter", "Open it"),
+    ("a", "Archive"),
+    ("d", "Delete (to Trash)"),
+    ("s", "Star / unstar"),
+    ("R", "Mark read / unread"),
+    ("c", "New message"),
+    ("r", "Reply"),
+    ("g", "Reply all"),
+    ("f", "Forward"),
+    ("/", "Search"),
+    ("Esc", "Clear search, close this list"),
+    ("F5", "Refresh"),
+    ("?", "These keys"),
+];
+
+/// What a key does outside text entry. Keys with Ctrl, Alt or Super held
+/// are left to the system and the toolkit.
+fn shortcut(key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<Message> {
+    use keyboard::key::Named;
+    match key {
+        keyboard::Key::Named(Named::ArrowDown) => Some(Message::SelectionDown),
+        keyboard::Key::Named(Named::ArrowUp) => Some(Message::SelectionUp),
+        keyboard::Key::Named(Named::Enter) => Some(Message::ActivateSelection),
+        keyboard::Key::Named(Named::Escape) => Some(Message::SearchClear),
+        keyboard::Key::Named(Named::F5) => Some(Message::Refresh),
+        keyboard::Key::Character(c)
+            if !(modifiers.control() || modifiers.alt() || modifiers.logo()) =>
+        {
+            match c.as_str() {
+                "j" => Some(Message::SelectionDown),
+                "k" => Some(Message::SelectionUp),
+                "a" => Some(Message::Triage(Triage::Archive)),
+                "d" => Some(Message::Triage(Triage::Delete)),
+                "s" => Some(Message::Triage(Triage::Star)),
+                "R" => Some(Message::Triage(Triage::Read)),
+                "c" => Some(Message::ComposeNew),
+                "r" => Some(Message::ComposeReply(ReplyScope::Sender)),
+                "g" => Some(Message::ComposeReply(ReplyScope::All)),
+                "f" => Some(Message::ComposeForward),
+                "/" => Some(Message::SearchActivate),
+                "?" => Some(Message::ToggleKeyHelp),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
 }
 
 impl AppModel {
@@ -60,54 +112,7 @@ impl AppModel {
                 }
                 match event {
                     Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
-                        match key {
-                            keyboard::Key::Named(keyboard::key::Named::ArrowDown) => {
-                                Some(Message::SelectionDown)
-                            }
-                            keyboard::Key::Named(keyboard::key::Named::ArrowUp) => {
-                                Some(Message::SelectionUp)
-                            }
-                            keyboard::Key::Named(keyboard::key::Named::Enter) => {
-                                Some(Message::ActivateSelection)
-                            }
-                            keyboard::Key::Character(ref c)
-                                if c.as_str() == "/" && !modifiers.control() =>
-                            {
-                                Some(Message::SearchActivate)
-                            }
-                            keyboard::Key::Character(ref c)
-                                if c.as_str() == "j" && !modifiers.control() =>
-                            {
-                                Some(Message::SelectionDown)
-                            }
-                            keyboard::Key::Character(ref c)
-                                if c.as_str() == "k" && !modifiers.control() =>
-                            {
-                                Some(Message::SelectionUp)
-                            }
-                            keyboard::Key::Character(ref c)
-                                if c.as_str() == "c" && !modifiers.control() =>
-                            {
-                                Some(Message::ComposeNew)
-                            }
-                            keyboard::Key::Character(ref c)
-                                if c.eq_ignore_ascii_case("r") && !modifiers.control() =>
-                            {
-                                Some(Message::ComposeReply(compose::reply_scope(c)))
-                            }
-                            keyboard::Key::Character(ref c)
-                                if c.as_str() == "f" && !modifiers.control() =>
-                            {
-                                Some(Message::ComposeForward)
-                            }
-                            keyboard::Key::Named(keyboard::key::Named::Escape) => {
-                                Some(Message::SearchClear)
-                            }
-                            keyboard::Key::Named(keyboard::key::Named::F5) => {
-                                Some(Message::Refresh)
-                            }
-                            _ => None,
-                        }
+                        shortcut(&key, modifiers)
                     }
                     _ => None,
                 }
@@ -168,3 +173,7 @@ impl AppModel {
         Subscription::batch(subs)
     }
 }
+
+#[cfg(test)]
+#[path = "subscriptions_tests.rs"]
+mod tests;
