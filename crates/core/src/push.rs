@@ -22,13 +22,33 @@ pub struct StateChange {
 pub struct EventSourceConfig {
     /// JMAP types to listen for (e.g. ["Email", "Mailbox"]).
     pub types: Vec<String>,
-    /// Close after receiving this many events (0 = no limit).
-    pub close_after: u32,
+    /// Whether the stream ends after its first state change.
+    pub close_after: CloseAfter,
     /// Seconds between the server's pings when nothing else is sent
     /// (RFC 8620 §7.3). `listen` takes twice this without a byte as a dead
     /// stream. 0 asks for no pings, and nothing then notices a stream that
     /// died quietly, beyond TCP keepalive: avoid it.
     pub ping: u32,
+}
+
+/// The EventSource `closeafter` argument (RFC 8620 §7.3): the only two
+/// values a server takes. A count (`closeafter=0`) was sent before #110;
+/// Fastmail let it through, Stalwart and James answer 400.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseAfter {
+    /// Keep the stream open (`no`).
+    Never,
+    /// End it after the first state change (`state`): `listen` returns.
+    FirstState,
+}
+
+impl CloseAfter {
+    fn as_arg(self) -> &'static str {
+        match self {
+            Self::Never => "no",
+            Self::FirstState => "state",
+        }
+    }
 }
 
 impl EventSourceConfig {
@@ -43,7 +63,7 @@ impl Default for EventSourceConfig {
     fn default() -> Self {
         Self {
             types: vec!["Email".into(), "Mailbox".into()],
-            close_after: 0,
+            close_after: CloseAfter::Never,
             // Servers may not require more than 30 (RFC 8620 §7.3), so 30
             // is honoured as asked.
             ping: 30,
@@ -57,14 +77,14 @@ impl Default for EventSourceConfig {
 /// (RFC 8620 §7.3), they are substituted. Otherwise query params are appended.
 pub fn build_event_source_url(template: &str, config: &EventSourceConfig) -> String {
     let types_str = config.types.join(",");
-    let close_after_str = config.close_after.to_string();
+    let close_after_str = config.close_after.as_arg();
     let ping_str = config.ping.to_string();
 
     if template.contains("{types}") {
         // Template-style URL — substitute placeholders
         template
             .replace("{types}", &types_str)
-            .replace("{closeafter}", &close_after_str)
+            .replace("{closeafter}", close_after_str)
             .replace("{ping}", &ping_str)
     } else {
         // Bare URL — append query parameters
@@ -196,7 +216,6 @@ pub async fn listen(
     // reqwest::Response::chunk() reads the next chunk from the response body
     // without buffering the entire response.
     let mut buffer: Vec<u8> = Vec::new();
-    let mut events_received: u32 = 0;
     let idle_limit = config.idle_limit();
 
     loop {
@@ -228,8 +247,7 @@ pub async fn listen(
             if let Some(change) = parse_state_change(&parsed.data, &client.account_id) {
                 log::debug!("EventSource: state change received");
                 on_change(change);
-                events_received += 1;
-                if config.close_after > 0 && events_received >= config.close_after {
+                if config.close_after == CloseAfter::FirstState {
                     return Ok(());
                 }
             }

@@ -64,10 +64,13 @@ what catch a regression.
 | Unknown id in `Email/set` | `notFound` | `notFound` (as Fastmail) | `invalidArguments` | Classified as the server said (`SetErrorKind`); not papered over (#41) |
 | `subject` filter with text after `[` | matches | matches | memory build: no match | None; the James run doesn't check delivery by subject |
 | `canCalculateChanges` | | | `false` | Full resync on `cannotCalculateChanges` |
-| `primaryAccounts` in the session | set | set | set (memory); empty (distributed) | Not read: the session takes the personal account with the mail capability |
+| `primaryAccounts` in the session | set | set | set (memory); empty (distributed) | Read first (#101); else the personal account with the mail capability |
 | A new user's mailboxes | | | created on the first `Mailbox/get`; a `Mailbox/query` before that finds none | None needed. The test seed (`_seed-alice`) finds the inbox with `Mailbox/get` |
 | Back-reference resolving to a string where an array is expected | | rejected (`invalidArguments`), as Fastmail does | | References point at arrays |
 | Concurrent changes to one message | `forbidden` ("Another process modified this message") | | | #24 |
+| EventSource `closeafter` other than `state` / `no` (a count) | 400 | accepted | 400 | Sends `state` or `no` only (`push::CloseAfter`, #110); Fastmail accepted the count core sent before |
+| A change pushed over EventSource | at once | on the next `jmap_pushpoll` (60 s on the test image; its `idled` can't bind its socket) | at once | None; `push_delivers_a_change_made_elsewhere` waits up to 90 s |
+| Request limits (`maxObjectsInGet`/`Set`, `maxCallsInRequest`, `maxSizeRequest`, `maxConcurrentRequests`) | 500, 500, 16, 10 MB, 4 | 4096, 4096, 256, 50 MiB, 5 | 500, 500, 16, 10 MB, 4 | Kept to (#98) |
 | Session URL | `/jmap/session` | `/jmap/` via `/.well-known/jmap` (redirect) | `/jmap/session`; `url.prefix` must be set | Discovery follows `/.well-known/jmap` |
 
 A blank cell means the behaviour wasn't seen or isn't known on that server.

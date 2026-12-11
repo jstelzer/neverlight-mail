@@ -1,7 +1,96 @@
 //! Integration tests: delta sync, EventSource push, server-side search, capabilities.
 
+use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::{email, mailbox, push, sync};
 use neverlight_mail_test_support::{connect_client, session_url, skip_if_no_env, test_cache};
+use serde_json::json;
+
+/// A live EventSource stream delivers the change another request makes
+/// (#110): the push path end to end, not just its URL.
+#[tokio::test]
+async fn push_delivers_a_change_made_elsewhere() {
+    skip_if_no_env!();
+    let (_session, client) = connect_client().await;
+    let folders = mailbox::fetch_all(&client).await.expect("fetch_all");
+    let inbox_id = mailbox::find_by_role(&folders, "inbox").expect("no inbox");
+    let state_before = email_state(&client).await;
+
+    let (changes, mut changed) = tokio::sync::mpsc::unbounded_channel();
+    let listener = {
+        let client = client.clone();
+        tokio::spawn(async move {
+            let config = push::EventSourceConfig::default();
+            push::listen(&client, &config, |change| {
+                let _ = changes.send(change);
+            })
+            .await
+        })
+    };
+    // Let the stream open before the change it should report.
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+
+    let resp = client
+        .call(vec![client.method(
+            "Email/set",
+            json!({ "create": { "p": {
+                "mailboxIds": { &inbox_id: true },
+                "keywords": { "$seen": true },
+                "from": [{ "email": "carol@neverlight.test" }],
+                "subject": "[neverlight test] push",
+                "bodyValues": { "b": { "value": "A change to push" } },
+                "textBody": [{ "partId": "b", "type": "text/plain" }],
+            }}}),
+            "c",
+        )])
+        .await
+        .expect("create");
+    let email_id = resp.method_responses[0].1["created"]["p"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("not created: {}", resp.method_responses[0].1))
+        .to_owned();
+
+    // The first change whose Email state moved past the one before ours.
+    // Cyrus's test image checks for changes every 60 s (jmap_pushpoll)
+    // instead of hearing of them; Stalwart and James push at once.
+    let pushed = tokio::time::timeout(std::time::Duration::from_secs(90), async {
+        while let Some(change) = changed.recv().await {
+            if change
+                .changed
+                .get("Email")
+                .is_some_and(|state| *state != state_before)
+            {
+                return Some(change);
+            }
+        }
+        None
+    })
+    .await;
+    listener.abort();
+    let ended = if listener.is_finished() {
+        Some(listener.await)
+    } else {
+        None
+    };
+    email::destroy(&client, std::slice::from_ref(&email_id))
+        .await
+        .expect("destroy");
+    let change = pushed
+        .expect("no Email change pushed within 90 s")
+        .unwrap_or_else(|| panic!("the stream ended first: {ended:?}"));
+    eprintln!("Pushed: {:?}", change.changed);
+}
+
+/// The account's current Email state.
+async fn email_state(client: &JmapClient) -> String {
+    let resp = client
+        .call(vec![client.method("Email/get", json!({ "ids": [] }), "s")])
+        .await
+        .expect("Email/get");
+    resp.method_responses[0].1["state"]
+        .as_str()
+        .expect("state")
+        .to_owned()
+}
 
 #[tokio::test]
 async fn sync_mailboxes_full_then_delta() {
