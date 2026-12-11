@@ -223,10 +223,11 @@ test-fastmail *args:
     # One at a time, as on the local servers: the tests share alice's mailboxes.
     export RUST_TEST_THREADS=1
     # Left out: Fastmail's per-message limit (50 MB) is above the local 25
-    # MB cap, so the over-limit refusal can't be the server's; and nothing
-    # can sign in on Fastmail's page (OAuth discovery still runs).
+    # MB cap, so the over-limit refusal can't be the server's; nothing can
+    # sign in on Fastmail's page (OAuth discovery still runs); and Fastmail
+    # shares no mailboxes over JMAP (neither RFC 9670 nor James's extension).
     exec crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push_search send_identity threads_paging drafts_sync oauth_signin" \
-        "attachments_over_the_servers_limit_are_refused_before_upload signs_in_then_refreshes denied_consent_ends_the_flow" {{args}}
+        "attachments_over_the_servers_limit_are_refused_before_upload signs_in_then_refreshes denied_consent_ends_the_flow a_mailbox_shared_read_only_refuses_changes" {{args}}
 
 stalwart_dir := "crates/core/tests/stalwart"
 stalwart_port := env("NL_STALWART_PORT", "18080")
