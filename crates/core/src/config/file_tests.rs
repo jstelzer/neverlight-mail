@@ -139,3 +139,72 @@ fn config_round_trips_history_sync() {
         .unwrap()
         .contains("history_sync"));
 }
+
+#[cfg(unix)]
+mod permissions {
+    use super::super::atomic_write;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+
+    /// A fresh directory under the temp dir; `config` inside it doesn't exist yet.
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "nm-config-{name}-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        fs::create_dir_all(&dir).expect("scratch dir");
+        dir
+    }
+
+    fn mode(path: &Path) -> u32 {
+        fs::metadata(path).expect("metadata").permissions().mode() & 0o777
+    }
+
+    fn set_mode(path: &Path, mode: u32) {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("chmod");
+    }
+
+    #[test]
+    fn a_new_config_and_its_directory_are_owner_only() {
+        let root = scratch("new");
+        let path = root.join("config").join("config.json");
+        atomic_write(&path, b"{}").expect("write");
+        assert_eq!(fs::read(&path).expect("read"), b"{}");
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(mode(path.parent().expect("parent")), 0o700);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn saving_tightens_a_readable_config_and_directory() {
+        let root = scratch("existing");
+        let dir = root.join("config");
+        fs::create_dir(&dir).expect("dir");
+        let path = dir.join("config.json");
+        fs::write(&path, b"old").expect("old config");
+        set_mode(&dir, 0o755);
+        set_mode(&path, 0o644);
+
+        atomic_write(&path, b"new").expect("write");
+        assert_eq!(fs::read(&path).expect("read"), b"new");
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(mode(&dir), 0o700);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_leftover_temp_file_doesnt_pass_on_its_mode() {
+        let root = scratch("leftover");
+        let path = root.join("config.json");
+        let tmp = path.with_extension("tmp");
+        fs::write(&tmp, b"partial").expect("leftover temp");
+        set_mode(&tmp, 0o666);
+
+        atomic_write(&path, b"{}").expect("write");
+        assert_eq!(fs::read(&path).expect("read"), b"{}");
+        assert_eq!(mode(&path), 0o600);
+        assert!(!tmp.exists(), "temp file left behind");
+        let _ = fs::remove_dir_all(&root);
+    }
+}
