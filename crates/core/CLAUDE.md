@@ -66,7 +66,9 @@ crates/core/
 │       ├── schema.rs            — DDL, versioned migrations (user_version), FTS5
 │       ├── flags.rs             — Flag encode/decode (compact 2-bit encoding)
 │       ├── commands.rs          — CacheCmd enum
-│       ├── handle.rs            — CacheHandle async facade
+│       ├── handle/              — CacheHandle async facade. open.rs (open, cache thread, ask);
+│       │                          folders.rs, threads.rs, messages.rs, flags.rs (methods by
+│       │                          domain, one CacheCmd each); tests in *_tests.rs
 │       ├── error.rs             — CacheError (Sqlite with context, Closed, Open, Migration, NewerSchema, Invalid)
 │       ├── dispatch.rs          — Background thread run_loop
 │       ├── drafts.rs            — Drafts: CacheHandle methods, DraftCmd, queries (attached drafts db)
