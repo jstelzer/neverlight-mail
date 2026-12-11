@@ -31,6 +31,7 @@ pub(super) fn setup_conn() -> Connection {
 pub(super) fn folder(mailbox_id: &str, role: Option<&str>) -> Folder {
     Folder {
         parent_id: None,
+        rights: Default::default(),
         name: mailbox_id.to_string(),
         path: mailbox_id.to_string(),
         unread_count: 0,

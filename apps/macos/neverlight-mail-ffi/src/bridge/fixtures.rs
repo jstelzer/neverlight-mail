@@ -12,6 +12,7 @@ use neverlight_mail_core::drafts::{Draft, DraftId, RespondsTo};
 use neverlight_mail_core::models::{
     AttachmentData, Folder, MessageSummary, PageEnd, ThreadCursor, ThreadSummary,
 };
+use neverlight_mail_core::rights::{MailboxRights, Right};
 
 use super::drafts::FfiResumedDraft;
 use super::ffi::{
@@ -33,6 +34,7 @@ fn folder(name: &str, mailbox_id: &str, role: Option<&str>, parent_id: Option<&s
         role: role.map(str::to_owned),
         sort_order: 7,
         parent_id: parent_id.map(str::to_owned),
+        rights: Default::default(),
     }
 }
 
@@ -71,7 +73,18 @@ fn attachment() -> AttachmentData {
 pub fn ffi_fixture_folders() -> FfiFolderList {
     FfiFolderList::new(vec![
         folder("Inbox", "inbox", Some("inbox"), None),
-        folder(UNICODE, "child", None, Some("inbox")),
+        Folder {
+            // Read-only, as a shared mailbox can be (#103).
+            rights: [
+                Right::SetSeen,
+                Right::SetKeywords,
+                Right::AddItems,
+                Right::RemoveItems,
+            ]
+            .into_iter()
+            .fold(MailboxRights::ALL, MailboxRights::without),
+            ..folder(UNICODE, "child", None, Some("inbox"))
+        },
     ])
 }
 

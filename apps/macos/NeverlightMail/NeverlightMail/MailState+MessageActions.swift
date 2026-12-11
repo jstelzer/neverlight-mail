@@ -12,6 +12,10 @@ extension MailState {
     }
 
     func moveMessage(_ message: MessageInfo, to destination: FolderInfo) async {
+        if let refusal = await store.moveRefusal(message, to: destination) {
+            status = refusal
+            return
+        }
         let actionId = "move:\(message.id)"
         guard beginMessageAction(id: actionId) else { return }
         defer { endMessageAction(id: actionId) }
@@ -41,6 +45,11 @@ extension MailState {
     }
 
     func deleteMessage(_ message: MessageInfo) async {
+        // Before the optimistic removal, so a refused delete never shows.
+        if let refusal = await store.deleteRefusal(message) {
+            status = refusal
+            return
+        }
         let actionId = "delete:\(message.id)"
         guard beginMessageAction(id: actionId) else { return }
         defer { endMessageAction(id: actionId) }
@@ -103,6 +112,10 @@ extension MailState {
     }
 
     func toggleRead(_ message: MessageInfo) async {
+        if let refusal = await store.flagRefusal(message, flag: "seen") {
+            status = refusal
+            return
+        }
         let actionId = "toggle-read:\(message.id)"
         guard beginMessageAction(id: actionId) else { return }
         defer { endMessageAction(id: actionId) }
@@ -118,6 +131,10 @@ extension MailState {
     }
 
     func toggleStar(_ message: MessageInfo) async {
+        if let refusal = await store.flagRefusal(message, flag: "flagged") {
+            status = refusal
+            return
+        }
         let actionId = "toggle-star:\(message.id)"
         guard beginMessageAction(id: actionId) else { return }
         defer { endMessageAction(id: actionId) }

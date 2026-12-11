@@ -20,6 +20,9 @@ pub struct Folder {
     /// The parent mailbox's ID; `None` for a top-level mailbox.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_id: Option<String>,
+    /// What the user may do here (`myRights`, #103).
+    #[serde(default)]
+    pub rights: crate::rights::MailboxRights,
 }
 
 /// Summary of a message for the list view (no body).

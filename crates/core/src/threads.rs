@@ -11,6 +11,7 @@ use crate::models::{
     CachedPageEnd, Coverage, CoverageEnd, MessageSummary, PageEnd, ThreadCursor, ThreadEmail,
     ThreadPage, ThreadPageRequest, ThreadSummary,
 };
+use crate::rights;
 use crate::store::{self, CacheHandle};
 use crate::types::FlagOp;
 
@@ -219,6 +220,8 @@ pub async fn set_thread_flag(
     if changes.is_empty() {
         return Ok(());
     }
+    let folders = cache.load_folders(thread.account_id.clone()).await?;
+    rights::check_flag(&folders, &thread.latest.context_mailbox_id, op)?;
     let pending_op = match op {
         FlagOp::SetSeen(true) => "mark-read",
         FlagOp::SetSeen(false) => "mark-unread",
@@ -272,6 +275,8 @@ pub async fn move_thread(
     thread: &ThreadSummary,
     to_mailbox_id: &str,
 ) -> Result<(), JmapError> {
+    let folders = cache.load_folders(thread.account_id.clone()).await?;
+    rights::check_move(&folders, &thread.latest.context_mailbox_id, to_mailbox_id)?;
     let email_ids: Vec<String> = thread
         .mailbox_emails
         .iter()

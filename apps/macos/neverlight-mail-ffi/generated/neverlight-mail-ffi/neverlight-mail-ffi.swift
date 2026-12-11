@@ -193,6 +193,15 @@ public func ffi_oauth_reauth_account<GenericIntoRustString: IntoRustString>(_ ac
 public func ffi_new_attachments() -> FfiOutgoingAttachments {
     FfiOutgoingAttachments(ptr: __swift_bridge__$ffi_new_attachments())
 }
+public func ffi_all_rights() -> UInt16 {
+    __swift_bridge__$ffi_all_rights()
+}
+public func ffi_flag_refusal<GenericIntoRustString: IntoRustString>(_ rights: UInt16, _ mailbox: GenericIntoRustString, _ flag: GenericIntoRustString) -> Optional<RustString> {
+    { let val = __swift_bridge__$ffi_flag_refusal(rights, { let rustString = mailbox.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { let rustString = flag.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); if val != nil { return RustString(ptr: val!) } else { return nil } }()
+}
+public func ffi_move_refusal<GenericIntoRustString: IntoRustString>(_ from_rights: UInt16, _ from_mailbox: GenericIntoRustString, _ to_rights: UInt16, _ to_mailbox: GenericIntoRustString) -> Optional<RustString> {
+    { let val = __swift_bridge__$ffi_move_refusal(from_rights, { let rustString = from_mailbox.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), to_rights, { let rustString = to_mailbox.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); if val != nil { return RustString(ptr: val!) } else { return nil } }()
+}
 public func ffi_attachment_refusal_local<GenericIntoRustString: IntoRustString>(_ attached_bytes: UInt64, _ filename: GenericIntoRustString, _ size: UInt64) -> Optional<RustString> {
     { let val = __swift_bridge__$ffi_attachment_refusal_local(attached_bytes, { let rustString = filename.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), size); if val != nil { return RustString(ptr: val!) } else { return nil } }()
 }
@@ -250,8 +259,9 @@ public struct FfiFolder {
     public var role: Optional<RustString>
     public var sort_order: UInt32
     public var parent_id: Optional<RustString>
+    public var rights: UInt16
 
-    public init(name: RustString,path: RustString,unread_count: UInt32,total_count: UInt32,mailbox_id: RustString,role: Optional<RustString>,sort_order: UInt32,parent_id: Optional<RustString>) {
+    public init(name: RustString,path: RustString,unread_count: UInt32,total_count: UInt32,mailbox_id: RustString,role: Optional<RustString>,sort_order: UInt32,parent_id: Optional<RustString>,rights: UInt16) {
         self.name = name
         self.path = path
         self.unread_count = unread_count
@@ -260,17 +270,18 @@ public struct FfiFolder {
         self.role = role
         self.sort_order = sort_order
         self.parent_id = parent_id
+        self.rights = rights
     }
 
     @inline(__always)
     func intoFfiRepr() -> __swift_bridge__$FfiFolder {
-        { let val = self; return __swift_bridge__$FfiFolder(name: { let rustString = val.name.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), path: { let rustString = val.path.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), unread_count: val.unread_count, total_count: val.total_count, mailbox_id: { let rustString = val.mailbox_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), role: { if let rustString = optionalStringIntoRustString(val.role) { rustString.isOwned = false; return rustString.ptr } else { return nil } }(), sort_order: val.sort_order, parent_id: { if let rustString = optionalStringIntoRustString(val.parent_id) { rustString.isOwned = false; return rustString.ptr } else { return nil } }()); }()
+        { let val = self; return __swift_bridge__$FfiFolder(name: { let rustString = val.name.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), path: { let rustString = val.path.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), unread_count: val.unread_count, total_count: val.total_count, mailbox_id: { let rustString = val.mailbox_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), role: { if let rustString = optionalStringIntoRustString(val.role) { rustString.isOwned = false; return rustString.ptr } else { return nil } }(), sort_order: val.sort_order, parent_id: { if let rustString = optionalStringIntoRustString(val.parent_id) { rustString.isOwned = false; return rustString.ptr } else { return nil } }(), rights: val.rights); }()
     }
 }
 extension __swift_bridge__$FfiFolder {
     @inline(__always)
     func intoSwiftRepr() -> FfiFolder {
-        { let val = self; return FfiFolder(name: RustString(ptr: val.name), path: RustString(ptr: val.path), unread_count: val.unread_count, total_count: val.total_count, mailbox_id: RustString(ptr: val.mailbox_id), role: { let val = val.role; if val != nil { return RustString(ptr: val!) } else { return nil } }(), sort_order: val.sort_order, parent_id: { let val = val.parent_id; if val != nil { return RustString(ptr: val!) } else { return nil } }()); }()
+        { let val = self; return FfiFolder(name: RustString(ptr: val.name), path: RustString(ptr: val.path), unread_count: val.unread_count, total_count: val.total_count, mailbox_id: RustString(ptr: val.mailbox_id), role: { let val = val.role; if val != nil { return RustString(ptr: val!) } else { return nil } }(), sort_order: val.sort_order, parent_id: { let val = val.parent_id; if val != nil { return RustString(ptr: val!) } else { return nil } }(), rights: val.rights); }()
     }
 }
 extension __swift_bridge__$Option$FfiFolder {

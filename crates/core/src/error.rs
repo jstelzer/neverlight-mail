@@ -174,6 +174,9 @@ pub enum JmapError {
     /// refused by the server.
     #[error("Can't send the attachments: {0}")]
     Attachments(#[from] crate::drafts::AttachmentRefusal),
+    /// The mailbox's rights don't allow the change (#103); nothing was sent.
+    #[error("{0}")]
+    NotAllowed(#[from] crate::rights::NotAllowed),
 }
 
 impl JmapError {
@@ -207,9 +210,11 @@ impl JmapError {
                 SetErrorKind::RateLimit => Recovery::RetryLater,
                 _ => Recovery::Permanent,
             },
-            Self::Json(_) | Self::Protocol(_) | Self::Cache(_) | Self::Attachments(_) => {
-                Recovery::Permanent
-            }
+            Self::Json(_)
+            | Self::Protocol(_)
+            | Self::Cache(_)
+            | Self::Attachments(_)
+            | Self::NotAllowed(_) => Recovery::Permanent,
         }
     }
 

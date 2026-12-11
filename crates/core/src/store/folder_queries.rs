@@ -4,6 +4,7 @@ use super::error::{CacheError, sqlite};
 use rusqlite::Connection;
 
 use crate::models::Folder;
+use crate::rights::MailboxRights;
 
 /// Inner save-folders logic that operates on an existing transaction.
 fn save_folders_in_tx(
@@ -171,8 +172,8 @@ fn upsert_folders_in_tx(
 ) -> Result<(), CacheError> {
     let mut stmt = tx
         .prepare(
-            "INSERT INTO folders (account_id, path, name, mailbox_id, role, sort_order, unread_count, total_count, parent_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            "INSERT INTO folders (account_id, path, name, mailbox_id, role, sort_order, unread_count, total_count, parent_id, rights)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT(account_id, mailbox_id) DO UPDATE SET
                  path = excluded.path,
                  name = excluded.name,
@@ -180,7 +181,8 @@ fn upsert_folders_in_tx(
                  sort_order = excluded.sort_order,
                  unread_count = excluded.unread_count,
                  total_count = excluded.total_count,
-                 parent_id = excluded.parent_id",
+                 parent_id = excluded.parent_id,
+                 rights = excluded.rights",
         )
         .map_err(sqlite("Cache prepare error"))?;
 
@@ -195,6 +197,7 @@ fn upsert_folders_in_tx(
             f.unread_count,
             f.total_count,
             f.parent_id,
+            f.rights.bits(),
         ])
         .map_err(sqlite("Cache upsert error"))?;
     }
@@ -275,8 +278,8 @@ pub(super) fn do_upsert_folders(
 
     let mut stmt = tx
         .prepare(
-            "INSERT INTO folders (account_id, path, name, mailbox_id, role, sort_order, unread_count, total_count, parent_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            "INSERT INTO folders (account_id, path, name, mailbox_id, role, sort_order, unread_count, total_count, parent_id, rights)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT(account_id, path) DO UPDATE SET
                  name = excluded.name,
                  mailbox_id = excluded.mailbox_id,
@@ -284,7 +287,8 @@ pub(super) fn do_upsert_folders(
                  sort_order = excluded.sort_order,
                  unread_count = excluded.unread_count,
                  total_count = excluded.total_count,
-                 parent_id = excluded.parent_id",
+                 parent_id = excluded.parent_id,
+                 rights = excluded.rights",
         )
         .map_err(sqlite("Cache prepare error"))?;
 
@@ -299,6 +303,7 @@ pub(super) fn do_upsert_folders(
             f.unread_count,
             f.total_count,
             f.parent_id,
+            f.rights.bits(),
         ])
         .map_err(sqlite("Cache upsert error"))?;
     }
@@ -379,7 +384,7 @@ pub(super) fn do_load_folders(
 ) -> Result<Vec<Folder>, CacheError> {
     let mut stmt = conn
         .prepare(
-            "SELECT path, name, mailbox_id, role, sort_order, unread_count, total_count, parent_id FROM folders
+            "SELECT path, name, mailbox_id, role, sort_order, unread_count, total_count, parent_id, rights FROM folders
              WHERE account_id = ?1",
         )
         .map_err(sqlite("Cache prepare error"))?;
@@ -395,6 +400,7 @@ pub(super) fn do_load_folders(
                 unread_count: row.get(5)?,
                 total_count: row.get(6)?,
                 parent_id: row.get(7)?,
+                rights: MailboxRights::from_bits(row.get(8)?),
             })
         })
         .map_err(sqlite("Cache query error"))?;

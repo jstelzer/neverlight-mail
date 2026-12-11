@@ -123,6 +123,10 @@ CacheHandle::save_draft / set_draft_attachments / load_draft / list_drafts
 // size) -> Option<String> (server limits + the local cap); ffi_attachment_refusal_local
 // without a session. Swift asks before adding a file (MailState+Compose attachIfAllowed).
 drafts::AttachmentLimits::check(attached, filename, size) -> Result<(), AttachmentRefusal>
+// Mailbox rights (#103): FfiFolder.rights carries core's MailboxRights bits (FolderInfo.rights,
+// opaque); ffi_flag_refusal / ffi_move_refusal answer before an action (MailStore moveRefusal,
+// deleteRefusal, flagRefusal). Core's set_thread_flag / move_thread check them too.
+rights::check_flag(&folders, mailbox_id, op) / rights::check_move(&folders, from, to) -> Result<(), NotAllowed>
 drafts::push(&client, &cache, &draft_id, &drafts_mailbox) -> Result<Option<DraftSync>>
 drafts::send(&client, &cache, &draft_id, &identities, SendMailboxes) -> Result<String, SendError>
 drafts::discard(&client, &cache, &draft_id) -> Result<Discarded>

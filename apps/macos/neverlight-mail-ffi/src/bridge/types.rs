@@ -4,6 +4,7 @@ use neverlight_mail_core::drafts::AttachmentLimits;
 use neverlight_mail_core::models::{
     AttachmentData, Folder, MessageSummary, PageEnd, ThreadSummary,
 };
+use neverlight_mail_core::rights::{MailboxRights, Right};
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::submit::Identity;
 
@@ -134,6 +135,40 @@ pub struct FfiOutgoingAttachments {
     pub(crate) items: Vec<AttachmentData>,
 }
 
+/// A folder's rights when the server didn't say: everything (#103).
+pub fn ffi_all_rights() -> u16 {
+    MailboxRights::ALL.bits()
+}
+
+/// Why a folder with `rights` refuses the flag (`"seen"` or `"flagged"`),
+/// or `None` if it allows it (#103).
+pub fn ffi_flag_refusal(rights: u16, mailbox: String, flag: String) -> Option<String> {
+    let right = match flag.as_str() {
+        "seen" => Right::SetSeen,
+        _ => Right::SetKeywords,
+    };
+    MailboxRights::from_bits(Some(rights))
+        .require(right, &mailbox)
+        .err()
+        .map(|r| r.to_string())
+}
+
+/// Why mail can't move between the folders (Trash included), or `None`.
+pub fn ffi_move_refusal(
+    from_rights: u16,
+    from_mailbox: String,
+    to_rights: u16,
+    to_mailbox: String,
+) -> Option<String> {
+    MailboxRights::from_bits(Some(from_rights))
+        .require(Right::RemoveItems, &from_mailbox)
+        .and_then(|()| {
+            MailboxRights::from_bits(Some(to_rights)).require(Right::AddItems, &to_mailbox)
+        })
+        .err()
+        .map(|r| r.to_string())
+}
+
 /// [`FfiJmapSession::attachment_refusal`] for an account with no session:
 /// only what a draft keeps here applies.
 pub fn ffi_attachment_refusal_local(
@@ -236,5 +271,6 @@ pub fn to_ffi_folder(f: &Folder) -> ffi::FfiFolder {
         role: f.role.clone(),
         sort_order: f.sort_order,
         parent_id: f.parent_id.clone(),
+        rights: f.rights.bits(),
     }
 }

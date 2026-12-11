@@ -1,6 +1,6 @@
 use neverlight_mail_core::FlagOp;
 use neverlight_mail_core::error::Failure;
-use neverlight_mail_core::threads;
+use neverlight_mail_core::{rights, threads};
 
 use super::{App, BgResult, Lane};
 
@@ -32,6 +32,11 @@ impl App {
         let Some(client) = self.accounts[account_idx].client.clone() else {
             return;
         };
+        let folders = &self.accounts[account_idx].folders;
+        if let Err(refused) = rights::check_flag(folders, &thread.latest.context_mailbox_id, op) {
+            self.status = refused.to_string();
+            return;
+        }
         let changes = threads::thread_flag_changes(&thread, op);
         if changes.is_empty() {
             return;
@@ -74,12 +79,18 @@ impl App {
             self.status = format!("No {target_role} folder found");
             return;
         };
-        let Some((account_idx, _)) = self.selected_with_account() else {
+        let Some((account_idx, selected)) = self.selected_with_account() else {
             return;
         };
         let Some(client) = self.accounts[account_idx].client.clone() else {
             return;
         };
+        let folders = &self.accounts[account_idx].folders;
+        let from = &selected.latest.context_mailbox_id;
+        if let Err(refused) = rights::check_move(folders, from, &dest_mailbox_id) {
+            self.status = refused.to_string();
+            return;
+        }
 
         let idx = self.selected_thread;
         let thread = self.threads.remove(idx);

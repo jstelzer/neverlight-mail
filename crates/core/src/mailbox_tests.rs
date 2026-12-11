@@ -81,6 +81,21 @@ fn parses_mailbox_list() {
     assert_eq!(inbox.mailbox_id, "mb-inbox");
     assert_eq!(inbox.total_count, 42);
     assert_eq!(inbox.unread_count, 5);
+    // myRights says only mayReadItems: the rest are allowed (#103).
+    assert_eq!(inbox.rights, MailboxRights::ALL);
+}
+
+#[test]
+fn a_shared_read_only_mailbox_keeps_its_rights() {
+    let list = vec![serde_json::json!({
+        "id": "mb-team", "name": "Team",
+        "myRights": {"mayReadItems": true, "maySetSeen": false, "mayAddItems": false},
+    })];
+    let folders = parse_mailboxes_from_list(&list).unwrap();
+    let rights = folders[0].rights;
+    assert!(!rights.may(crate::rights::Right::SetSeen));
+    assert!(!rights.may(crate::rights::Right::AddItems));
+    assert!(rights.may(crate::rights::Right::ReadItems));
 }
 
 fn folder(id: &str, parent: Option<&str>, role: Option<&str>, sort_order: u32) -> Folder {
@@ -93,6 +108,7 @@ fn folder(id: &str, parent: Option<&str>, role: Option<&str>, sort_order: u32) -
         role: role.map(Into::into),
         sort_order,
         parent_id: parent.map(Into::into),
+        rights: Default::default(),
     }
 }
 

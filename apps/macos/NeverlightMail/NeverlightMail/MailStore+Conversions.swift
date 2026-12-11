@@ -32,7 +32,8 @@ extension MailStore {
                         accountId: accountId,
                         role: f.role?.toString(),
                         sortOrder: f.sort_order,
-                        parentId: f.parent_id?.toString()
+                        parentId: f.parent_id?.toString(),
+                        rights: f.rights
                     ))
             }
         }

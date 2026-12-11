@@ -1,4 +1,5 @@
 //! Tests for `folder_queries`.
+use crate::rights::MailboxRights;
 
 use super::*;
 use crate::store::schema::migrated_in_memory;
@@ -10,6 +11,7 @@ fn setup_conn() -> rusqlite::Connection {
 fn sample_folder(mailbox_id: &str) -> Folder {
     Folder {
         parent_id: None,
+        rights: Default::default(),
         name: "INBOX".into(),
         path: "INBOX".into(),
         unread_count: 0,
@@ -55,6 +57,35 @@ fn folders_are_isolated_per_account() {
     assert_eq!(b_folders.len(), 1);
     assert_eq!(a_folders[0].unread_count, 1);
     assert_eq!(b_folders[0].unread_count, 9);
+}
+
+#[test]
+fn a_mailboxs_rights_load_back_and_the_next_save_replaces_them() {
+    let conn = setup_conn();
+    let read_only = crate::rights::MailboxRights::from_json(Some(&serde_json::json!({
+        "maySetSeen": false, "maySetKeywords": false, "mayAddItems": false,
+        "mayRemoveItems": false,
+    })));
+    let shared = Folder {
+        rights: read_only,
+        ..sample_folder("mb1")
+    };
+    do_save_folders(&conn, "a", std::slice::from_ref(&shared)).expect("save");
+    assert_eq!(
+        do_load_folders(&conn, "a").expect("load")[0].rights,
+        read_only
+    );
+
+    // Granted later: the delta path updates them too.
+    let granted = Folder {
+        rights: MailboxRights::ALL,
+        ..shared
+    };
+    do_delta_folders_and_set_state(&conn, "a", &[granted], &[], "Mailbox", "s2").expect("delta");
+    assert_eq!(
+        do_load_folders(&conn, "a").expect("load")[0].rights,
+        MailboxRights::ALL
+    );
 }
 
 #[test]
@@ -117,6 +148,7 @@ fn load_folders_sorts_inbox_first_then_by_sort_order_then_alpha() {
         &[
             Folder {
                 parent_id: None,
+                rights: Default::default(),
                 name: "Zeta".into(),
                 path: "Zeta".into(),
                 mailbox_id: "mb3".into(),
@@ -127,6 +159,7 @@ fn load_folders_sorts_inbox_first_then_by_sort_order_then_alpha() {
             },
             Folder {
                 parent_id: None,
+                rights: Default::default(),
                 name: "Alpha".into(),
                 path: "Alpha".into(),
                 mailbox_id: "mb2".into(),
@@ -137,6 +170,7 @@ fn load_folders_sorts_inbox_first_then_by_sort_order_then_alpha() {
             },
             Folder {
                 parent_id: None,
+                rights: Default::default(),
                 name: "Drafts".into(),
                 path: "Drafts".into(),
                 mailbox_id: "mb4".into(),
@@ -147,6 +181,7 @@ fn load_folders_sorts_inbox_first_then_by_sort_order_then_alpha() {
             },
             Folder {
                 parent_id: None,
+                rights: Default::default(),
                 name: "Inbox".into(),
                 path: "Inbox".into(),
                 mailbox_id: "mb1".into(),
@@ -174,6 +209,7 @@ fn load_folders_sorts_inbox_first_then_by_sort_order_then_alpha() {
 fn sample_folder_named(mailbox_id: &str, name: &str) -> Folder {
     Folder {
         parent_id: None,
+        rights: Default::default(),
         name: name.into(),
         path: name.into(),
         unread_count: 0,

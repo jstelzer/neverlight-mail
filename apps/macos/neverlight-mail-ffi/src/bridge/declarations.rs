@@ -16,6 +16,9 @@ pub(super) mod ffi {
         role: Option<String>,
         sort_order: u32,
         parent_id: Option<String>,
+        // myRights as core's MailboxRights bits (#103): opaque to Swift,
+        // passed back to ffi_flag_refusal / ffi_move_refusal.
+        rights: u16,
     }
 
     #[swift_bridge(swift_repr = "struct")]
@@ -396,6 +399,14 @@ pub(super) mod ffi {
         type FfiOutgoingAttachments;
 
         fn ffi_new_attachments() -> FfiOutgoingAttachments;
+        fn ffi_all_rights() -> u16;
+        fn ffi_flag_refusal(rights: u16, mailbox: String, flag: String) -> Option<String>;
+        fn ffi_move_refusal(
+            from_rights: u16,
+            from_mailbox: String,
+            to_rights: u16,
+            to_mailbox: String,
+        ) -> Option<String>;
         fn ffi_attachment_refusal_local(
             attached_bytes: u64,
             filename: String,
