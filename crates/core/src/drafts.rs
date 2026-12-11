@@ -6,14 +6,15 @@
 //!
 //! [`push`] copies a draft to the account's Drafts mailbox, replacing its last
 //! server copy; [`import`] fetches a server draft to resume it here.
-//! Frontends call [`resume`], [`push_pending`] (after connecting), [`send`]
-//! and [`discard`].
+//! Frontends call [`resume`], [`push_pending`] (after connecting) and
+//! [`discard`], and send through the [`outbox`] (#11): queue, then drain.
 
 use serde::{Deserialize, Serialize};
 
 use crate::models::AttachmentData;
 
 mod limits;
+pub mod outbox;
 mod send;
 mod sync;
 
@@ -143,6 +144,34 @@ pub(crate) struct ImportedDraft {
     pub draft: Draft,
     pub attachments: Vec<(AttachmentData, String)>,
     pub server_email_id: String,
+}
+
+/// Where a message in the outbox stands (#11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SendState {
+    /// Waiting to be sent at `next_attempt_at` (ms since the epoch), after
+    /// `attempts` failed tries; `last_error` is the latest.
+    Queued {
+        attempts: u32,
+        next_attempt_at: i64,
+        last_error: Option<String>,
+    },
+    /// One process is sending it, since `since` (ms).
+    Sending { since: i64 },
+    /// Refused for good: sent again only by a retry.
+    Failed { attempts: u32, error: String },
+}
+
+/// One message in the outbox.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutboxItem {
+    pub id: DraftId,
+    pub account_id: String,
+    pub to: String,
+    pub subject: String,
+    /// When it was queued (ms since the epoch).
+    pub queued_at: i64,
+    pub state: SendState,
 }
 
 /// One line of a drafts list.

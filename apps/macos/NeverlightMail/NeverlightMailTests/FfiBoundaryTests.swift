@@ -278,6 +278,44 @@ final class FfiBoundaryTests: XCTestCase {
         )
     }
 
+    /// The outbox (#11): one message in each state, every field.
+    func testOutboxListCrossesEveryStateAndField() throws {
+        let list = ffi_fixture_outbox()
+        XCTAssertEqual(list.outbox_count(), 3)
+        let queued = try XCTUnwrap(list.outbox_at(0))
+        XCTAssertEqual(queued.draft_id.toString(), "q1")
+        XCTAssertEqual(queued.to.toString(), "Bob <bob@example.test>")
+        XCTAssertEqual(queued.subject.toString(), unicode)
+        XCTAssertEqual(queued.queued_at, 1_796_939_000_000)
+        guard case .Queued = queued.state else { return XCTFail("q1 isn't Queued") }
+        XCTAssertEqual(queued.attempts, 2)
+        XCTAssertEqual(queued.next_attempt_at, 1_796_939_060_000)
+        XCTAssertEqual(queued.error?.toString(), "offline")
+
+        let sending = try XCTUnwrap(list.outbox_at(1))
+        guard case .Sending = sending.state else { return XCTFail("s1 isn't Sending") }
+        XCTAssertNil(sending.next_attempt_at)
+        XCTAssertNil(sending.error)
+
+        let failed = try XCTUnwrap(list.outbox_at(2))
+        guard case .Failed = failed.state else { return XCTFail("f1 isn't Failed") }
+        XCTAssertEqual(failed.attempts, 1)
+        XCTAssertEqual(failed.error?.toString(), "No sending identity")
+        XCTAssertNil(list.outbox_at(3))
+    }
+
+    func testOutboxResultsRoundTrip() {
+        let drained = ffi_fixture_echo_drained(FfiDrained(sent: 2, failed: 1, next_attempt_at: 42))
+        XCTAssertEqual(drained.sent, 2)
+        XCTAssertEqual(drained.failed, 1)
+        XCTAssertEqual(drained.next_attempt_at, 42)
+        let idle = ffi_fixture_echo_drained(FfiDrained(sent: 0, failed: 0, next_attempt_at: nil))
+        XCTAssertNil(idle.next_attempt_at)
+        XCTAssertEqual("\(ffi_fixture_echo_unqueued(.Done))", "Done")
+        XCTAssertEqual("\(ffi_fixture_echo_unqueued(.Sending))", "Sending")
+        XCTAssertEqual("\(ffi_fixture_echo_unqueued(.NotQueued))", "NotQueued")
+    }
+
     /// Many handoffs of each kind, so a leak or a double free shows under ASan.
     func testRepeatedHandoffs() {
         for _ in 0..<500 {
@@ -286,6 +324,7 @@ final class FfiBoundaryTests: XCTestCase {
             _ = Array(ffi_fixture_body().attachment_bytes_at(0))
             _ = ffi_fixture_echo_string(unicode).toString()
             _ = try? ffi_fixture_error(6)
+            _ = ffi_fixture_outbox().outbox_at(0)?.subject.toString()
         }
     }
 }

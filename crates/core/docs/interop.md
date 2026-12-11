@@ -16,6 +16,7 @@ weekly; `just test-interop` runs the same locally.
 | `threads_paging` | ✅ | ✅ | ✅ | ✅ |
 | `send_identity` | ✅ | ✅ | ✅ | ✅ |
 | `drafts_sync` (real send) | ✅, 1 left out (5) | ✅ | ✅ | ✅ (3), 1 left out (5) |
+| `outbox` (real send) | ✅ | ✅ | ✅ | not yet run |
 | `oauth_signin` | ✅ | n/a (2) | n/a (2) | discovery ✅, sign-in by hand (4) |
 
 1. `updating_a_missing_email_is_not_found` is left out (`just test-james`): James answers an unknown id with `invalidArguments`

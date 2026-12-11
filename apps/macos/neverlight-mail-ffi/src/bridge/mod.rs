@@ -3,6 +3,7 @@ mod drafts;
 mod error;
 mod fixtures;
 mod oauth;
+mod outbox;
 mod session;
 mod settings;
 mod types;
@@ -11,6 +12,7 @@ pub use connect::*;
 pub use drafts::FfiResumedDraft;
 pub use fixtures::*;
 pub use oauth::*;
+pub use outbox::FfiOutboxList;
 pub use settings::*;
 pub use types::*;
 
@@ -27,3 +29,4 @@ pub use types::*;
 mod declarations;
 
 use declarations::ffi;
+use declarations::{FfiDrained, FfiUnqueued};

@@ -1,6 +1,7 @@
 use super::draft_sync::DraftSyncCmd;
 use super::drafts::DraftCmd;
 use super::error::CacheError;
+use super::outbox::OutboxCmd;
 use tokio::sync::oneshot;
 
 use crate::models::{
@@ -176,4 +177,5 @@ pub(super) enum CacheCmd {
     },
     Drafts(DraftCmd),
     DraftSync(DraftSyncCmd),
+    Outbox(OutboxCmd),
 }

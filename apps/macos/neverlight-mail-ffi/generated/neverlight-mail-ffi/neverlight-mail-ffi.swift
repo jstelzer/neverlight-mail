@@ -2806,3 +2806,488 @@ extension FfiBodyResult: Vectorizable {
 
 
 
+public func ffi_fixture_outbox() -> FfiOutboxList {
+    FfiOutboxList(ptr: __swift_bridge__$ffi_fixture_outbox())
+}
+public func ffi_fixture_echo_drained(_ value: FfiDrained) -> FfiDrained {
+    __swift_bridge__$ffi_fixture_echo_drained(value.intoFfiRepr()).intoSwiftRepr()
+}
+public func ffi_fixture_echo_unqueued(_ value: FfiUnqueued) -> FfiUnqueued {
+    __swift_bridge__$ffi_fixture_echo_unqueued(value.intoFfiRepr()).intoSwiftRepr()
+}
+public enum FfiSendState {
+    case Queued
+    case Sending
+    case Failed
+}
+extension FfiSendState {
+    func intoFfiRepr() -> __swift_bridge__$FfiSendState {
+        switch self {
+            case FfiSendState.Queued:
+                return __swift_bridge__$FfiSendState(tag: __swift_bridge__$FfiSendState$Queued)
+            case FfiSendState.Sending:
+                return __swift_bridge__$FfiSendState(tag: __swift_bridge__$FfiSendState$Sending)
+            case FfiSendState.Failed:
+                return __swift_bridge__$FfiSendState(tag: __swift_bridge__$FfiSendState$Failed)
+        }
+    }
+}
+extension __swift_bridge__$FfiSendState {
+    func intoSwiftRepr() -> FfiSendState {
+        switch self.tag {
+            case __swift_bridge__$FfiSendState$Queued:
+                return FfiSendState.Queued
+            case __swift_bridge__$FfiSendState$Sending:
+                return FfiSendState.Sending
+            case __swift_bridge__$FfiSendState$Failed:
+                return FfiSendState.Failed
+            default:
+                fatalError("Unreachable")
+        }
+    }
+}
+extension __swift_bridge__$Option$FfiSendState {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiSendState> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiSendState>) -> __swift_bridge__$Option$FfiSendState {
+        if let v = val {
+            return __swift_bridge__$Option$FfiSendState(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiSendState(is_some: false, val: __swift_bridge__$FfiSendState())
+        }
+    }
+}
+extension FfiSendState: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiSendState$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiSendState$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: Self) {
+        __swift_bridge__$Vec_FfiSendState$push(vecPtr, value.intoFfiRepr())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiSendState$pop(vecPtr)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiSendState$get(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiSendState$get_mut(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<Self> {
+        UnsafePointer<Self>(OpaquePointer(__swift_bridge__$Vec_FfiSendState$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiSendState$len(vecPtr)
+    }
+}
+public struct FfiOutboxItem {
+    public var draft_id: RustString
+    public var to: RustString
+    public var subject: RustString
+    public var queued_at: Int64
+    public var state: FfiSendState
+    public var attempts: UInt32
+    public var next_attempt_at: Optional<Int64>
+    public var error: Optional<RustString>
+
+    public init(draft_id: RustString,to: RustString,subject: RustString,queued_at: Int64,state: FfiSendState,attempts: UInt32,next_attempt_at: Optional<Int64>,error: Optional<RustString>) {
+        self.draft_id = draft_id
+        self.to = to
+        self.subject = subject
+        self.queued_at = queued_at
+        self.state = state
+        self.attempts = attempts
+        self.next_attempt_at = next_attempt_at
+        self.error = error
+    }
+
+    @inline(__always)
+    func intoFfiRepr() -> __swift_bridge__$FfiOutboxItem {
+        { let val = self; return __swift_bridge__$FfiOutboxItem(draft_id: { let rustString = val.draft_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), to: { let rustString = val.to.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), subject: { let rustString = val.subject.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), queued_at: val.queued_at, state: val.state.intoFfiRepr(), attempts: val.attempts, next_attempt_at: val.next_attempt_at.intoFfiRepr(), error: { if let rustString = optionalStringIntoRustString(val.error) { rustString.isOwned = false; return rustString.ptr } else { return nil } }()); }()
+    }
+}
+extension __swift_bridge__$FfiOutboxItem {
+    @inline(__always)
+    func intoSwiftRepr() -> FfiOutboxItem {
+        { let val = self; return FfiOutboxItem(draft_id: RustString(ptr: val.draft_id), to: RustString(ptr: val.to), subject: RustString(ptr: val.subject), queued_at: val.queued_at, state: val.state.intoSwiftRepr(), attempts: val.attempts, next_attempt_at: val.next_attempt_at.intoSwiftRepr(), error: { let val = val.error; if val != nil { return RustString(ptr: val!) } else { return nil } }()); }()
+    }
+}
+extension __swift_bridge__$Option$FfiOutboxItem {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiOutboxItem> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiOutboxItem>) -> __swift_bridge__$Option$FfiOutboxItem {
+        if let v = val {
+            return __swift_bridge__$Option$FfiOutboxItem(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiOutboxItem(is_some: false, val: __swift_bridge__$FfiOutboxItem())
+        }
+    }
+}
+public struct FfiDrained {
+    public var sent: UInt32
+    public var failed: UInt32
+    public var next_attempt_at: Optional<Int64>
+
+    public init(sent: UInt32,failed: UInt32,next_attempt_at: Optional<Int64>) {
+        self.sent = sent
+        self.failed = failed
+        self.next_attempt_at = next_attempt_at
+    }
+
+    @inline(__always)
+    func intoFfiRepr() -> __swift_bridge__$FfiDrained {
+        { let val = self; return __swift_bridge__$FfiDrained(sent: val.sent, failed: val.failed, next_attempt_at: val.next_attempt_at.intoFfiRepr()); }()
+    }
+}
+extension __swift_bridge__$FfiDrained {
+    @inline(__always)
+    func intoSwiftRepr() -> FfiDrained {
+        { let val = self; return FfiDrained(sent: val.sent, failed: val.failed, next_attempt_at: val.next_attempt_at.intoSwiftRepr()); }()
+    }
+}
+extension __swift_bridge__$Option$FfiDrained {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiDrained> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiDrained>) -> __swift_bridge__$Option$FfiDrained {
+        if let v = val {
+            return __swift_bridge__$Option$FfiDrained(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiDrained(is_some: false, val: __swift_bridge__$FfiDrained())
+        }
+    }
+}
+public enum FfiUnqueued {
+    case Done
+    case Sending
+    case NotQueued
+}
+extension FfiUnqueued {
+    func intoFfiRepr() -> __swift_bridge__$FfiUnqueued {
+        switch self {
+            case FfiUnqueued.Done:
+                return __swift_bridge__$FfiUnqueued(tag: __swift_bridge__$FfiUnqueued$Done)
+            case FfiUnqueued.Sending:
+                return __swift_bridge__$FfiUnqueued(tag: __swift_bridge__$FfiUnqueued$Sending)
+            case FfiUnqueued.NotQueued:
+                return __swift_bridge__$FfiUnqueued(tag: __swift_bridge__$FfiUnqueued$NotQueued)
+        }
+    }
+}
+extension __swift_bridge__$FfiUnqueued {
+    func intoSwiftRepr() -> FfiUnqueued {
+        switch self.tag {
+            case __swift_bridge__$FfiUnqueued$Done:
+                return FfiUnqueued.Done
+            case __swift_bridge__$FfiUnqueued$Sending:
+                return FfiUnqueued.Sending
+            case __swift_bridge__$FfiUnqueued$NotQueued:
+                return FfiUnqueued.NotQueued
+            default:
+                fatalError("Unreachable")
+        }
+    }
+}
+extension __swift_bridge__$Option$FfiUnqueued {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiUnqueued> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiUnqueued>) -> __swift_bridge__$Option$FfiUnqueued {
+        if let v = val {
+            return __swift_bridge__$Option$FfiUnqueued(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiUnqueued(is_some: false, val: __swift_bridge__$FfiUnqueued())
+        }
+    }
+}
+extension FfiUnqueued: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiUnqueued$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiUnqueued$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: Self) {
+        __swift_bridge__$Vec_FfiUnqueued$push(vecPtr, value.intoFfiRepr())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiUnqueued$pop(vecPtr)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiUnqueued$get(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiUnqueued$get_mut(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<Self> {
+        UnsafePointer<Self>(OpaquePointer(__swift_bridge__$Vec_FfiUnqueued$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiUnqueued$len(vecPtr)
+    }
+}
+
+
+extension FfiJmapSessionRef {
+    public func queue_draft<GenericIntoRustString: IntoRustString>(_ draft_id: GenericIntoRustString) async throws -> FfiOutboxList {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiOutboxListAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$queue_draft>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiOutboxListAndFfiError$ResultOk: wrapper.cb(.success(FfiOutboxList(ptr: rustFnRetVal.payload.ok))) case __swift_bridge__$ResultFfiOutboxListAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiOutboxList, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$queue_draft(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$queue_draft(wrapperPtr, onComplete, ptr, { let rustString = draft_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }())
+        })
+    }
+    class CbWrapper$FfiJmapSession$queue_draft {
+        var cb: (Result<FfiOutboxList, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiOutboxList, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+
+    public func drain_outbox() async throws -> FfiDrained {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiDrainedAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$drain_outbox>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiDrainedAndFfiError$ResultOk: wrapper.cb(.success(rustFnRetVal.payload.ok.intoSwiftRepr())) case __swift_bridge__$ResultFfiDrainedAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiDrained, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$drain_outbox(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$drain_outbox(wrapperPtr, onComplete, ptr)
+        })
+    }
+    class CbWrapper$FfiJmapSession$drain_outbox {
+        var cb: (Result<FfiDrained, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiDrained, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+
+    public func retry_outbox<GenericIntoRustString: IntoRustString>(_ draft_id: GenericIntoRustString) async throws -> FfiOutboxList {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiOutboxListAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$retry_outbox>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiOutboxListAndFfiError$ResultOk: wrapper.cb(.success(FfiOutboxList(ptr: rustFnRetVal.payload.ok))) case __swift_bridge__$ResultFfiOutboxListAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiOutboxList, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$retry_outbox(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$retry_outbox(wrapperPtr, onComplete, ptr, { let rustString = draft_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }())
+        })
+    }
+    class CbWrapper$FfiJmapSession$retry_outbox {
+        var cb: (Result<FfiOutboxList, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiOutboxList, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+
+    public func unqueue_outbox<GenericIntoRustString: IntoRustString>(_ draft_id: GenericIntoRustString) async throws -> FfiUnqueued {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiUnqueuedAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$unqueue_outbox>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiUnqueuedAndFfiError$ResultOk: wrapper.cb(.success(rustFnRetVal.payload.ok.intoSwiftRepr())) case __swift_bridge__$ResultFfiUnqueuedAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiUnqueued, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$unqueue_outbox(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$unqueue_outbox(wrapperPtr, onComplete, ptr, { let rustString = draft_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }())
+        })
+    }
+    class CbWrapper$FfiJmapSession$unqueue_outbox {
+        var cb: (Result<FfiUnqueued, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiUnqueued, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+
+    public func outbox() async throws -> FfiOutboxList {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiOutboxListAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$outbox>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiOutboxListAndFfiError$ResultOk: wrapper.cb(.success(FfiOutboxList(ptr: rustFnRetVal.payload.ok))) case __swift_bridge__$ResultFfiOutboxListAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiOutboxList, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$outbox(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$outbox(wrapperPtr, onComplete, ptr)
+        })
+    }
+    class CbWrapper$FfiJmapSession$outbox {
+        var cb: (Result<FfiOutboxList, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiOutboxList, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+}
+
+public class FfiOutboxList: FfiOutboxListRefMut {
+    var isOwned: Bool = true
+
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+
+    deinit {
+        if isOwned {
+            __swift_bridge__$FfiOutboxList$_free(ptr)
+        }
+    }
+}
+public class FfiOutboxListRefMut: FfiOutboxListRef {
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+}
+public class FfiOutboxListRef {
+    var ptr: UnsafeMutableRawPointer
+
+    public init(ptr: UnsafeMutableRawPointer) {
+        self.ptr = ptr
+    }
+}
+extension FfiOutboxListRef {
+    public func outbox_count() -> UInt {
+        __swift_bridge__$FfiOutboxList$outbox_count(ptr)
+    }
+
+    public func outbox_at(_ index: UInt) -> Optional<FfiOutboxItem> {
+        __swift_bridge__$FfiOutboxList$outbox_at(ptr, index).intoSwiftRepr()
+    }
+}
+extension FfiOutboxList: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiOutboxList$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiOutboxList$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: FfiOutboxList) {
+        __swift_bridge__$Vec_FfiOutboxList$push(vecPtr, {value.isOwned = false; return value.ptr;}())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let pointer = __swift_bridge__$Vec_FfiOutboxList$pop(vecPtr)
+        if pointer == nil {
+            return nil
+        } else {
+            return (FfiOutboxList(ptr: pointer!) as! Self)
+        }
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiOutboxListRef> {
+        let pointer = __swift_bridge__$Vec_FfiOutboxList$get(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiOutboxListRef(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiOutboxListRefMut> {
+        let pointer = __swift_bridge__$Vec_FfiOutboxList$get_mut(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiOutboxListRefMut(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<FfiOutboxListRef> {
+        UnsafePointer<FfiOutboxListRef>(OpaquePointer(__swift_bridge__$Vec_FfiOutboxList$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiOutboxList$len(vecPtr)
+    }
+}
+
+
+

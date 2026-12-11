@@ -95,5 +95,9 @@ name = "drafts_sync"
 required-features = ["server-tests"]
 
 [[test]]
+name = "outbox"
+required-features = ["server-tests"]
+
+[[test]]
 name = "oauth_signin"
 required-features = ["server-tests"]
