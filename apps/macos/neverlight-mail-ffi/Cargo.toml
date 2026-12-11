@@ -3,7 +3,7 @@ name = "neverlight-mail-ffi"
 publish = false
 repository = "https://github.com/jstelzer/neverlight-mail"
 version = "0.0.1"
-edition = "2021"
+edition = "2024"
 license = "MIT OR Apache-2.0"
 
 [lib]

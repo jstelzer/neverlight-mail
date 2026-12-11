@@ -114,12 +114,11 @@ impl AppModel {
                     self.search_phase = SearchPhase::Inactive;
                     self.search_query.clear();
                     // Restore previous folder view
-                    if let Some(acct_idx) = self.active_account {
-                        if let Some(folder_idx) = self.selected_folder {
+                    if let Some(acct_idx) = self.active_account
+                        && let Some(folder_idx) = self.selected_folder {
                             self.phase = Phase::Loading;
                             return self.dispatch(Message::SelectFolder(acct_idx, folder_idx));
                         }
-                    }
                 } else {
                     // Not searching — Escape cancels compose dialog
                     self.compose_phase = ComposePhase::Closed;

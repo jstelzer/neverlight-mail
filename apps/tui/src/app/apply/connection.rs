@@ -8,8 +8,8 @@ use crate::app::{App, BgResult};
 impl App {
     pub(super) fn apply_push_state_changed(&mut self, account_idx: usize, watch_generation: u64) {
         // Stale watcher — ignore events from a superseded push stream.
-        if let Some(acct) = self.accounts.get(account_idx) {
-            if watch_generation != acct.watch_generation {
+        if let Some(acct) = self.accounts.get(account_idx)
+            && watch_generation != acct.watch_generation {
                 log::debug!(
                     "Ignoring stale PushStateChanged for '{}' (gen {} != current {})",
                     acct.config.label,
@@ -18,7 +18,6 @@ impl App {
                 );
                 return;
             }
-        }
         // Refresh the active account: folders (counts), then its threads.
         // History sync pauses until its thread list is synced. Only the
         // active account refreshes, so only it pauses.

@@ -225,11 +225,9 @@ impl App {
             };
             if let Ok(cached) =
                 threads::cached_conversation(&cache, &account_id, &thread_id, &viewed).await
-            {
-                if !cached.is_empty() {
+                && !cached.is_empty() {
                     send(Ok(with_bodies(&client, &cache, cached).await));
                 }
-            }
             let fresh =
                 threads::load_conversation(&client, &cache, &account_id, &thread_id, &viewed)
                     .await

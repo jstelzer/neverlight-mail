@@ -99,8 +99,8 @@ impl AppModel {
         );
 
         // Auto-select INBOX if this is the active account and no folder selected
-        if self.active_account == Some(idx) && self.selected_folder.is_none() {
-            if let Some(fi) = self.accounts[idx]
+        if self.active_account == Some(idx) && self.selected_folder.is_none()
+            && let Some(fi) = self.accounts[idx]
                 .folders
                 .iter()
                 .position(|f| f.path == "INBOX")
@@ -109,7 +109,6 @@ impl AppModel {
                 self.selected_mailbox_id = Some(self.accounts[idx].folders[fi].mailbox_id.clone());
                 self.selected_folder_evicted = false;
             }
-        }
         if self.active_account.is_none() {
             self.active_account = Some(idx);
             if let Some(fi) = self.accounts[idx]

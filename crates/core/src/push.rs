@@ -189,11 +189,10 @@ pub async fn listen(
             let parsed = parse_sse_block(&block);
 
             // Only process "state" events (or events with no explicit type, per SSE spec default)
-            if let Some(ref et) = parsed.event_type {
-                if et != "state" {
+            if let Some(ref et) = parsed.event_type
+                && et != "state" {
                     continue;
                 }
-            }
 
             if parsed.data.is_empty() {
                 continue;

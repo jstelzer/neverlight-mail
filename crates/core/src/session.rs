@@ -87,12 +87,12 @@ impl JmapSession {
                 .map_err(ConnectError::Refresh)?;
 
                 // Persist new refresh token (servers use ratcheting — old token is invalidated)
-                if let Some(ref new_refresh) = token_set.refresh_token {
-                    if let Err(e) = crate::keyring::set_oauth_refresh(&config.id, new_refresh) {
+                if let Some(ref new_refresh) = token_set.refresh_token
+                    && let Err(e) = crate::keyring::set_oauth_refresh(&config.id, new_refresh) {
                         log::warn!("Failed to persist refreshed OAuth token to keyring: {e}");
                         // Also update plaintext fallback in config file
-                        if let Ok(Some(mut multi)) = crate::config::MultiAccountFileConfig::load() {
-                            if let Some(fac) = multi.accounts.iter_mut().find(|a| a.id == config.id)
+                        if let Ok(Some(mut multi)) = crate::config::MultiAccountFileConfig::load()
+                            && let Some(fac) = multi.accounts.iter_mut().find(|a| a.id == config.id)
                             {
                                 if let crate::config::AuthBackend::OAuth {
                                     refresh_token_plaintext,
@@ -103,9 +103,7 @@ impl JmapSession {
                                 }
                                 let _ = multi.save();
                             }
-                        }
                     }
-                }
 
                 Self::connect_with_token(&config.jmap_url, &token_set.access_token).await
             }
@@ -138,15 +136,14 @@ impl JmapSession {
                 config.capabilities.supports_submission,
                 session.supports_submission,
             );
-            if let Ok(Some(mut multi)) = crate::config::MultiAccountFileConfig::load() {
-                if let Some(fac) = multi.accounts.iter_mut().find(|a| a.id == config.id) {
+            if let Ok(Some(mut multi)) = crate::config::MultiAccountFileConfig::load()
+                && let Some(fac) = multi.accounts.iter_mut().find(|a| a.id == config.id) {
                     fac.capabilities.supports_push = session.supports_push;
                     fac.capabilities.supports_submission = session.supports_submission;
                     if let Err(e) = multi.save() {
                         log::warn!("Failed to save healed capabilities: {e}");
                     }
                 }
-            }
         }
 
         Ok(pair)

@@ -29,13 +29,12 @@ impl App {
                 if self.body_text.is_none() {
                     self.body_text = Some(format!("Error: {e}"));
                 }
-                if let Some(account_idx) = self.account_idx_by_id(&account_id) {
-                    if self.accounts[account_idx].client.is_none()
-                        || e.recovery == Recovery::Reconnect
+                if let Some(account_idx) = self.account_idx_by_id(&account_id)
+                    && (self.accounts[account_idx].client.is_none()
+                        || e.recovery == Recovery::Reconnect)
                     {
                         self.drop_client_and_reconnect(account_idx, "conversation-failed");
                     }
-                }
             }
         }
     }

@@ -306,7 +306,7 @@ fn parse_email_summary(item: &Value, fallback_mailbox_id: &str) -> MessageSummar
 }
 
 /// The display forms of an address-list property (`from`, `to`, …).
-fn addresses<'a>(item: &'a Value, key: &str) -> impl Iterator<Item = String> + 'a {
+fn addresses<'a>(item: &'a Value, key: &str) -> impl Iterator<Item = String> + use<'a> {
     let list = item.get(key).and_then(|v| v.as_array());
     list.into_iter().flatten().map(format_address)
 }
