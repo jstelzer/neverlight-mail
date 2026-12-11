@@ -8,7 +8,7 @@ use neverlight_mail_core::error::JmapError;
 use neverlight_mail_core::models::AttachmentData;
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::{email, mailbox, submit};
-use neverlight_mail_test_support::{connect_as, connect_client, skip_if_no_env};
+use neverlight_mail_test_support::{connect_as, connect_client};
 use serde_json::{Value, json};
 
 const ACCOUNT: &str = "acct";
@@ -61,16 +61,10 @@ async fn server_copy(client: &JmapClient, email_id: &str) -> Option<Value> {
 /// A forward marks the message it forwards `$forwarded` (#102, #110), as a
 /// reply marks it `$answered` in `a_sent_draft_moves_to_sent_and_arrives`.
 #[tokio::test]
+#[ignore = "sends mail: needs NEVERLIGHT_MAIL_TEST_RECIPIENT (and _RECIPIENT_TOKEN to check delivery); the server recipes run it"]
 async fn a_sent_forward_marks_the_original_forwarded() {
-    skip_if_no_env!();
-    if std::env::var("NEVERLIGHT_MAIL_TEST_SEND").as_deref() != Ok("true") {
-        eprintln!("SKIP: NEVERLIGHT_MAIL_TEST_SEND not set to 'true'");
-        return;
-    }
-    let Ok(recipient) = std::env::var("NEVERLIGHT_MAIL_TEST_RECIPIENT") else {
-        eprintln!("SKIP: NEVERLIGHT_MAIL_TEST_RECIPIENT not set");
-        return;
-    };
+    let recipient =
+        std::env::var("NEVERLIGHT_MAIL_TEST_RECIPIENT").expect("NEVERLIGHT_MAIL_TEST_RECIPIENT");
     let (_session, client) = connect_client().await;
     let user = std::env::var("NEVERLIGHT_MAIL_USER").expect("NEVERLIGHT_MAIL_USER");
     let folders = mailbox::fetch_all(&client).await.expect("fetch mailboxes");
@@ -113,22 +107,22 @@ async fn a_sent_forward_marks_the_original_forwarded() {
 /// Attachments over the server's per-message limit are refused before
 /// anything is uploaded (#99, #110), with the server's own limit in the
 /// refusal. Only where that limit is below the 25 MB a draft keeps here
-/// (Cyrus 10 MB, James 20 MB); above it, the local cap is what applies.
+/// (Cyrus 10 MB, James 20 MB); above it, the local cap is what applies, and
+/// the server's recipe leaves the test out (#42).
 #[tokio::test]
 async fn attachments_over_the_servers_limit_are_refused_before_upload() {
-    skip_if_no_env!();
     let (_session, client) = connect_client().await;
     let limits = client.attachment_limits();
-    let Some(per_email) = limits
+    let per_email = limits
         .per_email
         .filter(|&n| n < drafts::MAX_ATTACHMENT_BYTES as u64)
-    else {
-        eprintln!(
-            "SKIP: the server's per-message limit ({:?}) isn't below the local cap",
-            limits.per_email
-        );
-        return;
-    };
+        .unwrap_or_else(|| {
+            panic!(
+                "the server's per-message limit ({:?}) isn't below the local cap: \
+                 leave this test out for it",
+                limits.per_email
+            )
+        });
     let drafts_id = drafts_mailbox(&client).await;
     let cache = CacheHandle::open_in_memory().expect("cache");
     let d = draft("[neverlight test] too large");
@@ -198,7 +192,6 @@ fn synced_id(sync: Option<DraftSync>) -> String {
 
 #[tokio::test]
 async fn a_push_replaces_the_last_server_copy() {
-    skip_if_no_env!();
     let (_session, client) = connect_client().await;
     let mailbox_id = drafts_mailbox(&client).await;
     let cache = CacheHandle::open_in_memory().expect("cache");
@@ -254,7 +247,6 @@ async fn a_push_replaces_the_last_server_copy() {
 
 #[tokio::test]
 async fn attachments_upload_once_and_a_draft_resumes_elsewhere() {
-    skip_if_no_env!();
     let (_session, client) = connect_client().await;
     let mailbox_id = drafts_mailbox(&client).await;
     let here = CacheHandle::open_in_memory().expect("cache");
@@ -335,7 +327,6 @@ async fn attachments_upload_once_and_a_draft_resumes_elsewhere() {
 
 #[tokio::test]
 async fn discard_destroys_the_server_copy() {
-    skip_if_no_env!();
     let (_session, client) = connect_client().await;
     let mailbox_id = drafts_mailbox(&client).await;
     let cache = CacheHandle::open_in_memory().expect("cache");
@@ -361,22 +352,15 @@ async fn discard_destroys_the_server_copy() {
     assert!(server_copy(&client, &copy).await.is_none());
 }
 
-/// Send a draft to `NEVERLIGHT_MAIL_TEST_RECIPIENT`. Nothing goes out unless
-/// NEVERLIGHT_MAIL_TEST_SEND=true and a recipient are set (`just
-/// test-stalwart` sends to a local account). With
-/// `NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN` it signs in as the recipient to
-/// confirm delivery.
+/// Send a draft to `NEVERLIGHT_MAIL_TEST_RECIPIENT`, then sign in as the
+/// recipient (`NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN`) to confirm delivery.
+/// Ignored unless asked for (`--include-ignored`): it sends mail. Every
+/// server recipe asks, and sends to a test account (#42).
 #[tokio::test]
+#[ignore = "sends mail: needs NEVERLIGHT_MAIL_TEST_RECIPIENT (and _RECIPIENT_TOKEN to check delivery); the server recipes run it"]
 async fn a_sent_draft_moves_to_sent_and_arrives() {
-    skip_if_no_env!();
-    if std::env::var("NEVERLIGHT_MAIL_TEST_SEND").as_deref() != Ok("true") {
-        eprintln!("SKIP: NEVERLIGHT_MAIL_TEST_SEND not set to 'true'");
-        return;
-    }
-    let Ok(recipient) = std::env::var("NEVERLIGHT_MAIL_TEST_RECIPIENT") else {
-        eprintln!("SKIP: NEVERLIGHT_MAIL_TEST_RECIPIENT not set");
-        return;
-    };
+    let recipient =
+        std::env::var("NEVERLIGHT_MAIL_TEST_RECIPIENT").expect("NEVERLIGHT_MAIL_TEST_RECIPIENT");
     let (_session, client) = connect_client().await;
     let user = std::env::var("NEVERLIGHT_MAIL_USER").expect("NEVERLIGHT_MAIL_USER");
     let folders = mailbox::fetch_all(&client).await.expect("fetch mailboxes");
@@ -438,10 +422,8 @@ async fn a_sent_draft_moves_to_sent_and_arrives() {
         .await
         .expect("destroy the original");
 
-    let Ok(token) = std::env::var("NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN") else {
-        eprintln!("Not checking delivery: NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN not set");
-        return;
-    };
+    let token = std::env::var("NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN")
+        .expect("NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN, to confirm delivery");
     // The recipient's newest inbox mail, not a search: a search index can
     // trail delivery (Fastmail's by seconds), and James's memory build
     // doesn't match the `[` in the subject at all.

@@ -60,7 +60,7 @@ jobs:
           save-if: false
           key: interop
 
-      - run: just test-fastmail --no-fail-fast
+      - run: just test-fastmail
         env:
           NEVERLIGHT_MAIL_ALICE: ${{ secrets.NEVERLIGHT_MAIL_ALICE }}
           NEVERLIGHT_MAIL_BOB: ${{ secrets.NEVERLIGHT_MAIL_BOB }}

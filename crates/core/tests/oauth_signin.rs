@@ -3,11 +3,11 @@
 //! the token exchange, JMAP with the access token, and refresh.
 //!
 //! Discovery runs against any server under test (Fastmail by default). The
-//! sign-in needs someone to sign in on the server's page. With
-//! `NEVERLIGHT_MAIL_OAUTH_SIGNIN=stalwart` the test does that itself, through
-//! the API Stalwart's own sign-in page calls (`/api/auth`), as
-//! `NEVERLIGHT_MAIL_USER` with password `NEVERLIGHT_MAIL_JMAP_TOKEN`.
-//! `just test-stalwart` sets it; nothing can do that for Fastmail.
+//! sign-in needs someone to sign in on the server's page. Against Stalwart
+//! the test does that itself, through the API Stalwart's own sign-in page
+//! calls (`/api/auth`), as `NEVERLIGHT_MAIL_USER` with password
+//! `NEVERLIGHT_MAIL_JMAP_TOKEN`. Those tests are ignored unless asked for;
+//! `just test-stalwart` asks, and nothing can sign in to Fastmail (#42).
 
 use std::time::{Duration, Instant};
 
@@ -19,11 +19,10 @@ use neverlight_mail_oauth::{
     AppInfo, LocalServerRedirect, OAuthError, OAuthFlow, OAuthRedirectHandler, Redirect,
     discover_oauth_metadata, http_client_builder, refresh_access_token,
 };
-use neverlight_mail_test_support::{session_url, skip_if_no_env};
+use neverlight_mail_test_support::session_url;
 
 #[tokio::test]
 async fn discovers_the_authorization_server_for_the_session_url() {
-    skip_if_no_env!();
     let url = session_url();
 
     let found = discover_oauth_metadata(&url).await.expect("discovery");
@@ -54,10 +53,9 @@ async fn discovers_the_authorization_server_for_the_session_url() {
 }
 
 #[tokio::test]
+#[ignore = "drives Stalwart's own sign-in page: just test-stalwart runs it"]
 async fn signs_in_then_refreshes() {
-    let Some(sign_in) = StalwartSignIn::from_env(Consent::Allow).await else {
-        return;
-    };
+    let sign_in = StalwartSignIn::from_env(Consent::Allow).await;
     let url = session_url();
 
     let flow = OAuthFlow::discover_and_register(&url, &app_info(&sign_in), OAUTH_SCOPE)
@@ -127,10 +125,9 @@ async fn signs_in_then_refreshes() {
 }
 
 #[tokio::test]
+#[ignore = "drives Stalwart's own sign-in page: just test-stalwart runs it"]
 async fn denied_consent_ends_the_flow() {
-    let Some(sign_in) = StalwartSignIn::from_env(Consent::Deny).await else {
-        return;
-    };
+    let sign_in = StalwartSignIn::from_env(Consent::Deny).await;
     let url = session_url();
 
     let flow = OAuthFlow::discover_and_register(&url, &app_info(&sign_in), OAUTH_SCOPE)
@@ -177,23 +174,19 @@ struct StalwartSignIn {
 }
 
 impl StalwartSignIn {
-    async fn from_env(consent: Consent) -> Option<Self> {
-        if std::env::var("NEVERLIGHT_MAIL_OAUTH_SIGNIN").as_deref() != Ok("stalwart") {
-            eprintln!("SKIP: NEVERLIGHT_MAIL_OAUTH_SIGNIN not set to 'stalwart'");
-            return None;
-        }
+    async fn from_env(consent: Consent) -> Self {
         let user = std::env::var("NEVERLIGHT_MAIL_USER").expect("NEVERLIGHT_MAIL_USER");
         let password =
             std::env::var("NEVERLIGHT_MAIL_JMAP_TOKEN").expect("NEVERLIGHT_MAIL_JMAP_TOKEN");
         let redirect = LocalServerRedirect::bind("Neverlight Mail (integration test)")
             .await
             .expect("bind the redirect listener");
-        Some(Self {
+        Self {
             redirect,
             user,
             password,
             consent,
-        })
+        }
     }
 }
 

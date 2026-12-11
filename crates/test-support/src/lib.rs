@@ -7,10 +7,10 @@
 //!   NEVERLIGHT_MAIL_USER        — Account email address
 //!   NEVERLIGHT_MAIL_SESSION_URL — JMAP session URL (optional; defaults to Fastmail)
 //!
-//! Sending tests also need NEVERLIGHT_MAIL_TEST_SEND=true; see send_identity.rs.
-//!
-//! `just test-integration` runs them against Fastmail; `just test-stalwart`
-//! against a throwaway local Stalwart server.
+//! A missing one panics: the suites are built only by the server recipes
+//! (the `server-tests` feature), so a run without a server is a mistake, not
+//! a pass (#42). The sending tests also need NEVERLIGHT_MAIL_TEST_RECIPIENT
+//! and NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN.
 
 use neverlight_mail_core::session::JmapSession;
 use neverlight_mail_core::store::CacheHandle;
@@ -23,18 +23,6 @@ pub fn session_url() -> String {
         .unwrap_or_else(|_| FASTMAIL_SESSION_URL.to_string())
 }
 
-/// Return from the test, with a note, unless the server credentials are set.
-#[macro_export]
-macro_rules! skip_if_no_env {
-    () => {
-        if std::env::var("NEVERLIGHT_MAIL_JMAP_TOKEN").is_err()
-            || std::env::var("NEVERLIGHT_MAIL_USER").is_err()
-        {
-            eprintln!("SKIP: NEVERLIGHT_MAIL_JMAP_TOKEN or NEVERLIGHT_MAIL_USER not set");
-            return;
-        }
-    };
-}
 /// Connect as `NEVERLIGHT_MAIL_USER`.
 pub async fn connect_client() -> (JmapSession, neverlight_mail_core::client::JmapClient) {
     let token = std::env::var("NEVERLIGHT_MAIL_JMAP_TOKEN").expect("NEVERLIGHT_MAIL_JMAP_TOKEN");

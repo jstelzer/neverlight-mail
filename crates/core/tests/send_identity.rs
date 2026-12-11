@@ -1,11 +1,10 @@
 //! Integration tests: identity discovery. Sending is in `drafts_sync.rs`.
 
 use neverlight_mail_core::submit;
-use neverlight_mail_test_support::{connect_client, skip_if_no_env};
+use neverlight_mail_test_support::connect_client;
 
 #[tokio::test]
 async fn fetches_identities() {
-    skip_if_no_env!();
     let (_session, client) = connect_client().await;
 
     let identities = submit::get_identities(&client)

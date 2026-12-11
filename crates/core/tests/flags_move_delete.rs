@@ -6,12 +6,11 @@ use neverlight_mail_core::error::{ConnectError, JmapError, Recovery, SetErrorKin
 use neverlight_mail_core::session::JmapSession;
 use neverlight_mail_core::types::FlagOp;
 use neverlight_mail_core::{email, mailbox};
-use neverlight_mail_test_support::{connect_client, session_url, skip_if_no_env};
+use neverlight_mail_test_support::{connect_client, session_url};
 use serde_json::json;
 
 #[tokio::test]
 async fn a_wrong_token_is_a_rejected_credential() {
-    skip_if_no_env!();
     let err = JmapSession::connect_with_token(&session_url(), "not-a-token")
         .await
         .expect_err("a made-up token is refused");
@@ -21,7 +20,6 @@ async fn a_wrong_token_is_a_rejected_credential() {
 
 #[tokio::test]
 async fn updating_a_missing_email_is_not_found() {
-    skip_if_no_env!();
     let (_session, client) = connect_client().await;
     let err = email::set_flag(&client, "Mdoesnotexist", &FlagOp::SetSeen(true))
         .await
@@ -40,7 +38,6 @@ async fn updating_a_missing_email_is_not_found() {
 
 #[tokio::test]
 async fn toggle_read_flag() {
-    skip_if_no_env!();
     let (_session, client) = connect_client().await;
 
     let folders = mailbox::fetch_all(&client).await.expect("fetch_all");
@@ -51,8 +48,7 @@ async fn toggle_read_flag() {
         .expect("query_and_get");
 
     let Some(msg) = messages.first() else {
-        eprintln!("SKIP: inbox is empty");
-        return;
+        panic!("the inbox is empty: these suites need mail in it");
     };
 
     let original_read = msg.is_read;
@@ -82,7 +78,6 @@ async fn toggle_read_flag() {
 
 #[tokio::test]
 async fn move_message_to_trash_and_back() {
-    skip_if_no_env!();
     let (_session, client) = connect_client().await;
 
     let folders = mailbox::fetch_all(&client).await.expect("fetch_all");
@@ -94,8 +89,7 @@ async fn move_message_to_trash_and_back() {
         .expect("query_and_get");
 
     let Some(msg) = messages.first() else {
-        eprintln!("SKIP: inbox is empty");
-        return;
+        panic!("the inbox is empty: these suites need mail in it");
     };
     let email_id = &msg.email_id;
 
@@ -135,13 +129,11 @@ async fn keywords(client: &JmapClient, email_id: &str) -> serde_json::Value {
 /// message the test creates, so no real mail trains the filter.
 #[tokio::test]
 async fn moving_into_and_out_of_junk_trains_the_filter() {
-    skip_if_no_env!();
     let (_session, client) = connect_client().await;
     let folders = mailbox::fetch_all(&client).await.expect("fetch_all");
     let inbox_id = mailbox::find_by_role(&folders, "inbox").expect("no inbox");
     let Some(junk_id) = mailbox::find_by_role(&folders, "junk") else {
-        eprintln!("SKIP: no junk-role mailbox");
-        return;
+        panic!("no junk-role mailbox: leave this test out where the server has none");
     };
     let resp = client
         .call(vec![client.method(
@@ -188,7 +180,6 @@ async fn moving_into_and_out_of_junk_trains_the_filter() {
 
 #[tokio::test]
 async fn create_rename_delete_mailbox() {
-    skip_if_no_env!();
     let (_session, client) = connect_client().await;
 
     let mailbox_id = mailbox::create(&client, "neverlight-test-folder", None)

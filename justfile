@@ -56,7 +56,7 @@ fmt-fix:
 
 clippy:
     cargo clippy --locked --workspace --exclude neverlight-mail-ffi --all-targets -- -D warnings
-    cargo clippy --locked -p neverlight-mail-core --features test-ca --all-targets -- -D warnings
+    cargo clippy --locked -p neverlight-mail-core --features test-ca,server-tests --all-targets -- -D warnings
 
 test:
     cargo test --locked --workspace --exclude neverlight-mail-ffi
@@ -181,8 +181,9 @@ test-ffi:
 
 # Core integration tests against a real JMAP server. Credentials come from
 # NEVERLIGHT_MAIL_JMAP_TOKEN / NEVERLIGHT_MAIL_USER if set, else from 1Password
-# (`op`). Sending tests also need NEVERLIGHT_MAIL_TEST_SEND=true, and
-# NEVERLIGHT_MAIL_TEST_RECIPIENT to send anywhere but yourself.
+# (`op`). The tests that send mail or drive Stalwart's sign-in are ignored
+# here, and listed so; `-- --ignored <name>` runs one (sending needs
+# NEVERLIGHT_MAIL_TEST_RECIPIENT and _RECIPIENT_TOKEN).
 test-integration *args:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -197,7 +198,7 @@ test-integration *args:
         NEVERLIGHT_MAIL_USER="$(from_1password NEVERLIGHT_MAIL_USER op://Private/fastmail/username)"
     fi
     export NEVERLIGHT_MAIL_JMAP_TOKEN NEVERLIGHT_MAIL_USER
-    exec cargo test -p neverlight-mail-core --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging --test drafts_sync --test oauth_signin {{args}}
+    exec cargo test --locked -p neverlight-mail-core --features server-tests --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging --test drafts_sync --test oauth_signin {{args}}
 
 # The core integration suites against Fastmail as two test users on our own
 # account (#110): alice runs them and sends to bob, and the delivery check
@@ -217,12 +218,15 @@ test-fastmail *args:
     export NEVERLIGHT_MAIL_SESSION_URL="https://api.fastmail.com/jmap/session"
     export NEVERLIGHT_MAIL_USER="alice@neverlight.com"
     export NEVERLIGHT_MAIL_JMAP_TOKEN="${alice}"
-    export NEVERLIGHT_MAIL_TEST_SEND=true
     export NEVERLIGHT_MAIL_TEST_RECIPIENT="bob@neverlight.com"
     export NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN="${bob}"
     # One at a time, as on the local servers: the tests share alice's mailboxes.
     export RUST_TEST_THREADS=1
-    exec cargo test --locked -p neverlight-mail-core --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging --test drafts_sync --test oauth_signin {{args}}
+    # Left out: Fastmail's per-message limit (50 MB) is above the local 25
+    # MB cap, so the over-limit refusal can't be the server's; and nothing
+    # can sign in on Fastmail's page (OAuth discovery still runs).
+    exec crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push_search send_identity threads_paging drafts_sync oauth_signin" \
+        "attachments_over_the_servers_limit_are_refused_before_upload signs_in_then_refreshes denied_consent_ends_the_flow" {{args}}
 
 stalwart_dir := "crates/core/tests/stalwart"
 stalwart_port := env("NL_STALWART_PORT", "18080")
@@ -327,19 +331,20 @@ test-stalwart *args: stalwart-up
     # Trusted only by builds with the test-ca feature (below).
     NEVERLIGHT_MAIL_TEST_CA_PEM=$(cat {{stalwart_ca}})
     export NEVERLIGHT_MAIL_TEST_CA_PEM
-    # oauth_signin signs in through Stalwart's sign-in API.
-    export NEVERLIGHT_MAIL_OAUTH_SIGNIN=stalwart
     export NEVERLIGHT_MAIL_USER="alice@neverlight.test"
     export NEVERLIGHT_MAIL_JMAP_TOKEN="alice-test-pass"
     # Sending stays inside the container: bob is a local account.
-    export NEVERLIGHT_MAIL_TEST_SEND=true
     export NEVERLIGHT_MAIL_TEST_RECIPIENT="bob@neverlight.test"
     export NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN="bob-test-pass"
     # One at a time: the tests share alice's newest message, and Stalwart
     # refuses concurrent changes to one message ("Another process modified
     # this message") where Fastmail merges them.
     export RUST_TEST_THREADS=1
-    cargo test -p neverlight-mail-core --features test-ca --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging --test drafts_sync --test oauth_signin {{args}}
+    # oauth_signin's sign-in tests sign in through Stalwart's own sign-in
+    # API. Left out: Stalwart's per-message limit (50 MB) is above the local
+    # 25 MB cap, so the over-limit refusal can't be the server's.
+    crates/core/tests/run-server-suites.sh test-ca,server-tests "mailbox_query_body flags_move_delete sync_push_search send_identity threads_paging drafts_sync oauth_signin" \
+        "attachments_over_the_servers_limit_are_refused_before_upload" {{args}}
 
 # The core integration suites against every test server, one after the
 # other: what the Interop workflow runs, one job per server. Runs them all
@@ -431,12 +436,12 @@ test-cyrus *args: cyrus-up
     export NEVERLIGHT_MAIL_USER="alice@neverlight.test"
     export NEVERLIGHT_MAIL_JMAP_TOKEN="any-password"
     # Sending stays inside the container: bob is a local account.
-    export NEVERLIGHT_MAIL_TEST_SEND=true
     export NEVERLIGHT_MAIL_TEST_RECIPIENT="bob@neverlight.test"
     export NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN="any-password"
     # One at a time, as with Stalwart: the tests share alice's newest message.
     export RUST_TEST_THREADS=1
-    cargo test -p neverlight-mail-core --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging --test drafts_sync {{args}}
+    # Not oauth_signin: Cyrus takes passwords only. Nothing left out.
+    crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push_search send_identity threads_paging drafts_sync" "" {{args}}
 
 james_dir := "crates/core/tests/james"
 
@@ -502,12 +507,14 @@ test-james *args: james-up
     export NEVERLIGHT_MAIL_JMAP_TOKEN="alice-test-pass"
     # Sending stays inside the container: bob is a local account. The test
     # signs in as bob to confirm delivery.
-    export NEVERLIGHT_MAIL_TEST_SEND=true
     export NEVERLIGHT_MAIL_TEST_RECIPIENT="bob@neverlight.test"
     export NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN="bob-test-pass"
     # One at a time, as with Stalwart: the tests share alice's newest message.
     export RUST_TEST_THREADS=1
-    cargo test -p neverlight-mail-core --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging --test drafts_sync {{args}} -- --skip updating_a_missing_email_is_not_found
+    # Not oauth_signin: James takes passwords only. Left out: James answers
+    # an unknown id with invalidArguments, not notFound (#41).
+    crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push_search send_identity threads_paging drafts_sync" \
+        "updating_a_missing_email_is_not_found" {{args}}
 
 # Release builds remap the build machine's paths (dependency sources under
 # CARGO_HOME, the checkout, the target dir) so no home directory ends up in a
