@@ -48,7 +48,9 @@ crates/core/
 │   ├── push.rs             — EventSource SSE (RFC 8620 §7.3)
 │   ├── parse.rs            — RFC 5322 body extraction via mail-parser
 │   ├── mime.rs             — render_body, render_body_markdown, open_link
-│   ├── config.rs           — Config resolution (env → file+keyring → error enum)
+│   ├── config/             — mod.rs re-exports; file.rs (config.json: accounts, credential storage),
+│   │                         resolve.rs (env → file+keyring → ConfigNeedsInput), account.rs
+│   │                         (runtime AccountConfig), layout.rs (pane layout); tests in *_tests.rs
 │   ├── discovery.rs        — .well-known/jmap probe (RFC 8620 §2.2)
 │   ├── drafts.rs           — Drafts (#10): types
 │   ├── drafts/sync.rs      — push a draft to the server, import one, destroy a copy
