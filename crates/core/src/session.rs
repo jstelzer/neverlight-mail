@@ -238,31 +238,7 @@ impl JmapSession {
             .and_then(|v| v.as_str())
             .map(|s| s.to_string());
 
-        // Find primary mail account: must have urn:ietf:params:jmap:mail in
-        // accountCapabilities. Fastmail sessions include non-mail accounts
-        // (contacts, calendar) that will reject Mailbox/get calls.
-        let accounts = json
-            .get("accounts")
-            .and_then(|v| v.as_object())
-            .ok_or("Missing accounts in session")?;
-
-        let has_mail_capability = |v: &serde_json::Value| -> bool {
-            v.get("accountCapabilities")
-                .and_then(|c| c.as_object())
-                .is_some_and(|caps| caps.contains_key("urn:ietf:params:jmap:mail"))
-        };
-
-        let (account_id, account) = accounts
-            .iter()
-            .find(|(_, v)| {
-                has_mail_capability(v)
-                    && v.get("isPersonal")
-                        .and_then(|p| p.as_bool())
-                        .unwrap_or(false)
-            })
-            .or_else(|| accounts.iter().find(|(_, v)| has_mail_capability(v)))
-            .or_else(|| accounts.iter().next())
-            .ok_or("No accounts in session")?;
+        let (account_id, account) = mail_account(json)?;
 
         let state = json
             .get("state")
@@ -316,6 +292,46 @@ impl JmapSession {
             supports_submission,
         })
     }
+}
+
+/// The account to use for mail: the one the session names as primary for
+/// mail (`primaryAccounts`, RFC 8620 §2). A server that doesn't say, or
+/// names an account it doesn't list, gets a guess: the first personal
+/// account with the mail capability, then any with it, then any. Sessions
+/// can list shared accounts and non-mail ones (Fastmail's contacts and
+/// calendars, which refuse `Mailbox/get`).
+fn mail_account(json: &serde_json::Value) -> Result<(&String, &serde_json::Value), String> {
+    let accounts = json
+        .get("accounts")
+        .and_then(|v| v.as_object())
+        .ok_or("Missing accounts in session")?;
+
+    let primary = json
+        .pointer("/primaryAccounts/urn:ietf:params:jmap:mail")
+        .and_then(|v| v.as_str());
+    if let Some(id) = primary {
+        if let Some(found) = accounts.get_key_value(id) {
+            return Ok(found);
+        }
+        log::warn!("The session's primary mail account {id} isn't in its accounts; guessing");
+    }
+
+    let has_mail_capability = |v: &serde_json::Value| -> bool {
+        v.get("accountCapabilities")
+            .and_then(|c| c.as_object())
+            .is_some_and(|caps| caps.contains_key("urn:ietf:params:jmap:mail"))
+    };
+    accounts
+        .iter()
+        .find(|(_, v)| {
+            has_mail_capability(v)
+                && v.get("isPersonal")
+                    .and_then(|p| p.as_bool())
+                    .unwrap_or(false)
+        })
+        .or_else(|| accounts.iter().find(|(_, v)| has_mail_capability(v)))
+        .or_else(|| accounts.iter().next())
+        .ok_or_else(|| "No accounts in session".to_owned())
 }
 
 impl JmapSession {
@@ -397,94 +413,5 @@ fn base64_encode(data: &[u8]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_fastmail_session() {
-        let json = serde_json::json!({
-            "capabilities": {
-                "urn:ietf:params:jmap:core": {
-                    "maxObjectsInGet": 1000,
-                    "maxObjectsInSet": 500,
-                    "maxCallsInRequest": 64
-                },
-                "urn:ietf:params:jmap:mail": {},
-                "urn:ietf:params:jmap:submission": {}
-            },
-            "accounts": {
-                "u1234": {
-                    "name": "test@fastmail.com",
-                    "isPersonal": true,
-                    "accountCapabilities": {
-                        "urn:ietf:params:jmap:mail": {}
-                    }
-                }
-            },
-            "apiUrl": "https://api.fastmail.com/jmap/api/",
-            "uploadUrl": "https://api.fastmail.com/jmap/upload/{accountId}/",
-            "downloadUrl": "https://api.fastmail.com/jmap/download/{accountId}/{blobId}/{name}?type={type}",
-            "eventSourceUrl": "https://api.fastmail.com/jmap/event/",
-            "state": "sess001"
-        });
-
-        let session = JmapSession::parse(&json).unwrap();
-        assert_eq!(session.account_id, "u1234");
-        assert_eq!(session.api_url, "https://api.fastmail.com/jmap/api/");
-        assert_eq!(session.max_objects_in_get, 1000);
-        assert_eq!(session.max_calls_in_request, 64);
-        assert!(session.event_source_url.is_some());
-        assert!(session.supports_push);
-        assert!(session.supports_submission);
-    }
-
-    #[test]
-    fn picks_mail_capable_account_over_non_mail() {
-        let json = serde_json::json!({
-            "capabilities": {
-                "urn:ietf:params:jmap:core": {},
-                "urn:ietf:params:jmap:mail": {}
-            },
-            "accounts": {
-                "u-contacts": {
-                    "name": "contacts",
-                    "isPersonal": true,
-                    "accountCapabilities": {
-                        "urn:ietf:params:jmap:contacts": {}
-                    }
-                },
-                "u-mail": {
-                    "name": "mail",
-                    "isPersonal": true,
-                    "accountCapabilities": {
-                        "urn:ietf:params:jmap:mail": {},
-                        "urn:ietf:params:jmap:submission": {}
-                    }
-                }
-            },
-            "apiUrl": "https://api.example.com/jmap/",
-            "state": "s1"
-        });
-
-        let session = JmapSession::parse(&json).unwrap();
-        assert_eq!(session.account_id, "u-mail");
-    }
-
-    #[test]
-    fn rejects_session_without_mail_capability() {
-        let json = serde_json::json!({
-            "capabilities": {
-                "urn:ietf:params:jmap:core": {}
-            },
-            "accounts": {"u1": {"isPersonal": true}},
-            "apiUrl": "https://example.com/jmap/"
-        });
-        assert!(JmapSession::parse(&json).is_err());
-    }
-
-    #[test]
-    fn basic_auth_encoding() {
-        let auth = basic_auth("user", "pass");
-        assert_eq!(auth, "Basic dXNlcjpwYXNz");
-    }
-}
+#[path = "session_tests.rs"]
+mod tests;

@@ -35,7 +35,8 @@ crates/core/
 │   ├── client.rs           — JmapClient: HTTP transport, request batching, blob ops; fetches
 │   │                         the session again when a response's sessionState changes
 │   ├── error.rs            — JmapError, ConnectError, Recovery, Failure; /set error parsing
-│   ├── session.rs          — Session discovery, capability negotiation
+│   ├── session.rs          — Session discovery, capability negotiation; the mail account is the
+│   │                         session's primaryAccounts entry (#101), else a guess
 │   ├── email.rs            — Email/query, Email/get, Email/set, Email/changes
 │   ├── mailbox.rs          — Mailbox/get, Mailbox/changes, Mailbox/set
 │   ├── submit.rs           — Sending identities: fetch, choose From (sending is drafts/send.rs)

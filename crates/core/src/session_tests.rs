@@ -1,0 +1,141 @@
+use super::*;
+use serde_json::json;
+
+#[test]
+fn parses_fastmail_session() {
+    let json = serde_json::json!({
+        "capabilities": {
+            "urn:ietf:params:jmap:core": {
+                "maxObjectsInGet": 1000,
+                "maxObjectsInSet": 500,
+                "maxCallsInRequest": 64
+            },
+            "urn:ietf:params:jmap:mail": {},
+            "urn:ietf:params:jmap:submission": {}
+        },
+        "accounts": {
+            "u1234": {
+                "name": "test@fastmail.com",
+                "isPersonal": true,
+                "accountCapabilities": {
+                    "urn:ietf:params:jmap:mail": {}
+                }
+            }
+        },
+        "apiUrl": "https://api.fastmail.com/jmap/api/",
+        "uploadUrl": "https://api.fastmail.com/jmap/upload/{accountId}/",
+        "downloadUrl": "https://api.fastmail.com/jmap/download/{accountId}/{blobId}/{name}?type={type}",
+        "eventSourceUrl": "https://api.fastmail.com/jmap/event/",
+        "state": "sess001"
+    });
+
+    let session = JmapSession::parse(&json).unwrap();
+    assert_eq!(session.account_id, "u1234");
+    assert_eq!(session.api_url, "https://api.fastmail.com/jmap/api/");
+    assert_eq!(session.max_objects_in_get, 1000);
+    assert_eq!(session.max_calls_in_request, 64);
+    assert!(session.event_source_url.is_some());
+    assert!(session.supports_push);
+    assert!(session.supports_submission);
+}
+
+#[test]
+fn picks_mail_capable_account_over_non_mail() {
+    let json = serde_json::json!({
+        "capabilities": {
+            "urn:ietf:params:jmap:core": {},
+            "urn:ietf:params:jmap:mail": {}
+        },
+        "accounts": {
+            "u-contacts": {
+                "name": "contacts",
+                "isPersonal": true,
+                "accountCapabilities": {
+                    "urn:ietf:params:jmap:contacts": {}
+                }
+            },
+            "u-mail": {
+                "name": "mail",
+                "isPersonal": true,
+                "accountCapabilities": {
+                    "urn:ietf:params:jmap:mail": {},
+                    "urn:ietf:params:jmap:submission": {}
+                }
+            }
+        },
+        "apiUrl": "https://api.example.com/jmap/",
+        "state": "s1"
+    });
+
+    let session = JmapSession::parse(&json).unwrap();
+    assert_eq!(session.account_id, "u-mail");
+}
+
+#[test]
+fn rejects_session_without_mail_capability() {
+    let json = serde_json::json!({
+        "capabilities": {
+            "urn:ietf:params:jmap:core": {}
+        },
+        "accounts": {"u1": {"isPersonal": true}},
+        "apiUrl": "https://example.com/jmap/"
+    });
+    assert!(JmapSession::parse(&json).is_err());
+}
+
+#[test]
+fn basic_auth_encoding() {
+    let auth = basic_auth("user", "pass");
+    assert_eq!(auth, "Basic dXNlcjpwYXNz");
+}
+
+// -- which account (#101) ----------------------------------------------------
+
+/// A session listing `accounts` (id → isPersonal), each with mail, and
+/// `primary` as `primaryAccounts` for mail, if given.
+fn session_with(accounts: &[(&str, bool)], primary: Option<&str>) -> serde_json::Value {
+    let mut listed = serde_json::Map::new();
+    for (id, personal) in accounts {
+        listed.insert(
+            (*id).to_owned(),
+            json!({
+                "isPersonal": personal,
+                "accountCapabilities": {"urn:ietf:params:jmap:mail": {}},
+            }),
+        );
+    }
+    let mut session = json!({
+        "capabilities": {"urn:ietf:params:jmap:core": {}, "urn:ietf:params:jmap:mail": {}},
+        "accounts": listed,
+        "apiUrl": "https://example.com/api",
+        "state": "s1",
+    });
+    if let Some(primary) = primary {
+        session["primaryAccounts"] = json!({ "urn:ietf:params:jmap:mail": primary });
+    }
+    session
+}
+
+fn chosen(session: &serde_json::Value) -> String {
+    JmapSession::parse(session).expect("parse").account_id
+}
+
+#[test]
+fn the_primary_mail_account_wins_over_the_first_listed() {
+    // A shared account that sorts first (accounts are a JSON object, so
+    // their order isn't the server's) and is even marked personal.
+    let session = session_with(&[("a-shared", true), ("z-mine", true)], Some("z-mine"));
+    assert_eq!(chosen(&session), "z-mine");
+}
+
+#[test]
+fn without_primary_accounts_the_first_personal_mail_account_is_guessed() {
+    let session = session_with(&[("shared", false), ("mine", true)], None);
+    assert_eq!(chosen(&session), "mine");
+}
+
+#[test]
+fn a_primary_account_the_session_doesnt_list_falls_back_to_the_guess() {
+    let session = session_with(&[("shared", false), ("mine", true)], Some("gone"));
+    assert_eq!(chosen(&session), "mine");
+}
