@@ -9,7 +9,7 @@ use crate::models::Folder;
 use crate::rights::MailboxRights;
 
 /// Properties requested from Mailbox/get (RFC 8621 §2.1).
-const MAILBOX_PROPERTIES: &[&str] = &[
+pub(crate) const MAILBOX_PROPERTIES: &[&str] = &[
     "id",
     "name",
     "parentId",

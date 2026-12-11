@@ -26,8 +26,16 @@ impl Step {
 /// Serve one request: read its head and any `Content-Length` body, run
 /// `steps`, close. Returns the server's base URL (`http://127.0.0.1:<port>`).
 pub(crate) async fn serve_once(steps: Vec<Step>) -> String {
+    serve_once_recording(steps).await.0
+}
+
+/// [`serve_once`], also handing back the request's body once it's read.
+pub(crate) async fn serve_once_recording(
+    steps: Vec<Step>,
+) -> (String, tokio::sync::oneshot::Receiver<Vec<u8>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let base = format!("http://{}", listener.local_addr().expect("addr"));
+    let (sent_body, received) = tokio::sync::oneshot::channel();
     tokio::spawn(async move {
         let (stream, _) = listener.accept().await.expect("accept");
         let mut stream = BufReader::new(stream);
@@ -44,6 +52,7 @@ pub(crate) async fn serve_once(steps: Vec<Step>) -> String {
         }
         let mut body = vec![0; length];
         stream.read_exact(&mut body).await.expect("body");
+        let _ = sent_body.send(body);
         let stream = stream.get_mut();
         for step in steps {
             match step {
@@ -57,7 +66,17 @@ pub(crate) async fn serve_once(steps: Vec<Step>) -> String {
             }
         }
     });
-    base
+    (base, received)
+}
+
+/// A complete `200 OK` with a JSON body, as one step.
+pub(crate) fn json_response(body: &serde_json::Value) -> Step {
+    let body = body.to_string();
+    Step::text(&format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+         Connection: close\r\n\r\n{body}",
+        body.len()
+    ))
 }
 
 /// A client whose session (`JmapSession::for_test`) points at `base`.
