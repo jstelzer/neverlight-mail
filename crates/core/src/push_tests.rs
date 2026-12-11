@@ -166,72 +166,26 @@ mod stream {
     use super::super::{EventSourceConfig, listen};
     use crate::client::JmapClient;
     use crate::session::JmapSession;
+    use crate::test_http::{self, Step};
     use std::time::{Duration, Instant};
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-    use tokio::net::TcpListener;
-
-    /// What the server does after the response headers, in order.
-    pub(super) enum Step {
-        Send(Vec<u8>),
-        Wait(Duration),
-    }
 
     /// `event: <name>` with `data` (one SSE event, LF line endings).
-    pub(super) fn event(name: &str, data: &str) -> Step {
-        Step::Send(format!("event: {name}\ndata: {data}\n\n").into_bytes())
+    fn event(name: &str, data: &str) -> Step {
+        Step::text(&format!("event: {name}\ndata: {data}\n\n"))
     }
 
     /// Serve one EventSource response that runs `steps`, then closes.
     /// Returns a client whose session points at it.
-    pub(super) async fn serve(steps: Vec<Step>) -> JmapClient {
-        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
-        let base = format!("http://{}", listener.local_addr().expect("addr"));
-        tokio::spawn(async move {
-            let (stream, _) = listener.accept().await.expect("accept");
-            let mut stream = BufReader::new(stream);
-            loop {
-                let mut line = String::new();
-                stream.read_line(&mut line).await.expect("read");
-                if line.trim().is_empty() {
-                    break;
-                }
-            }
-            let stream = stream.get_mut();
-            let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\
-                        Cache-Control: no-cache\r\nConnection: close\r\n\r\n";
-            if stream.write_all(head.as_bytes()).await.is_err() {
-                return;
-            }
-            for step in steps {
-                match step {
-                    Step::Send(bytes) => {
-                        if stream.write_all(&bytes).await.is_err() {
-                            return;
-                        }
-                        let _ = stream.flush().await;
-                    }
-                    Step::Wait(d) => tokio::time::sleep(d).await,
-                }
-            }
-        });
-        let session = JmapSession {
-            username: "alice".into(),
-            api_url: format!("{base}/api"),
-            upload_url: format!("{base}/upload"),
-            download_url: format!("{base}/download"),
-            event_source_url: Some(format!("{base}/events")),
-            account_id: "acct".into(),
-            state: "s1".into(),
-            max_objects_in_get: 500,
-            max_objects_in_set: 500,
-            max_calls_in_request: 16,
-            supports_push: true,
-            supports_submission: false,
-        };
-        JmapClient::new(format!("{base}/session"), &session, "Bearer t".into()).expect("client")
+    async fn serve(steps: Vec<Step>) -> JmapClient {
+        let head = Step::text(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\
+             Cache-Control: no-cache\r\nConnection: close\r\n\r\n",
+        );
+        let base = test_http::serve_once(std::iter::once(head).chain(steps).collect()).await;
+        test_http::client(&base, JmapSession::for_test(&base))
     }
 
-    pub(super) fn state(email: &str) -> String {
+    fn state(email: &str) -> String {
         format!(r#"{{"changed":{{"acct":{{"Email":"{email}"}}}}}}"#)
     }
 

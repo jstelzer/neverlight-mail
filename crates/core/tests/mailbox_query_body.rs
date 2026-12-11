@@ -26,6 +26,25 @@ async fn session_connects_and_discovers_capabilities() {
     );
 }
 
+/// The attachment limits (#99). `maxSizeUpload` is required (RFC 8620 §2);
+/// `maxSizeAttachmentsPerEmail` (RFC 8621 §1.3.1) is printed, as each test
+/// server's value is worth knowing.
+#[tokio::test]
+async fn session_reports_its_attachment_limits() {
+    skip_if_no_env!();
+    let (session, client) = connect_client().await;
+
+    eprintln!(
+        "Attachment limits: maxSizeUpload={:?}, maxSizeAttachmentsPerEmail={:?}",
+        session.max_size_upload, session.max_size_attachments_per_email
+    );
+    assert!(
+        session.max_size_upload.is_some_and(|n| n > 0),
+        "the server should advertise maxSizeUpload"
+    );
+    assert_eq!(client.attachment_limits().per_file, session.max_size_upload);
+}
+
 /// Every response's `sessionState` should match the Session object's `state`
 /// while nothing changes (RFC 8620 §3.4). The client copes if a server's
 /// don't (one session fetch per change), but this records which servers agree.

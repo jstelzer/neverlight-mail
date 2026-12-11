@@ -170,6 +170,10 @@ pub enum JmapError {
     Protocol(String),
     #[error("Cache error: {0}")]
     Cache(#[from] crate::store::CacheError),
+    /// Attachments over a size limit (#99), found before uploading or
+    /// refused by the server.
+    #[error("Can't send the attachments: {0}")]
+    Attachments(#[from] crate::drafts::AttachmentRefusal),
 }
 
 impl JmapError {
@@ -203,7 +207,9 @@ impl JmapError {
                 SetErrorKind::RateLimit => Recovery::RetryLater,
                 _ => Recovery::Permanent,
             },
-            Self::Json(_) | Self::Protocol(_) | Self::Cache(_) => Recovery::Permanent,
+            Self::Json(_) | Self::Protocol(_) | Self::Cache(_) | Self::Attachments(_) => {
+                Recovery::Permanent
+            }
         }
     }
 

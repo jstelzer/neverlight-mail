@@ -2,10 +2,10 @@
 
 use serde_json::json;
 
-use super::{DraftId, DraftSync, destroy_server_copy, push};
+use super::{AttachmentRefusal, DraftId, DraftSync, destroy_server_copy, push};
 use crate::address::parse_address_list;
 use crate::client::JmapClient;
-use crate::error::{Failure, JmapError, Recovery, check_set, response};
+use crate::error::{Failure, JmapError, Recovery, SetErrorKind, check_set, response};
 use crate::store::{CacheError, CacheHandle};
 use crate::submit::{Identity, identity_for_sending};
 
@@ -118,10 +118,21 @@ pub async fn send(
         "s",
     );
     let resp = client.call(vec![submit]).await?;
-    check_set(
+    match check_set(
         response(&resp, "s", "EmailSubmission/set")?,
         "EmailSubmission/set",
-    )?;
+    ) {
+        Err(JmapError::SetFailed {
+            kind: SetErrorKind::TooLarge,
+            ..
+        }) => {
+            return Err(JmapError::from(AttachmentRefusal::RefusedByServer {
+                what: "the message for sending".into(),
+            })
+            .into());
+        }
+        other => other?,
+    }
     // Sent: the server copy is the sent message now, so it isn't destroyed.
     cache.discard_draft(id.clone()).await?;
     Ok(email_id)
@@ -169,22 +180,11 @@ mod tests {
     /// A client whose every request fails before leaving the machine (no
     /// retries): anything that reaches the network is an error.
     fn offline_client() -> JmapClient {
-        let url = "not a url".to_owned();
         let session = JmapSession {
-            username: String::new(),
-            api_url: url.clone(),
-            upload_url: url.clone(),
-            download_url: url.clone(),
-            event_source_url: None,
-            account_id: "acct".into(),
-            state: String::new(),
-            max_objects_in_get: 500,
-            max_objects_in_set: 500,
-            max_calls_in_request: 16,
-            supports_push: false,
             supports_submission: true,
+            ..JmapSession::for_test("not a url")
         };
-        JmapClient::new(url, &session, "Bearer x".into()).expect("client")
+        JmapClient::new("not a url".into(), &session, "Bearer x".into()).expect("client")
     }
 
     /// A catch-all identity: it allows any address at the domain.
@@ -248,6 +248,43 @@ mod tests {
 
         let kept: Option<SavedDraft> = cache.load_draft(half).await.expect("load");
         assert_eq!(kept.map(|d| d.sync), Some(DraftSync::LocalOnly));
+    }
+
+    #[tokio::test]
+    async fn an_attachment_over_the_servers_limit_stops_the_send_before_any_upload() {
+        let cache = CacheHandle::open_in_memory().expect("cache");
+        let id = saved(&cache, "bob@example.com").await;
+        let photo = crate::models::AttachmentData {
+            filename: "photo.jpg".into(),
+            mime_type: "image/jpeg".into(),
+            data: vec![0; 2048],
+        };
+        cache
+            .set_draft_attachments(id.clone(), vec![photo])
+            .await
+            .expect("attach");
+        // An offline client: had the check not stopped it, the upload would
+        // fail as a transport error instead.
+        let session = JmapSession {
+            supports_submission: true,
+            max_size_upload: Some(1024),
+            ..JmapSession::for_test("not a url")
+        };
+        let client =
+            JmapClient::new("not a url".into(), &session, "Bearer x".into()).expect("client");
+
+        let err = send(&client, &cache, &id, &identities(), MAILBOXES).await;
+        let Err(SendError::Api(JmapError::Attachments(refusal))) = err else {
+            panic!("{err:?}");
+        };
+        assert_eq!(
+            refusal,
+            AttachmentRefusal::FileTooLarge {
+                filename: "photo.jpg".into(),
+                size: 2048,
+                limit: 1024
+            }
+        );
     }
 
     #[tokio::test]

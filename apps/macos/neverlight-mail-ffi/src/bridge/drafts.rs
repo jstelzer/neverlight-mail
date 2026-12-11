@@ -76,6 +76,22 @@ impl FfiJmapSession {
         Ok(self.cache()?.save_draft(draft).await?)
     }
 
+    /// Why a file of `size` bytes can't join attachments totalling
+    /// `attached_bytes` under this account's limits: the server's and what a
+    /// draft keeps here (#99). `None` if it fits.
+    pub fn attachment_refusal(
+        &self,
+        attached_bytes: u64,
+        filename: String,
+        size: u64,
+    ) -> Option<String> {
+        self.client
+            .attachment_limits()
+            .check(attached_bytes, &filename, size)
+            .err()
+            .map(|r| r.to_string())
+    }
+
     /// Replace a saved draft's attachments (save the draft first).
     pub async fn set_draft_attachments(
         &self,

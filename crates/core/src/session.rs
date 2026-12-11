@@ -28,6 +28,12 @@ pub struct JmapSession {
     pub max_objects_in_get: u32,
     pub max_objects_in_set: u32,
     pub max_calls_in_request: u32,
+    /// The largest blob the upload endpoint takes, in bytes (`maxSizeUpload`,
+    /// RFC 8620 §2). `None` if the server doesn't say.
+    pub max_size_upload: Option<u64>,
+    /// The most attachment bytes one email may carry, for the mail account
+    /// (`maxSizeAttachmentsPerEmail`, RFC 8621 §1.3.1). `None` if unsaid.
+    pub max_size_attachments_per_email: Option<u64>,
     /// Server advertises push (WebSocket or EventSource).
     pub supports_push: bool,
     /// Server advertises `urn:ietf:params:jmap:submission`.
@@ -246,7 +252,7 @@ impl JmapSession {
                 .is_some_and(|caps| caps.contains_key("urn:ietf:params:jmap:mail"))
         };
 
-        let (account_id, _) = accounts
+        let (account_id, account) = accounts
             .iter()
             .find(|(_, v)| {
                 has_mail_capability(v)
@@ -284,6 +290,13 @@ impl JmapSession {
             .and_then(|v| v.as_u64())
             .unwrap_or(16) as u32;
 
+        let max_size_upload = core_caps
+            .and_then(|c| c.get("maxSizeUpload"))
+            .and_then(|v| v.as_u64());
+        let max_size_attachments_per_email = account
+            .pointer("/accountCapabilities/urn:ietf:params:jmap:mail/maxSizeAttachmentsPerEmail")
+            .and_then(|v| v.as_u64());
+
         let (supports_push, supports_submission) = detect_capabilities(capabilities, json);
 
         Ok(JmapSession {
@@ -297,9 +310,36 @@ impl JmapSession {
             max_objects_in_get,
             max_objects_in_set,
             max_calls_in_request,
+            max_size_upload,
+            max_size_attachments_per_email,
             supports_push,
             supports_submission,
         })
+    }
+}
+
+impl JmapSession {
+    /// A session at `base` (`{base}/api`, `{base}/events`, …) with account
+    /// `acct`, push, no submission and no size limits. For tests that run a
+    /// local server.
+    #[cfg(test)]
+    pub(crate) fn for_test(base: &str) -> JmapSession {
+        JmapSession {
+            username: "alice".into(),
+            api_url: format!("{base}/api"),
+            upload_url: format!("{base}/upload"),
+            download_url: format!("{base}/download/{{blobId}}"),
+            event_source_url: Some(format!("{base}/events")),
+            account_id: "acct".into(),
+            state: "s1".into(),
+            max_objects_in_get: 500,
+            max_objects_in_set: 500,
+            max_calls_in_request: 16,
+            max_size_upload: None,
+            max_size_attachments_per_email: None,
+            supports_push: true,
+            supports_submission: false,
+        }
     }
 }
 

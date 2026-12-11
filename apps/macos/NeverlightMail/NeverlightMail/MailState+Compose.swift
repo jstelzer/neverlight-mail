@@ -105,15 +105,37 @@ extension MailState {
 
     func addComposeAttachment(url: URL) {
         guard let data = try? Data(contentsOf: url) else { return }
-        let mimeType = mimeTypeForURL(url)
-        composeAttachments.append(
-            ComposeAttachment(
-                id: UUID().uuidString,
-                filename: url.lastPathComponent,
-                mimeType: mimeType,
-                data: data
-            ))
-        composeAttachmentsChanged()
+        let attachment = ComposeAttachment(
+            id: UUID().uuidString,
+            filename: url.lastPathComponent,
+            mimeType: mimeTypeForURL(url),
+            data: data
+        )
+        Task { await attachIfAllowed(attachment) }
+    }
+
+    /// Add `attachment` unless it's over the compose account's limits: the
+    /// server's, and what a draft keeps on the device (#99). If the
+    /// attachments change while core is asked, ask again with the new total.
+    private func attachIfAllowed(_ attachment: ComposeAttachment) async {
+        let accountId = composeAccountId ?? composeAccount?.id
+        while true {
+            let attached = composeAttachments.reduce(0) { $0 + $1.data.count }
+            let refusal = await store.attachmentRefusal(
+                accountId: accountId,
+                attachedBytes: attached,
+                filename: attachment.filename,
+                size: attachment.data.count
+            )
+            guard attached == composeAttachments.reduce(0, { $0 + $1.data.count }) else { continue }
+            if let refusal {
+                status = "Not attached: \(refusal)"
+                return
+            }
+            composeAttachments.append(attachment)
+            composeAttachmentsChanged()
+            return
+        }
     }
 
     func removeComposeAttachment(_ attachment: ComposeAttachment) {
@@ -153,14 +175,13 @@ extension MailState {
             ext = "jpg"
         }
         let filename = "photo-\(UUID().uuidString.prefix(8)).\(ext)"
-        composeAttachments.append(
+        await attachIfAllowed(
             ComposeAttachment(
                 id: UUID().uuidString,
                 filename: filename,
                 mimeType: mimeType,
                 data: data
             ))
-        composeAttachmentsChanged()
     }
     #endif
 

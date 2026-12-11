@@ -21,6 +21,8 @@ pub mod setup;
 pub mod store;
 pub mod submit;
 pub mod sync;
+#[cfg(test)]
+mod test_http;
 pub mod threads;
 pub mod types;
 

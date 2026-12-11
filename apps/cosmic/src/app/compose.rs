@@ -4,6 +4,7 @@ use cosmic::widget::text_editor;
 use super::drafts::ComposeDraft;
 use super::{AppModel, ComposePhase, Message};
 use neverlight_mail_core::attachment;
+use neverlight_mail_core::drafts::AttachmentLimits;
 use neverlight_mail_core::models::AttachmentData;
 use neverlight_mail_core::reply::{self, Own, ReplyScope};
 
@@ -19,6 +20,34 @@ pub(super) fn reply_scope(key: &str) -> ReplyScope {
 }
 
 impl AppModel {
+    /// Add `files` to the compose attachments, each only if it fits the
+    /// compose account's limits: the server's when it's connected, and what
+    /// a draft keeps here (#99). Returns why each refused file was refused.
+    fn attach_within_limits(&mut self, files: Vec<AttachmentData>) -> Vec<String> {
+        let limits = self
+            .accounts
+            .get(self.compose_account)
+            .and_then(|a| a.client.as_ref())
+            .map_or(AttachmentLimits::LOCAL, |c| c.attachment_limits());
+        let mut attached: u64 = self
+            .compose_attachments
+            .iter()
+            .map(|a| a.data.len() as u64)
+            .sum();
+        let mut refused = Vec::new();
+        for file in files {
+            let size = file.data.len() as u64;
+            match limits.check(attached, &file.filename, size) {
+                Ok(()) => {
+                    attached += size;
+                    self.compose_attachments.push(file);
+                }
+                Err(refusal) => refused.push(refusal.to_string()),
+            }
+        }
+        refused
+    }
+
     /// What reply and forward act on: the active email of the open
     /// conversation with its body and attachments, or else the selected
     /// row's newest email with no body yet.
@@ -175,7 +204,9 @@ impl AppModel {
             }
 
             Message::ComposeAttachLoaded(Ok(files)) => {
-                self.compose_attachments.extend(files);
+                let refused = self.attach_within_limits(files);
+                self.compose_error =
+                    (!refused.is_empty()).then(|| format!("Not attached: {}", refused.join("; ")));
                 return self.attachments_edited();
             }
             Message::ComposeAttachLoaded(Err(e)) => {

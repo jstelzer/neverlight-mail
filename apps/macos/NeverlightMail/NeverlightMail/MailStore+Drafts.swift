@@ -39,6 +39,19 @@ extension MailStore {
         try await draftSession(accountId).save_draft(draft)
     }
 
+    /// Why a file of `size` bytes named `filename` can't join attachments
+    /// totalling `attachedBytes`, or nil if it fits (#99). The account's
+    /// session knows the server's limits; without one, only what a draft
+    /// keeps on the device applies.
+    func attachmentRefusal(accountId: String?, attachedBytes: Int, filename: String, size: Int) -> String? {
+        let attached = UInt64(attachedBytes)
+        let bytes = UInt64(size)
+        guard let accountId, let session = sessions[accountId] else {
+            return ffi_attachment_refusal_local(attached, filename, bytes)?.toString()
+        }
+        return session.attachment_refusal(attached, filename, bytes)?.toString()
+    }
+
     /// Replace a saved draft's attachments.
     func setDraftAttachments(accountId: String, draftId: String, _ attachments: [ComposeAttachment]) async throws {
         let items = ffi_new_attachments()

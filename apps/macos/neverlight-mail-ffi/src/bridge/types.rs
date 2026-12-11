@@ -1,5 +1,6 @@
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::config::HistorySync;
+use neverlight_mail_core::drafts::AttachmentLimits;
 use neverlight_mail_core::models::{
     AttachmentData, Folder, MessageSummary, PageEnd, ThreadSummary,
 };
@@ -131,6 +132,19 @@ impl FfiBodyResult {
 
 pub struct FfiOutgoingAttachments {
     pub(crate) items: Vec<AttachmentData>,
+}
+
+/// [`FfiJmapSession::attachment_refusal`] for an account with no session:
+/// only what a draft keeps here applies.
+pub fn ffi_attachment_refusal_local(
+    attached_bytes: u64,
+    filename: String,
+    size: u64,
+) -> Option<String> {
+    AttachmentLimits::LOCAL
+        .check(attached_bytes, &filename, size)
+        .err()
+        .map(|r| r.to_string())
 }
 
 pub fn ffi_new_attachments() -> FfiOutgoingAttachments {

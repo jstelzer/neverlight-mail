@@ -361,6 +361,12 @@ pub(super) mod ffi {
         async fn wait_for_changes(&self) -> Result<String, FfiError>;
 
         async fn save_draft(&self, draft: FfiDraft) -> Result<(), FfiError>;
+        fn attachment_refusal(
+            &self,
+            attached_bytes: u64,
+            filename: String,
+            size: u64,
+        ) -> Option<String>;
         async fn set_draft_attachments(
             &self,
             draft_id: String,
@@ -380,6 +386,11 @@ pub(super) mod ffi {
         type FfiOutgoingAttachments;
 
         fn ffi_new_attachments() -> FfiOutgoingAttachments;
+        fn ffi_attachment_refusal_local(
+            attached_bytes: u64,
+            filename: String,
+            size: u64,
+        ) -> Option<String>;
         fn add(&mut self, filename: String, mime_type: String, data: Vec<u8>);
         fn count(&self) -> usize;
     }
