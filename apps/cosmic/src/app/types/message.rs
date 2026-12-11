@@ -1,0 +1,201 @@
+//! The message enum every update goes through, and the OAuth tokens a sign-in
+//! returns.
+
+use super::*;
+
+use cosmic::widget::{markdown, pane_grid, text_editor};
+
+use neverlight_mail_core::client::JmapClient;
+use neverlight_mail_core::config::AccountId;
+use neverlight_mail_core::models::{
+    AttachmentData, Folder, MessageSummary, PageEnd, ThreadEmail, ThreadSummary,
+};
+
+use crate::dnd_models::DraggedFiles;
+
+#[derive(Debug, Clone)]
+pub enum Message {
+    AccountConnected {
+        account_id: AccountId,
+        result: Result<JmapClient, neverlight_mail_core::error::Failure>,
+    },
+
+    SelectFolder(usize, usize), // (account_idx, folder_idx)
+
+    /// Select a list row and open its conversation.
+    OpenThread(usize),
+    LinkClicked(markdown::Uri),
+    CopyBody,
+    ToggleSelectableView,
+    ConversationBodyAction {
+        index: usize,
+        action: text_editor::Action,
+    },
+
+    SaveAttachmentComplete(Result<String, String>),
+
+    ConversationLoaded {
+        thread_id: String,
+        epoch: u64,
+        source: ConversationSource,
+        result: Result<Vec<MessageSummary>, String>,
+    },
+    ConversationBodyLoaded {
+        thread_id: String,
+        email_id: String,
+        epoch: u64,
+        result: Result<(String, String, Vec<AttachmentData>), String>,
+    },
+    SetActiveConversation(String),
+    SaveConversationAttachment {
+        email_id: String,
+        index: usize,
+    },
+
+    // Cache-first messages
+    CachedFoldersLoaded {
+        account_id: AccountId,
+        result: Result<Vec<Folder>, String>,
+    },
+    /// A page of the thread list, from the cache or (for `After`) via
+    /// `threads_page`.
+    ThreadsLoaded {
+        account_id: AccountId,
+        mailbox_id: String,
+        load: ListLoad,
+        epoch: u64,
+        result: Result<(Vec<ThreadSummary>, PageEnd), String>,
+    },
+    SyncFoldersComplete {
+        account_id: AccountId,
+        epoch: u64,
+        result: Result<Vec<Folder>, String>,
+    },
+    /// Delta sync then the first page: authoritative.
+    SyncMessagesComplete {
+        account_id: AccountId,
+        mailbox_id: String,
+        epoch: u64,
+        result: Result<(Vec<ThreadSummary>, PageEnd), String>,
+    },
+    LoadMoreThreads,
+
+    // Flag/move actions
+    ToggleRead(usize),
+    ToggleStar(usize),
+    Delete(usize),
+    Trash(usize),
+    Archive(usize),
+    RunFlagIntent(PendingFlagIntent),
+    RunMoveIntent(PendingMoveIntent),
+    FlagOpComplete {
+        thread: ThreadIdentity,
+        epoch: u64,
+        /// The changed emails' previous flags, restored on failure
+        rollback: Vec<ThreadEmail>,
+        result: Result<(), neverlight_mail_core::error::Failure>,
+    },
+    MoveOpComplete {
+        thread: ThreadIdentity,
+        source: MailboxIdentity,
+        epoch: u64,
+        result: Result<(), neverlight_mail_core::error::Failure>,
+    },
+    // Keyboard navigation
+    SelectionUp,
+    SelectionDown,
+    ActivateSelection,
+
+    // Compose messages
+    ComposeNew,
+    ComposeReply(neverlight_mail_core::reply::ReplyScope),
+    ComposeForward,
+    ComposeAccountChanged(usize),
+    ComposeFromChanged(usize),
+    ComposeToChanged(String),
+    ComposeSubjectChanged(String),
+    ComposeBodyAction(text_editor::Action),
+    ComposeAttach,
+    ComposeAttachLoaded(Result<Vec<AttachmentData>, String>),
+    ComposeRemoveAttachment(usize),
+    ComposeFilesDropped(DraggedFiles),
+    /// XDG portal file transfer (Linux only; see the DnD notes in CLAUDE.md).
+    #[cfg(target_os = "linux")]
+    ComposeFileTransfer(String),
+    #[cfg(target_os = "linux")]
+    ComposeFileTransferResolved(Result<Vec<String>, String>),
+    ComposeDragEnter,
+    ComposeDragLeave,
+    ComposeSend,
+    ComposeCancel,
+    Draft(crate::app::drafts::DraftMsg),
+
+    /// EventSource push: server state changed, trigger delta sync.
+    PushStateChanged(AccountId),
+    /// EventSource stream ended or errored — schedule reconnect.
+    PushError(AccountId, String),
+    PushEnded(AccountId),
+
+    // Search
+    SearchActivate,
+    SearchQueryChanged(String),
+    SearchExecute,
+    SearchResultsLoaded {
+        query: String,
+        epoch: u64,
+        result: Result<Vec<MessageSummary>, String>,
+    },
+    SearchClear,
+
+    // Thread-to-folder drag
+    DragThreadToFolder {
+        thread: ThreadIdentity,
+        source: MailboxIdentity,
+        dest: MailboxIdentity,
+    },
+    FolderDragEnter(usize),
+    FolderDragLeave,
+
+    PaneResized(pane_grid::ResizeEvent),
+    ToggleDiagnostics,
+
+    /// Auto-mark-read: fires 5s after a conversation is opened (thread ID)
+    AutoMarkRead(String),
+
+    ForceReconnect(AccountId),
+    Refresh,
+    Noop,
+
+    // Account management
+    AccountAdd,
+    AccountEdit(AccountId),
+    RequestDeleteAccount(AccountId),
+    ConfirmDeleteAccount,
+    CancelDeleteAccount,
+    ToggleAccountCollapse(usize),
+
+    // Setup dialog messages (JMAP-only: 5 fields)
+    SetupLabelChanged(String),
+    SetupJmapUrlChanged(String),
+    SetupUsernameChanged(String),
+    SetupTokenChanged(String),
+    SetupEmailAddressesChanged(String),
+    SetupPasswordVisibilityToggled,
+    SetupSubmit,
+    SetupCancel,
+
+    // OAuth flow messages
+    SetupOAuthStart,
+    SetupOAuthTokensReceived(Result<OAuthTokenResult, String>),
+}
+
+/// OAuth tokens received from the full browser-based flow.
+#[derive(Debug, Clone)]
+pub struct OAuthTokenResult {
+    pub issuer: String,
+    pub client_id: String,
+    pub token_endpoint: String,
+    pub resource: String,
+    pub access_token: String,
+    pub refresh_token: String,
+}

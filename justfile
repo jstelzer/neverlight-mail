@@ -27,7 +27,6 @@ file-size:
     exempt='
     crates/core/src/store/message_queries.rs 724
     apps/cosmic/src/app/mod.rs 662
-    apps/cosmic/src/app/types.rs 656
     apps/cosmic/src/app/setup.rs 549
     apps/tui/src/app/apply.rs 560
     apps/macos/NeverlightMail/NeverlightMail/MailStore.swift 455
