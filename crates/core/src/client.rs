@@ -3,9 +3,9 @@
 //! Handles batched method calls, error classification, blob upload/download.
 //! All JMAP operations go through `JmapClient`.
 
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex, RwLock};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -39,21 +39,56 @@ pub struct JmapResponse {
 
 pub use crate::error::JmapError;
 use crate::error::MethodErrorKind;
+use crate::session::JmapSession;
 
-/// JMAP HTTP client. Holds session URLs and sends batched requests.
+/// JMAP HTTP client. Holds the session's URLs and sends batched requests.
 ///
 /// Auth is stored in a swappable `Arc<RwLock<String>>` and applied per-request,
 /// allowing transparent token refresh for OAuth accounts.
+///
+/// The session's URLs and capabilities are swappable the same way: every
+/// response carries `sessionState`, and when it changes the client fetches
+/// the session again (RFC 8620 §3.4) and every clone uses the new values.
+/// `account_id` stays fixed: it is the account the cache holds. If the
+/// server drops it, calls fail with `accountNotFound`, which says reconnect.
 #[derive(Debug, Clone)]
 pub struct JmapClient {
     pub(crate) http: reqwest::Client,
     auth: Arc<RwLock<String>>,
-    using_capabilities: Arc<Vec<String>>,
-    pub api_url: String,
-    pub upload_url: String,
-    pub download_url: String,
-    pub event_source_url: Option<String>,
+    session_url: Arc<str>,
+    endpoints: Arc<std::sync::RwLock<Endpoints>>,
+    /// Held while fetching a changed session, so calls that see the same
+    /// change together fetch it once.
+    refreshing: Arc<Mutex<()>>,
     pub account_id: String,
+}
+
+/// What the client uses from the Session object (RFC 8620 §2).
+#[derive(Debug, Clone)]
+struct Endpoints {
+    /// The last `sessionState` acted on. It starts as the session's `state`;
+    /// after a refetch it is the value the responses reported, so a server
+    /// whose Session object and responses disagree costs one fetch per
+    /// change, not one per call.
+    state: String,
+    api_url: String,
+    upload_url: String,
+    download_url: String,
+    event_source_url: Option<String>,
+    using: Vec<String>,
+}
+
+impl Endpoints {
+    fn new(session: &JmapSession, state: String) -> Self {
+        Endpoints {
+            state,
+            api_url: session.api_url.clone(),
+            upload_url: session.upload_url.clone(),
+            download_url: session.download_url.clone(),
+            event_source_url: session.event_source_url.clone(),
+            using: using_capabilities(session.supports_submission),
+        }
+    }
 }
 
 /// Whether a `reqwest::Error` represents a transient transport failure worth retrying.
@@ -62,14 +97,11 @@ fn is_transient_transport(e: &reqwest::Error) -> bool {
 }
 
 impl JmapClient {
+    /// A client for `session`, fetched from `session_url` with `auth_header`.
     pub fn new(
-        api_url: String,
-        upload_url: String,
-        download_url: String,
-        event_source_url: Option<String>,
-        account_id: String,
+        session_url: String,
+        session: &JmapSession,
         auth_header: String,
-        supports_submission: bool,
     ) -> Result<Self, JmapError> {
         // Validate the auth header value is usable
         reqwest::header::HeaderValue::from_str(&auth_header)
@@ -89,13 +121,26 @@ impl JmapClient {
         Ok(JmapClient {
             http,
             auth: Arc::new(RwLock::new(auth_header)),
-            using_capabilities: Arc::new(using_capabilities(supports_submission)),
-            api_url,
-            upload_url,
-            download_url,
-            event_source_url,
-            account_id,
+            session_url: session_url.into(),
+            endpoints: Arc::new(std::sync::RwLock::new(Endpoints::new(
+                session,
+                session.state.clone(),
+            ))),
+            refreshing: Arc::new(Mutex::new(())),
+            account_id: session.account_id.clone(),
         })
+    }
+
+    /// The session's EventSource URL template, if the server offers push.
+    pub fn event_source_url(&self) -> Option<String> {
+        self.endpoints().event_source_url
+    }
+
+    fn endpoints(&self) -> Endpoints {
+        self.endpoints
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Atomically swap the auth header value (e.g. after token refresh).
@@ -114,9 +159,13 @@ impl JmapClient {
     /// unavailable), and on transient transport errors: max 3 retries, after
     /// the server's `Retry-After` when it gives seconds (capped at 60s), else
     /// with exponential backoff (1s, 2s, 4s).
+    ///
+    /// A response whose `sessionState` differs from the one the client knows
+    /// makes it fetch the session again before returning (`note_session_state`).
     pub async fn call(&self, method_calls: Vec<MethodCall>) -> Result<JmapResponse, JmapError> {
+        let endpoints = self.endpoints();
         let request = JmapRequest {
-            using: self.using_capabilities.as_ref().clone(),
+            using: endpoints.using,
             method_calls,
         };
 
@@ -128,7 +177,7 @@ impl JmapClient {
             let auth = self.auth_header().await;
             let sent = self
                 .http
-                .post(&self.api_url)
+                .post(&endpoints.api_url)
                 .header(reqwest::header::AUTHORIZATION, &auth)
                 .json(&request)
                 .send()
@@ -174,6 +223,8 @@ impl JmapClient {
             }
 
             let jmap_resp: JmapResponse = resp.json().await?;
+            self.note_session_state(jmap_resp.session_state.as_deref())
+                .await;
 
             // A method-level error fails the whole call.
             if let Some(mc) = jmap_resp.method_responses.iter().find(|mc| mc.0 == "error") {
@@ -189,9 +240,75 @@ impl JmapClient {
         }
     }
 
+    /// Fetch the session again if `reported` (a response's `sessionState`)
+    /// isn't the state the client last acted on, and use its URLs and
+    /// capabilities from now on. A failed fetch keeps the old ones: requests
+    /// to a URL that moved fail into the caller's reconnect path, and the
+    /// client doesn't try again until the state changes again.
+    async fn note_session_state(&self, reported: Option<&str>) {
+        let Some(reported) = reported else {
+            return;
+        };
+        if self.endpoints().state == reported {
+            return;
+        }
+        let _refreshing = self.refreshing.lock().await;
+        let old = self.endpoints().state;
+        if old == reported {
+            return; // another call fetched it while this one waited
+        }
+        let fresh = match self.fetch_session().await {
+            Ok(session) => {
+                if session.account_id != self.account_id {
+                    log::warn!(
+                        "JMAP session changed and its mail account is now {}; \
+                         this client stays on {} until it reconnects",
+                        session.account_id,
+                        self.account_id
+                    );
+                }
+                log::info!("JMAP session state {old} -> {reported}: fetched the session again");
+                Endpoints::new(&session, reported.to_owned())
+            }
+            Err(e) => {
+                log::warn!(
+                    "JMAP session state {old} -> {reported}, but fetching the session failed \
+                     ({e}); keeping the old one"
+                );
+                Endpoints {
+                    state: reported.to_owned(),
+                    ..self.endpoints()
+                }
+            }
+        };
+        *self
+            .endpoints
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = fresh;
+    }
+
+    /// GET the Session resource (RFC 8620 §2) with the client's auth.
+    async fn fetch_session(&self) -> Result<JmapSession, JmapError> {
+        let auth = self.auth_header().await;
+        let resp = self
+            .http
+            .get(self.session_url.as_ref())
+            .header(reqwest::header::AUTHORIZATION, &auth)
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            return Err(JmapError::from_status(resp.status(), retry_after(&resp)));
+        }
+        let body: Value = resp.json().await?;
+        JmapSession::parse(&body).map_err(JmapError::Protocol)
+    }
+
     /// Upload a blob (RFC 8620 §6.1). Returns the blob ID.
     pub async fn upload_blob(&self, data: &[u8], content_type: &str) -> Result<String, JmapError> {
-        let url = self.upload_url.replace("{accountId}", &self.account_id);
+        let url = self
+            .endpoints()
+            .upload_url
+            .replace("{accountId}", &self.account_id);
 
         let auth = self.auth_header().await;
         let resp = self
@@ -217,6 +334,7 @@ impl JmapClient {
     /// Download a blob (RFC 8620 §6.2). Returns raw bytes.
     pub async fn download_blob(&self, blob_id: &str) -> Result<Vec<u8>, JmapError> {
         let url = self
+            .endpoints()
             .download_url
             .replace("{accountId}", &self.account_id)
             .replace("{blobId}", blob_id)
@@ -282,63 +400,5 @@ fn using_capabilities(supports_submission: bool) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn jmap_request_serializes_correctly() {
-        let req = JmapRequest {
-            using: vec![CAP_CORE.to_string(), CAP_MAIL.to_string()],
-            method_calls: vec![MethodCall(
-                "Mailbox/get".to_string(),
-                serde_json::json!({"accountId": "u1234"}),
-                "0".to_string(),
-            )],
-        };
-        let json = serde_json::to_value(&req).unwrap();
-        assert_eq!(json["using"][0], "urn:ietf:params:jmap:core");
-        assert_eq!(json["methodCalls"][0][0], "Mailbox/get");
-        assert_eq!(json["methodCalls"][0][2], "0");
-    }
-
-    #[test]
-    fn jmap_response_deserializes() {
-        let json = r#"{
-            "methodResponses": [
-                ["Mailbox/get", {"accountId": "u1234", "list": []}, "0"]
-            ],
-            "sessionState": "abc123"
-        }"#;
-        let resp: JmapResponse = serde_json::from_str(json).unwrap();
-        assert_eq!(resp.method_responses.len(), 1);
-        assert_eq!(resp.method_responses[0].0, "Mailbox/get");
-        assert_eq!(resp.session_state.as_deref(), Some("abc123"));
-    }
-
-    #[test]
-    fn result_ref_format() {
-        let r = JmapClient::result_ref("0", "Email/query", "/ids");
-        assert_eq!(r["resultOf"], "0");
-        assert_eq!(r["name"], "Email/query");
-        assert_eq!(r["path"], "/ids");
-    }
-
-    #[test]
-    fn using_capabilities_omits_submission_when_unsupported() {
-        let using = using_capabilities(false);
-        assert_eq!(using, vec![CAP_CORE.to_string(), CAP_MAIL.to_string()]);
-    }
-
-    #[test]
-    fn using_capabilities_includes_submission_when_supported() {
-        let using = using_capabilities(true);
-        assert_eq!(
-            using,
-            vec![
-                CAP_CORE.to_string(),
-                CAP_MAIL.to_string(),
-                CAP_SUBMISSION.to_string()
-            ]
-        );
-    }
-}
+#[path = "client_tests.rs"]
+mod tests;

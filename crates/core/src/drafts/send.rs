@@ -164,21 +164,27 @@ pub async fn discard(
 mod tests {
     use super::*;
     use crate::drafts::{Draft, SavedDraft};
+    use crate::session::JmapSession;
 
     /// A client whose every request fails before leaving the machine (no
     /// retries): anything that reaches the network is an error.
     fn offline_client() -> JmapClient {
         let url = "not a url".to_owned();
-        JmapClient::new(
-            url.clone(),
-            url.clone(),
-            url,
-            None,
-            "acct".into(),
-            "Bearer x".into(),
-            true,
-        )
-        .expect("client")
+        let session = JmapSession {
+            username: String::new(),
+            api_url: url.clone(),
+            upload_url: url.clone(),
+            download_url: url.clone(),
+            event_source_url: None,
+            account_id: "acct".into(),
+            state: String::new(),
+            max_objects_in_get: 500,
+            max_objects_in_set: 500,
+            max_calls_in_request: 16,
+            supports_push: false,
+            supports_submission: true,
+        };
+        JmapClient::new(url, &session, "Bearer x".into()).expect("client")
     }
 
     /// A catch-all identity: it allows any address at the domain.

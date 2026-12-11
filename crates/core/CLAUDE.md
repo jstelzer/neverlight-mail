@@ -32,7 +32,8 @@ crates/core/
 ├── src/
 │   ├── lib.rs              — pub mod declarations + type re-exports
 │   ├── types.rs            — Owned types: EmailId, MailboxId, Flags, SyncEvent, etc.
-│   ├── client.rs           — JmapClient: HTTP transport, request batching, blob ops
+│   ├── client.rs           — JmapClient: HTTP transport, request batching, blob ops; fetches
+│   │                         the session again when a response's sessionState changes
 │   ├── error.rs            — JmapError, ConnectError, Recovery, Failure; /set error parsing
 │   ├── session.rs          — Session discovery, capability negotiation
 │   ├── email.rs            — Email/query, Email/get, Email/set, Email/changes

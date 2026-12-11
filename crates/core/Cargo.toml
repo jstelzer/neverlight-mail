@@ -59,7 +59,8 @@ log = "0.4"
 thiserror = "2.0.18"
 
 [dev-dependencies]
-# #[tokio::test] and the store tests' tokio::spawn.
-tokio = { version = "1", features = ["macros", "rt"] }
+# #[tokio::test], the store tests' tokio::spawn, and the client tests'
+# local HTTP server (net).
+tokio = { version = "1", features = ["macros", "net", "rt"] }
 # Shared helpers for the integration tests (tests/*.rs).
 neverlight-mail-test-support.workspace = true
