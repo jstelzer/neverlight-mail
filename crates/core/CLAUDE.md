@@ -41,7 +41,8 @@ crates/core/
 │   │                         Junk set $junk, out of it (not to Trash) $notjunk (JunkTraining, #104)
 │   ├── mailbox.rs          — Mailbox/get, Mailbox/changes, Mailbox/set
 │   ├── submit.rs           — Sending identities: fetch, choose From (sending is drafts/send.rs)
-│   ├── sync.rs             — Delta sync loop: Email/changes + Mailbox/changes
+│   ├── sync.rs             — Delta sync loop: Email/changes + Mailbox/changes; a new email's
+│   │                         thread comes with it, the uncached emails only (#13)
 │   ├── threads.rs          — Thread-list paging, conversations, thread row actions
 │   ├── backfill.rs         — Opt-in history sync: extend coverage downward
 │   ├── address.rs          — Address lists: parse To/Cc, quote display names

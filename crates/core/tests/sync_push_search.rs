@@ -305,3 +305,102 @@ async fn search_with_mailbox_filter() {
         messages.len()
     );
 }
+
+/// A reply to a thread whose earlier email the cache never saw: delta sync
+/// brings the rest of the thread, so the row counts both without the
+/// conversation being opened (#13).
+#[tokio::test]
+async fn a_reply_to_an_uncached_thread_counts_the_whole_thread() {
+    let (_session, client) = connect_client().await;
+    let cache = test_cache();
+    let account = client.account_id.clone();
+    sync::sync_mailboxes(&client, &cache, &account)
+        .await
+        .expect("mailboxes");
+    let folders = mailbox::fetch_all(&client).await.expect("fetch_all");
+    let inbox_id = mailbox::find_by_role(&folders, "inbox").expect("no inbox");
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let subject = format!("[neverlight test] thread {nonce}");
+    let first_id = format!("first-{nonce}@neverlight.test");
+    let create = |key: &str, extra: serde_json::Value| {
+        let mut email = json!({
+            "mailboxIds": { &inbox_id: true },
+            "keywords": { "$seen": true },
+            "from": [{ "email": "carol@neverlight.test" }],
+            "subject": &subject,
+            "bodyValues": { "b": { "value": "In a thread" } },
+            "textBody": [{ "partId": "b", "type": "text/plain" }],
+        });
+        email
+            .as_object_mut()
+            .expect("object")
+            .extend(extra.as_object().expect("object").clone());
+        client.method("Email/set", json!({ "create": { key: email } }), "c")
+    };
+    let created = |resp: &neverlight_mail_core::client::JmapResponse, key: &str| {
+        let made = &resp.method_responses[0].1["created"][key];
+        let id = made["id"].as_str();
+        let id = id.unwrap_or_else(|| panic!("not created: {}", resp.method_responses[0].1));
+        (id.to_owned(), made["threadId"].as_str().map(String::from))
+    };
+
+    // The first email, before the cache's state: it never syncs.
+    let resp = client
+        .call(vec![create("f", json!({ "messageId": [&first_id] }))])
+        .await
+        .expect("first");
+    let (first, _) = created(&resp, "f");
+    cache
+        .set_state(account.clone(), "Email".into(), email_state(&client).await)
+        .await
+        .expect("state");
+
+    // The reply arrives after it.
+    let reply = json!({
+        "header:In-Reply-To:asMessageIds": [&first_id],
+        "header:References:asMessageIds": [&first_id],
+    });
+    let resp = client.call(vec![create("r", reply)]).await.expect("reply");
+    let (second, _) = created(&resp, "r");
+    let ids = [first.clone(), second.clone()];
+    let got = client
+        .call(vec![client.method(
+            "Email/get",
+            json!({ "ids": &ids, "properties": ["threadId"] }),
+            "g",
+        )])
+        .await
+        .expect("threads");
+    let threads: Vec<String> = got.method_responses[0].1["list"]
+        .as_array()
+        .expect("list")
+        .iter()
+        .filter_map(|e| e["threadId"].as_str().map(String::from))
+        .collect();
+
+    let synced = sync::sync_email_changes(&client, &cache, &account).await;
+    let row = match threads.as_slice() {
+        [a, b] if a == b => cache
+            .load_thread_row(account.clone(), inbox_id.clone(), a.clone())
+            .await
+            .expect("row"),
+        _ => None,
+    };
+    // One at a time: on James's memory build, one Email/set destroying a
+    // whole thread of more than one email leaves every later Email/query
+    // empty (docs/interop.md).
+    for id in [&second, &first] {
+        email::destroy(&client, std::slice::from_ref(id))
+            .await
+            .expect("destroy");
+    }
+
+    assert_eq!(threads.len(), 2, "{}", got.method_responses[0].1);
+    assert_eq!(threads[0], threads[1], "the server didn't thread the reply");
+    synced.expect("sync");
+    let row = row.expect("the thread has a row in the inbox");
+    assert_eq!(row.message_count, 2, "{row:?}");
+}

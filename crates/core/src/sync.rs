@@ -252,7 +252,10 @@ pub async fn sync_email_changes(
             .collect();
         // An empty fallback mailbox: each email keeps one of its own mailboxes
         // as context.
-        let fetched = email::get_summaries(client, &fetch_ids, "").await?;
+        let mut fetched = email::get_summaries(client, &fetch_ids, "").await?;
+        let rest =
+            rest_of_new_threads(client, cache, account_id, &changes.created, &fetched).await?;
+        fetched.extend(rest);
         let fetched = crate::threads::stamp_and_keep_placed(fetched, account_id);
         changed += fetched.len();
         destroyed += changes.destroyed.len();
@@ -287,6 +290,40 @@ pub async fn sync_email_changes(
 
     log::warn!("Email/changes for {account_id}: still more after 50 batches; resuming next sync");
     Ok(EmailChanges::Applied { changed, destroyed })
+}
+
+/// The uncached emails of threads that just got a new email (#13): a reply
+/// to an old thread whose earlier emails were never fetched would otherwise
+/// count only itself until the conversation is opened. One `Thread/get` for
+/// those threads, then only the emails neither cached nor in `fetched`.
+async fn rest_of_new_threads(
+    client: &JmapClient,
+    cache: &CacheHandle,
+    account_id: &str,
+    created: &[String],
+    fetched: &[MessageSummary],
+) -> Result<Vec<MessageSummary>, JmapError> {
+    let mut threads: Vec<String> = fetched
+        .iter()
+        .filter(|m| created.contains(&m.email_id))
+        .filter_map(|m| m.thread_id.clone())
+        .collect();
+    threads.sort();
+    threads.dedup();
+    if threads.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut candidates = email::thread_email_ids(client, &threads).await?;
+    candidates.retain(|id| !fetched.iter().any(|m| m.email_id == *id));
+    if candidates.is_empty() {
+        return Ok(Vec::new());
+    }
+    let cached = cache
+        .cached_email_ids(account_id.to_string(), candidates.clone())
+        .await?;
+    candidates.retain(|id| !cached.contains(id));
+    // An empty fallback mailbox, as for the changes themselves.
+    email::get_summaries(client, &candidates, "").await
 }
 
 // ---------------------------------------------------------------------------
@@ -329,107 +366,5 @@ fn parse_id_list(v: Option<&Value>) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_changes_response() {
-        let data = serde_json::json!({
-            "accountId": "u1234",
-            "oldState": "s1",
-            "newState": "s2",
-            "created": ["M100", "M101"],
-            "updated": ["M050"],
-            "destroyed": ["M001"],
-            "hasMoreChanges": false
-        });
-
-        let result = parse_changes_response(&data).unwrap();
-        assert_eq!(result.new_state.0, "s2");
-        assert_eq!(result.created, vec!["M100", "M101"]);
-        assert_eq!(result.updated, vec!["M050"]);
-        assert_eq!(result.destroyed, vec!["M001"]);
-        assert!(!result.has_more_changes);
-    }
-
-    #[test]
-    fn parses_empty_changes() {
-        let data = serde_json::json!({
-            "oldState": "s1",
-            "newState": "s1",
-            "created": [],
-            "updated": [],
-            "destroyed": [],
-            "hasMoreChanges": false
-        });
-
-        let result = parse_changes_response(&data).unwrap();
-        assert!(result.created.is_empty());
-        assert!(result.updated.is_empty());
-        assert!(result.destroyed.is_empty());
-    }
-
-    #[test]
-    fn parses_changes_with_more() {
-        let data = serde_json::json!({
-            "newState": "s3",
-            "created": ["M200"],
-            "updated": [],
-            "destroyed": [],
-            "hasMoreChanges": true
-        });
-
-        let result = parse_changes_response(&data).unwrap();
-        assert!(result.has_more_changes);
-        assert_eq!(result.created.len(), 1);
-    }
-
-    /// The first folder sync asks for myRights and caches them (#103): it
-    /// had a property list of its own that left them out, so every folder
-    /// allowed everything until a delta sync.
-    #[tokio::test]
-    async fn a_full_mailbox_sync_asks_for_and_keeps_the_rights() {
-        use crate::rights::Right;
-        use crate::session::JmapSession;
-        use crate::test_http;
-
-        let response = serde_json::json!({
-            "methodResponses": [["Mailbox/get", {
-                "state": "m1",
-                "list": [{
-                    "id": "team", "name": "Team",
-                    "myRights": { "maySetSeen": false, "mayAddItems": false },
-                }],
-            }, "m0"]],
-            "sessionState": "s1",
-        });
-        let (base, mut requests) =
-            test_http::serve_once_recording(vec![test_http::json_response(&response)]).await;
-        let client = test_http::client(&base, JmapSession::for_test(&base));
-        let cache = CacheHandle::open_in_memory().expect("cache");
-
-        let folders = sync_mailboxes(&client, &cache, "a").await.expect("sync");
-
-        let request: Value =
-            serde_json::from_slice(&requests.recv().await.expect("request")).expect("json");
-        let properties = &request["methodCalls"][0][1]["properties"];
-        assert!(
-            properties
-                .as_array()
-                .is_some_and(|p| p.contains(&"myRights".into())),
-            "{properties}"
-        );
-        assert!(!folders[0].rights.may(Right::SetSeen));
-        let cached = cache.load_folders("a".into()).await.expect("load");
-        assert!(!cached[0].rights.may(Right::AddItems));
-    }
-
-    #[test]
-    fn handles_missing_fields() {
-        let data = serde_json::json!({ "newState": "s1" });
-        let result = parse_changes_response(&data).unwrap();
-        assert!(result.created.is_empty());
-        assert!(result.updated.is_empty());
-        assert!(result.destroyed.is_empty());
-    }
-}
+#[path = "sync_tests.rs"]
+mod tests;

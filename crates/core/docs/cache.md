@@ -170,7 +170,11 @@ How each path keeps it:
   split by a page isn't skipped. If a full page shares one second, the mark
   can't move; the next fetch asks strictly before that second.
 - **Delta sync** keeps the covered range current: new mail lands above the
-  mark, moves and deletions apply inside it.
+  mark, moves and deletions apply inside it. A new email's thread comes with
+  it (#13): one `Thread/get` for the threads of the created emails, then
+  `Email/get` for those of their emails the cache doesn't hold, saved in the
+  same batch. Older ones below the mark only count toward the thread's row
+  (as a conversation load's do); they don't list on their own.
 - **Listing below the mark**: while the server has more (`reached_end = 0`),
   `load_threads` lists nothing older than the mark, even rows the cache has
   (an old email moved in from another mailbox). A later page then never has
@@ -325,10 +329,7 @@ or when the cache holds `max_per_mailbox` of its emails
 
 1. **No body eviction**: bodies and attachments stay once fetched. The
    database grows until emails are removed by sync.
-2. **New reply, old thread**: delta sync fetches the new email only, so a
-   reply to a thread whose older emails aren't cached shows a low count until
-   the conversation is opened (Phase 5, deferred).
-3. **Blunt reset**: `cannotCalculateChanges` drops all coverage and
+2. **Blunt reset**: `cannotCalculateChanges` drops all coverage and
    membership for the account. Rare, and correct.
 
 ## Test coverage
@@ -346,6 +347,7 @@ or when the cache holds `max_per_mailbox` of its emails
 | Reset recovery | `reset_coverage_forgets_coverage_membership_and_state_but_keeps_messages` | `coverage_queries.rs` |
 | State seeding | `page_save_seeds_but_never_replaces_email_state` | `coverage_queries.rs` |
 | Atomic deltas | `delta_email_batch_removes_and_saves_atomically`, `delta_batch_saves_cross_mailbox_messages` | `message_queries.rs` |
+| A new email's thread (#13) | `a_reply_brings_the_rest_of_an_uncached_thread`; interop `a_reply_to_an_uncached_thread_counts_the_whole_thread` | `sync_tests.rs`, `tests/sync_push_search.rs` |
 | Pending ops | `pending_op_preserved_during_sync_upsert`, `clear_pending_op_applies_server_flags`, `revert_pending_op_restores_server_flags`, `expire_pending_ops_reverts_old_ops`, `expire_pending_ops_preserves_fresh_ops`, `update_flags_sets_pending_op_at`, `clear_pending_op_clears_pending_op_at` | `message_queries.rs`, `flag_queries.rs` |
 | Body independence | `upsert_preserves_cached_body` | `message_queries.rs` |
 | Migrations | `a_fresh_cache_gets_every_step`, `a_failing_step_leaves_the_cache_at_the_step_before`, `a_cache_from_a_newer_app_is_refused` | `schema.rs` |

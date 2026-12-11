@@ -136,6 +136,34 @@ fn parse_thread_page(
     })
 }
 
+/// The email ids of each of `thread_ids` (`Thread/get`), all together,
+/// `maxObjectsInGet` threads per request. An unknown thread adds none.
+pub async fn thread_email_ids(
+    client: &JmapClient,
+    thread_ids: &[String],
+) -> Result<Vec<String>, JmapError> {
+    let mut email_ids = Vec::new();
+    for chunk in thread_ids.chunks(client.limits().max_objects_in_get) {
+        let call = client.method("Thread/get", serde_json::json!({ "ids": chunk }), "t0");
+        let resp = client.call(vec![call]).await?;
+        let list = response(&resp, "t0", "Thread/get")?
+            .get("list")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        for thread in &list {
+            let ids = thread.get("emailIds").and_then(Value::as_array);
+            email_ids.extend(
+                ids.into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(String::from),
+            );
+        }
+    }
+    Ok(email_ids)
+}
+
 /// Fetch every email of one thread, in any mailbox (`Thread/get` ->
 /// `Email/get`, one request). An unknown thread yields no emails.
 ///

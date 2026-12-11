@@ -443,9 +443,6 @@ FFI takes today. Bodies still load lazily per message, as now.
 
 ### Deferred (after MVP)
 
-Delta sync fetching the whole thread for a newly created email, so a reply to
-a thread whose older emails aren't cached shows the right count before you open
-it. Opening the conversation fixes the count today.
 Reply tree / `thread_depth`, unthreaded mode per folder, backfill progress UI,
 materialized thread table, `Email/queryChanges`, prefetching bodies for the
 top N threads.
