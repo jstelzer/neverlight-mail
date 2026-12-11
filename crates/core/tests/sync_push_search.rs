@@ -217,39 +217,71 @@ async fn server_advertises_push_and_submission() {
     }
 }
 
+/// Full-text search finds a message by a word in its body. The test makes
+/// its own message, so it doesn't depend on any account's mail, and waits
+/// for the index: Fastmail's trails a new message by seconds.
 #[tokio::test]
 async fn search_by_text() {
     skip_if_no_env!();
     let (_session, client) = connect_client().await;
+    let folders = mailbox::fetch_all(&client).await.expect("fetch_all");
+    let inbox_id = mailbox::find_by_role(&folders, "inbox").expect("no inbox");
+    // Letters only, and short: a search index splits a word at digits and
+    // may skip a long one (Fastmail didn't find a 27-letter word).
+    let word: String = (std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos()
+        % 10_000_000_000)
+        .to_string()
+        .bytes()
+        .map(|d| char::from(b'a' + d - b'0'))
+        .collect();
+    let word = format!("nls{word}");
+    let resp = client
+        .call(vec![client.method(
+            "Email/set",
+            json!({ "create": { "s": {
+                "mailboxIds": { &inbox_id: true },
+                "keywords": { "$seen": true },
+                "from": [{ "email": "carol@neverlight.test" }],
+                "subject": "[neverlight test] search",
+                "bodyValues": { "b": { "value": format!("Find me by {word}.") } },
+                "textBody": [{ "partId": "b", "type": "text/plain" }],
+            }}}),
+            "c",
+        )])
+        .await
+        .expect("create");
+    let email_id = resp.method_responses[0].1["created"]["s"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("not created: {}", resp.method_responses[0].1))
+        .to_owned();
 
     let filter = email::SearchFilter {
-        text: Some("neverlight-mail-core".into()),
+        text: Some(word.clone()),
         ..Default::default()
     };
-
-    let (messages, query_result) = email::search(&client, &filter, 10)
-        .await
-        .expect("search failed");
-
-    assert!(!query_result.ids.is_empty(), "search should return ids");
-    assert!(!messages.is_empty(), "should return messages");
-    if let Some(total) = query_result.total {
-        assert!(
-            total as usize >= messages.len(),
-            "total {total} should cover the {} messages returned",
-            messages.len()
-        );
+    let mut found = None;
+    for _ in 0..60 {
+        let (messages, query_result) = email::search(&client, &filter, 10)
+            .await
+            .expect("search failed");
+        if !messages.is_empty() {
+            found = Some((messages, query_result));
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     }
+    email::destroy(&client, std::slice::from_ref(&email_id))
+        .await
+        .expect("destroy");
 
-    eprintln!(
-        "Search 'neverlight-mail-core': {} total, {} returned",
-        query_result
-            .total
-            .map_or("unknown".to_string(), |n| n.to_string()),
-        messages.len()
-    );
-    for m in &messages {
-        eprintln!("  {} — {}", m.from, m.subject);
+    let (messages, query_result) = found.unwrap_or_else(|| panic!("nothing found for {word}"));
+    assert_eq!(query_result.ids, std::slice::from_ref(&email_id));
+    assert_eq!(messages[0].email_id, email_id);
+    if let Some(total) = query_result.total {
+        assert_eq!(total, 1, "only our message has {word}");
     }
 }
 

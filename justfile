@@ -199,6 +199,31 @@ test-integration *args:
     export NEVERLIGHT_MAIL_JMAP_TOKEN NEVERLIGHT_MAIL_USER
     exec cargo test -p neverlight-mail-core --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging --test drafts_sync --test oauth_signin {{args}}
 
+# The core integration suites against Fastmail as two test users on our own
+# account (#110): alice runs them and sends to bob, and the delivery check
+# signs in as bob. Nothing touches anyone's real mail. Tokens come from
+# NEVERLIGHT_MAIL_ALICE / NEVERLIGHT_MAIL_BOB (the `fastmail` environment's
+# secrets in CI), else from 1Password. What `.github/workflows/fastmail.yml`
+# runs, weekly; `just test-integration` is for a real account by hand.
+test-fastmail *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    from_1password() {
+        command -v op >/dev/null || { echo "error: $1 not set and the 1Password CLI (op) isn't installed" >&2; exit 1; }
+        op read "$2"
+    }
+    alice="${NEVERLIGHT_MAIL_ALICE:-$(from_1password NEVERLIGHT_MAIL_ALICE op://Private/neverlight-mail-test-users/alice_jmap_token)}"
+    bob="${NEVERLIGHT_MAIL_BOB:-$(from_1password NEVERLIGHT_MAIL_BOB op://Private/neverlight-mail-test-users/bob_jmap_token)}"
+    export NEVERLIGHT_MAIL_SESSION_URL="https://api.fastmail.com/jmap/session"
+    export NEVERLIGHT_MAIL_USER="alice@neverlight.com"
+    export NEVERLIGHT_MAIL_JMAP_TOKEN="${alice}"
+    export NEVERLIGHT_MAIL_TEST_SEND=true
+    export NEVERLIGHT_MAIL_TEST_RECIPIENT="bob@neverlight.com"
+    export NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN="${bob}"
+    # One at a time, as on the local servers: the tests share alice's mailboxes.
+    export RUST_TEST_THREADS=1
+    exec cargo test --locked -p neverlight-mail-core --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging --test drafts_sync --test oauth_signin {{args}}
+
 stalwart_dir := "crates/core/tests/stalwart"
 stalwart_port := env("NL_STALWART_PORT", "18080")
 stalwart_tls_port := env("NL_STALWART_TLS_PORT", "18443")
@@ -475,10 +500,11 @@ test-james *args: james-up
     export NEVERLIGHT_MAIL_SESSION_URL="http://127.0.0.1:18081/jmap/session"
     export NEVERLIGHT_MAIL_USER="alice@neverlight.test"
     export NEVERLIGHT_MAIL_JMAP_TOKEN="alice-test-pass"
-    # Sending stays inside the container: bob is a local account. No
-    # recipient token, so delivery isn't checked (see above).
+    # Sending stays inside the container: bob is a local account. The test
+    # signs in as bob to confirm delivery.
     export NEVERLIGHT_MAIL_TEST_SEND=true
     export NEVERLIGHT_MAIL_TEST_RECIPIENT="bob@neverlight.test"
+    export NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN="bob-test-pass"
     # One at a time, as with Stalwart: the tests share alice's newest message.
     export RUST_TEST_THREADS=1
     cargo test -p neverlight-mail-core --test mailbox_query_body --test flags_move_delete --test sync_push_search --test send_identity --test threads_paging --test drafts_sync {{args}} -- --skip updating_a_missing_email_is_not_found

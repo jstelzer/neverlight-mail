@@ -1,0 +1,66 @@
+name: Fastmail
+
+# The core integration suites against Fastmail, the production target, as
+# two test users on our own account (#110): alice runs them and sends to
+# bob, and the delivery check signs in as bob. Nobody's real mail is
+# touched. Weekly and on demand, not on every PR: the Interop workflow's
+# local servers catch most regressions, and this watches Fastmail drift.
+# A PR that changes this file runs it too, so a change to it is tested
+# before merging (fork PRs get no secrets).
+
+on:
+  schedule:
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths: [.github/workflows/fastmail.yml]
+
+env:
+  CARGO_TERM_COLOR: always
+
+# One run at a time: every run is alice's account.
+concurrency:
+  group: fastmail
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  fastmail:
+    name: Integration tests (fastmail)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: fastmail
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # core's keyring (secret-service) links libdbus.
+      - name: Install system dependencies
+        run: |
+          # The runner image's Microsoft apt source (PowerShell, .NET) sometimes
+          # answers 403 and fails apt-get update. Nothing here comes from it.
+          sudo grep -rlZ packages.microsoft.com /etc/apt/sources.list.d | sudo xargs -0r rm -f
+          sudo apt-get update
+          sudo apt-get install -y libdbus-1-dev pkg-config
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install && rustc --version
+
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.12.6
+
+      # Restores the interop job's cache (same build); never saves its own.
+      - uses: Swatinem/rust-cache@49a0bdc70d2e1b713ca9e2869b211fcce03d3c1c # v2
+        with:
+          save-if: false
+          key: interop
+
+      - run: just test-fastmail --no-fail-fast
+        env:
+          NEVERLIGHT_MAIL_ALICE: ${{ secrets.NEVERLIGHT_MAIL_ALICE }}
+          NEVERLIGHT_MAIL_BOB: ${{ secrets.NEVERLIGHT_MAIL_BOB }}

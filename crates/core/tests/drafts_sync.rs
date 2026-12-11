@@ -442,17 +442,26 @@ async fn a_sent_draft_moves_to_sent_and_arrives() {
         eprintln!("Not checking delivery: NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN not set");
         return;
     };
-    let (_session, inbox) = connect_as(&recipient, &token).await;
-    let filter = email::SearchFilter {
-        subject: Some(d.subject.clone()),
-        ..Default::default()
-    };
-    for _ in 0..40 {
-        let (found, _) = email::search(&inbox, &filter, 5).await.expect("search");
-        if found.iter().any(|m| m.subject == d.subject) {
+    // The recipient's newest inbox mail, not a search: a search index can
+    // trail delivery (Fastmail's by seconds), and James's memory build
+    // doesn't match the `[` in the subject at all.
+    let (_session, recipient_client) = connect_as(&recipient, &token).await;
+    let recipient_folders = mailbox::fetch_all(&recipient_client)
+        .await
+        .expect("the recipient's mailboxes");
+    let inbox_id = mailbox::find_by_role(&recipient_folders, "inbox").expect("an inbox");
+    for _ in 0..60 {
+        let (newest, _) = email::query_and_get(&recipient_client, &inbox_id, 20, 0)
+            .await
+            .expect("the recipient's inbox");
+        if let Some(arrived) = newest.iter().find(|m| m.subject == d.subject) {
+            // Don't leave it piling up in the recipient's inbox.
+            email::destroy(&recipient_client, std::slice::from_ref(&arrived.email_id))
+                .await
+                .expect("destroy the delivered copy");
             return;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     }
     panic!("{recipient} never received {:?}", d.subject);
 }
