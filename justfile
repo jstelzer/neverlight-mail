@@ -36,7 +36,6 @@ file-size:
     apps/cosmic/src/app/setup.rs 549
     apps/tui/src/app/apply.rs 560
     apps/macos/NeverlightMail/NeverlightMail/MailStore.swift 455
-    apps/macos/NeverlightMail/NeverlightMail/MailState.swift 443
     '
     git ls-files -- '*.rs' '*.swift' ':!:apps/macos/NeverlightMail/BridgeImport*/**' ':!:apps/macos/neverlight-mail-ffi/generated/**' |
         while IFS= read -r f; do printf '%s %s\n' "$(wc -l < "$f" | tr -d ' ')" "$f"; done |
