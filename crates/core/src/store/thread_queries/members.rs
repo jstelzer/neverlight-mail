@@ -1,0 +1,120 @@
+//! A thread's cached emails, in any mailbox, and which of them count toward
+//! the conversation seen from a mailbox.
+
+use std::collections::HashSet;
+
+use rusqlite::Connection;
+
+use crate::models::MessageSummary;
+use crate::store::error::{sqlite, CacheError};
+use crate::store::message_queries::row_to_summary;
+
+/// One cached email of a thread, with its relation to the viewed mailbox.
+pub(super) struct ThreadMember {
+    pub(super) summary: MessageSummary,
+    pub(super) thread_key: String,
+    pub(super) in_view: bool,
+    pub(super) has_membership: bool,
+}
+
+/// Every cached email of the given threads, in any mailbox, newest first.
+pub(super) fn load_members(
+    conn: &Connection,
+    account_id: &str,
+    mailbox_id: &str,
+    thread_keys: &[String],
+) -> Result<Vec<ThreadMember>, CacheError> {
+    if thread_keys.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let placeholders: Vec<String> = (0..thread_keys.len())
+        .map(|i| format!("?{}", i + 3))
+        .collect();
+    let in_clause = placeholders.join(", ");
+
+    // Columns 0..=19 follow `row_to_summary`; 20..=21 are thread-specific.
+    let sql = format!(
+        "SELECT m.email_id, m.subject, m.sender, m.date, m.timestamp,
+                m.is_read, m.is_starred, m.has_attachments, m.thread_id,
+                m.flags_server, m.flags_local, m.pending_op,
+                CASE WHEN v.email_id IS NOT NULL THEN ?2 ELSE m.mailbox_id END,
+                m.message_id, m.in_reply_to, m.reply_to, m.recipient,
+                m.account_id, m.cc,
+                (SELECT GROUP_CONCAT(mm.mailbox_id) FROM message_mailboxes mm
+                 WHERE mm.account_id = m.account_id AND mm.email_id = m.email_id),
+                COALESCE(m.thread_id, m.email_id),
+                v.email_id IS NOT NULL
+         FROM messages m
+         LEFT JOIN message_mailboxes v
+             ON v.account_id = m.account_id AND v.email_id = m.email_id AND v.mailbox_id = ?2
+         WHERE m.account_id = ?1
+           AND (m.thread_id IN ({in_clause})
+                OR (m.thread_id IS NULL AND m.email_id IN ({in_clause})))
+         ORDER BY m.timestamp DESC, m.email_id ASC"
+    );
+
+    let mut stmt = conn
+        .prepare(&sql)
+        .map_err(sqlite("load_threads members prepare error"))?;
+
+    let mut params: Vec<&dyn rusqlite::types::ToSql> = vec![&account_id, &mailbox_id];
+    for key in thread_keys {
+        params.push(key);
+    }
+
+    let rows = stmt
+        .query_map(&*params, |row| {
+            Ok(ThreadMember {
+                summary: row_to_summary(row)?,
+                has_membership: row.get::<_, Option<String>>(18)?.is_some(),
+                thread_key: row.get(20)?,
+                in_view: row.get(21)?,
+            })
+        })
+        .map_err(sqlite("load_threads members query error"))?;
+
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(sqlite("load_threads members row error"))
+}
+
+/// Trash and Junk mailboxes, whose emails don't count toward a conversation,
+/// unless the viewed mailbox is one of them.
+pub(super) fn excluded_mailboxes(
+    conn: &Connection,
+    account_id: &str,
+    viewed_mailbox_id: &str,
+) -> Result<HashSet<String>, CacheError> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT mailbox_id FROM folders
+             WHERE account_id = ?1 AND role IN ('trash', 'junk')",
+        )
+        .map_err(sqlite("excluded_mailboxes prepare error"))?;
+    let ids = stmt
+        .query_map([account_id], |row| row.get::<_, String>(0))
+        .map_err(sqlite("excluded_mailboxes query error"))?
+        .collect::<Result<HashSet<_>, _>>()
+        .map_err(sqlite("excluded_mailboxes row error"))?;
+
+    if ids.contains(viewed_mailbox_id) {
+        return Ok(HashSet::new());
+    }
+    Ok(ids)
+}
+
+/// Whether an email belongs in the conversation as shown from the viewed
+/// mailbox: it is in the view, or in some mailbox other than Trash/Junk.
+/// Emails with no known membership (cleared by a coverage reset) are left out.
+pub(super) fn counts_toward_conversation(
+    member: &ThreadMember,
+    excluded: &HashSet<String>,
+) -> bool {
+    member.has_membership
+        && (member.in_view
+            || member
+                .summary
+                .mailbox_ids
+                .iter()
+                .any(|mb| !excluded.contains(mb)))
+}
