@@ -6,14 +6,14 @@ fn builds_event_source_url() {
         "https://api.fastmail.com/jmap/event/?types={types}&closeafter={closeafter}&ping={ping}";
     let config = EventSourceConfig {
         types: vec!["Email".into(), "Mailbox".into()],
-        close_after: 300,
+        close_after: CloseAfter::FirstState,
         ping: 60,
     };
 
     let url = build_event_source_url(template, &config);
     assert_eq!(
         url,
-        "https://api.fastmail.com/jmap/event/?types=Email,Mailbox&closeafter=300&ping=60"
+        "https://api.fastmail.com/jmap/event/?types=Email,Mailbox&closeafter=state&ping=60"
     );
 }
 
@@ -23,7 +23,8 @@ fn builds_url_with_defaults() {
     let config = EventSourceConfig::default();
     let url = build_event_source_url(template, &config);
     assert!(url.contains("types=Email,Mailbox"));
-    assert!(url.contains("closeafter=0"));
+    // Only "state" and "no" are valid (RFC 8620 §7.3); a count is refused.
+    assert!(url.contains("closeafter=no"));
 }
 
 #[test]
@@ -163,7 +164,7 @@ fn ignores_non_state_event_types() {
 // -- listen against a local EventSource server -------------------------------
 
 mod stream {
-    use super::super::{EventSourceConfig, listen};
+    use super::super::{CloseAfter, EventSourceConfig, listen};
     use crate::client::JmapClient;
     use crate::session::JmapSession;
     use crate::test_http::{self, Step};
@@ -194,7 +195,7 @@ mod stream {
         ping: u32,
     ) -> (Result<(), String>, Vec<String>, Duration) {
         let config = EventSourceConfig {
-            close_after: 1,
+            close_after: CloseAfter::FirstState,
             ping,
             ..Default::default()
         };

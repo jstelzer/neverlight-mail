@@ -2,8 +2,9 @@
 
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::drafts::{
-    self, Discarded, Draft, DraftId, DraftSync, RespondsTo, SendMailboxes,
+    self, AttachmentRefusal, Discarded, Draft, DraftId, DraftSync, RespondsTo, SendMailboxes,
 };
+use neverlight_mail_core::error::JmapError;
 use neverlight_mail_core::models::AttachmentData;
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::{email, mailbox, submit};
@@ -55,6 +56,112 @@ async fn server_copy(client: &JmapClient, email_id: &str) -> Option<Value> {
         .await
         .expect("Email/get");
     resp.method_responses[0].1["list"].get(0).cloned()
+}
+
+/// A forward marks the message it forwards `$forwarded` (#102, #110), as a
+/// reply marks it `$answered` in `a_sent_draft_moves_to_sent_and_arrives`.
+#[tokio::test]
+async fn a_sent_forward_marks_the_original_forwarded() {
+    skip_if_no_env!();
+    if std::env::var("NEVERLIGHT_MAIL_TEST_SEND").as_deref() != Ok("true") {
+        eprintln!("SKIP: NEVERLIGHT_MAIL_TEST_SEND not set to 'true'");
+        return;
+    }
+    let Ok(recipient) = std::env::var("NEVERLIGHT_MAIL_TEST_RECIPIENT") else {
+        eprintln!("SKIP: NEVERLIGHT_MAIL_TEST_RECIPIENT not set");
+        return;
+    };
+    let (_session, client) = connect_client().await;
+    let user = std::env::var("NEVERLIGHT_MAIL_USER").expect("NEVERLIGHT_MAIL_USER");
+    let folders = mailbox::fetch_all(&client).await.expect("fetch mailboxes");
+    let drafts_id = mailbox::find_by_role(&folders, "drafts").expect("drafts");
+    let sent_id = mailbox::find_by_role(&folders, "sent").expect("sent");
+    let identities = submit::get_identities(&client).await.expect("identities");
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+
+    let original = create_original(&client, &drafts_id, nonce).await;
+    let cache = CacheHandle::open_in_memory().expect("cache");
+    let mut d = draft(&format!("[neverlight test] forward {nonce}"));
+    d.from = user;
+    d.to = recipient;
+    d.responds_to = Some(RespondsTo::Forward {
+        email_id: original.clone(),
+    });
+    cache.save_draft(d.clone()).await.expect("save");
+    let mailboxes = SendMailboxes {
+        drafts: &drafts_id,
+        sent: &sent_id,
+    };
+    drafts::send(&client, &cache, &d.id, &identities, mailboxes)
+        .await
+        .expect("send");
+
+    let forwarded = server_copy(&client, &original).await.expect("the original");
+    assert_eq!(forwarded["keywords"]["$forwarded"], true, "{forwarded}");
+    assert!(
+        forwarded["keywords"].get("$answered").is_none(),
+        "{forwarded}"
+    );
+    drafts::destroy_server_copy(&client, &original)
+        .await
+        .expect("destroy the original");
+}
+
+/// Attachments over the server's per-message limit are refused before
+/// anything is uploaded (#99, #110), with the server's own limit in the
+/// refusal. Only where that limit is below the 25 MB a draft keeps here
+/// (Cyrus 10 MB, James 20 MB); above it, the local cap is what applies.
+#[tokio::test]
+async fn attachments_over_the_servers_limit_are_refused_before_upload() {
+    skip_if_no_env!();
+    let (_session, client) = connect_client().await;
+    let limits = client.attachment_limits();
+    let Some(per_email) = limits
+        .per_email
+        .filter(|&n| n < drafts::MAX_ATTACHMENT_BYTES as u64)
+    else {
+        eprintln!(
+            "SKIP: the server's per-message limit ({:?}) isn't below the local cap",
+            limits.per_email
+        );
+        return;
+    };
+    let drafts_id = drafts_mailbox(&client).await;
+    let cache = CacheHandle::open_in_memory().expect("cache");
+    let d = draft("[neverlight test] too large");
+    cache.save_draft(d.clone()).await.expect("save");
+    let big = AttachmentData {
+        filename: "big.bin".into(),
+        mime_type: "application/octet-stream".into(),
+        data: vec![0; per_email as usize + 1],
+    };
+    cache
+        .set_draft_attachments(d.id.clone(), vec![big])
+        .await
+        .expect("attach");
+
+    let err = drafts::push(&client, &cache, &d.id, &drafts_id)
+        .await
+        .expect_err("over the server's limit");
+    let JmapError::Attachments(refusal) = err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(
+        refusal,
+        AttachmentRefusal::OverServerTotal {
+            total: per_email + 1,
+            limit: per_email
+        }
+    );
+    let kept = cache
+        .load_draft(d.id.clone())
+        .await
+        .expect("load")
+        .expect("kept");
+    assert_eq!(kept.sync, DraftSync::LocalOnly, "nothing went up");
 }
 
 /// A message in Drafts for a test draft to reply to.
