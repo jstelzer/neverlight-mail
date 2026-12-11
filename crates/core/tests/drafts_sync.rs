@@ -1,13 +1,11 @@
 //! Integration tests: copying drafts to the server and resuming them (#10).
 
-mod common;
-
-use common::{connect_as, connect_client, skip_if_no_env};
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::drafts::{self, Discarded, Draft, DraftId, DraftSync, SendMailboxes};
 use neverlight_mail_core::models::AttachmentData;
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::{email, mailbox, submit};
+use neverlight_mail_test_support::{connect_as, connect_client, skip_if_no_env};
 use serde_json::{json, Value};
 
 const ACCOUNT: &str = "acct";

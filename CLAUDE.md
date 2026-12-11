@@ -19,6 +19,7 @@ crates/
   core/                 neverlight-mail-core: headless JMAP engine (sync, cache, send, push, config)
   oauth/                neverlight-mail-oauth: OAuth discovery/registration/PKCE flow
   html-safe-md/         neverlight-mail-html-safe-md: untrusted HTML -> safe markdown
+  test-support/         neverlight-mail-test-support: core's integration-test helpers (dev-dependency)
 apps/
   cosmic/               neverlight-mail: COSMIC desktop client
   tui/                  neverlight-mail-tui: ratatui terminal client
@@ -27,7 +28,8 @@ apps/
 ```
 
 Dependency flow: `html-safe-md`, `oauth` -> `core` -> the three frontends
-(`oauth` is also used directly by each frontend).
+(`oauth` is also used directly by each frontend). `test-support` depends on
+`core` and is only `core`'s dev-dependency.
 
 ## Working Rules
 
@@ -38,6 +40,13 @@ Dependency flow: `html-safe-md`, `oauth` -> `core` -> the three frontends
 - **Change an API and its consumers in the same commit.** That's why this is
   one repo. After touching `crates/*`, build the whole workspace, not just the
   crate.
+- **Crate boundaries are checked** (`just check-architecture`, in `just
+  check`). Each member's `deny.toml` lists crates its own dependency tree must
+  not contain: UI crates in `core` and `oauth`, HTTP clients in
+  `html-safe-md`, `keyring` and `dirs` in `oauth`, and anything against the
+  dependency flow above. A new member needs one. Code rules: HTTP clients only
+  through `http_client_builder()`, no sockets in `html-safe-md`, no lint
+  suppression outside the recipe's exception list.
 - **Internal deps use `workspace = true`.** Paths live once, in the root
   `[workspace.dependencies]`. Never add `path = "../..."` deps in member
   manifests.
@@ -68,7 +77,8 @@ Dependency flow: `html-safe-md`, `oauth` -> `core` -> the three frontends
 
 ```sh
 just all            # everything this host can build + test (what CI runs)
-just check          # file sizes, fmt --check, clippy -D warnings, workspace tests (minus FFI)
+just check          # file sizes, Tart export, architecture, fmt --check, clippy -D warnings, workspace tests (minus FFI)
+just check-architecture # crate boundaries (each member's deny.toml) and code rules (#32)
 just clippy-ffi     # FFI crate clippy -D warnings (macOS; part of `just all`)
 just mac lint       # swift-format check of the Swift sources (macOS; part of `just all`); `just mac fmt` fixes
 just test-ffi       # FFI crate unit tests

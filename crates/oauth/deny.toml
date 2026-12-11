@@ -1,0 +1,44 @@
+# Architecture rules for neverlight-mail-oauth (#32). `just check-architecture` runs
+# `cargo deny check bans` with this file on this crate's manifest, so the graph
+# is this crate's own dependency tree, dev-dependencies included, not the
+# workspace's. Each ban's reason names the rule it enforces; a failure shows it
+# with the path that pulled the crate in. Licenses, advisories and sources are
+# the root deny.toml's (`just check-security`).
+
+[graph]
+all-features = true
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "aarch64-apple-ios",
+    "aarch64-apple-ios-sim",
+]
+
+[bans]
+multiple-versions = "allow"
+deny = [
+    # UI frameworks
+    { crate = "libcosmic", reason = "oauth is headless: no GUI or terminal UI crate (crates/oauth/CLAUDE.md: No GUI dependencies)" },
+    { crate = "iced", reason = "oauth is headless: no GUI or terminal UI crate (crates/oauth/CLAUDE.md: No GUI dependencies)" },
+    { crate = "iced_core", reason = "oauth is headless: no GUI or terminal UI crate (crates/oauth/CLAUDE.md: No GUI dependencies)" },
+    { crate = "iced_runtime", reason = "oauth is headless: no GUI or terminal UI crate (crates/oauth/CLAUDE.md: No GUI dependencies)" },
+    { crate = "iced_widget", reason = "oauth is headless: no GUI or terminal UI crate (crates/oauth/CLAUDE.md: No GUI dependencies)" },
+    { crate = "iced_winit", reason = "oauth is headless: no GUI or terminal UI crate (crates/oauth/CLAUDE.md: No GUI dependencies)" },
+    { crate = "iced_wgpu", reason = "oauth is headless: no GUI or terminal UI crate (crates/oauth/CLAUDE.md: No GUI dependencies)" },
+    { crate = "winit", reason = "oauth is headless: no GUI or terminal UI crate (crates/oauth/CLAUDE.md: No GUI dependencies)" },
+    { crate = "wgpu", reason = "oauth is headless: no GUI or terminal UI crate (crates/oauth/CLAUDE.md: No GUI dependencies)" },
+    { crate = "wgpu-core", reason = "oauth is headless: no GUI or terminal UI crate (crates/oauth/CLAUDE.md: No GUI dependencies)" },
+    { crate = "wgpu-hal", reason = "oauth is headless: no GUI or terminal UI crate (crates/oauth/CLAUDE.md: No GUI dependencies)" },
+    { crate = "ratatui", reason = "oauth is headless: no GUI or terminal UI crate (crates/oauth/CLAUDE.md: No GUI dependencies)" },
+    { crate = "crossterm", reason = "oauth is headless: no GUI or terminal UI crate (crates/oauth/CLAUDE.md: No GUI dependencies)" },
+    # Config and credential storage
+    { crate = "keyring", reason = "oauth has no config or keyring logic; that belongs in consumers (crates/oauth/CLAUDE.md: No config knowledge)" },
+    { crate = "dirs", reason = "oauth has no config or keyring logic; that belongs in consumers (crates/oauth/CLAUDE.md: No config knowledge)" },
+    # Workspace crates downstream of it
+    { crate = "neverlight-mail-core", reason = "oauth depends on no other workspace crate: the dependency flow is html-safe-md, oauth -> core -> the frontends (CLAUDE.md)" },
+    { crate = "neverlight-mail-html-safe-md", reason = "oauth depends on no other workspace crate: the dependency flow is html-safe-md, oauth -> core -> the frontends (CLAUDE.md)" },
+    { crate = "neverlight-mail", reason = "oauth depends on no other workspace crate: the dependency flow is html-safe-md, oauth -> core -> the frontends (CLAUDE.md)" },
+    { crate = "neverlight-mail-tui", reason = "oauth depends on no other workspace crate: the dependency flow is html-safe-md, oauth -> core -> the frontends (CLAUDE.md)" },
+    { crate = "neverlight-mail-ffi", reason = "oauth depends on no other workspace crate: the dependency flow is html-safe-md, oauth -> core -> the frontends (CLAUDE.md)" },
+]

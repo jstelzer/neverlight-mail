@@ -1,0 +1,11 @@
+[package]
+name = "neverlight-mail-test-support"
+publish = false
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Shared helpers for neverlight-mail-core's integration tests against a live JMAP server. A dev-dependency only."
+repository = "https://github.com/jstelzer/neverlight-mail"
+
+[dependencies]
+neverlight-mail-core.workspace = true

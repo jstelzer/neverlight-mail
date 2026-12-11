@@ -1,5 +1,6 @@
-#![allow(dead_code)]
-//! Shared helpers for integration tests against a live JMAP server.
+//! Shared helpers for neverlight-mail-core's integration tests against a live
+//! JMAP server. Its own crate, a dev-dependency of core, so each test binary
+//! can use any subset without dead-code warnings (#32).
 //!
 //! Requires environment variables:
 //!   NEVERLIGHT_MAIL_JMAP_TOKEN  — Fastmail API token (fmu1-...), or a password for basic auth
@@ -22,6 +23,8 @@ pub fn session_url() -> String {
         .unwrap_or_else(|_| FASTMAIL_SESSION_URL.to_string())
 }
 
+/// Return from the test, with a note, unless the server credentials are set.
+#[macro_export]
 macro_rules! skip_if_no_env {
     () => {
         if std::env::var("NEVERLIGHT_MAIL_JMAP_TOKEN").is_err()
@@ -32,8 +35,6 @@ macro_rules! skip_if_no_env {
         }
     };
 }
-pub(crate) use skip_if_no_env;
-
 /// Connect as `NEVERLIGHT_MAIL_USER`.
 pub async fn connect_client() -> (JmapSession, neverlight_mail_core::client::JmapClient) {
     let token = std::env::var("NEVERLIGHT_MAIL_JMAP_TOKEN").expect("NEVERLIGHT_MAIL_JMAP_TOKEN");

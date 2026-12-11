@@ -9,11 +9,8 @@
 //! `NEVERLIGHT_MAIL_USER` with password `NEVERLIGHT_MAIL_JMAP_TOKEN`.
 //! `just test-stalwart` sets it; nothing can do that for Fastmail.
 
-mod common;
-
 use std::time::{Duration, Instant};
 
-use common::{session_url, skip_if_no_env};
 use neverlight_mail_core::account_identity::ServerIdentity;
 use neverlight_mail_core::error::{ConnectError, Recovery};
 use neverlight_mail_core::mailbox;
@@ -22,6 +19,7 @@ use neverlight_mail_oauth::{
     discover_oauth_metadata, http_client_builder, refresh_access_token, AppInfo,
     LocalServerRedirect, OAuthError, OAuthFlow, OAuthRedirectHandler, Redirect,
 };
+use neverlight_mail_test_support::{session_url, skip_if_no_env};
 
 #[tokio::test]
 async fn discovers_the_authorization_server_for_the_session_url() {
@@ -219,7 +217,11 @@ impl OAuthRedirectHandler for StalwartSignIn {
                 Ok(location) => location,
                 Err(why) => error_callback(&redirect_uri, &url, &why),
             };
-            if let Err(e) = reqwest::get(&callback).await {
+            let delivered = match http_client_builder().build() {
+                Ok(http) => http.get(&callback).send().await.map(drop),
+                Err(e) => Err(e),
+            };
+            if let Err(e) = delivered {
                 eprintln!("Couldn't deliver the redirect to the listener: {e}");
             }
         });

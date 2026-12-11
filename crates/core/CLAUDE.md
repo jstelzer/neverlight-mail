@@ -75,7 +75,6 @@ crates/core/
 │       ├── coverage_queries.rs  — Mailbox coverage, thread-page saves
 │       └── folder_queries.rs    — Folder CRUD, sync state, account removal
 ├── tests/
-│   ├── common/mod.rs            — Shared test helpers (connect, skip macro)
 │   ├── mailbox_query_body.rs    — Session, mailbox, query, body tests
 │   ├── flags_move_delete.rs     — Flag ops, move/trash, mailbox CRUD
 │   ├── sync_push_search.rs      — Delta sync, SSE push, search, capabilities
@@ -84,6 +83,10 @@ crates/core/
 │   ├── oauth_signin.rs          — OAuth discovery; sign-in + refresh (Stalwart)
 │   └── fixtures/                — Real email fixtures for MIME tests
 ```
+
+The integration tests' shared helpers (`connect_client`, `connect_as`,
+`session_url`, `test_cache`, `skip_if_no_env!`) are their own crate,
+`crates/test-support`, a dev-dependency of core.
 
 ## Key Design Decisions
 
