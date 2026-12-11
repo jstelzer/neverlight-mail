@@ -25,7 +25,6 @@ file-size:
     #!/usr/bin/env bash
     set -euo pipefail
     exempt='
-    apps/cosmic/src/app/setup.rs 549
     apps/macos/NeverlightMail/NeverlightMail/MailStore.swift 455
     '
     git ls-files -- '*.rs' '*.swift' ':!:apps/macos/NeverlightMail/BridgeImport*/**' ':!:apps/macos/neverlight-mail-ffi/generated/**' |

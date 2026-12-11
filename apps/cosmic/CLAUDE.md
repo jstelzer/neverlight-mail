@@ -48,7 +48,8 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   ├── layout.rs              — Pane layout persistence
 │   │   ├── navigation.rs          — Keyboard nav; load more at the last row
 │   │   ├── search.rs              — FTS search handlers
-│   │   ├── setup.rs               — Setup dialog handlers + view builder
+│   │   ├── setup/                 — Setup: form.rs (form messages, submit, finish), oauth.rs (browser
+│   │   │                            sign-in), dialog.rs (the dialog view)
 │   │   ├── types/                 — The app's types by domain: model.rs (AppModel), message.rs (Message),
 │   │   │                            phases.rs, account.rs (AccountState), list.rs, actions.rs
 │   │   ├── sync.rs                — Connection/sync/folder handlers
