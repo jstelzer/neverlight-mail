@@ -459,10 +459,9 @@ top N threads.
 NEVERLIGHT_MAIL_JMAP_TOKEN=fmu1-...    # Fastmail API token
 NEVERLIGHT_MAIL_USER=user@fastmail.com  # Account email
 
-# Optional gates
-NEVERLIGHT_MAIL_TEST_SEND=true          # Enable send tests (creates real emails)
-NEVERLIGHT_MAIL_TEST_RECIPIENT=...      # a_sent_draft_moves_to_sent_and_arrives: where to send
-NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN=.. # optional: sign in as the recipient to confirm delivery
+# The sending tests (ignored unless asked for: --include-ignored)
+NEVERLIGHT_MAIL_TEST_RECIPIENT=...      # where to send
+NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN=.. # sign in as the recipient to confirm delivery
 ```
 
 Source from `.envrc` at repo root.

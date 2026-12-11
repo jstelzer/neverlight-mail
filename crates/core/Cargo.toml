@@ -10,6 +10,11 @@ repository = "https://github.com/jstelzer/neverlight-mail"
 [features]
 # Trust the CA in NEVERLIGHT_MAIL_TEST_CA_PEM: just test-stalwart. Tests only.
 test-ca = ["neverlight-mail-oauth/test-ca"]
+# The integration suites against a live JMAP server (tests/*.rs): built
+# only by the server recipes (just test-stalwart, -cyrus, -james, -fastmail,
+# -integration), so a plain `cargo test` doesn't pass them by skipping
+# every one (#42).
+server-tests = []
 
 [dependencies]
 # JMAP HTTP transport
@@ -64,3 +69,31 @@ thiserror = "2.0.18"
 tokio = { version = "1", features = ["macros", "net", "rt"] }
 # Shared helpers for the integration tests (tests/*.rs).
 neverlight-mail-test-support.workspace = true
+
+[[test]]
+name = "mailbox_query_body"
+required-features = ["server-tests"]
+
+[[test]]
+name = "flags_move_delete"
+required-features = ["server-tests"]
+
+[[test]]
+name = "sync_push_search"
+required-features = ["server-tests"]
+
+[[test]]
+name = "send_identity"
+required-features = ["server-tests"]
+
+[[test]]
+name = "threads_paging"
+required-features = ["server-tests"]
+
+[[test]]
+name = "drafts_sync"
+required-features = ["server-tests"]
+
+[[test]]
+name = "oauth_signin"
+required-features = ["server-tests"]

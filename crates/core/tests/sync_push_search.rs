@@ -2,14 +2,13 @@
 
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::{email, mailbox, push, sync};
-use neverlight_mail_test_support::{connect_client, session_url, skip_if_no_env, test_cache};
+use neverlight_mail_test_support::{connect_client, session_url, test_cache};
 use serde_json::json;
 
 /// A live EventSource stream delivers the change another request makes
 /// (#110): the push path end to end, not just its URL.
 #[tokio::test]
 async fn push_delivers_a_change_made_elsewhere() {
-    skip_if_no_env!();
     let (_session, client) = connect_client().await;
     let folders = mailbox::fetch_all(&client).await.expect("fetch_all");
     let inbox_id = mailbox::find_by_role(&folders, "inbox").expect("no inbox");
@@ -94,7 +93,6 @@ async fn email_state(client: &JmapClient) -> String {
 
 #[tokio::test]
 async fn sync_mailboxes_full_then_delta() {
-    skip_if_no_env!();
     let (_session, client) = connect_client().await;
     let cache = test_cache();
 
@@ -134,7 +132,6 @@ async fn sync_mailboxes_full_then_delta() {
 
 #[tokio::test]
 async fn session_provides_event_source_url() {
-    skip_if_no_env!();
     let (_session, client) = connect_client().await;
 
     assert!(
@@ -160,7 +157,6 @@ async fn session_provides_event_source_url() {
 
 #[tokio::test]
 async fn server_advertises_push_and_submission() {
-    skip_if_no_env!();
     let token = std::env::var("NEVERLIGHT_MAIL_JMAP_TOKEN").unwrap();
     let user = std::env::var("NEVERLIGHT_MAIL_USER").unwrap();
 
@@ -219,15 +215,14 @@ async fn server_advertises_push_and_submission() {
 
 /// Full-text search finds a message by a word in its body. The test makes
 /// its own message, so it doesn't depend on any account's mail, and waits
-/// for the index: Fastmail's trails a new message by seconds.
+/// for the index: Fastmail's has taken from a second to over 30 to find a
+/// new message, so the wait is up to 2 minutes.
 #[tokio::test]
 async fn search_by_text() {
-    skip_if_no_env!();
     let (_session, client) = connect_client().await;
     let folders = mailbox::fetch_all(&client).await.expect("fetch_all");
     let inbox_id = mailbox::find_by_role(&folders, "inbox").expect("no inbox");
-    // Letters only, and short: a search index splits a word at digits and
-    // may skip a long one (Fastmail didn't find a 27-letter word).
+    // Letters only: a search index may split a word at digits.
     let word: String = (std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("clock")
@@ -263,7 +258,7 @@ async fn search_by_text() {
         ..Default::default()
     };
     let mut found = None;
-    for _ in 0..60 {
+    for _ in 0..120 {
         let (messages, query_result) = email::search(&client, &filter, 10)
             .await
             .expect("search failed");
@@ -271,7 +266,7 @@ async fn search_by_text() {
             found = Some((messages, query_result));
             break;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
     }
     email::destroy(&client, std::slice::from_ref(&email_id))
         .await
@@ -287,7 +282,6 @@ async fn search_by_text() {
 
 #[tokio::test]
 async fn search_with_mailbox_filter() {
-    skip_if_no_env!();
     let (_session, client) = connect_client().await;
 
     let folders = mailbox::fetch_all(&client).await.expect("fetch_all");

@@ -101,11 +101,12 @@ crates/core/
 │   ├── send_identity.rs         — Identity fetch
 │   ├── drafts_sync.rs           — Draft push, resume elsewhere, discard, send to Sent
 │   ├── oauth_signin.rs          — OAuth discovery; sign-in + refresh (Stalwart)
+│   ├── run-server-suites.sh     — Runs the suites for a server recipe; fails unless every test ran (#42)
 │   └── fixtures/                — Real email fixtures for MIME tests
 ```
 
 The integration tests' shared helpers (`connect_client`, `connect_as`,
-`session_url`, `test_cache`, `skip_if_no_env!`) are their own crate,
+`session_url`, `test_cache`) are their own crate,
 `crates/test-support`, a dev-dependency of core.
 
 ## Key Design Decisions
@@ -167,7 +168,9 @@ just test-james         # integration tests against a local Apache James server 
 just test-all           # everything
 ```
 
-`just test-integration` takes `NEVERLIGHT_MAIL_JMAP_TOKEN` (a Fastmail API token, `fmu1-`; app passwords are rejected by JMAP) and `NEVERLIGHT_MAIL_USER` from the environment, else reads them from 1Password (`op://Private/fastmail/jmap_token`, `op://Private/fastmail/username`). Without credentials it fails instead of skipping. Sending tests also need `NEVERLIGHT_MAIL_TEST_SEND=true`; `drafts_sync`'s `a_sent_draft_moves_to_sent_and_arrives` also needs `NEVERLIGHT_MAIL_TEST_RECIPIENT`, and with `NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN` it signs in as the recipient to confirm delivery.
+`just test-integration` takes `NEVERLIGHT_MAIL_JMAP_TOKEN` (a Fastmail API token, `fmu1-`; app passwords are rejected by JMAP) and `NEVERLIGHT_MAIL_USER` from the environment, else reads them from 1Password (`op://Private/fastmail/jmap_token`, `op://Private/fastmail/username`). Without credentials it fails instead of skipping. The tests that send mail and Stalwart's sign-in tests are `#[ignore]`d, with the reason; the server recipes run them (`--include-ignored`). Sending needs `NEVERLIGHT_MAIL_TEST_RECIPIENT` and `NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN` (the delivery check signs in as the recipient).
+
+Nothing skips by returning early (#42): the suites need the `server-tests` feature, so `just check` doesn't build them, and inside a server run a missing credential, recipient or inbox mail panics. A test that can't apply to one server panics there and that server's recipe leaves it out with `--skip` and a comment. The four server recipes run through `tests/run-server-suites.sh`, which fails unless every test, less that server's skips, ran and passed (its `Inventory:` line).
 
 `just test-fastmail` runs them against Fastmail as two test users on our own account (#110): `alice@neverlight.com` runs the suites and sends to `bob@neverlight.com`, and the delivery check signs in as bob. Tokens come from `NEVERLIGHT_MAIL_ALICE` / `NEVERLIGHT_MAIL_BOB`, else 1Password (`op://Private/neverlight-mail-test-users/{alice,bob}_jmap_token`). The Fastmail workflow runs it weekly, on demand, and on a PR that changes the workflow.
 

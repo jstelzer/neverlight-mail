@@ -12,7 +12,7 @@ use neverlight_mail_core::models::{
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::sync::{self, EmailChanges};
 use neverlight_mail_core::threads;
-use neverlight_mail_test_support::{connect_client, skip_if_no_env};
+use neverlight_mail_test_support::connect_client;
 
 async fn setup() -> (JmapClient, CacheHandle, Vec<Folder>, String) {
     let (_session, client) = connect_client().await;
@@ -100,7 +100,6 @@ async fn server_thread_ids(client: &JmapClient, mailbox_id: &str, limit: u32) ->
 
 #[tokio::test]
 async fn pages_are_ordered_unique_and_match_the_server() {
-    skip_if_no_env!();
     let (client, cache, _folders, inbox) = setup().await;
 
     let walked = walk(&client, &cache, &inbox, 5, 3).await;
@@ -145,7 +144,6 @@ async fn pages_are_ordered_unique_and_match_the_server() {
 
 #[tokio::test]
 async fn conversation_matches_thread_get() {
-    skip_if_no_env!();
     let (client, cache, folders, inbox) = setup().await;
 
     let walked = walk(&client, &cache, &inbox, 20, 1).await;
@@ -154,8 +152,7 @@ async fn conversation_matches_thread_get() {
         .find(|t| t.message_count > 1)
         .or(walked.first())
     else {
-        eprintln!("SKIP: inbox is empty");
-        return;
+        panic!("the inbox is empty: these suites need mail in it");
     };
 
     let conversation = threads::load_conversation(
@@ -224,7 +221,6 @@ async fn conversation_matches_thread_get() {
 
 #[tokio::test]
 async fn email_changes_start_after_first_page() {
-    skip_if_no_env!();
     let (client, cache, _folders, inbox) = setup().await;
 
     let before = sync::sync_email_changes(&client, &cache, &client.account_id)
@@ -245,7 +241,6 @@ async fn email_changes_start_after_first_page() {
 
 #[tokio::test]
 async fn backfill_extends_coverage_until_its_cap() {
-    skip_if_no_env!();
     let (client, cache, _folders, inbox) = setup().await;
     let account = client.account_id.clone();
     let cap = 2 * threads::THREAD_PAGE_SIZE;

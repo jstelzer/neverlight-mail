@@ -1,11 +1,10 @@
 //! Integration tests: session discovery, mailbox listing, email query, body fetch.
 
 use neverlight_mail_core::{email, mailbox};
-use neverlight_mail_test_support::{connect_client, skip_if_no_env};
+use neverlight_mail_test_support::connect_client;
 
 #[tokio::test]
 async fn session_connects_and_discovers_capabilities() {
-    skip_if_no_env!();
     let (session, _client) = connect_client().await;
 
     assert!(
@@ -30,7 +29,6 @@ async fn session_connects_and_discovers_capabilities() {
 /// keeps to whatever they are, so only their shape is asserted.
 #[tokio::test]
 async fn session_reports_its_request_limits() {
-    skip_if_no_env!();
     let (session, client) = connect_client().await;
     let limits = client.limits();
     eprintln!(
@@ -52,7 +50,6 @@ async fn session_reports_its_request_limits() {
 /// server's value is worth knowing.
 #[tokio::test]
 async fn session_reports_its_attachment_limits() {
-    skip_if_no_env!();
     let (session, client) = connect_client().await;
 
     eprintln!(
@@ -71,7 +68,6 @@ async fn session_reports_its_attachment_limits() {
 /// don't (one session fetch per change), but this records which servers agree.
 #[tokio::test]
 async fn responses_report_the_session_state() {
-    skip_if_no_env!();
     let (session, client) = connect_client().await;
 
     let response = client
@@ -90,7 +86,6 @@ async fn responses_report_the_session_state() {
 
 #[tokio::test]
 async fn fetches_mailboxes_with_inbox() {
-    skip_if_no_env!();
     let (_session, client) = connect_client().await;
 
     let folders = mailbox::fetch_all(&client).await.expect("fetch_all failed");
@@ -129,7 +124,6 @@ async fn fetches_mailboxes_with_inbox() {
 
 #[tokio::test]
 async fn queries_inbox_messages() {
-    skip_if_no_env!();
     let (_session, client) = connect_client().await;
 
     let folders = mailbox::fetch_all(&client).await.expect("fetch_all");
@@ -171,7 +165,6 @@ async fn queries_inbox_messages() {
 
 #[tokio::test]
 async fn fetches_message_body() {
-    skip_if_no_env!();
     let (_session, client) = connect_client().await;
 
     let folders = mailbox::fetch_all(&client).await.expect("fetch_all");
@@ -182,8 +175,7 @@ async fn fetches_message_body() {
         .expect("query_and_get");
 
     let Some(msg) = messages.first() else {
-        eprintln!("SKIP: inbox is empty");
-        return;
+        panic!("the inbox is empty: these suites need mail in it");
     };
 
     let (markdown, plain, attachments) = email::get_body(&client, &msg.email_id)
