@@ -32,7 +32,6 @@ file-size:
     crates/core/src/mailbox.rs 645
     apps/cosmic/src/app/sync_apply.rs 740
     apps/cosmic/src/app/mod.rs 662
-    apps/cosmic/src/app/types.rs 656
     apps/cosmic/src/app/setup.rs 549
     apps/tui/src/app/apply.rs 560
     apps/macos/NeverlightMail/NeverlightMail/MailStore.swift 455
