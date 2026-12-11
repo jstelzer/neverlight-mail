@@ -57,8 +57,10 @@ crates/core/
 │   ├── drafts/send.rs      — send a draft (SendError), discard one (Discarded)
 │   ├── keyring.rs          — OS keyring credential backend
 │   ├── models.rs           — Folder, MessageSummary, AttachmentData
-│   ├── setup.rs            — UI-agnostic setup state machine
-│   ├── setup/credentials.rs — What a failed connect asks of the user
+│   ├── setup/              — UI-agnostic setup state machine. mod.rs re-exports; form.rs (fields,
+│   │                         input/output events), request.rs (what prompted setup), model.rs
+│   │                         (the state machine), submit.rs (save the account), validate.rs
+│   │                         (field checks), credentials.rs (what a failed connect asks of the user)
 │   └── store/
 │       ├── mod.rs               — Re-exports (CacheHandle, flags_to_u8)
 │       ├── schema.rs            — DDL, versioned migrations (user_version), FTS5
