@@ -287,3 +287,55 @@ mod session_state {
         );
     }
 }
+
+mod transfers {
+    use super::super::{API_TIMEOUT, JmapClient};
+    use crate::session::JmapSession;
+    use std::time::Duration;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::TcpListener;
+
+    /// A blob download slower than the API calls' total timeout still
+    /// completes: blob transfers have no total timeout (#100).
+    #[tokio::test]
+    async fn a_download_slower_than_the_api_timeout_completes() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let base = format!("http://{}", listener.local_addr().expect("addr"));
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.expect("accept");
+            let mut stream = BufReader::new(stream);
+            loop {
+                let mut line = String::new();
+                stream.read_line(&mut line).await.expect("read");
+                if line.trim().is_empty() {
+                    break;
+                }
+            }
+            let stream = stream.get_mut();
+            let _ = stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nab")
+                .await;
+            let _ = stream.flush().await;
+            tokio::time::sleep(API_TIMEOUT + Duration::from_secs(1)).await;
+            let _ = stream.write_all(b"cd").await;
+        });
+        let session = JmapSession {
+            username: "alice".into(),
+            api_url: format!("{base}/api"),
+            upload_url: format!("{base}/upload"),
+            download_url: format!("{base}/download/{{blobId}}"),
+            event_source_url: None,
+            account_id: "acct".into(),
+            state: "s1".into(),
+            max_objects_in_get: 500,
+            max_objects_in_set: 500,
+            max_calls_in_request: 16,
+            supports_push: false,
+            supports_submission: false,
+        };
+        let client = JmapClient::new(format!("{base}/session"), &session, "Bearer t".into())
+            .expect("client");
+        let bytes = client.download_blob("b1").await.expect("download");
+        assert_eq!(bytes, b"abcd");
+    }
+}
