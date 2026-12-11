@@ -71,7 +71,7 @@ pub async fn fetch_thread_page(
     ];
 
     let resp = client.call(calls).await?;
-    parse_thread_page(&resp, mailbox_id, limit)
+    parse_thread_page(&resp, limit)
 }
 
 fn response<'a>(
@@ -86,11 +86,7 @@ fn response<'a>(
         .ok_or_else(|| JmapError::Protocol(format!("Missing {method} response")))
 }
 
-fn parse_thread_page(
-    resp: &JmapResponse,
-    mailbox_id: &str,
-    limit: u32,
-) -> Result<FetchedThreadPage, JmapError> {
+fn parse_thread_page(resp: &JmapResponse, limit: u32) -> Result<FetchedThreadPage, JmapError> {
     let query = response(resp, "q0", "Email/query")?;
     let representatives = response(resp, "r0", "Email/get (representatives)")?;
     let emails = response(resp, "g0", "Email/get (thread emails)")?;
@@ -121,7 +117,7 @@ fn parse_thread_page(
         CoverageEnd::MoreOnServer
     };
 
-    let messages = parse_email_list(emails, mailbox_id)?;
+    let messages = parse_email_list(emails)?;
     let email_state = emails
         .get("state")
         .and_then(Value::as_str)
@@ -166,13 +162,10 @@ pub async fn thread_email_ids(
 
 /// Fetch every email of one thread, in any mailbox (`Thread/get` ->
 /// `Email/get`, one request). An unknown thread yields no emails.
-///
-/// `viewed_mailbox_id` is the context for emails that are in it; others keep
-/// one of their own mailboxes. `account_id` is empty; the caller stamps it.
+/// `account_id` is empty; the caller stamps it.
 pub async fn fetch_thread_emails(
     client: &JmapClient,
     thread_id: &str,
-    viewed_mailbox_id: &str,
 ) -> Result<Vec<MessageSummary>, JmapError> {
     let calls = vec![
         client.method(
@@ -190,10 +183,7 @@ pub async fn fetch_thread_emails(
         ),
     ];
     let resp = client.call(calls).await?;
-    parse_email_list(
-        response(&resp, "g0", "Email/get (thread emails)")?,
-        viewed_mailbox_id,
-    )
+    parse_email_list(response(&resp, "g0", "Email/get (thread emails)")?)
 }
 
 /// Format unix seconds as an RFC 3339 UTC date (`2026-01-15T10:30:00Z`).
@@ -284,7 +274,7 @@ mod tests {
             ],
         );
 
-        let page = parse_thread_page(&resp, "inbox", 2).expect("parse");
+        let page = parse_thread_page(&resp, 2).expect("parse");
         assert_eq!(page.thread_count, 2);
         assert_eq!(page.end, CoverageEnd::MoreOnServer);
         let oldest = page.oldest.expect("oldest");
@@ -296,13 +286,13 @@ mod tests {
         assert_eq!(page.messages.len(), 3);
         assert_eq!(page.email_state, Some(State("s1".into())));
 
-        // The Sent reply keeps its own mailbox as context.
+        // The Sent reply keeps its own mailbox.
         let sent = page
             .messages
             .iter()
             .find(|m| m.email_id == "e2")
             .expect("e2");
-        assert_eq!(sent.context_mailbox_id, "sent");
+        assert_eq!(sent.mailbox_ids, ["sent"]);
     }
 
     #[test]
@@ -314,14 +304,14 @@ mod tests {
             ],
             vec![email("e1", "t1", "inbox", "2026-01-01T00:00:00Z")],
         );
-        let page = parse_thread_page(&resp, "inbox", 50).expect("parse");
+        let page = parse_thread_page(&resp, 50).expect("parse");
         assert_eq!(page.end, CoverageEnd::Reached);
     }
 
     #[test]
     fn empty_mailbox_has_no_oldest_and_reaches_end() {
         let resp = page_response(&[], vec![], vec![]);
-        let page = parse_thread_page(&resp, "inbox", 50).expect("parse");
+        let page = parse_thread_page(&resp, 50).expect("parse");
         assert_eq!(page.thread_count, 0);
         assert!(page.oldest.is_none());
         assert_eq!(page.end, CoverageEnd::Reached);
@@ -334,7 +324,7 @@ mod tests {
             method_responses: vec![],
             session_state: None,
         };
-        assert!(parse_thread_page(&resp, "inbox", 50).is_err());
+        assert!(parse_thread_page(&resp, 50).is_err());
     }
 
     #[test]

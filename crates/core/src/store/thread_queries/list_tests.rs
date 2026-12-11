@@ -71,7 +71,7 @@ fn thread_is_one_row_with_conversation_aggregates() {
         t.latest.email_id, "e3",
         "newest email in the viewed mailbox"
     );
-    assert_eq!(t.latest.context_mailbox_id, "inbox");
+    assert_eq!(t.mailbox_id, "inbox");
     assert_eq!(t.message_count, 4, "whole conversation, including Sent");
     assert_eq!(t.unread_count, 2, "unread is mailbox-scoped");
     assert!(t.is_starred, "starred is mailbox-scoped");
@@ -377,4 +377,36 @@ fn participants_are_distinct_and_capped() {
         page.threads[0].participants,
         vec!["sender0", "sender4", "sender3", "sender2"]
     );
+}
+
+/// After a coverage reset an email's membership is unknown until it is
+/// fetched again: it doesn't count toward its thread, and nothing reports a
+/// mailbox for it from the leftover `messages.mailbox_id` column (#21).
+#[test]
+fn an_email_with_unknown_membership_does_not_count() {
+    let conn = setup_conn();
+    save_head(
+        &conn,
+        "inbox",
+        vec![
+            email("e1", "t1", &["inbox"], 100),
+            email("e2", "t1", &["archive"], 200),
+        ],
+        Some(("e1", 100)),
+        CoverageEnd::Reached,
+    );
+    crate::store::coverage_queries::do_reset_coverage(&conn, ACCOUNT).expect("reset");
+    // The inbox is fetched again; the archived reply isn't.
+    do_save_messages(
+        &conn,
+        ACCOUNT,
+        "inbox",
+        &[email("e1", "t1", &["inbox"], 100)],
+    )
+    .expect("refetch");
+
+    let row = do_load_thread_row(&conn, ACCOUNT, "inbox", "t1")
+        .expect("load row")
+        .expect("t1 is in the inbox");
+    assert_eq!(row.message_count, 1, "e2's membership is unknown");
 }

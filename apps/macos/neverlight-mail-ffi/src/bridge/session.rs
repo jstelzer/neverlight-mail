@@ -106,7 +106,7 @@ impl FfiJmapSession {
         let messages =
             threads::cached_conversation(self.cache()?, &self.account_id, &thread_id, &mailbox_id)
                 .await?;
-        Ok(FfiMessageList::new(messages))
+        Ok(FfiMessageList::new(messages, mailbox_id))
     }
 
     /// A conversation as the server has it (saved to the cache), oldest first.
@@ -123,7 +123,7 @@ impl FfiJmapSession {
             &mailbox_id,
         )
         .await?;
-        Ok(FfiMessageList::new(messages))
+        Ok(FfiMessageList::new(messages, mailbox_id))
     }
 
     /// The row's current state from the cache. A row the cache doesn't hold
@@ -226,7 +226,7 @@ impl FfiJmapSession {
         for m in &mut results {
             m.account_id = self.account_id.clone();
         }
-        Ok(FfiMessageList::new(results))
+        Ok(FfiMessageList::new(results, String::new()))
     }
 
     pub fn sender_address(&self) -> String {

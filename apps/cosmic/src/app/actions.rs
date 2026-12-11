@@ -293,7 +293,7 @@ impl AppModel {
             }
             FlagIntentKind::ToggleStar => FlagOp::SetFlagged(!thread.is_starred),
         };
-        let mailbox = &thread.latest.context_mailbox_id;
+        let mailbox = &thread.mailbox_id;
         if let Err(refused) = rights::check_flag(self.folders_of(&identity.account_id), mailbox, op)
         {
             self.status_message = refused.to_string();

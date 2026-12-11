@@ -9,9 +9,12 @@ use crate::models::MessageSummary;
 /// Expects columns in this order:
 ///   0: email_id, 1: subject, 2: sender, 3: date, 4: timestamp,
 ///   5: is_read, 6: is_starred, 7: has_attachments, 8: thread_id,
-///   9: flags_server, 10: flags_local, 11: pending_op, 12: context_mailbox_id,
-///   13: message_id, 14: in_reply_to, 15: reply_to, 16: recipient,
-///   17: account_id, 18: cc, 19: mailbox_ids (GROUP_CONCAT)
+///   9: flags_server, 10: flags_local, 11: pending_op,
+///   12: message_id, 13: in_reply_to, 14: reply_to, 15: recipient,
+///   16: account_id, 17: cc, 18: mailbox_ids (GROUP_CONCAT)
+///
+/// `mailbox_ids` is sorted, and empty when the email's membership is
+/// unknown (cleared by a coverage reset or a removed folder).
 pub(super) fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<MessageSummary> {
     let flags_server: i32 = row.get::<_, Option<i32>>(9)?.unwrap_or(0);
     let flags_local: i32 = row.get::<_, Option<i32>>(10)?.unwrap_or(0);
@@ -25,26 +28,19 @@ pub(super) fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Messag
     };
     let (is_read, is_starred) = flags_from_u8(effective_flags);
 
-    let context_mailbox_id: String = row.get::<_, Option<String>>(12)?.unwrap_or_default();
-    let mailbox_ids_csv: Option<String> = row.get(19)?;
-    let mailbox_ids: Vec<String> = mailbox_ids_csv
+    let mailbox_ids_csv: Option<String> = row.get(18)?;
+    let mut mailbox_ids: Vec<String> = mailbox_ids_csv
         .map(|csv| csv.split(',').map(|s| s.to_string()).collect())
-        .unwrap_or_else(|| {
-            // Fallback: if no junction data, use context_mailbox_id
-            if context_mailbox_id.is_empty() {
-                Vec::new()
-            } else {
-                vec![context_mailbox_id.clone()]
-            }
-        });
+        .unwrap_or_default();
+    mailbox_ids.sort();
 
     Ok(MessageSummary {
-        account_id: row.get(17)?,
+        account_id: row.get(16)?,
         email_id: row.get(0)?,
         subject: row.get(1)?,
         from: row.get(2)?,
-        to: row.get::<_, Option<String>>(16)?.unwrap_or_default(),
-        cc: row.get::<_, Option<String>>(18)?.unwrap_or_default(),
+        to: row.get::<_, Option<String>>(15)?.unwrap_or_default(),
+        cc: row.get::<_, Option<String>>(17)?.unwrap_or_default(),
         date: row.get(3)?,
         timestamp: row.get(4)?,
         is_read,
@@ -52,10 +48,9 @@ pub(super) fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Messag
         has_attachments: row.get::<_, i32>(7)? != 0,
         thread_id: row.get(8)?,
         mailbox_ids,
-        context_mailbox_id,
-        message_id: row.get::<_, Option<String>>(13)?.unwrap_or_default(),
-        in_reply_to: row.get(14)?,
-        reply_to: row.get(15)?,
+        message_id: row.get::<_, Option<String>>(12)?.unwrap_or_default(),
+        in_reply_to: row.get(13)?,
+        reply_to: row.get(14)?,
     })
 }
 
@@ -163,7 +158,7 @@ pub(super) fn save_messages_in_tx(
     Ok(())
 }
 
-/// Save messages grouped by `context_mailbox_id`, so the legacy
+/// Save messages grouped by their first mailbox, so the legacy
 /// `messages.mailbox_id` column names a mailbox each email is actually in.
 /// Membership comes from each message's `mailbox_ids`.
 pub(super) fn save_by_context_in_tx(
@@ -175,12 +170,12 @@ pub(super) fn save_by_context_in_tx(
         std::collections::BTreeMap::new();
     for m in messages {
         groups
-            .entry(m.context_mailbox_id.as_str())
+            .entry(m.mailbox_ids.first().map_or("", String::as_str))
             .or_default()
             .push(m.clone());
     }
-    for (context_mailbox_id, group) in &groups {
-        save_messages_in_tx(tx, account_id, context_mailbox_id, group)?;
+    for (mailbox_id, group) in &groups {
+        save_messages_in_tx(tx, account_id, mailbox_id, group)?;
     }
     Ok(())
 }
@@ -292,7 +287,7 @@ pub(super) fn do_load_messages(
         .prepare(
             "SELECT m.email_id, m.subject, m.sender, m.date, m.timestamp,
                     m.is_read, m.is_starred, m.has_attachments, m.thread_id,
-                    m.flags_server, m.flags_local, m.pending_op, ?1 AS context_mailbox_id,
+                    m.flags_server, m.flags_local, m.pending_op,
                     m.message_id, m.in_reply_to, m.reply_to, m.recipient,
                     m.account_id, m.cc,
                     (SELECT GROUP_CONCAT(mm2.mailbox_id) FROM message_mailboxes mm2

@@ -170,7 +170,7 @@ pub async fn load_conversation(
     thread_id: &str,
     viewed_mailbox_id: &str,
 ) -> Result<Vec<MessageSummary>, JmapError> {
-    let messages = email::fetch_thread_emails(client, thread_id, viewed_mailbox_id).await?;
+    let messages = email::fetch_thread_emails(client, thread_id).await?;
     let messages = stamp_and_keep_placed(messages, account_id);
     cache
         .save_conversation(account_id.to_string(), thread_id.to_string(), messages)
@@ -221,7 +221,7 @@ pub async fn set_thread_flag(
         return Ok(());
     }
     let folders = cache.load_folders(thread.account_id.clone()).await?;
-    rights::check_flag(&folders, &thread.latest.context_mailbox_id, op)?;
+    rights::check_flag(&folders, &thread.mailbox_id, op)?;
     let pending_op = match op {
         FlagOp::SetSeen(true) => "mark-read",
         FlagOp::SetSeen(false) => "mark-unread",
@@ -276,7 +276,7 @@ pub async fn move_thread(
     to_mailbox_id: &str,
 ) -> Result<(), JmapError> {
     let folders = cache.load_folders(thread.account_id.clone()).await?;
-    let from = &thread.latest.context_mailbox_id;
+    let from = &thread.mailbox_id;
     rights::check_move(&folders, from, to_mailbox_id)?;
     let junk = email::JunkTraining::for_move(&folders, from, to_mailbox_id);
     let email_ids: Vec<String> = thread
@@ -436,7 +436,6 @@ mod tests {
             has_attachments: false,
             thread_id: Some("t".into()),
             mailbox_ids: Vec::new(),
-            context_mailbox_id: String::new(),
             timestamp: 0,
             message_id: String::new(),
             in_reply_to: None,

@@ -44,7 +44,15 @@ mailbox (with its attachments).
 
 Email summaries, keyed by `(account_id, email_id)`. Mailbox membership lives
 in `message_mailboxes`, not here. One column is legacy: `mailbox_id`
-(written as a mailbox the email is in, never read for membership).
+(written as a mailbox the email is in, never read). An email with no
+membership rows (after `reset_coverage`) has an empty `mailbox_ids` until
+it is fetched again, and doesn't count toward its thread.
+
+Where an email is shown is the view's, not the cache's (#21): a thread row
+carries the mailbox it was listed for (`ThreadSummary.mailbox_id`), which
+its actions move from and check rights against; a lone email (a
+conversation, a search hit) shows in the viewed mailbox if it's in it, else
+in its own first mailbox (`MessageSummary::shown_in`).
 
 **Address columns**: `sender` (the first From), `recipient` (the To list),
 `cc` and `reply_to`, as `", "`-joined display forms that
@@ -347,6 +355,7 @@ or when the cache holds `max_per_mailbox` of its emails
 | Reset recovery | `reset_coverage_forgets_coverage_membership_and_state_but_keeps_messages` | `coverage_queries.rs` |
 | State seeding | `page_save_seeds_but_never_replaces_email_state` | `coverage_queries.rs` |
 | Atomic deltas | `delta_email_batch_removes_and_saves_atomically`, `delta_batch_saves_cross_mailbox_messages` | `message_queries.rs` |
+| Unknown membership (#21) | `an_email_with_unknown_membership_does_not_count` | `thread_queries/list_tests.rs` |
 | A new email's thread (#13) | `a_reply_brings_the_rest_of_an_uncached_thread`; interop `a_reply_to_an_uncached_thread_counts_the_whole_thread` | `sync_tests.rs`, `tests/sync_push_search.rs` |
 | Pending ops | `pending_op_preserved_during_sync_upsert`, `clear_pending_op_applies_server_flags`, `revert_pending_op_restores_server_flags`, `expire_pending_ops_reverts_old_ops`, `expire_pending_ops_preserves_fresh_ops`, `update_flags_sets_pending_op_at`, `clear_pending_op_clears_pending_op_at` | `message_queries.rs`, `flag_queries.rs` |
 | Body independence | `upsert_preserves_cached_body` | `message_queries.rs` |

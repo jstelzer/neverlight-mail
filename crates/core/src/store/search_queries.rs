@@ -35,7 +35,7 @@ pub(super) fn do_search(
         .prepare(
             "SELECT m.email_id, m.subject, m.sender, m.date, m.timestamp,
                     m.is_read, m.is_starred, m.has_attachments, m.thread_id,
-                    m.flags_server, m.flags_local, m.pending_op, m.mailbox_id,
+                    m.flags_server, m.flags_local, m.pending_op,
                     m.message_id, m.in_reply_to, m.reply_to, m.recipient,
                     m.account_id, m.cc,
                     (SELECT GROUP_CONCAT(mm.mailbox_id) FROM message_mailboxes mm

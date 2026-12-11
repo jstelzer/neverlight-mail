@@ -79,7 +79,7 @@ fn a_missing_total_is_unknown_not_zero() {
 #[test]
 fn parses_email_summaries() {
     let data = sample_email_get_response();
-    let messages = parse_email_list(&data, "mb-inbox").unwrap();
+    let messages = parse_email_list(&data).unwrap();
 
     assert_eq!(messages.len(), 2);
 
@@ -94,7 +94,6 @@ fn parses_email_summaries() {
     assert!(m1.is_read);
     assert!(m1.is_starred);
     assert!(!m1.has_attachments);
-    assert_eq!(m1.context_mailbox_id, "mb-inbox");
     assert_eq!(m1.message_id, "msg001@example.com");
     assert!(m1.in_reply_to.is_none());
 
@@ -194,36 +193,38 @@ fn handles_missing_fields_gracefully() {
             "id": "M999"
         }]
     });
-    let messages = parse_email_list(&data, "mb-fallback").unwrap();
+    let messages = parse_email_list(&data).unwrap();
     assert_eq!(messages.len(), 1);
     assert_eq!(messages[0].email_id, "M999");
     assert_eq!(messages[0].subject, "(no subject)");
-    assert_eq!(messages[0].context_mailbox_id, "mb-fallback");
+    assert!(messages[0].mailbox_ids.is_empty());
+    assert_eq!(messages[0].shown_in("mb-inbox"), "");
     assert!(!messages[0].is_read);
 }
 
 #[test]
-fn mailbox_id_prefers_context_mailbox_when_present() {
-    // Message is in both inbox and sent — context mailbox should win
+fn shown_in_the_viewed_mailbox_when_the_email_is_in_it() {
+    // In both inbox and sent: it shows in whichever is viewed.
     let data = serde_json::json!({
         "list": [{
             "id": "M100",
             "mailboxIds": { "mb-sent": true, "mb-inbox": true }
         }]
     });
-    let messages = parse_email_list(&data, "mb-inbox").unwrap();
-    assert_eq!(messages[0].context_mailbox_id, "mb-inbox");
+    let messages = parse_email_list(&data).unwrap();
+    assert_eq!(messages[0].shown_in("mb-inbox"), "mb-inbox");
+    assert_eq!(messages[0].shown_in("mb-sent"), "mb-sent");
 }
 
 #[test]
-fn mailbox_id_reflects_move_when_context_mailbox_absent() {
-    // Message moved to trash — no longer in inbox
+fn shown_in_its_own_mailbox_when_not_in_the_viewed_one() {
+    // Moved to trash, no longer in inbox: it shows where it is.
     let data = serde_json::json!({
         "list": [{
             "id": "M100",
             "mailboxIds": { "mb-trash": true }
         }]
     });
-    let messages = parse_email_list(&data, "mb-inbox").unwrap();
-    assert_eq!(messages[0].context_mailbox_id, "mb-trash");
+    let messages = parse_email_list(&data).unwrap();
+    assert_eq!(messages[0].shown_in("mb-inbox"), "mb-trash");
 }

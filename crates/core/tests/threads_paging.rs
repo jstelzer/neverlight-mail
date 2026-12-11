@@ -112,7 +112,7 @@ async fn pages_are_ordered_unique_and_match_the_server() {
             "duplicate thread {}",
             t.thread_id
         );
-        assert_eq!(t.latest.context_mailbox_id, inbox);
+        assert_eq!(t.mailbox_id, inbox);
         assert!(t.message_count >= 1);
     }
     for pair in walked.windows(2) {

@@ -243,8 +243,7 @@ pub async fn search(
         .iter()
         .find(|mc| mc.2 == "sg0")
         .ok_or_else(|| JmapError::Protocol("Missing search get response".into()))?;
-    // Use empty string as fallback mailbox ID since search spans mailboxes
-    let messages = parse_email_list(&get_resp.1, "")?;
+    let messages = parse_email_list(&get_resp.1)?;
 
     Ok((messages, query_result))
 }

@@ -54,7 +54,7 @@ impl ThreadIdentity {
     pub fn of(thread: &ThreadSummary) -> Self {
         Self {
             account_id: thread.account_id.clone(),
-            mailbox_id: thread.latest.context_mailbox_id.clone(),
+            mailbox_id: thread.mailbox_id.clone(),
             thread_id: thread.thread_id.clone(),
         }
     }

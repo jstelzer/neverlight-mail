@@ -220,7 +220,7 @@ impl AppModel {
                 };
                 let account_id = thread.account_id.clone();
                 let thread_id = thread.thread_id.clone();
-                let viewed = thread.latest.context_mailbox_id.clone();
+                let viewed = thread.mailbox_id.clone();
                 let client = self.client_for_account(&account_id);
                 self.status_message = "Loading conversation...".into();
 

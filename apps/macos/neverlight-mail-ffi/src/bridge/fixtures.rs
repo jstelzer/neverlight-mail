@@ -52,7 +52,6 @@ fn message(email_id: &str, subject: &str) -> MessageSummary {
         has_attachments: true,
         thread_id: Some("t1".to_owned()),
         mailbox_ids: vec!["inbox".to_owned()],
-        context_mailbox_id: "inbox".to_owned(),
         timestamp: 1_796_939_089,
         message_id: "m1@example.test".to_owned(),
         in_reply_to: None,
@@ -90,7 +89,10 @@ pub fn ffi_fixture_folders() -> FfiFolderList {
 
 /// Two messages; the second's subject is the Unicode sample.
 pub fn ffi_fixture_messages() -> FfiMessageList {
-    FfiMessageList::new(vec![message("e1", "Hello"), message("e2", UNICODE)])
+    FfiMessageList::new(
+        vec![message("e1", "Hello"), message("e2", UNICODE)],
+        "inbox".to_owned(),
+    )
 }
 
 /// One thread row, with more to come.
@@ -98,6 +100,7 @@ pub fn ffi_fixture_threads() -> FfiThreadList {
     let thread = ThreadSummary {
         account_id: "acct".to_owned(),
         thread_id: "t1".to_owned(),
+        mailbox_id: "inbox".to_owned(),
         latest: message("e1", "Hello"),
         message_count: 5,
         unread_count: 2,

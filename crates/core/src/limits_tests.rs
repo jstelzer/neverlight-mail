@@ -91,7 +91,7 @@ mod requests {
         };
         let ids: Vec<String> = (1..=5).map(|n| format!("M{n}")).collect();
 
-        email::get_summaries(&client(&base, session), &ids, "")
+        email::get_summaries(&client(&base, session), &ids)
             .await
             .expect("get");
 

@@ -119,7 +119,7 @@ pub async fn query_and_get(
         .iter()
         .find(|mc| mc.2 == "g0")
         .ok_or_else(|| JmapError::Protocol("Missing Email/get response".into()))?;
-    let messages = parse_email_list(&get_resp.1, mailbox_id)?;
+    let messages = parse_email_list(&get_resp.1)?;
 
     // The Email/get state, for Email/changes (distinct from queryState).
     query_result.get_state = get_resp.1["state"].as_str().map(|s| State(s.to_string()));
@@ -132,7 +132,6 @@ pub async fn query_and_get(
 pub async fn get_summaries(
     client: &JmapClient,
     ids: &[String],
-    mailbox_id: &str,
 ) -> Result<Vec<MessageSummary>, JmapError> {
     let mut summaries = Vec::with_capacity(ids.len());
     for chunk in ids.chunks(client.limits().max_objects_in_get) {
@@ -149,7 +148,7 @@ pub async fn get_summaries(
             .method_responses
             .first()
             .ok_or_else(|| JmapError::Protocol("Empty response from Email/get".into()))?;
-        summaries.extend(parse_email_list(&result.1, mailbox_id)?);
+        summaries.extend(parse_email_list(&result.1)?);
     }
     Ok(summaries)
 }
@@ -192,10 +191,7 @@ pub(super) fn parse_query_result(data: &Value) -> Result<QueryResult, JmapError>
     })
 }
 
-pub(super) fn parse_email_list(
-    data: &Value,
-    fallback_mailbox_id: &str,
-) -> Result<Vec<MessageSummary>, JmapError> {
+pub(super) fn parse_email_list(data: &Value) -> Result<Vec<MessageSummary>, JmapError> {
     let list = data
         .get("list")
         .and_then(|v| v.as_array())
@@ -203,12 +199,12 @@ pub(super) fn parse_email_list(
 
     let mut messages = Vec::with_capacity(list.len());
     for item in list {
-        messages.push(parse_email_summary(item, fallback_mailbox_id));
+        messages.push(parse_email_summary(item));
     }
     Ok(messages)
 }
 
-fn parse_email_summary(item: &Value, fallback_mailbox_id: &str) -> MessageSummary {
+fn parse_email_summary(item: &Value) -> MessageSummary {
     let email_id = item
         .get("id")
         .and_then(|v| v.as_str())
@@ -226,18 +222,6 @@ fn parse_email_summary(item: &Value, fallback_mailbox_id: &str) -> MessageSummar
         .and_then(|v| v.as_object())
         .map(|obj| obj.keys().cloned().collect())
         .unwrap_or_default();
-
-    // context_mailbox_id: prefer the fallback (the mailbox the UI is viewing),
-    // otherwise pick the first key. If the message moved out of the context
-    // mailbox, context_mailbox_id will differ, signaling delta sync to act.
-    let context_mailbox_id = if mailbox_ids.contains(&fallback_mailbox_id.to_string()) {
-        fallback_mailbox_id.to_string()
-    } else {
-        mailbox_ids
-            .first()
-            .cloned()
-            .unwrap_or_else(|| fallback_mailbox_id.to_string())
-    };
 
     let keywords = item
         .get("keywords")
@@ -296,7 +280,6 @@ fn parse_email_summary(item: &Value, fallback_mailbox_id: &str) -> MessageSummar
         has_attachments: has_attachment,
         thread_id,
         mailbox_ids,
-        context_mailbox_id,
         message_id,
         in_reply_to,
         reply_to: Some(reply_to).filter(|r| !r.is_empty()),

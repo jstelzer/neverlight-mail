@@ -47,11 +47,14 @@ impl FfiFolderList {
 
 pub struct FfiMessageList {
     items: Vec<MessageSummary>,
+    /// The mailbox being viewed (empty for search): each email shows in it
+    /// if it's in it, else in a mailbox of its own (`MessageSummary::shown_in`).
+    viewed: String,
 }
 
 impl FfiMessageList {
-    pub fn new(items: Vec<MessageSummary>) -> Self {
-        Self { items }
+    pub fn new(items: Vec<MessageSummary>, viewed: String) -> Self {
+        Self { items, viewed }
     }
 
     pub fn message_count(&self) -> usize {
@@ -59,7 +62,9 @@ impl FfiMessageList {
     }
 
     pub fn message_at(&self, index: usize) -> Option<ffi::FfiMessageSummary> {
-        self.items.get(index).map(to_ffi_summary)
+        self.items
+            .get(index)
+            .map(|m| to_ffi_summary(m, m.shown_in(&self.viewed)))
     }
 }
 
@@ -200,7 +205,7 @@ impl FfiOutgoingAttachments {
     }
 }
 
-pub fn to_ffi_summary(m: &MessageSummary) -> ffi::FfiMessageSummary {
+pub fn to_ffi_summary(m: &MessageSummary, mailbox_id: &str) -> ffi::FfiMessageSummary {
     ffi::FfiMessageSummary {
         email_id: m.email_id.clone(),
         account_id: m.account_id.clone(),
@@ -213,7 +218,7 @@ pub fn to_ffi_summary(m: &MessageSummary) -> ffi::FfiMessageSummary {
         is_starred: m.is_starred,
         has_attachments: m.has_attachments,
         thread_id: m.thread_id.clone(),
-        mailbox_id: m.context_mailbox_id.clone(),
+        mailbox_id: mailbox_id.to_owned(),
         timestamp: m.timestamp,
         message_id: m.message_id.clone(),
         in_reply_to: m.in_reply_to.clone(),
@@ -241,7 +246,7 @@ impl FfiThreadList {
         self.items.get(index).map(|t| ffi::FfiThreadSummary {
             thread_id: t.thread_id.clone(),
             account_id: t.account_id.clone(),
-            mailbox_id: t.latest.context_mailbox_id.clone(),
+            mailbox_id: t.mailbox_id.clone(),
             message_count: t.message_count,
             unread_count: t.unread_count,
             is_starred: t.is_starred,
@@ -251,7 +256,9 @@ impl FfiThreadList {
     }
 
     pub fn latest_at(&self, index: usize) -> Option<ffi::FfiMessageSummary> {
-        self.items.get(index).map(|t| to_ffi_summary(&t.latest))
+        self.items
+            .get(index)
+            .map(|t| to_ffi_summary(&t.latest, &t.mailbox_id))
     }
 
     /// More rows follow this page; continue after the last row's latest

@@ -33,7 +33,7 @@ impl App {
             return;
         };
         let folders = &self.accounts[account_idx].folders;
-        if let Err(refused) = rights::check_flag(folders, &thread.latest.context_mailbox_id, op) {
+        if let Err(refused) = rights::check_flag(folders, &thread.mailbox_id, op) {
             self.status = refused.to_string();
             return;
         }
@@ -86,7 +86,7 @@ impl App {
             return;
         };
         let folders = &self.accounts[account_idx].folders;
-        let from = &selected.latest.context_mailbox_id;
+        let from = &selected.mailbox_id;
         if let Err(refused) = rights::check_move(folders, from, &dest_mailbox_id) {
             self.status = refused.to_string();
             return;

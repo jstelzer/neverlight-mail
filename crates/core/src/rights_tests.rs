@@ -95,7 +95,6 @@ fn unread_thread_in(account_id: &str, mailbox_id: &str) -> ThreadSummary {
         has_attachments: false,
         thread_id: Some("t".into()),
         mailbox_ids: vec![mailbox_id.into()],
-        context_mailbox_id: mailbox_id.into(),
         timestamp: 0,
         message_id: String::new(),
         in_reply_to: None,

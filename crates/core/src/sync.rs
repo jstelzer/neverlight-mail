@@ -252,7 +252,7 @@ pub async fn sync_email_changes(
             .collect();
         // An empty fallback mailbox: each email keeps one of its own mailboxes
         // as context.
-        let mut fetched = email::get_summaries(client, &fetch_ids, "").await?;
+        let mut fetched = email::get_summaries(client, &fetch_ids).await?;
         let rest =
             rest_of_new_threads(client, cache, account_id, &changes.created, &fetched).await?;
         fetched.extend(rest);
@@ -262,12 +262,12 @@ pub async fn sync_email_changes(
 
         let mut groups: Vec<(String, Vec<MessageSummary>)> = Vec::new();
         for m in fetched {
-            match groups
-                .iter_mut()
-                .find(|(mb, _)| *mb == m.context_mailbox_id)
-            {
+            // Placed emails (stamp_and_keep_placed) have a mailbox; the
+            // first names the legacy messages.mailbox_id column.
+            let first = m.mailbox_ids.first().cloned().unwrap_or_default();
+            match groups.iter_mut().find(|(mb, _)| *mb == first) {
                 Some((_, group)) => group.push(m),
-                None => groups.push((m.context_mailbox_id.clone(), vec![m])),
+                None => groups.push((first, vec![m])),
             }
         }
 
@@ -323,7 +323,7 @@ async fn rest_of_new_threads(
         .await?;
     candidates.retain(|id| !cached.contains(id));
     // An empty fallback mailbox, as for the changes themselves.
-    email::get_summaries(client, &candidates, "").await
+    email::get_summaries(client, &candidates).await
 }
 
 // ---------------------------------------------------------------------------
