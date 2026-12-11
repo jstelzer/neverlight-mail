@@ -47,6 +47,9 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   ├── search.rs              — FTS search handlers
 │   │   ├── setup.rs               — Setup dialog handlers + view builder
 │   │   ├── sync.rs                — Connection/sync/folder handlers
+│   │   ├── sync_apply/            — Sync results, one file per domain: connection.rs (connect, fail,
+│   │   │                            reconnect), folders.rs (folder lists, refresh), messages.rs
+│   │   │                            (message sync results), thread_list.rs (pages, selection)
 │   │   └── watch.rs               — JMAP EventSource push + event handlers
 │   └── ui/
 │       ├── sidebar.rs             — Folder list + diagnostics panel
