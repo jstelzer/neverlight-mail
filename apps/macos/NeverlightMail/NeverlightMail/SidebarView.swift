@@ -13,6 +13,12 @@ struct SidebarView: View {
                     ForEach(FolderNode.tree(state.foldersByAccount[account.id] ?? [])) { node in
                         FolderTreeRow(node: node, expanded: $expanded, state: state)
                     }
+                    let waiting = state.outbox(for: account.id)
+                    if !waiting.isEmpty {
+                        OutboxSidebarRow(items: waiting, isOpen: state.outboxAccount == account.id) {
+                            state.openOutbox(account.id)
+                        }
+                    }
                 } header: {
                     Text(account.label)
                         .font(.headline)
@@ -36,6 +42,7 @@ struct SidebarView: View {
         #endif
         .onChange(of: state.selectedFolder) { _, newFolder in
             if let folder = newFolder {
+                state.outboxAccount = nil
                 state.requestFolderSelection(folder)
             }
         }

@@ -5,6 +5,8 @@ use ratatui_image::StatefulImage;
 use crate::app::{App, Focus, LayoutRects, ListEnd};
 use crate::compose::{ComposeField, ComposeStep};
 
+mod outbox;
+
 pub fn render(frame: &mut Frame, app: &mut App) {
     let outer = Layout::default()
         .direction(Direction::Vertical)
@@ -58,7 +60,7 @@ fn render_folders(frame: &mut Frame, app: &App, area: Rect) {
     // -- Folder list --
     let folders = app.active_folders();
     let depths = neverlight_mail_core::mailbox::folder_depths(folders);
-    let items: Vec<ListItem> = folders
+    let mut items: Vec<ListItem> = folders
         .iter()
         .zip(depths)
         .map(|(f, depth)| {
@@ -72,6 +74,9 @@ fn render_folders(frame: &mut Frame, app: &App, area: Rect) {
             ListItem::new(label)
         })
         .collect();
+    if app.outbox_shown() {
+        items.push(outbox::folder_row(app));
+    }
 
     let border_style = if app.focus == Focus::Folders {
         Style::default().fg(Color::Cyan)
@@ -136,6 +141,15 @@ fn render_conn_info(frame: &mut Frame, app: &App, area: Rect) {
 }
 
 fn render_messages(frame: &mut Frame, app: &App, area: Rect) {
+    let border_style = if app.focus == Focus::Messages {
+        Style::default().fg(Color::Cyan)
+    } else {
+        Style::default().fg(Color::DarkGray)
+    };
+    if app.in_outbox() {
+        outbox::render(frame, app, area, border_style);
+        return;
+    }
     let mut items: Vec<ListItem> = app
         .threads
         .iter()
@@ -157,12 +171,6 @@ fn render_messages(frame: &mut Frame, app: &App, area: Rect) {
     if app.list_end == ListEnd::LoadingMore {
         items.push(ListItem::new("  Loading more…").style(Style::default().fg(Color::DarkGray)));
     }
-
-    let border_style = if app.focus == Focus::Messages {
-        Style::default().fg(Color::Cyan)
-    } else {
-        Style::default().fg(Color::DarkGray)
-    };
 
     let list = List::new(items)
         .block(

@@ -20,7 +20,6 @@ pub struct FfiJmapSession {
     /// From addresses to offer (`submit::sender_choices`).
     pub(crate) sender_choices: Vec<String>,
     pub(crate) drafts_mailbox_id: Option<String>,
-    pub(crate) sent_mailbox_id: Option<String>,
     pub(crate) history_sync: HistorySync,
     /// Receiver for SSE state-change events from the persistent listener.
     /// Each message is a comma-separated list of changed JMAP types (e.g. "Email,Mailbox").

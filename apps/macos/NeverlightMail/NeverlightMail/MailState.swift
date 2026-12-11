@@ -34,6 +34,15 @@ final class MailState {
     var hasMoreThreads: Bool = false
     var isLoadingMoreThreads: Bool = false
     var selectedFolder: FolderInfo?
+    /// Each account's outbox (#11), and the account whose outbox the list
+    /// column shows (no folder is selected then).
+    var outboxByAccount: [String: [OutboxItem]] = [:]
+    var outboxAccount: String?
+    /// Each account's next outbox drain.
+    @ObservationIgnored var outboxDrainTasks: [String: Task<Void, Never>] = [:]
+    /// The column a compact (iPhone) split view shows; opening the outbox
+    /// brings the list column forward.
+    var compactColumn: NavigationSplitViewColumn = .sidebar
     var selectedMessage: MessageInfo?
     var isLoadingBody: Bool = false
     var searchQuery: String = ""

@@ -1929,27 +1929,27 @@ extension FfiJmapSessionRef {
         }
     }
 
-    public func send_draft<GenericIntoRustString: IntoRustString>(_ draft_id: GenericIntoRustString) async throws -> () {
-        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultVoidAndFfiError) {
-            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$send_draft>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
-            switch rustFnRetVal.tag { case __swift_bridge__$ResultVoidAndFfiError$ResultOk: wrapper.cb(.success(())) case __swift_bridge__$ResultVoidAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+    public func load_draft<GenericIntoRustString: IntoRustString>(_ draft_id: GenericIntoRustString) async throws -> FfiResumedDraft {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiResumedDraftAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$load_draft>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiResumedDraftAndFfiError$ResultOk: wrapper.cb(.success(FfiResumedDraft(ptr: rustFnRetVal.payload.ok))) case __swift_bridge__$ResultFfiResumedDraftAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
         }
 
-        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<(), Error>) in
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiResumedDraft, Error>) in
             let callback = { rustFnRetVal in
                 continuation.resume(with: rustFnRetVal)
             }
 
-            let wrapper = CbWrapper$FfiJmapSession$send_draft(cb: callback)
+            let wrapper = CbWrapper$FfiJmapSession$load_draft(cb: callback)
             let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
 
-            __swift_bridge__$FfiJmapSession$send_draft(wrapperPtr, onComplete, ptr, { let rustString = draft_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }())
+            __swift_bridge__$FfiJmapSession$load_draft(wrapperPtr, onComplete, ptr, { let rustString = draft_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }())
         })
     }
-    class CbWrapper$FfiJmapSession$send_draft {
-        var cb: (Result<(), Error>) -> ()
+    class CbWrapper$FfiJmapSession$load_draft {
+        var cb: (Result<FfiResumedDraft, Error>) -> ()
     
-        public init(cb: @escaping (Result<(), Error>) -> ()) {
+        public init(cb: @escaping (Result<FfiResumedDraft, Error>) -> ()) {
             self.cb = cb
         }
     }

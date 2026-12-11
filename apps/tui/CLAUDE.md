@@ -28,7 +28,8 @@ src/
     ├── actions.rs   — Flag/move handlers (toggle read/star, trash, archive)
     ├── attachments.rs — Received attachments (#40): `v` lists, `s` saves, `o` opens (core `attachment`)
     ├── compose.rs   — Compose key handling
-    ├── drafts.rs    — Drafts: autosave, push, Esc keeps / Ctrl-X discards, send, `e` edits (#10), Ctrl-A attaches (#38)
+    ├── drafts.rs    — Drafts: autosave, push, Esc keeps / Ctrl-X discards, Ctrl-S queues, `e` edits (#10), Ctrl-A attaches (#38)
+    ├── outbox.rs    — Outbox (#11): drains (connect, reconnect, after a queue, at the next attempt); the Outbox row and its keys
     ├── images.rs    — Image picker/protocol detection
     ├── lanes.rs     — Lane epoch management, stale apply protection, refresh watchdog
     ├── navigation.rs — Keyboard/mouse handlers, focus cycling, load more at the last row
@@ -73,7 +74,8 @@ All JMAP and cache calls run via `tokio::spawn`, sending results through `BgResu
 - `FlagOp` — thread flag confirmation/rollback (carries the pre-op flags)
 - `MoveOp` — thread trash/archive confirmation/rollback (JMAP moves are atomic — no postcondition check)
 - `SearchResults` — FTS5 search results (one row per hit)
-- `Draft` — draft saves, sends, discards, resumes, pending pushes
+- `Draft` — draft saves, queues, discards, resumes, pending pushes
+- `Outbox` — drains, the outbox list, Retry / Edit / Discard results
 - `PushStateChanged` — EventSource state change (triggers refresh)
 - `PushEnded` — EventSource stream ended
 - `Reconnected` — reconnect attempt result
@@ -99,7 +101,8 @@ threads::move_thread(&client, &cache, &thread, &to_mailbox_id) -> Result<()>
 email::get_body(&client, &email_id) -> Result<(String, String, Vec<AttachmentData>)>
 
 // Drafts and sending (#10): compose is always a draft
-drafts::push / send / discard / resume / push_pending (after folders load)
+drafts::push / discard / resume / push_pending (after folders load)
+drafts::outbox::queue / drain / retry / unqueue / list   // Ctrl-S queues; drains send (#11)
 submit::get_identities(&client) -> Result<Vec<Identity>>
 
 // Push (replaces IMAP IDLE)
@@ -117,7 +120,7 @@ EventSource (SSE) replaces IMAP IDLE. When the SSE stream ends or errors, `PushE
 - Pages of 50 threads (`THREAD_PAGE_SIZE`); older pages load at the last row
 - Attachments are added by typed path (Ctrl-A); there's no file picker or path completion
 - No address book / autocomplete
-- Sending needs a connection; offline, Esc keeps the draft and it pushes on reconnect
+- Ctrl-S queues the message in the outbox; offline it waits and goes when the account reconnects. While anything waits or failed, an Outbox row sits under the folders: `r` retry, `e`/Enter edit (back to a draft), `d` discard
 
 ## Dependencies
 

@@ -197,8 +197,8 @@ extension MailState {
         }
     }
 
-    /// Send compose as a draft: save it (attachments too), then send it, so
-    /// a failed send leaves it saved.
+    /// Send compose: save it as a draft (attachments too) and queue it in
+    /// the outbox, which sends it now if it can, else on a later drain (#11).
     func sendCompose() async {
         if composeDraftId == nil {
             composeDraftId = UUID().uuidString
@@ -227,15 +227,16 @@ extension MailState {
             let draftId = snapshot.fields.draftId
             try await store.saveDraft(accountId: accountId, snapshot.fields)
             try await store.setDraftAttachments(accountId: accountId, draftId: draftId, composeAttachments)
-            try await store.sendDraft(accountId: accountId, draftId: draftId)
+            try await store.queueDraft(accountId: accountId, draftId: draftId)
             diagnosticsSendSuccessCount += 1
             diagnosticsLastSendSuccessAt = Date()
             diagnosticsLastSendDurationMs = Int(Date().timeIntervalSince(sendStartedAt) * 1000)
             diagnosticsLastSendError = "-"
-            trace(opId, "succeeded", ["durationMs": String(diagnosticsLastSendDurationMs)])
-            composeDraftId = nil  // sent: nothing to keep on close
+            trace(opId, "queued", ["durationMs": String(diagnosticsLastSendDurationMs)])
+            composeDraftId = nil  // queued: nothing to keep on close
             isComposing = false
-            setTransientStatus("Message sent")
+            status = "Sending…"
+            await drainOutbox(accountId)
         } catch {
             diagnosticsSendFailureCount += 1
             diagnosticsLastSendFailureAt = Date()
@@ -248,7 +249,7 @@ extension MailState {
                     "durationMs": String(diagnosticsLastSendDurationMs),
                     "error": message,
                 ])
-            status = "Send failed: \(message)"
+            status = "Not sent: \(message)"
         }
     }
 

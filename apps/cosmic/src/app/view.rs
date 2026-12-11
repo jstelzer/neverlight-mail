@@ -20,6 +20,7 @@ impl AppModel {
                     self.active_account,
                     self.selected_folder,
                     self.folder_drag_target,
+                    &self.outbox,
                     crate::ui::sidebar::DiagnosticsState {
                         collapsed: self.diagnostics_collapsed,
                         phase: self.phase,
@@ -37,15 +38,20 @@ impl AppModel {
                         refresh_in_flight: self.refresh_phase.is_in_flight(),
                     },
                 ),
-                PaneKind::MessageList => {
-                    crate::ui::message_list::view(crate::ui::message_list::MessageListState {
-                        threads: &self.threads,
-                        selected: self.selected_thread,
-                        list_end: &self.list_end,
-                        search_active: self.search_phase.is_active(),
-                        search_query: &self.search_query,
-                    })
-                }
+                PaneKind::MessageList => match self.outbox.open() {
+                    Some(account_id) => {
+                        crate::ui::outbox_list::view(account_id, self.outbox.items(account_id))
+                    }
+                    None => {
+                        crate::ui::message_list::view(crate::ui::message_list::MessageListState {
+                            threads: &self.threads,
+                            selected: self.selected_thread,
+                            list_end: &self.list_end,
+                            search_active: self.search_phase.is_active(),
+                            search_query: &self.search_query,
+                        })
+                    }
+                },
                 PaneKind::MessageView => {
                     let selected = self
                         .selected_thread

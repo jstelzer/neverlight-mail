@@ -94,6 +94,7 @@ extension MailState {
         }
         await checkAndNotifyNewMail()
         updateApplicationBadge()
+        drainAllOutboxes()
         diagnosticsLastRefreshAt = Date()
         let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(startedAt: startedAt)
         await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)

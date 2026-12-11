@@ -157,7 +157,7 @@ export NEVERLIGHT_JMAP_TOKEN=your-app-password
 
 - **Fastmail validated only** — other JMAP providers should work but are untested
 - **No mailbox management** — create/rename/delete mailboxes not supported
-- **No offline compose** — requires active JMAP client for identity resolution and submission
+- **Offline send** — Send queues the message in the Outbox; it goes when the account reconnects
 
 ## On AI-Assisted Development
 

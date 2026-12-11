@@ -58,6 +58,7 @@ impl App {
                 self.apply_search_results(lane_epoch, result)
             }
             BgResult::Draft(result) => self.apply_draft(result),
+            BgResult::Outbox(result) => self.apply_outbox(result),
             BgResult::Attachment(result) => self.apply_attachment(result),
             BgResult::PushStateChanged {
                 account_idx,

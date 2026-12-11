@@ -1,7 +1,7 @@
 //! Drafts over the bridge (#10): compose saves locally as it changes, pushes
 //! to the Drafts mailbox now and then, and sends or discards through core.
 
-use neverlight_mail_core::drafts::{self, Discarded, Draft, DraftId, RespondsTo, SendMailboxes};
+use neverlight_mail_core::drafts::{self, Discarded, Draft, DraftId, RespondsTo};
 use neverlight_mail_core::models::AttachmentData;
 
 use super::ffi::{FfiAttachmentInfo, FfiDiscarded, FfiDraft, FfiError, FfiRespondsTo};
@@ -122,27 +122,6 @@ impl FfiJmapSession {
         Ok(u32::try_from(pushed).unwrap_or(u32::MAX))
     }
 
-    /// Send a saved draft from its From address (an identity must allow it).
-    pub async fn send_draft(&self, draft_id: String) -> Result<(), FfiError> {
-        let mailboxes = SendMailboxes {
-            drafts: self.drafts_mailbox()?,
-            sent: self
-                .sent_mailbox_id
-                .as_deref()
-                .ok_or_else(|| FfiError::from("This account has no Sent mailbox"))?,
-        };
-        let id = DraftId(draft_id);
-        drafts::send(
-            &self.client,
-            self.cache()?,
-            &id,
-            &self.identities,
-            mailboxes,
-        )
-        .await?;
-        Ok(())
-    }
-
     /// Delete a draft here and on the server. If the server copy can't be
     /// destroyed (offline), it stays in Drafts; that isn't an error.
     pub async fn discard_draft(&self, draft_id: String) -> Result<FfiDiscarded, FfiError> {
@@ -162,6 +141,18 @@ impl FfiJmapSession {
     pub async fn resume_draft(&self, email_id: String) -> Result<FfiResumedDraft, FfiError> {
         let saved =
             drafts::resume(&self.client, self.cache()?, &self.account_id, &email_id).await?;
+        Ok(FfiResumedDraft::new(saved.draft, saved.attachments))
+    }
+
+    /// This device's copy of a draft, by its draft ID: one taken out of the
+    /// outbox to edit (#11).
+    pub async fn load_draft(&self, draft_id: String) -> Result<FfiResumedDraft, FfiError> {
+        let saved = self
+            .cache()?
+            .load_draft(DraftId(draft_id))
+            .await
+            .map_err(neverlight_mail_core::error::JmapError::from)?
+            .ok_or_else(|| FfiError::from("The draft is gone (sent or discarded)"))?;
         Ok(FfiResumedDraft::new(saved.draft, saved.attachments))
     }
 }

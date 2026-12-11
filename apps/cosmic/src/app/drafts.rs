@@ -1,6 +1,6 @@
 //! Drafts (#10): compose saves on this device a moment after each edit,
-//! pushes to the Drafts mailbox now and then, and sends or discards through
-//! core. Closing compose keeps the draft; a Drafts-folder message opens for
+//! pushes to the Drafts mailbox now and then, and queues (outbox.rs, #11)
+//! or discards through core. Closing compose keeps the draft; a Drafts-folder message opens for
 //! editing.
 
 use std::time::{Duration, Instant};
@@ -8,11 +8,10 @@ use std::time::{Duration, Instant};
 use cosmic::app::Task;
 use cosmic::widget::text_editor;
 use neverlight_mail_core::client::JmapClient;
-use neverlight_mail_core::drafts::{self, Discarded, Draft, DraftId, SavedDraft, SendMailboxes};
+use neverlight_mail_core::drafts::{self, Discarded, Draft, DraftId, SavedDraft, outbox};
 use neverlight_mail_core::mailbox::find_by_role;
 use neverlight_mail_core::models::AttachmentData;
 use neverlight_mail_core::store::CacheHandle;
-use neverlight_mail_core::submit;
 
 use super::{AppModel, ComposePhase, Message};
 use crate::ui::compose_dialog::ComposeMode;
@@ -79,7 +78,8 @@ pub enum DraftMsg {
     Discard,
     /// `Ok(Some(why))`: discarded here, but the server copy stayed.
     Discarded(Result<Option<String>, String>),
-    Sent(Result<(), String>),
+    /// Saved and queued in this account's outbox.
+    Queued(String, Result<(), String>),
     /// Work nobody waits on, for the log.
     Background(Result<String, String>),
 }
@@ -116,7 +116,7 @@ impl AppModel {
                     Err(e) => format!("Couldn't discard the draft: {e}"),
                 };
             }
-            DraftMsg::Sent(Ok(())) => {
+            DraftMsg::Queued(account_id, Ok(())) => {
                 self.compose_phase = ComposePhase::Closed;
                 self.compose_draft = ComposeDraft::default();
                 self.compose_to.clear();
@@ -127,14 +127,23 @@ impl AppModel {
                 self.compose_responds_to = None;
                 self.compose_attachments.clear();
                 self.compose_error = None;
-                self.status_message = "Message sent".into();
-                log::info!("JMAP send succeeded");
+                let connected = self
+                    .account_index(&account_id)
+                    .is_some_and(|i| self.accounts[i].client.is_some());
+                self.status_message = if connected {
+                    "Sending…".into()
+                } else {
+                    "In the Outbox: it goes when the account connects".into()
+                };
+                return Task::batch([
+                    self.list_outbox(&account_id),
+                    self.drain_outbox(&account_id),
+                ]);
             }
-            DraftMsg::Sent(Err(e)) => {
+            DraftMsg::Queued(_, Err(e)) => {
                 // The draft stays saved; Send again, or Close to keep it.
                 self.compose_phase = ComposePhase::Open;
-                self.compose_error = Some(format!("Send failed: {e}"));
-                log::error!("JMAP send failed: {e}");
+                self.compose_error = Some(format!("Not sent: {e}"));
             }
             DraftMsg::Background(Ok(done)) => log::info!("{done}"),
             DraftMsg::Background(Err(e)) => log::warn!("{e}"),
@@ -223,8 +232,8 @@ impl AppModel {
         })
     }
 
-    /// Send compose: save it as a draft (so a failed send leaves it saved),
-    /// then send the draft.
+    /// Send compose: save it as a draft and queue it in the outbox, which
+    /// sends it now if connected, else when the account connects (#11).
     pub(super) fn send_compose(&mut self) -> Task<Message> {
         self.compose_draft.id.get_or_insert_with(DraftId::new);
         let Some(draft) = self.draft_snapshot() else {
@@ -235,32 +244,17 @@ impl AppModel {
             self.compose_error = Some("The mail cache isn't open".into());
             return Task::none();
         };
-        let Some(acct) = self.accounts.get(self.compose_account) else {
-            self.compose_error = Some("No account selected".into());
-            return Task::none();
-        };
-        let Some(client) = acct.client.clone() else {
-            self.compose_error = Some("Account not connected".into());
-            return Task::none();
-        };
-        let (Some(drafts_mailbox), Some(sent_mailbox)) = (
-            find_by_role(&acct.folders, "drafts"),
-            find_by_role(&acct.folders, "sent"),
-        ) else {
-            self.compose_error = Some("This account has no Drafts or Sent folder".into());
-            return Task::none();
-        };
         let attachments = self.take_changed_attachments();
         self.compose_phase = ComposePhase::Sending;
         self.compose_error = None;
-        log::info!("JMAP send: to={}", self.compose_to);
+        let account_id = draft.account_id.clone();
         cosmic::task::future(async move {
-            let mailboxes = SendMailboxes {
-                drafts: &drafts_mailbox,
-                sent: &sent_mailbox,
+            let id = draft.id.clone();
+            let result = match save(&cache, draft, attachments, None).await {
+                Ok(()) => outbox::queue(&cache, &id).await.map_err(|e| e.to_string()),
+                Err(e) => Err(e),
             };
-            let result = send(&client, &cache, draft, attachments, mailboxes).await;
-            Message::Draft(DraftMsg::Sent(result))
+            Message::Draft(DraftMsg::Queued(account_id, result))
         })
     }
 
@@ -289,7 +283,7 @@ impl AppModel {
         })
     }
 
-    fn open_resumed(&mut self, saved: SavedDraft) {
+    pub(super) fn open_resumed(&mut self, saved: SavedDraft) {
         let d = saved.draft;
         let Some(account) = self.account_index(&d.account_id) else {
             return;
@@ -440,28 +434,4 @@ async fn save(
         log::warn!("Draft push failed: {e}");
     }
     Ok(())
-}
-
-async fn send(
-    client: &JmapClient,
-    cache: &CacheHandle,
-    mut draft: Draft,
-    attachments: Option<Vec<AttachmentData>>,
-    mailboxes: SendMailboxes<'_>,
-) -> Result<(), String> {
-    let identities = submit::get_identities(client)
-        .await
-        .map_err(|e| format!("Couldn't fetch sending identities: {e}"))?;
-    if draft.from.is_empty() {
-        // No address configured: the server's identity supplies one.
-        if let Some((_, from)) = submit::resolve_sender(&identities, None) {
-            draft.from = from;
-        }
-    }
-    let id = draft.id.clone();
-    save(cache, draft, attachments, None).await?;
-    drafts::send(client, cache, &id, &identities, mailboxes)
-        .await
-        .map(|_| ())
-        .map_err(|e| e.to_string())
 }

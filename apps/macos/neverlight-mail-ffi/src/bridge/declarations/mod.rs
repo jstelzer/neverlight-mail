@@ -392,7 +392,7 @@ pub(super) mod ffi {
         ) -> Result<(), FfiError>;
         async fn push_draft(&self, draft_id: String) -> Result<(), FfiError>;
         async fn push_pending_drafts(&self) -> Result<u32, FfiError>;
-        async fn send_draft(&self, draft_id: String) -> Result<(), FfiError>;
+        async fn load_draft(&self, draft_id: String) -> Result<FfiResumedDraft, FfiError>;
         async fn discard_draft(&self, draft_id: String) -> Result<FfiDiscarded, FfiError>;
         async fn resume_draft(&self, email_id: String) -> Result<FfiResumedDraft, FfiError>;
 

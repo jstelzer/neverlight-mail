@@ -3,7 +3,8 @@ use cosmic::iced::Length;
 use cosmic::widget;
 
 use crate::app::{
-    AccountState, ConnectionState, ErrorSurface, MailboxIdentity, Message, Phase, ThreadIdentity,
+    AccountState, ConnectionState, ErrorSurface, MailboxIdentity, Message, Outbox, OutboxMsg,
+    Phase, ThreadIdentity,
 };
 use crate::dnd_models::DraggedThread;
 
@@ -30,6 +31,7 @@ pub fn view<'a>(
     active_account: Option<usize>,
     selected_folder: Option<usize>,
     drag_target: Option<usize>,
+    outbox: &'a Outbox,
     diagnostics: DiagnosticsState<'a>,
 ) -> Element<'a, Message> {
     let mut col = widget::Column::new().spacing(4).padding(8);
@@ -175,6 +177,18 @@ pub fn view<'a>(
 
                         col = col.push(folder_col);
                     }
+                }
+                // While anything waits or failed (#11).
+                let waiting = outbox.items(&acct.config.id);
+                if !waiting.is_empty() {
+                    let label = crate::ui::outbox_list::sidebar_label(waiting);
+                    let mut btn = widget::button::text(label)
+                        .on_press(Message::Outbox(OutboxMsg::Open(acct.config.id.clone())))
+                        .width(Length::Fill);
+                    if outbox.open() == Some(acct.config.id.as_str()) {
+                        btn = btn.class(cosmic::theme::Button::Suggested);
+                    }
+                    col = col.push(btn);
                 }
             }
 

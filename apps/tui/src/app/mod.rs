@@ -7,6 +7,8 @@ mod drafts;
 mod images;
 mod lanes;
 mod navigation;
+mod outbox;
+pub use outbox::Outbox;
 mod search;
 mod sync;
 mod watch;
@@ -93,8 +95,10 @@ pub enum BgResult {
         lane_epoch: u64,
         result: Result<Vec<MessageSummary>, String>,
     },
-    /// Drafts: saves, sends, discards, resumes (#10).
+    /// Drafts: saves, queues, discards, resumes (#10).
     Draft(drafts::DraftResult),
+    /// The outbox: drains, its list, its actions (#11).
+    Outbox(outbox::OutboxResult),
     /// A received attachment saved or opened (#40).
     Attachment(attachments::AttachmentResult),
     /// Push state changed — trigger refresh
@@ -206,6 +210,8 @@ pub struct App {
     pub search_active: bool,
     pub search_query: String,
     pub compose: Option<ComposeState>,
+    /// The active account's outbox and each account's next drain (#11).
+    pub outbox: Outbox,
     pub bg_rx: mpsc::UnboundedReceiver<BgResult>,
     pub(super) bg_tx: mpsc::UnboundedSender<BgResult>,
     /// Layout rects set by ui::render each frame, used for mouse hit-testing.
@@ -439,6 +445,7 @@ impl App {
             search_active: false,
             search_query: String::new(),
             compose: None,
+            outbox: Outbox::default(),
             bg_rx,
             bg_tx,
             layout_rects: LayoutRects::default(),
@@ -461,6 +468,7 @@ impl App {
 
         app.spawn_load_folders();
         app.spawn_watchers();
+        app.refresh_outbox();
         Ok(app)
     }
 }

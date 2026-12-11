@@ -5,7 +5,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(preferredCompactColumn: $state.compactColumn) {
             SidebarView(state: state)
         } content: {
             MessageListView(state: state)
