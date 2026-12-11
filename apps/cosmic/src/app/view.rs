@@ -1,5 +1,5 @@
 //! The main window (panes, status bar, file drop target) and the dialog over
-//! it (delete account, setup, compose).
+//! it (delete account, setup, the list of keys, compose).
 
 use cosmic::Element;
 use cosmic::iced::Length;
@@ -127,6 +127,9 @@ impl AppModel {
         if self.setup_model.is_some() {
             return Some(self.setup_dialog());
         }
+        if self.key_help == KeyHelp::Shown && !self.compose_phase.is_open() {
+            return Some(key_help_dialog());
+        }
         if self.compose_phase.is_open() {
             return Some(crate::ui::compose_dialog::view(
                 crate::ui::compose_dialog::ComposeViewState {
@@ -148,4 +151,22 @@ impl AppModel {
         }
         None
     }
+}
+
+/// The list of keys (`?`, #12).
+fn key_help_dialog<'a>() -> Element<'a, Message> {
+    let mut keys = widget::Column::new().spacing(4);
+    for (key, action) in super::subscriptions::KEYS {
+        keys = keys.push(
+            widget::Row::new()
+                .spacing(12)
+                .push(widget::text::body(*key).width(Length::Fixed(110.0)))
+                .push(widget::text::body(*action)),
+        );
+    }
+    widget::dialog()
+        .title("Keys")
+        .control(keys)
+        .primary_action(widget::button::standard("Close").on_press(Message::ToggleKeyHelp))
+        .into()
 }

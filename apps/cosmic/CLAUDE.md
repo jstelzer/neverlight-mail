@@ -38,7 +38,8 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   ├── app/
 │   │   ├── mod.rs                 — Application trait impl (delegates), update dispatcher, status helpers
 │   │   ├── init.rs                — Startup: cache, layout, the model, connect accounts (connect_account)
-│   │   ├── subscriptions.rs       — Keyboard shortcuts, push streams, history sync, periodic refresh
+│   │   ├── subscriptions.rs       — Keys (shortcut(), KEYS: the TUI's, #12), push streams, history sync,
+│   │   │                            periodic refresh
 │   │   ├── view.rs                — Main window (panes, status bar, file drop) and the dialog over it
 │   │   ├── accounts.rs            — Account state management, folder revalidation
 │   │   ├── actions.rs             — Flag/move handlers (toggle read/star, trash, archive)
@@ -48,7 +49,8 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   ├── outbox.rs              — Outbox (#11): drains (after folder sync, a queue, at the next
 │   │   │                            attempt), each account's list, Retry / Edit / Discard
 │   │   ├── layout.rs              — Pane layout persistence
-│   │   ├── navigation.rs          — Keyboard nav; load more at the last row
+│   │   ├── navigation.rs          — Keyboard nav, triage keys on the selection (not while a dialog is open),
+│   │   │                            the `?` key list; load more at the last row
 │   │   ├── search.rs              — FTS search handlers
 │   │   ├── setup/                 — Setup: form.rs (form messages, submit, finish), oauth.rs (browser
 │   │   │                            sign-in), dialog.rs (the dialog view)

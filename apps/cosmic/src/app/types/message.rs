@@ -105,6 +105,10 @@ pub enum Message {
     SelectionUp,
     SelectionDown,
     ActivateSelection,
+    /// A triage key on the selected conversation (#12).
+    Triage(crate::app::Triage),
+    /// `?`: show or hide the list of keys.
+    ToggleKeyHelp,
 
     // Compose messages
     ComposeNew,

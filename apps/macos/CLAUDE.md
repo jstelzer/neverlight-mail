@@ -173,6 +173,7 @@ Cache calls use the same string IDs: `save_messages(account_id, msgs)` (membersh
 - **Auto-reconnect** — stale session detected on fetch failure, single-account reconnect
 - **Transient status** — action messages ("Message sent", "Moved to X") auto-revert after 3s
 - **macOS: Single window** — `Window` scene, Cmd+N replaced to open compose
+- **Menu commands (#12)** — `MailCommands` (ContentView.swift): next/previous (⌥⌘↓/↑), and triage on the selection: delete ⌘⌫, archive ⌘E (the folder with role `archive` in the message's account), read ⌘U, star ⇧⌘S. Triage is disabled with no selection or while compose is open (`canTriage`). A bare Delete deletes only with the list focused (`onDeleteCommand`), never in a text field
 - **iOS: WindowGroup** — standard iOS app lifecycle
 - **Development signing** — Team ID `38HTR6NG9Q`, auto-provisioned certificate
 - **No bundled config** — first launch shows setup form, config written to Application Support

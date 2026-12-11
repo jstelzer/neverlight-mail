@@ -182,35 +182,40 @@ struct MailCommands: Commands {
 
         CommandGroup(after: .pasteboard) {
             Section {
-                Button("Delete Message") {
-                    guard let state, let message = state.selectedMessage else { return }
-                    state.requestDeleteMessage(message)
-                }
-                .keyboardShortcut(.delete, modifiers: [])
+                Button("Next Message") { state?.selectAdjacentMessage(.next) }
+                    .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                    .disabled(state?.isComposing ?? true)
 
-                Button("Archive Message") {
-                    guard let state, let message = state.selectedMessage else { return }
-                    if let archive = state.currentAccountFolders.first(where: {
-                        $0.name.uppercased() == "ARCHIVE"
-                    }) {
-                        state.requestMoveMessage(message, to: archive)
-                    }
-                }
-                .keyboardShortcut("e", modifiers: .command)
+                Button("Previous Message") { state?.selectAdjacentMessage(.previous) }
+                    .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                    .disabled(state?.isComposing ?? true)
+            }
+            Section {
+                // ⌘⌫ here; a bare Delete only in the list (onDeleteCommand),
+                // so it never reaches a text field (#12).
+                Button("Delete Message") { triage { $0.requestDeleteMessage($1) } }
+                    .keyboardShortcut(.delete, modifiers: .command)
+                    .disabled(!(state?.canTriage ?? false))
 
-                Button("Toggle Read") {
-                    guard let state, let message = state.selectedMessage else { return }
-                    state.requestToggleRead(message)
-                }
-                .keyboardShortcut("u", modifiers: .command)
+                Button("Archive Message") { triage { $0.requestArchiveMessage($1) } }
+                    .keyboardShortcut("e", modifiers: .command)
+                    .disabled(!(state?.canTriage ?? false))
 
-                Button("Toggle Star") {
-                    guard let state, let message = state.selectedMessage else { return }
-                    state.requestToggleStar(message)
-                }
-                .keyboardShortcut("s", modifiers: [.command, .shift])
+                Button("Toggle Read") { triage { $0.requestToggleRead($1) } }
+                    .keyboardShortcut("u", modifiers: .command)
+                    .disabled(!(state?.canTriage ?? false))
+
+                Button("Toggle Star") { triage { $0.requestToggleStar($1) } }
+                    .keyboardShortcut("s", modifiers: [.command, .shift])
+                    .disabled(!(state?.canTriage ?? false))
             }
         }
+    }
+
+    /// Run a triage action on the selected conversation.
+    private func triage(_ action: (MailState, MessageInfo) -> Void) {
+        guard let state, let message = state.selectedMessage, state.canTriage else { return }
+        action(state, message)
     }
 }
 
