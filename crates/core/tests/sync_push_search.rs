@@ -215,14 +215,14 @@ async fn server_advertises_push_and_submission() {
 
 /// Full-text search finds a message by a word in its body. The test makes
 /// its own message, so it doesn't depend on any account's mail, and waits
-/// for the index: Fastmail's trails a new message by seconds.
+/// for the index: Fastmail's has taken from a second to over 30 to find a
+/// new message, so the wait is up to 2 minutes.
 #[tokio::test]
 async fn search_by_text() {
     let (_session, client) = connect_client().await;
     let folders = mailbox::fetch_all(&client).await.expect("fetch_all");
     let inbox_id = mailbox::find_by_role(&folders, "inbox").expect("no inbox");
-    // Letters only, and short: a search index splits a word at digits and
-    // may skip a long one (Fastmail didn't find a 27-letter word).
+    // Letters only: a search index may split a word at digits.
     let word: String = (std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("clock")
@@ -258,7 +258,7 @@ async fn search_by_text() {
         ..Default::default()
     };
     let mut found = None;
-    for _ in 0..60 {
+    for _ in 0..120 {
         let (messages, query_result) = email::search(&client, &filter, 10)
             .await
             .expect("search failed");
@@ -266,7 +266,7 @@ async fn search_by_text() {
             found = Some((messages, query_result));
             break;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
     }
     email::destroy(&client, std::slice::from_ref(&email_id))
         .await

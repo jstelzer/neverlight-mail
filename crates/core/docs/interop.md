@@ -73,7 +73,7 @@ what catch a regression.
 | `Email/query` `total` with `calculateTotal` | present | present | omitted (seen on the distributed build) | `QueryResult.total` is `Option<u32>`: missing is unknown, not zero |
 | Unknown id in `Email/set` | `notFound` | `notFound` (as Fastmail) | `invalidArguments` | Classified as the server said (`SetErrorKind`); not papered over (#41) |
 | `subject` filter with text after `[` | matches | matches | memory build: no match | None. The delivery check lists the recipient's inbox instead of searching |
-| Full-text search for a long word | | | | Fastmail: a 27-letter word in a new message was never found; a 13-letter one was, within a second. `search_by_text` searches a 13-letter word |
+| A new message in full-text search | | | | Fastmail: from about a second to over 30 s; `search_by_text` waits up to 2 minutes |
 | `canCalculateChanges` | | | `false` | Full resync on `cannotCalculateChanges` |
 | `primaryAccounts` in the session | set | set | set (memory); empty (distributed) | Read first (#101); else the personal account with the mail capability |
 | A new user's mailboxes | | | created on the first `Mailbox/get`; a `Mailbox/query` before that finds none | None needed. The test seed (`_seed-alice`) finds the inbox with `Mailbox/get` |
