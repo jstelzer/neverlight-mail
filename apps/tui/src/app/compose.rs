@@ -1,5 +1,6 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+use neverlight_mail_core::drafts::RespondsTo;
 use neverlight_mail_core::reply::{self, Own, ReplyScope};
 
 use crate::compose::{self, Attachments, ComposeField, ComposeMode, ComposeState, ComposeStep};
@@ -30,6 +31,9 @@ impl App {
                         format!("Re: {}", msg.subject)
                     };
                     state.in_reply_to = Some(msg.message_id.clone());
+                    state.responds_to = Some(RespondsTo::Reply {
+                        email_id: msg.email_id.clone(),
+                    });
                     state.references = Some(compose::build_references(
                         msg.in_reply_to.as_deref(),
                         &msg.message_id,
@@ -56,6 +60,9 @@ impl App {
                     } else {
                         format!("Fwd: {}", msg.subject)
                     };
+                    state.responds_to = Some(RespondsTo::Forward {
+                        email_id: msg.email_id.clone(),
+                    });
                     if let Some(body) = &body {
                         let date =
                             neverlight_mail_core::datefmt::full_date(msg.timestamp, &msg.date);

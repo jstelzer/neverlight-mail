@@ -57,7 +57,8 @@ crates/core/
 │   ├── discovery.rs        — .well-known/jmap probe (RFC 8620 §2.2)
 │   ├── drafts.rs           — Drafts (#10): types
 │   ├── drafts/sync.rs      — push a draft to the server, import one, destroy a copy
-│   ├── drafts/send.rs      — send a draft (SendError), discard one (Discarded)
+│   ├── drafts/send.rs      — send a draft (SendError), discard one (Discarded); a sent reply or
+│   │                         forward marks its original $answered / $forwarded (RespondsTo, #102)
 │   ├── keyring.rs          — OS keyring credential backend
 │   ├── models.rs           — Folder, MessageSummary, AttachmentData
 │   ├── setup/              — UI-agnostic setup state machine. mod.rs re-exports; form.rs (fields,

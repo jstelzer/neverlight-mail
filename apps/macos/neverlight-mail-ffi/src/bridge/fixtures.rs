@@ -8,7 +8,7 @@
 //! the bindings are committed and must not differ between debug and release.
 //! The app never calls them.
 
-use neverlight_mail_core::drafts::{Draft, DraftId};
+use neverlight_mail_core::drafts::{Draft, DraftId, RespondsTo};
 use neverlight_mail_core::models::{
     AttachmentData, Folder, MessageSummary, PageEnd, ThreadCursor, ThreadSummary,
 };
@@ -130,6 +130,9 @@ pub fn ffi_fixture_resumed_draft() -> FfiResumedDraft {
         body: "First line\nSecond line".to_owned(),
         in_reply_to: Some("parent@example.test".to_owned()),
         references: None,
+        responds_to: Some(RespondsTo::Reply {
+            email_id: "M1".to_owned(),
+        }),
     };
     FfiResumedDraft::new(draft, vec![attachment()])
 }

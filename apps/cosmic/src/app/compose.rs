@@ -4,7 +4,7 @@ use cosmic::widget::text_editor;
 use super::drafts::ComposeDraft;
 use super::{AppModel, ComposePhase, Message};
 use neverlight_mail_core::attachment;
-use neverlight_mail_core::drafts::AttachmentLimits;
+use neverlight_mail_core::drafts::{AttachmentLimits, RespondsTo};
 use neverlight_mail_core::models::AttachmentData;
 use neverlight_mail_core::reply::{self, Own, ReplyScope};
 
@@ -87,6 +87,7 @@ impl AppModel {
                 self.compose_body = text_editor::Content::new();
                 self.compose_in_reply_to = None;
                 self.compose_references = None;
+                self.compose_responds_to = None;
                 self.compose_attachments.clear();
                 self.compose_error = None;
                 self.compose_draft = Default::default();
@@ -128,6 +129,9 @@ impl AppModel {
                 self.compose_body = text_editor::Content::with_text(&format!("\n\n{quoted}"));
 
                 self.compose_in_reply_to = Some(msg.message_id.clone());
+                self.compose_responds_to = Some(RespondsTo::Reply {
+                    email_id: msg.email_id.clone(),
+                });
                 self.compose_references = Some(build_references(
                     msg.in_reply_to.as_deref(),
                     &msg.message_id,
@@ -166,6 +170,9 @@ impl AppModel {
 
                 self.compose_in_reply_to = None;
                 self.compose_references = None;
+                self.compose_responds_to = Some(RespondsTo::Forward {
+                    email_id: msg.email_id.clone(),
+                });
                 self.compose_attachments = fwd_attachments;
                 self.compose_error = None;
                 self.compose_draft = Default::default();

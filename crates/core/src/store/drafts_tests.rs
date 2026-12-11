@@ -15,6 +15,7 @@ fn draft(id: &str, account_id: &str, subject: &str) -> Draft {
         body: "Half a thought".into(),
         in_reply_to: Some("<parent@example.com>".into()),
         references: Some("<root@example.com> <parent@example.com>".into()),
+        responds_to: None,
     }
 }
 
@@ -56,6 +57,27 @@ fn a_saved_draft_loads_back_as_typed() {
             .expect("load")
             .is_none()
     );
+}
+
+#[test]
+fn the_message_a_draft_answers_loads_back_and_saving_again_replaces_it() {
+    let conn = migrated_in_memory();
+    let mut d = draft("d1", "a", "Re: Plans");
+    d.responds_to = Some(RespondsTo::Reply {
+        email_id: "M1".into(),
+    });
+    do_save_draft(&conn, &d).expect("save");
+    assert_eq!(load(&conn, "d1").draft.responds_to, d.responds_to);
+
+    d.responds_to = Some(RespondsTo::Forward {
+        email_id: "M2".into(),
+    });
+    do_save_draft(&conn, &d).expect("save");
+    assert_eq!(load(&conn, "d1").draft.responds_to, d.responds_to);
+
+    d.responds_to = None;
+    do_save_draft(&conn, &d).expect("save");
+    assert_eq!(load(&conn, "d1").draft.responds_to, None);
 }
 
 #[test]

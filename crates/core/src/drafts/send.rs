@@ -2,9 +2,9 @@
 
 use serde_json::json;
 
-use super::{AttachmentRefusal, DraftId, DraftSync, destroy_server_copy, push};
+use super::{AttachmentRefusal, DraftId, DraftSync, RespondsTo, destroy_server_copy, push};
 use crate::address::parse_address_list;
-use crate::client::JmapClient;
+use crate::client::{JmapClient, MethodCall};
 use crate::error::{Failure, JmapError, Recovery, SetErrorKind, check_set, response};
 use crate::store::{CacheError, CacheHandle};
 use crate::submit::{Identity, identity_for_sending};
@@ -135,7 +135,51 @@ pub async fn send(
     }
     // Sent: the server copy is the sent message now, so it isn't destroyed.
     cache.discard_draft(id.clone()).await?;
+    if let Some(original) = &saved.draft.responds_to {
+        mark_original(client, original).await;
+    }
     Ok(email_id)
+}
+
+/// Set `$answered` or `$forwarded` on the message a sent draft answered
+/// (#102). Its own request, after the send succeeded: in one request with
+/// the submission, it would run even if the submission failed. The message
+/// is sent either way, so a failure here is logged, not returned; an
+/// original deleted meanwhile (`notFound`) is expected.
+async fn mark_original(client: &JmapClient, original: &RespondsTo) {
+    let result = async {
+        let update = mark_original_call(client, original);
+        let resp = client.call(vec![update]).await?;
+        check_set(response(&resp, "m", "Email/set")?, "Email/set")
+    }
+    .await;
+    match result {
+        Ok(()) => {}
+        Err(JmapError::SetFailed {
+            kind: SetErrorKind::NotFound,
+            ..
+        }) => log::info!(
+            "Sent; the message it answered ({}) is gone, so it isn't marked",
+            original.email_id()
+        ),
+        Err(e) => log::warn!(
+            "Sent, but marking {} {} failed: {e}",
+            original.email_id(),
+            original.keyword()
+        ),
+    }
+}
+
+fn mark_original_call(client: &JmapClient, original: &RespondsTo) -> MethodCall {
+    client.method(
+        "Email/set",
+        json!({
+            "update": {
+                (original.email_id()): { (format!("keywords/{}", original.keyword())): true },
+            },
+        }),
+        "m",
+    )
 }
 
 /// What [`discard`] did.
@@ -212,6 +256,7 @@ mod tests {
             body: "b".into(),
             in_reply_to: None,
             references: None,
+            responds_to: None,
         };
         cache.save_draft(draft.clone()).await.expect("save");
         draft.id
@@ -284,6 +329,28 @@ mod tests {
                 size: 2048,
                 limit: 1024
             }
+        );
+    }
+
+    #[test]
+    fn sending_a_reply_marks_the_original_answered_and_a_forward_forwarded() {
+        let client = offline_client();
+        let reply = RespondsTo::Reply {
+            email_id: "M1".into(),
+        };
+        let forward = RespondsTo::Forward {
+            email_id: "M2".into(),
+        };
+        let MethodCall(name, args, _) = mark_original_call(&client, &reply);
+        assert_eq!(name, "Email/set");
+        assert_eq!(
+            args["update"],
+            json!({ "M1": { "keywords/$answered": true } })
+        );
+        let MethodCall(_, args, _) = mark_original_call(&client, &forward);
+        assert_eq!(
+            args["update"],
+            json!({ "M2": { "keywords/$forwarded": true } })
         );
     }
 

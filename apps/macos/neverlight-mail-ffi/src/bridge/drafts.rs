@@ -1,10 +1,10 @@
 //! Drafts over the bridge (#10): compose saves locally as it changes, pushes
 //! to the Drafts mailbox now and then, and sends or discards through core.
 
-use neverlight_mail_core::drafts::{self, Discarded, Draft, DraftId, SendMailboxes};
+use neverlight_mail_core::drafts::{self, Discarded, Draft, DraftId, RespondsTo, SendMailboxes};
 use neverlight_mail_core::models::AttachmentData;
 
-use super::ffi::{FfiAttachmentInfo, FfiDiscarded, FfiDraft, FfiError};
+use super::ffi::{FfiAttachmentInfo, FfiDiscarded, FfiDraft, FfiError, FfiRespondsTo};
 use super::types::{FfiJmapSession, FfiOutgoingAttachments};
 
 /// A server draft fetched to edit: its fields and attachments.
@@ -29,6 +29,7 @@ impl FfiResumedDraft {
             body: d.body.clone(),
             in_reply_to: d.in_reply_to.clone(),
             references: d.references.clone(),
+            responds_to: d.responds_to.clone().into(),
         }
     }
 
@@ -72,6 +73,7 @@ impl FfiJmapSession {
             body: draft.body,
             in_reply_to: draft.in_reply_to,
             references: draft.references,
+            responds_to: draft.responds_to.into(),
         };
         Ok(self.cache()?.save_draft(draft).await?)
     }
@@ -161,5 +163,25 @@ impl FfiJmapSession {
         let saved =
             drafts::resume(&self.client, self.cache()?, &self.account_id, &email_id).await?;
         Ok(FfiResumedDraft::new(saved.draft, saved.attachments))
+    }
+}
+
+impl From<Option<RespondsTo>> for FfiRespondsTo {
+    fn from(r: Option<RespondsTo>) -> Self {
+        match r {
+            None => Self::Nothing,
+            Some(RespondsTo::Reply { email_id }) => Self::Reply { email_id },
+            Some(RespondsTo::Forward { email_id }) => Self::Forward { email_id },
+        }
+    }
+}
+
+impl From<FfiRespondsTo> for Option<RespondsTo> {
+    fn from(r: FfiRespondsTo) -> Self {
+        match r {
+            FfiRespondsTo::Nothing => None,
+            FfiRespondsTo::Reply { email_id } => Some(RespondsTo::Reply { email_id }),
+            FfiRespondsTo::Forward { email_id } => Some(RespondsTo::Forward { email_id }),
+        }
     }
 }

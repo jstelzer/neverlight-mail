@@ -11,7 +11,14 @@ typedef struct __swift_bridge__$FfiAttachmentInfo { void* filename; void* mime_t
 typedef struct __swift_bridge__$Option$FfiAttachmentInfo { bool is_some; __swift_bridge__$FfiAttachmentInfo val; } __swift_bridge__$Option$FfiAttachmentInfo;
 typedef struct __swift_bridge__$FfiAccountInfo { void* id; void* label; void* jmap_url; void* username; void* email; } __swift_bridge__$FfiAccountInfo;
 typedef struct __swift_bridge__$Option$FfiAccountInfo { bool is_some; __swift_bridge__$FfiAccountInfo val; } __swift_bridge__$Option$FfiAccountInfo;
-typedef struct __swift_bridge__$FfiDraft { void* draft_id; void* from; void* to; void* cc; void* subject; void* body; void* in_reply_to; void* references; } __swift_bridge__$FfiDraft;
+typedef struct __swift_bridge__$FfiRespondsTo$FieldOfReply {void* email_id;} __swift_bridge__$FfiRespondsTo$FieldOfReply;
+typedef struct __swift_bridge__$FfiRespondsTo$FieldOfForward {void* email_id;} __swift_bridge__$FfiRespondsTo$FieldOfForward;
+union __swift_bridge__$FfiRespondsToFields { __swift_bridge__$FfiRespondsTo$FieldOfReply Reply; __swift_bridge__$FfiRespondsTo$FieldOfForward Forward;};
+typedef enum __swift_bridge__$FfiRespondsToTag { __swift_bridge__$FfiRespondsTo$Nothing, __swift_bridge__$FfiRespondsTo$Reply, __swift_bridge__$FfiRespondsTo$Forward, } __swift_bridge__$FfiRespondsToTag;
+typedef struct __swift_bridge__$FfiRespondsTo { __swift_bridge__$FfiRespondsToTag tag; union __swift_bridge__$FfiRespondsToFields payload;} __swift_bridge__$FfiRespondsTo;
+typedef struct __swift_bridge__$Option$FfiRespondsTo { bool is_some; __swift_bridge__$FfiRespondsTo val; } __swift_bridge__$Option$FfiRespondsTo;
+
+typedef struct __swift_bridge__$FfiDraft { void* draft_id; void* from; void* to; void* cc; void* subject; void* body; void* in_reply_to; void* references; struct __swift_bridge__$FfiRespondsTo responds_to; } __swift_bridge__$FfiDraft;
 typedef struct __swift_bridge__$Option$FfiDraft { bool is_some; __swift_bridge__$FfiDraft val; } __swift_bridge__$Option$FfiDraft;
 typedef struct __swift_bridge__$FfiDiscarded$FieldOfServerCopyLeft {void* message;} __swift_bridge__$FfiDiscarded$FieldOfServerCopyLeft;
 union __swift_bridge__$FfiDiscardedFields { __swift_bridge__$FfiDiscarded$FieldOfServerCopyLeft ServerCopyLeft;};

@@ -39,6 +39,7 @@ extension MailState {
         composeBody = ""
         composeInReplyTo = nil
         composeReferences = nil
+        composeRespondsTo = nil
         composeAttachments = []
     }
 
@@ -72,6 +73,7 @@ extension MailState {
             composeFrom = sender
         }
         composeSubject = message.subject.hasPrefix("Re: ") ? message.subject : "Re: \(message.subject)"
+        composeRespondsTo = .reply(emailId: message.emailId)
         if let mid = message.messageId {
             composeInReplyTo = mid
             if let existing = message.inReplyTo {
@@ -92,7 +94,9 @@ extension MailState {
 
     func forward(_ message: MessageInfo) {
         resetCompose()
+        composeAccountId = message.accountId
         composeSubject = message.subject.hasPrefix("Fwd: ") ? message.subject : "Fwd: \(message.subject)"
+        composeRespondsTo = .forward(emailId: message.emailId)
         let bodyText = bodyTextForMessage(message)
         composeBody =
             "\n\n---------- Forwarded message ----------\nFrom: \(message.from)\nDate: \(message.fullDate)\nSubject: \(message.subject)\nTo: \(message.to)\n\n\(bodyText)"

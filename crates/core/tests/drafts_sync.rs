@@ -1,7 +1,9 @@
 //! Integration tests: copying drafts to the server and resuming them (#10).
 
 use neverlight_mail_core::client::JmapClient;
-use neverlight_mail_core::drafts::{self, Discarded, Draft, DraftId, DraftSync, SendMailboxes};
+use neverlight_mail_core::drafts::{
+    self, Discarded, Draft, DraftId, DraftSync, RespondsTo, SendMailboxes,
+};
 use neverlight_mail_core::models::AttachmentData;
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::{email, mailbox, submit};
@@ -21,6 +23,7 @@ fn draft(subject: &str) -> Draft {
         body: "First line\nSecond line".into(),
         in_reply_to: None,
         references: None,
+        responds_to: None,
     }
 }
 
@@ -52,6 +55,31 @@ async fn server_copy(client: &JmapClient, email_id: &str) -> Option<Value> {
         .await
         .expect("Email/get");
     resp.method_responses[0].1["list"].get(0).cloned()
+}
+
+/// A message in Drafts for a test draft to reply to.
+async fn create_original(client: &JmapClient, drafts_id: &str, nonce: u128) -> String {
+    let resp = client
+        .call(vec![client.method(
+            "Email/set",
+            json!({
+                "create": { "o": {
+                    "mailboxIds": { drafts_id: true },
+                    "keywords": { "$seen": true },
+                    "from": [{ "email": "carol@neverlight.test" }],
+                    "subject": format!("[neverlight test] original {nonce}"),
+                    "bodyValues": { "b": { "value": "To be answered" } },
+                    "textBody": [{ "partId": "b", "type": "text/plain" }],
+                }},
+            }),
+            "c",
+        )])
+        .await
+        .expect("Email/set");
+    resp.method_responses[0].1["created"]["o"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("not created: {}", resp.method_responses[0].1))
+        .to_owned()
 }
 
 fn synced_id(sync: Option<DraftSync>) -> String {
@@ -253,10 +281,15 @@ async fn a_sent_draft_moves_to_sent_and_arrives() {
         .duration_since(std::time::UNIX_EPOCH)
         .expect("clock")
         .as_nanos();
+    // The message the draft replies to: its own, so no real mail is marked.
+    let original = create_original(&client, &drafts_id, nonce).await;
     let cache = CacheHandle::open_in_memory().expect("cache");
     let mut d = draft(&format!("[neverlight test] sent draft {nonce}"));
     d.from = user.clone();
     d.to = recipient.clone();
+    d.responds_to = Some(RespondsTo::Reply {
+        email_id: original.clone(),
+    });
     cache.save_draft(d.clone()).await.expect("save");
     cache
         .set_draft_attachments(d.id.clone(), vec![attachment()])
@@ -291,6 +324,12 @@ async fn a_sent_draft_moves_to_sent_and_arrives() {
     assert!(copy["mailboxIds"].get(&drafts_id).is_none(), "{copy}");
     assert!(copy["keywords"].get("$draft").is_none(), "{copy}");
     assert_eq!(copy["attachments"][0]["name"], "notes.txt");
+    // The reply marked the original answered (#102).
+    let answered = server_copy(&client, &original).await.expect("the original");
+    assert_eq!(answered["keywords"]["$answered"], true, "{answered}");
+    drafts::destroy_server_copy(&client, &original)
+        .await
+        .expect("destroy the original");
 
     let Ok(token) = std::env::var("NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN") else {
         eprintln!("Not checking delivery: NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN not set");

@@ -118,6 +118,7 @@ extension MailState {
             composeBody = fields.body
             composeInReplyTo = fields.inReplyTo
             composeReferences = fields.references
+            composeRespondsTo = fields.respondsTo
             composeAttachments = resumed.attachments
             lastDraftPush = Date()
             isComposing = true
@@ -138,7 +139,8 @@ extension MailState {
             subject: composeSubject,
             body: composeBody,
             inReplyTo: composeInReplyTo,
-            references: composeReferences
+            references: composeReferences,
+            respondsTo: composeRespondsTo
         )
         return (accountId, fields)
     }

@@ -263,6 +263,9 @@ pub async fn import(
             body,
             in_reply_to: ids("inReplyTo"),
             references: ids("references"),
+            // The server copy doesn't say which message it answers; a draft
+            // resumed from it sends without marking one (#102).
+            responds_to: None,
         },
         attachments,
         server_email_id: email_id.to_owned(),
