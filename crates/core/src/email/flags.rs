@@ -6,6 +6,7 @@ use crate::client::{JmapClient, JmapError};
 use crate::models::MessageSummary;
 use crate::types::FlagOp;
 
+use super::junk::{JunkTraining, move_patch};
 use super::query::{QueryResult, SUMMARY_PROPERTIES, parse_email_list, parse_query_result};
 
 // ---------------------------------------------------------------------------
@@ -75,10 +76,7 @@ pub async fn move_to(
     from_mailbox: &str,
     to_mailbox: &str,
 ) -> Result<(), JmapError> {
-    let patch = serde_json::json!({
-        format!("mailboxIds/{from_mailbox}"): null,
-        format!("mailboxIds/{to_mailbox}"): true,
-    });
+    let patch = move_patch(from_mailbox, to_mailbox, JunkTraining::Leave);
 
     let call = client.method(
         "Email/set",
@@ -92,20 +90,19 @@ pub async fn move_to(
     check_set_errors(&resp, "mv0")
 }
 
-/// Move several emails from one mailbox to another in one request.
+/// Move several emails from one mailbox to another in one request, with
+/// the spam training the move implies (#104).
 pub async fn move_batch(
     client: &JmapClient,
     email_ids: &[String],
     from_mailbox: &str,
     to_mailbox: &str,
+    junk: JunkTraining,
 ) -> Result<(), JmapError> {
     if email_ids.is_empty() {
         return Ok(());
     }
-    let patch = serde_json::json!({
-        format!("mailboxIds/{from_mailbox}"): null,
-        format!("mailboxIds/{to_mailbox}"): true,
-    });
+    let patch = move_patch(from_mailbox, to_mailbox, junk);
     let update: serde_json::Map<String, Value> = email_ids
         .iter()
         .map(|id| (id.clone(), patch.clone()))

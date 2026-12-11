@@ -276,19 +276,15 @@ pub async fn move_thread(
     to_mailbox_id: &str,
 ) -> Result<(), JmapError> {
     let folders = cache.load_folders(thread.account_id.clone()).await?;
-    rights::check_move(&folders, &thread.latest.context_mailbox_id, to_mailbox_id)?;
+    let from = &thread.latest.context_mailbox_id;
+    rights::check_move(&folders, from, to_mailbox_id)?;
+    let junk = email::JunkTraining::for_move(&folders, from, to_mailbox_id);
     let email_ids: Vec<String> = thread
         .mailbox_emails
         .iter()
         .map(|e| e.email_id.clone())
         .collect();
-    email::move_batch(
-        client,
-        &email_ids,
-        &thread.latest.context_mailbox_id,
-        to_mailbox_id,
-    )
-    .await?;
+    email::move_batch(client, &email_ids, from, to_mailbox_id, junk).await?;
     for email_id in email_ids {
         if let Err(e) = cache
             .remove_message(thread.account_id.clone(), email_id.clone())
