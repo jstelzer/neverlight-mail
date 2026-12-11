@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Draft, DraftId, DraftSync, ImportedDraft, Marked, SavedDraft};
+use super::{AttachmentRefusal, Draft, DraftId, DraftSync, ImportedDraft, Marked, SavedDraft};
 use crate::address::{format_address, parse_unfinished_address_list};
 use crate::client::JmapClient;
 use crate::error::{JmapError, SetErrorKind, check_set, response};
@@ -35,17 +35,16 @@ pub async fn push(
         DraftSync::LocalOnly => None,
     };
 
+    // Nothing goes up that the server says it would refuse (#99).
+    client
+        .attachment_limits()
+        .check_all(&plan.saved.attachments)?;
+
     let mut blob_ids = Vec::with_capacity(plan.blob_ids.len());
     for (attachment, blob_id) in plan.saved.attachments.iter().zip(&plan.blob_ids) {
         match blob_id {
             Some(blob_id) => blob_ids.push(blob_id.clone()),
-            None => {
-                blob_ids.push(
-                    client
-                        .upload_blob(&attachment.data, &attachment.mime_type)
-                        .await?,
-                );
-            }
+            None => blob_ids.push(upload_attachment(client, attachment).await?),
         }
     }
     if plan.blob_ids.iter().any(Option::is_none) {
@@ -69,18 +68,26 @@ pub async fn push(
         .await?;
     let set = response(&resp, "s", "Email/set")?;
     if let Err(e) = check_set(&json!({ "notCreated": set["notCreated"] }), "Email/set") {
-        if let JmapError::SetFailed {
-            kind: SetErrorKind::BlobNotFound,
-            ..
-        } = e
-        {
-            // The server dropped a blob: upload them all again next time.
-            let forget = vec![None; blob_ids.len()];
-            cache
-                .record_draft_blobs(id.clone(), plan.attachments_at, forget)
-                .await?;
+        let JmapError::SetFailed { kind, .. } = &e else {
+            return Err(e);
+        };
+        match kind {
+            SetErrorKind::BlobNotFound => {
+                // The server dropped a blob: upload them all again next time.
+                let forget = vec![None; blob_ids.len()];
+                cache
+                    .record_draft_blobs(id.clone(), plan.attachments_at, forget)
+                    .await?;
+                return Err(e);
+            }
+            SetErrorKind::TooLarge => {
+                return Err(AttachmentRefusal::RefusedByServer {
+                    what: "the draft".into(),
+                }
+                .into());
+            }
+            _ => return Err(e),
         }
-        return Err(e);
     }
     let Some(server_email_id) = set
         .pointer("/created/draft/id")
@@ -410,6 +417,24 @@ fn warn_not_destroyed(set: &Value, old: &str) {
     };
     if err["type"].as_str() != Some("notFound") {
         log::warn!("Draft's old server copy {old} not destroyed: {err}");
+    }
+}
+
+/// Upload one attachment. A 413 means the server's real limit is lower
+/// than it said: say which file.
+async fn upload_attachment(
+    client: &JmapClient,
+    attachment: &AttachmentData,
+) -> Result<String, JmapError> {
+    match client
+        .upload_blob(&attachment.data, &attachment.mime_type)
+        .await
+    {
+        Err(JmapError::Status { status: 413, .. }) => Err(AttachmentRefusal::RefusedByServer {
+            what: attachment.filename.clone(),
+        }
+        .into()),
+        other => other,
     }
 }
 

@@ -13,9 +13,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::AttachmentData;
 
+mod limits;
 mod send;
 mod sync;
 
+pub use limits::{AttachmentLimits, AttachmentRefusal};
 pub use send::{Discarded, SendError, SendMailboxes, discard, send};
 pub use sync::{destroy_server_copy, import, push, push_pending, resume};
 

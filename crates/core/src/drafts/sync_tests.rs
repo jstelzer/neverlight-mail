@@ -131,3 +131,28 @@ fn a_resumed_body_has_lf_line_endings() {
         "First line\nSecond line\nThird line\nFourth line"
     );
 }
+
+#[tokio::test]
+async fn an_upload_refused_as_too_large_names_the_file() {
+    use crate::session::JmapSession;
+    use crate::test_http::{self, Step};
+
+    let base = test_http::serve_once(vec![Step::text(
+        "HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+    )])
+    .await;
+    let client = test_http::client(&base, JmapSession::for_test(&base));
+    let attachment = AttachmentData {
+        filename: "scan.pdf".into(),
+        mime_type: "application/pdf".into(),
+        data: vec![0; 64],
+    };
+    let err = upload_attachment(&client, &attachment).await.unwrap_err();
+    let JmapError::Attachments(refusal) = err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(
+        refusal.to_string(),
+        "the server refused scan.pdf as too large"
+    );
+}

@@ -119,6 +119,10 @@ backfill::backfill_batch(&client, &cache, &account_id, &mailbox_id, max_per_mail
 // Compose is always a draft; sending sends the draft. sender_address() is the
 // default From, sender_choices() feeds the From menu.
 CacheHandle::save_draft / set_draft_attachments / load_draft / list_drafts
+// Attachment limits (#99): FfiJmapSession::attachment_refusal(attached, filename,
+// size) -> Option<String> (server limits + the local cap); ffi_attachment_refusal_local
+// without a session. Swift asks before adding a file (MailState+Compose attachIfAllowed).
+drafts::AttachmentLimits::check(attached, filename, size) -> Result<(), AttachmentRefusal>
 drafts::push(&client, &cache, &draft_id, &drafts_mailbox) -> Result<Option<DraftSync>>
 drafts::send(&client, &cache, &draft_id, &identities, SendMailboxes) -> Result<String, SendError>
 drafts::discard(&client, &cache, &draft_id) -> Result<Discarded>

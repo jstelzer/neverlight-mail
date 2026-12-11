@@ -37,6 +37,7 @@ pub struct JmapResponse {
     pub session_state: Option<String>,
 }
 
+use crate::drafts::AttachmentLimits;
 pub use crate::error::JmapError;
 use crate::error::MethodErrorKind;
 use crate::session::JmapSession;
@@ -80,6 +81,7 @@ struct Endpoints {
     download_url: String,
     event_source_url: Option<String>,
     using: Vec<String>,
+    attachment_limits: AttachmentLimits,
 }
 
 impl Endpoints {
@@ -91,6 +93,7 @@ impl Endpoints {
             download_url: session.download_url.clone(),
             event_source_url: session.event_source_url.clone(),
             using: using_capabilities(session.supports_submission),
+            attachment_limits: AttachmentLimits::from_session(session),
         }
     }
 }
@@ -159,6 +162,12 @@ impl JmapClient {
     /// The session's EventSource URL template, if the server offers push.
     pub fn event_source_url(&self) -> Option<String> {
         self.endpoints().event_source_url
+    }
+
+    /// The server's attachment limits, as of the session the client last
+    /// fetched.
+    pub fn attachment_limits(&self) -> AttachmentLimits {
+        self.endpoints().attachment_limits
     }
 
     fn endpoints(&self) -> Endpoints {

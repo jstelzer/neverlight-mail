@@ -193,6 +193,9 @@ public func ffi_oauth_reauth_account<GenericIntoRustString: IntoRustString>(_ ac
 public func ffi_new_attachments() -> FfiOutgoingAttachments {
     FfiOutgoingAttachments(ptr: __swift_bridge__$ffi_new_attachments())
 }
+public func ffi_attachment_refusal_local<GenericIntoRustString: IntoRustString>(_ attached_bytes: UInt64, _ filename: GenericIntoRustString, _ size: UInt64) -> Optional<RustString> {
+    { let val = __swift_bridge__$ffi_attachment_refusal_local(attached_bytes, { let rustString = filename.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), size); if val != nil { return RustString(ptr: val!) } else { return nil } }()
+}
 public func ffi_fixture_folders() -> FfiFolderList {
     FfiFolderList(ptr: __swift_bridge__$ffi_fixture_folders())
 }
@@ -1783,6 +1786,10 @@ extension FfiJmapSessionRef {
         public init(cb: @escaping (Result<(), Error>) -> ()) {
             self.cb = cb
         }
+    }
+
+    public func attachment_refusal<GenericIntoRustString: IntoRustString>(_ attached_bytes: UInt64, _ filename: GenericIntoRustString, _ size: UInt64) -> Optional<RustString> {
+        { let val = __swift_bridge__$FfiJmapSession$attachment_refusal(ptr, attached_bytes, { let rustString = filename.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), size); if val != nil { return RustString(ptr: val!) } else { return nil } }()
     }
 
     public func set_draft_attachments<GenericIntoRustString: IntoRustString>(_ draft_id: GenericIntoRustString, _ attachments: FfiOutgoingAttachmentsRef) async throws -> () {

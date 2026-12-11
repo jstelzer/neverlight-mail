@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use neverlight_mail_core::attachment;
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::drafts::{
-    self, Discarded, Draft, DraftId, MAX_ATTACHMENT_BYTES, SavedDraft, SendMailboxes,
+    self, AttachmentLimits, Discarded, Draft, DraftId, SavedDraft, SendMailboxes,
 };
 use neverlight_mail_core::mailbox::{self, find_by_role};
 use neverlight_mail_core::models::AttachmentData;
@@ -137,18 +137,22 @@ impl App {
     }
 
     /// Add a file read for Ctrl-A, unless compose closed meanwhile or it
-    /// would take the attachments over the size limit.
+    /// is over a size limit: the server's, when the account is connected,
+    /// and what a draft keeps here (#99).
     fn attach(&mut self, file: AttachmentData) {
+        let Some(account) = self.compose.as_ref().map(|s| self.compose_account(s)) else {
+            return;
+        };
+        let limits = self.accounts[account]
+            .client
+            .as_ref()
+            .map_or(AttachmentLimits::LOCAL, |c| c.attachment_limits());
         let Some(state) = self.compose.as_mut() else {
             return;
         };
-        let total: usize = state.attachments.iter().map(|a| a.data.len()).sum();
-        if total + file.data.len() > MAX_ATTACHMENT_BYTES {
-            self.status = format!(
-                "Not attached: {} would take the attachments over {} MB",
-                file.filename,
-                MAX_ATTACHMENT_BYTES / (1024 * 1024)
-            );
+        let attached: u64 = state.attachments.iter().map(|a| a.data.len() as u64).sum();
+        if let Err(refusal) = limits.check(attached, &file.filename, file.data.len() as u64) {
+            self.status = format!("Not attached: {refusal}");
             return;
         }
         self.status = format!("Attached {} — {COMPOSE_KEYS}", file.filename);

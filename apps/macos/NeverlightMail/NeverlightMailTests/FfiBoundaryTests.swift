@@ -248,6 +248,17 @@ final class FfiBoundaryTests: XCTestCase {
         XCTAssertEqual(attachments.count(), 2)
     }
 
+    /// Core's attachment rule (#99) answers across the boundary: nil when a
+    /// file fits, the reason as text when it doesn't, names intact.
+    func testAttachmentRefusalCrosses() {
+        XCTAssertNil(ffi_attachment_refusal_local(0, "notes.txt", 1024))
+        let limit = 25 * 1024 * 1024
+        XCTAssertEqual(
+            ffi_attachment_refusal_local(UInt64(limit), unicode, 1)?.toString(),
+            "attachments would total 25.1 MB; a draft keeps up to 25 MB"
+        )
+    }
+
     /// Many handoffs of each kind, so a leak or a double free shows under ASan.
     func testRepeatedHandoffs() {
         for _ in 0..<500 {

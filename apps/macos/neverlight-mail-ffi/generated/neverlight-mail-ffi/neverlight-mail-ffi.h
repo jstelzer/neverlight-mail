@@ -250,6 +250,7 @@ void* __swift_bridge__$FfiJmapSession$reply_sender(void* self, void* recipients)
 struct __swift_bridge__$FfiReplyRecipients __swift_bridge__$FfiJmapSession$reply_recipients(void* self, void* from, void* to, void* cc, void* reply_to, struct __swift_bridge__$FfiReplyScope scope);
 void __swift_bridge__$FfiJmapSession$wait_for_changes(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$wait_for_changes$async(void* callback_wrapper, struct __swift_bridge__$ResultStringAndFfiError ret), void* self);
 void __swift_bridge__$FfiJmapSession$save_draft(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$save_draft$async(void* callback_wrapper, struct __swift_bridge__$ResultVoidAndFfiError ret), void* self, struct __swift_bridge__$FfiDraft draft);
+void* __swift_bridge__$FfiJmapSession$attachment_refusal(void* self, uint64_t attached_bytes, void* filename, uint64_t size);
 void __swift_bridge__$FfiJmapSession$set_draft_attachments(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$set_draft_attachments$async(void* callback_wrapper, struct __swift_bridge__$ResultVoidAndFfiError ret), void* self, void* draft_id, void* attachments);
 void __swift_bridge__$FfiJmapSession$push_draft(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$push_draft$async(void* callback_wrapper, struct __swift_bridge__$ResultVoidAndFfiError ret), void* self, void* draft_id);
 void __swift_bridge__$FfiJmapSession$push_pending_drafts(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$push_pending_drafts$async(void* callback_wrapper, struct __swift_bridge__$ResultU32AndFfiError ret), void* self);
@@ -259,6 +260,7 @@ void __swift_bridge__$FfiJmapSession$resume_draft(void* callback_wrapper, void _
 void __swift_bridge__$FfiJmapSession$history_sync_folders(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$history_sync_folders$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiFolderListAndFfiError ret), void* self);
 void __swift_bridge__$FfiJmapSession$backfill_batch(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$backfill_batch$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiBackfillStepAndFfiError ret), void* self, void* mailbox_id);
 void* __swift_bridge__$ffi_new_attachments(void);
+void* __swift_bridge__$ffi_attachment_refusal_local(uint64_t attached_bytes, void* filename, uint64_t size);
 void __swift_bridge__$FfiOutgoingAttachments$add(void* self, void* filename, void* mime_type, void* data);
 uintptr_t __swift_bridge__$FfiOutgoingAttachments$count(void* self);
 uintptr_t __swift_bridge__$FfiFolderList$folder_count(void* self);
