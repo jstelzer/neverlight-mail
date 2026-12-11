@@ -195,13 +195,7 @@ fn new_mail_at_head_does_not_shift_next_page() {
         panic!("expected More");
     };
 
-    do_save_messages(
-        &conn,
-        ACCOUNT,
-        "inbox",
-        &[email("new", "tnew", &["inbox"], 999)],
-    )
-    .expect("new mail");
+    do_save_messages(&conn, ACCOUNT, &[email("new", "tnew", &["inbox"], 999)]).expect("new mail");
 
     let second = load(&conn, "inbox", Some(&cursor), 2);
     assert_eq!(ids(&second), vec!["t1", "t0"]);
@@ -220,13 +214,7 @@ fn reply_moves_thread_to_top() {
         Some(("e1", 100)),
         CoverageEnd::Reached,
     );
-    do_save_messages(
-        &conn,
-        ACCOUNT,
-        "inbox",
-        &[email("e3", "t1", &["inbox"], 300)],
-    )
-    .expect("reply");
+    do_save_messages(&conn, ACCOUNT, &[email("e3", "t1", &["inbox"], 300)]).expect("reply");
 
     let page = load(&conn, "inbox", None, 50);
     assert_eq!(ids(&page), vec!["t1", "t2"]);
@@ -267,13 +255,7 @@ fn nothing_below_coverage_mark_is_listed_while_server_has_more() {
     );
     // An old email that arrived by delta (moved in from Archive): its
     // neighbours below the mark aren't cached yet, so it waits.
-    do_save_messages(
-        &conn,
-        ACCOUNT,
-        "inbox",
-        &[email("old", "told", &["inbox"], 50)],
-    )
-    .expect("old");
+    do_save_messages(&conn, ACCOUNT, &[email("old", "told", &["inbox"], 50)]).expect("old");
 
     let page = load(&conn, "inbox", None, 50);
     assert_eq!(ids(&page), vec!["t2"]);
@@ -290,13 +272,7 @@ fn whole_mailbox_cached_lists_everything_and_ends() {
         Some(("e2", 200)),
         CoverageEnd::Reached,
     );
-    do_save_messages(
-        &conn,
-        ACCOUNT,
-        "inbox",
-        &[email("old", "told", &["inbox"], 50)],
-    )
-    .expect("old");
+    do_save_messages(&conn, ACCOUNT, &[email("old", "told", &["inbox"], 50)]).expect("old");
 
     let page = load(&conn, "inbox", None, 50);
     assert_eq!(ids(&page), vec!["t2", "told"]);
@@ -309,7 +285,6 @@ fn uncovered_mailbox_needs_fetch_even_with_cached_rows() {
     do_save_messages(
         &conn,
         ACCOUNT,
-        "inbox",
         &(0..3)
             .map(|i| email(&format!("e{i}"), &format!("t{i}"), &["inbox"], 100 + i))
             .collect::<Vec<_>>(),
@@ -344,13 +319,7 @@ fn moving_every_email_out_removes_the_row() {
         CoverageEnd::Reached,
     );
     // Archive t2: delta sync re-saves it with new membership.
-    do_save_messages(
-        &conn,
-        ACCOUNT,
-        "archive",
-        &[email("e2", "t2", &["archive"], 200)],
-    )
-    .expect("archive");
+    do_save_messages(&conn, ACCOUNT, &[email("e2", "t2", &["archive"], 200)]).expect("archive");
 
     assert_eq!(ids(&load(&conn, "inbox", None, 50)), vec!["t1"]);
 }
@@ -397,13 +366,7 @@ fn an_email_with_unknown_membership_does_not_count() {
     );
     crate::store::coverage_queries::do_reset_coverage(&conn, ACCOUNT).expect("reset");
     // The inbox is fetched again; the archived reply isn't.
-    do_save_messages(
-        &conn,
-        ACCOUNT,
-        "inbox",
-        &[email("e1", "t1", &["inbox"], 100)],
-    )
-    .expect("refetch");
+    do_save_messages(&conn, ACCOUNT, &[email("e1", "t1", &["inbox"], 100)]).expect("refetch");
 
     let row = do_load_thread_row(&conn, ACCOUNT, "inbox", "t1")
         .expect("load row")

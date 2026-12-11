@@ -98,7 +98,6 @@ mod tests {
         do_save_messages(
             &conn,
             "a",
-            "mb1",
             &[sample_message("e1", "mb1", "original subject")],
         )
         .expect("save");
@@ -109,7 +108,7 @@ mod tests {
         // Update subject via upsert
         let mut updated = sample_message("e1", "mb1", "completely different");
         updated.timestamp = 200;
-        do_save_messages(&conn, "a", "mb1", &[updated]).expect("upsert");
+        do_save_messages(&conn, "a", &[updated]).expect("upsert");
 
         let hits_old = do_search(&conn, "a", "original").expect("search old");
         assert!(
@@ -129,7 +128,6 @@ mod tests {
         do_save_messages(
             &conn,
             "a",
-            "mb1",
             &[sample_message("e1", "mb1", "findable subject")],
         )
         .expect("save");
@@ -151,7 +149,6 @@ mod tests {
         do_save_messages(
             &conn,
             "a",
-            "mb1",
             &[sample_message("e1", "mb1", "Invoice from Acme Corp")],
         )
         .expect("save");
@@ -178,14 +175,12 @@ mod tests {
         do_save_messages(
             &conn,
             "a",
-            "mb1",
             &[sample_message("e1", "mb1", "unique_needle_subject")],
         )
         .expect("save a");
         do_save_messages(
             &conn,
             "b",
-            "mb1",
             &[sample_message("e2", "mb1", "unique_needle_subject")],
         )
         .expect("save b");

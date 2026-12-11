@@ -31,14 +31,12 @@ pub(super) fn run_loop(conn: Connection, mut rx: mpsc::UnboundedReceiver<CacheCm
             }
             CacheCmd::SaveMessages {
                 account_id,
-                mailbox_id,
                 messages,
                 reply,
             } => {
                 let _ = reply.send(message_queries::do_save_messages(
                     &conn,
                     &account_id,
-                    &mailbox_id,
                     &messages,
                 ));
             }
@@ -308,7 +306,7 @@ pub(super) fn run_loop(conn: Connection, mut rx: mpsc::UnboundedReceiver<CacheCm
             CacheCmd::DeltaEmailBatch {
                 account_id,
                 remove_ids,
-                save_groups,
+                messages,
                 resource,
                 state,
                 reply,
@@ -317,7 +315,7 @@ pub(super) fn run_loop(conn: Connection, mut rx: mpsc::UnboundedReceiver<CacheCm
                     &conn,
                     &account_id,
                     &remove_ids,
-                    &save_groups,
+                    &messages,
                     &resource,
                     &state,
                 ));

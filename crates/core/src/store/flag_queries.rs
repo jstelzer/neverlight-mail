@@ -134,7 +134,7 @@ mod tests {
         let conn = setup_conn();
         do_save_folders(&conn, "a", &[sample_folder("mb1")]).expect("save folder");
 
-        do_save_messages(&conn, "a", "mb1", &[sample_message("e1", "mb1", "test")]).expect("save");
+        do_save_messages(&conn, "a", &[sample_message("e1", "mb1", "test")]).expect("save");
 
         // User marks read (optimistic)
         do_update_flags(&conn, "a", "e1", flags_to_u8(true, false), "mark_read")
@@ -151,7 +151,7 @@ mod tests {
         // upsert *does* overwrite flags (no pending_op to protect them)
         let mut server_msg = sample_message("e1", "mb1", "test");
         server_msg.is_read = false; // server says unread now
-        do_save_messages(&conn, "a", "mb1", &[server_msg]).expect("sync upsert");
+        do_save_messages(&conn, "a", &[server_msg]).expect("sync upsert");
 
         let final_state = do_load_messages(&conn, "a", "mb1", 50, 0).expect("load final");
         assert!(
@@ -168,7 +168,7 @@ mod tests {
         // Insert as read
         let mut msg = sample_message("e1", "mb1", "test");
         msg.is_read = true;
-        do_save_messages(&conn, "a", "mb1", &[msg]).expect("save");
+        do_save_messages(&conn, "a", &[msg]).expect("save");
 
         // User marks unread (optimistic)
         do_update_flags(&conn, "a", "e1", flags_to_u8(false, false), "mark_unread")
@@ -217,7 +217,7 @@ mod tests {
         do_save_folders(&conn, "a", &[sample_folder("mb1")]).expect("save folder");
 
         // Insert a message (unread)
-        do_save_messages(&conn, "a", "mb1", &[sample_message("e1", "mb1", "test")]).expect("save");
+        do_save_messages(&conn, "a", &[sample_message("e1", "mb1", "test")]).expect("save");
 
         // Simulate a pending op set 10 minutes ago
         do_update_flags(&conn, "a", "e1", flags_to_u8(true, false), "mark_read")
@@ -244,7 +244,7 @@ mod tests {
         let conn = setup_conn();
         do_save_folders(&conn, "a", &[sample_folder("mb1")]).expect("save folder");
 
-        do_save_messages(&conn, "a", "mb1", &[sample_message("e1", "mb1", "test")]).expect("save");
+        do_save_messages(&conn, "a", &[sample_message("e1", "mb1", "test")]).expect("save");
 
         // Set a pending op (timestamp will be "now")
         do_update_flags(&conn, "a", "e1", flags_to_u8(true, false), "mark_read")
@@ -264,7 +264,7 @@ mod tests {
         let conn = setup_conn();
         do_save_folders(&conn, "a", &[sample_folder("mb1")]).expect("save folder");
 
-        do_save_messages(&conn, "a", "mb1", &[sample_message("e1", "mb1", "test")]).expect("save");
+        do_save_messages(&conn, "a", &[sample_message("e1", "mb1", "test")]).expect("save");
 
         do_update_flags(&conn, "a", "e1", flags_to_u8(true, false), "mark_read")
             .expect("update flags");
@@ -288,7 +288,7 @@ mod tests {
         let conn = setup_conn();
         do_save_folders(&conn, "a", &[sample_folder("mb1")]).expect("save folder");
 
-        do_save_messages(&conn, "a", "mb1", &[sample_message("e1", "mb1", "test")]).expect("save");
+        do_save_messages(&conn, "a", &[sample_message("e1", "mb1", "test")]).expect("save");
 
         do_update_flags(&conn, "a", "e1", flags_to_u8(true, false), "mark_read")
             .expect("update flags");

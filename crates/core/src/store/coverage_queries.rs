@@ -6,7 +6,7 @@
 use super::error::{CacheError, sqlite};
 use rusqlite::{Connection, Transaction};
 
-use super::message_queries::save_by_context_in_tx;
+use super::message_queries::save_messages_in_tx;
 use crate::models::{Coverage, CoverageEnd, CoverageMark, FetchedThreadPage, ThreadPageRequest};
 
 pub(super) fn do_get_coverage(
@@ -123,7 +123,7 @@ pub(super) fn do_save_thread_page(
         .unchecked_transaction()
         .map_err(sqlite("Cache tx error"))?;
 
-    save_by_context_in_tx(&tx, account_id, &page.messages)?;
+    save_messages_in_tx(&tx, account_id, &page.messages)?;
 
     write_coverage_in_tx(&tx, account_id, mailbox_id, oldest.as_ref(), end)?;
 

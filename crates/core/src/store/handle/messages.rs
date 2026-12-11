@@ -11,12 +11,10 @@ impl CacheHandle {
     pub async fn save_messages(
         &self,
         account_id: String,
-        mailbox_id: String,
         messages: Vec<MessageSummary>,
     ) -> Result<(), CacheError> {
         self.ask(|reply| CacheCmd::SaveMessages {
             account_id,
-            mailbox_id,
             messages,
             reply,
         })
@@ -87,14 +85,14 @@ impl CacheHandle {
         &self,
         account_id: String,
         remove_ids: Vec<String>,
-        save_groups: Vec<(String, Vec<MessageSummary>)>,
+        messages: Vec<MessageSummary>,
         resource: String,
         state: String,
     ) -> Result<(), CacheError> {
         self.ask(|reply| CacheCmd::DeltaEmailBatch {
             account_id,
             remove_ids,
-            save_groups,
+            messages,
             resource,
             state,
             reply,

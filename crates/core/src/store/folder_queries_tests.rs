@@ -275,7 +275,7 @@ fn remove_folders_by_id_cascades() {
     .expect("save folders");
 
     let msg = sample_message("e1", "mb2", "trash msg");
-    do_save_messages(&conn, "a", "mb2", &[msg]).expect("save msg");
+    do_save_messages(&conn, "a", &[msg]).expect("save msg");
     do_save_body(
         &conn,
         "a",
@@ -303,6 +303,36 @@ fn remove_folders_by_id_cascades() {
     let folders = do_load_folders(&conn, "a").expect("load folders");
     assert_eq!(folders.len(), 1);
     assert_eq!(folders[0].mailbox_id, "mb1");
+}
+
+/// Removing a folder keeps an email that's in another mailbox too, even
+/// when the folder was the first of its mailboxes. The legacy
+/// `messages.mailbox_id` held that first mailbox with a foreign key to
+/// `folders`, which refused the removal (#21).
+#[test]
+fn removing_an_emails_first_mailbox_keeps_it_in_the_others() {
+    let conn = setup_conn();
+    use crate::store::message_queries::{do_load_messages, do_save_messages};
+    use crate::store::test_support::sample_message;
+
+    do_save_folders(
+        &conn,
+        "a",
+        &[
+            sample_folder_named("mb1", "INBOX"),
+            sample_folder_named("mb2", "Archive"),
+        ],
+    )
+    .expect("save folders");
+    let mut msg = sample_message("e1", "mb1", "in both");
+    msg.mailbox_ids = vec!["mb1".into(), "mb2".into()];
+    do_save_messages(&conn, "a", &[msg]).expect("save msg");
+
+    do_remove_folders_by_id(&conn, "a", &["mb1".to_string()]).expect("remove mb1");
+
+    let kept = do_load_messages(&conn, "a", "mb2", 50, 0).expect("load mb2");
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].mailbox_ids, ["mb2"]);
 }
 
 #[test]

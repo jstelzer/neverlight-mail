@@ -202,8 +202,8 @@ fn fts_triggers_work() {
         [],
     ).expect("insert folder");
     conn.execute(
-        "INSERT INTO messages (account_id, email_id, mailbox_id, subject, sender, date, timestamp, body_rendered)
-         VALUES ('a', 'e1', 'mb1', 'searchneedle', 'sender@example.com', '2026-01-01', 1000, 'body text')",
+        "INSERT INTO messages (account_id, email_id, subject, sender, date, timestamp, body_rendered)
+         VALUES ('a', 'e1', 'searchneedle', 'sender@example.com', '2026-01-01', 1000, 'body text')",
         [],
     ).expect("insert message");
     assert_eq!(
@@ -213,4 +213,58 @@ fn fts_triggers_work() {
         ),
         1
     );
+}
+
+/// The rebuild that drops `messages.mailbox_id` (#21) keeps every row, its
+/// attachments, membership and search, and leaves foreign keys enforced.
+#[test]
+fn dropping_messages_mailbox_id_keeps_the_mail() {
+    let step = STEPS
+        .iter()
+        .position(|(name, _)| *name == "drop messages.mailbox_id")
+        .expect("the step");
+    let mut conn = Connection::open_in_memory().expect("open in-memory db");
+    conn.execute_batch("PRAGMA foreign_keys = ON;")
+        .expect("fk on");
+    run(&mut conn, "main", &STEPS[..step]).expect("up to the step");
+    conn.execute_batch(
+        "INSERT INTO folders (account_id, path, name, mailbox_id) VALUES ('a', 'INBOX', 'INBOX', 'mb1');
+         INSERT INTO messages (account_id, email_id, mailbox_id, subject, sender, body_rendered, cc)
+             VALUES ('a', 'e1', 'mb1', 'rebuiltneedle', 's@example.com', 'body', 'c@example.com'),
+                    ('a', 'e2', 'mb1', 'other', 's@example.com', 'body', '');
+         INSERT INTO message_mailboxes VALUES ('a', 'e1', 'mb1'), ('a', 'e1', 'mb2'), ('a', 'e2', 'mb1');
+         INSERT INTO attachments (account_id, email_id, idx, data) VALUES ('a', 'e1', 0, x'00');",
+    )
+    .expect("mail at the step before");
+
+    migrate(&mut conn).expect("migrate");
+
+    assert_eq!(user_version(&conn), STEPS.len());
+    assert!(!has_column(&conn, "messages", "mailbox_id"));
+    assert_eq!(count(&conn, "SELECT COUNT(*) FROM messages"), 2);
+    assert_eq!(count(&conn, "SELECT COUNT(*) FROM message_mailboxes"), 3);
+    assert_eq!(count(&conn, "SELECT COUNT(*) FROM attachments"), 1);
+    assert_eq!(
+        conn.query_row("SELECT cc FROM messages WHERE email_id = 'e1'", [], |r| {
+            r.get::<_, String>(0)
+        })
+        .expect("cc"),
+        "c@example.com"
+    );
+    // Search still matches the kept rowids, and the triggers are back.
+    let found = "SELECT COUNT(*) FROM message_fts WHERE message_fts MATCH 'rebuiltneedle'";
+    assert_eq!(count(&conn, found), 1);
+    conn.execute(
+        "UPDATE messages SET subject = 'renamed' WHERE email_id = 'e1'",
+        [],
+    )
+    .expect("update");
+    assert_eq!(count(&conn, found), 0);
+    // Foreign keys are enforced again: deleting an email takes its
+    // attachments and membership with it.
+    assert_eq!(count(&conn, "PRAGMA foreign_keys"), 1);
+    conn.execute("DELETE FROM messages WHERE email_id = 'e1'", [])
+        .expect("delete");
+    assert_eq!(count(&conn, "SELECT COUNT(*) FROM attachments"), 0);
+    assert_eq!(count(&conn, "SELECT COUNT(*) FROM message_mailboxes"), 1);
 }

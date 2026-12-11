@@ -43,8 +43,8 @@ mailbox (with its attachments).
 ### `messages`
 
 Email summaries, keyed by `(account_id, email_id)`. Mailbox membership lives
-in `message_mailboxes`, not here. One column is legacy: `mailbox_id`
-(written as a mailbox the email is in, never read). An email with no
+in `message_mailboxes`, not here (the legacy `mailbox_id` column, with its
+foreign key to `folders`, was dropped in step 6, #21). An email with no
 membership rows (after `reset_coverage`) has an empty `mailbox_ids` until
 it is fetched again, and doesn't count toward its thread.
 
@@ -78,6 +78,12 @@ its own transaction, and a failure is returned (`CacheError::Migration`)
 instead of logged. Step 1 (`baseline`) brings a fresh or pre-versioning cache
 to the old schema, using the old marker tables to skip what was done, then
 drops them. Only ever append a step.
+
+Foreign keys are off while the steps run, so a step can rebuild a table
+(create the new one, copy, drop the old, rename) without the drop cascading
+to the rows that reference it; each step must pass `foreign_key_check`
+before it commits. Step 6 rebuilt `messages` that way, keeping rowids so
+`message_fts` still matches.
 
 When a migration fails, or the cache comes from a newer app
 (`CacheError::NewerSchema`), `CacheHandle::open` renames the file to
@@ -356,6 +362,7 @@ or when the cache holds `max_per_mailbox` of its emails
 | State seeding | `page_save_seeds_but_never_replaces_email_state` | `coverage_queries.rs` |
 | Atomic deltas | `delta_email_batch_removes_and_saves_atomically`, `delta_batch_saves_cross_mailbox_messages` | `message_queries.rs` |
 | Unknown membership (#21) | `an_email_with_unknown_membership_does_not_count` | `thread_queries/list_tests.rs` |
+| No `messages.mailbox_id` (#21) | `dropping_messages_mailbox_id_keeps_the_mail`, `removing_an_emails_first_mailbox_keeps_it_in_the_others` | `schema_tests.rs`, `folder_queries_tests.rs` |
 | A new email's thread (#13) | `a_reply_brings_the_rest_of_an_uncached_thread`; interop `a_reply_to_an_uncached_thread_counts_the_whole_thread` | `sync_tests.rs`, `tests/sync_push_search.rs` |
 | Pending ops | `pending_op_preserved_during_sync_upsert`, `clear_pending_op_applies_server_flags`, `revert_pending_op_restores_server_flags`, `expire_pending_ops_reverts_old_ops`, `expire_pending_ops_preserves_fresh_ops`, `update_flags_sets_pending_op_at`, `clear_pending_op_clears_pending_op_at` | `message_queries.rs`, `flag_queries.rs` |
 | Body independence | `upsert_preserves_cached_body` | `message_queries.rs` |

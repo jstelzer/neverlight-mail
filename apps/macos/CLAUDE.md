@@ -152,7 +152,7 @@ CacheHandle::remove_account(account_id)
 ```
 
 All IDs are strings (JMAP spec). `FlagOp` variants: `SetSeen(bool)`, `SetFlagged(bool)`.
-Cache calls use the same string IDs: `save_messages(account_id, mailbox_id, msgs)`, `save_body(account_id, email_id, ...)`.
+Cache calls use the same string IDs: `save_messages(account_id, msgs)` (membership from each message's `mailbox_ids`), `save_body(account_id, email_id, ...)`.
 
 ## Key Design Decisions
 
