@@ -37,7 +37,8 @@ crates/core/
 │   ├── error.rs            — JmapError, ConnectError, Recovery, Failure; /set error parsing
 │   ├── session.rs          — Session discovery, capability negotiation; the mail account is the
 │   │                         session's primaryAccounts entry (#101), else a guess
-│   ├── email.rs            — Email/query, Email/get, Email/set, Email/changes
+│   ├── email/              — Email/query, Email/get, Email/set, Email/changes; junk.rs: moves into
+│   │                         Junk set $junk, out of it (not to Trash) $notjunk (JunkTraining, #104)
 │   ├── mailbox.rs          — Mailbox/get, Mailbox/changes, Mailbox/set
 │   ├── submit.rs           — Sending identities: fetch, choose From (sending is drafts/send.rs)
 │   ├── sync.rs             — Delta sync loop: Email/changes + Mailbox/changes

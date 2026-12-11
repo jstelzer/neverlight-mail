@@ -1,8 +1,9 @@
 use neverlight_mail_core::backfill::BackfillStep;
 use neverlight_mail_core::config::HistorySync;
+use neverlight_mail_core::error::JmapError;
 use neverlight_mail_core::models::{ThreadCursor, ThreadSummary};
 use neverlight_mail_core::store::CacheHandle;
-use neverlight_mail_core::{FlagOp, backfill, email, mailbox, submit, sync, threads};
+use neverlight_mail_core::{FlagOp, backfill, email, mailbox, rights, submit, sync, threads};
 
 use neverlight_mail_core::reply::{self, Original, Own, ReplyScope};
 
@@ -172,11 +173,17 @@ impl FfiJmapSession {
         dest_mailbox_id: String,
     ) -> Result<(), FfiError> {
         let Some(row) = self.thread_row(&mailbox_id, &thread_id).await? else {
+            // Not cached as a row: move the one email, under the same rules
+            // as a thread move (rights, #103; spam training, #104).
+            let folders = self.cache()?.load_folders(self.account_id.clone()).await?;
+            rights::check_move(&folders, &mailbox_id, &dest_mailbox_id).map_err(JmapError::from)?;
+            let junk = email::JunkTraining::for_move(&folders, &mailbox_id, &dest_mailbox_id);
             return email::move_batch(
                 &self.client,
                 &[latest_email_id],
                 &mailbox_id,
                 &dest_mailbox_id,
+                junk,
             )
             .await
             .map_err(FfiError::from);
