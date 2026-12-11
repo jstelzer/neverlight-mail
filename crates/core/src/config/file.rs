@@ -1,0 +1,183 @@
+//! The config file (`~/.config/neverlight-mail/config.json`): what is stored
+//! per account, how credentials are stored, and loading, saving and removing
+//! accounts.
+
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::PathBuf;
+
+use super::account::AccountId;
+use crate::account_identity::ServerIdentity;
+use crate::keyring;
+
+/// Capabilities discovered during account setup.
+/// Stored alongside the account so we don't need to re-probe on every launch.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct AccountCapabilities {
+    /// Cached JMAP session resource URL (from `.well-known/jmap` discovery).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jmap_session_url: Option<String>,
+    /// Whether the server advertises JMAP push (EventSource).
+    #[serde(default)]
+    pub supports_push: bool,
+    /// Whether the server advertises JMAP EmailSubmission.
+    #[serde(default)]
+    pub supports_submission: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FileAccountConfig {
+    pub id: AccountId,
+    pub label: String,
+    /// JMAP session URL (e.g. "https://api.fastmail.com/jmap/session").
+    pub jmap_url: String,
+    pub username: String,
+    /// How auth credentials are stored.
+    /// Uses `auth` for new OAuth-aware format, falls back to `auth_token` for legacy.
+    #[serde(alias = "auth_token")]
+    pub auth: AuthBackend,
+    #[serde(default)]
+    pub email_addresses: Vec<String>,
+    #[serde(default)]
+    pub capabilities: AccountCapabilities,
+    /// Whether to sync older mail in the background. Off unless set.
+    #[serde(default, skip_serializing_if = "HistorySync::is_off")]
+    pub history_sync: HistorySync,
+    /// Who the server says this account is, once known (setup or a connect).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_identity: Option<ServerIdentity>,
+}
+
+/// Background history sync for an account (`backfill`). Without it, older
+/// mail loads only as a list is paged.
+///
+/// On disk: `"history_sync": {"mode": "on", "max_per_mailbox": 5000}`, or
+/// absent for `Off`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum HistorySync {
+    #[default]
+    Off,
+    On {
+        /// Stop once the cache holds this many emails of a mailbox.
+        /// `None` syncs every mailbox to its oldest email.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_per_mailbox: Option<u32>,
+    },
+}
+
+impl HistorySync {
+    pub fn is_off(&self) -> bool {
+        *self == HistorySync::Off
+    }
+}
+
+/// On-disk auth credential storage. Backward-compatible: existing configs with
+/// `"backend": "keyring"` or `"backend": "plaintext"` deserialize unchanged.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "backend")]
+pub enum AuthBackend {
+    /// App password stored in OS keyring.
+    #[serde(rename = "keyring")]
+    Keyring,
+    /// App password stored as plaintext (keyring fallback).
+    #[serde(rename = "plaintext")]
+    Plaintext { value: String },
+    /// OAuth 2.0 credentials. Refresh token in keyring, client_id in config.
+    #[serde(rename = "oauth")]
+    OAuth {
+        issuer: String,
+        client_id: String,
+        resource: String,
+        token_endpoint: String,
+        /// Plaintext fallback for refresh token (when keyring unavailable).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        refresh_token_plaintext: Option<String>,
+    },
+}
+
+/// Legacy alias for backward compatibility in setup.rs and other call sites.
+pub type PasswordBackend = AuthBackend;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct MultiAccountFileConfig {
+    pub accounts: Vec<FileAccountConfig>,
+}
+
+impl MultiAccountFileConfig {
+    pub fn load() -> Result<Option<Self>, String> {
+        let path = config_path();
+        if !path.exists() {
+            return Ok(None);
+        }
+        let data = fs::read_to_string(&path).map_err(|e| format!("read config: {e}"))?;
+
+        if let Ok(multi) = serde_json::from_str::<MultiAccountFileConfig>(&data) {
+            return Ok(Some(multi));
+        }
+
+        Err("Failed to parse config file".into())
+    }
+
+    pub fn save(&self) -> Result<(), String> {
+        let path = config_path();
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("create config dir: {e}"))?;
+        }
+        let data =
+            serde_json::to_string_pretty(self).map_err(|e| format!("serialize config: {e}"))?;
+        atomic_write(&path, data.as_bytes())
+    }
+
+    /// Take an account out of the list. `None` if no account has that ID.
+    pub fn remove(&mut self, account_id: &str) -> Option<FileAccountConfig> {
+        let pos = self.accounts.iter().position(|a| a.id == account_id)?;
+        Some(self.accounts.remove(pos))
+    }
+}
+
+/// Remove an account from the config file and delete its stored credential
+/// (app password or OAuth refresh token). The cache is separate: callers
+/// clear it with `CacheHandle::remove_account`. A credential that can't be
+/// deleted is logged, not an error: the account is already gone.
+pub fn remove_account(account_id: &str) -> Result<FileAccountConfig, String> {
+    let mut multi = MultiAccountFileConfig::load()?.ok_or("No config file")?;
+    let removed = multi
+        .remove(account_id)
+        .ok_or_else(|| format!("Account '{account_id}' not found"))?;
+    multi.save()?;
+    let forgotten = match &removed.auth {
+        AuthBackend::Keyring => keyring::delete_password(&removed.username, &removed.jmap_url),
+        AuthBackend::OAuth { .. } => keyring::delete_oauth_refresh(&removed.id),
+        AuthBackend::Plaintext { .. } => Ok(()),
+    };
+    if let Err(e) = forgotten {
+        log::warn!("Removed account {account_id}; its credential stays: {e}");
+    }
+    Ok(removed)
+}
+
+pub(super) fn config_dir() -> PathBuf {
+    dirs::config_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("neverlight-mail")
+}
+
+fn config_path() -> PathBuf {
+    config_dir().join("config.json")
+}
+
+/// Write data to a temp file then atomically rename into place.
+/// Prevents truncation/corruption on crash or concurrent access.
+pub(super) fn atomic_write(path: &std::path::Path, data: &[u8]) -> Result<(), String> {
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, data).map_err(|e| format!("write temp file: {e}"))?;
+    fs::rename(&tmp, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("rename config: {e}")
+    })
+}
+
+#[cfg(test)]
+#[path = "file_tests.rs"]
+mod tests;
