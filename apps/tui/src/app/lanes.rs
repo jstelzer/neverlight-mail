@@ -210,7 +210,7 @@ impl App {
     }
 
     pub(super) fn revalidate_selection(&mut self) {
-        let folder_len = self.active().folders.len();
+        let folder_len = self.folder_rows();
         if folder_len == 0 {
             self.selected_folder = 0;
             self.threads.clear();

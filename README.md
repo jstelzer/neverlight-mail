@@ -62,6 +62,7 @@ Apache James servers, and by hand against Fastmail:
 | threads, paging | ✅ | ✅ | ✅ | ✅ |
 | send, identities | ✅ | ✅ | ✅ | ✅ |
 | drafts (real send) | ✅ | ✅ | ✅, delivery not checked | ✅ |
+| outbox (real send) | ✅ | ✅ | ✅ | ✅ |
 | OAuth sign-in | ✅ | n/a | n/a | discovery only |
 
 [crates/core/docs/interop.md](crates/core/docs/interop.md) explains each

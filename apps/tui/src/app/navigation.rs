@@ -41,7 +41,7 @@ impl App {
     fn move_down(&mut self) {
         match self.focus {
             Focus::Folders => {
-                if self.selected_folder + 1 < self.active().folders.len() {
+                if self.selected_folder + 1 < self.folder_rows() {
                     self.selected_folder += 1;
                     self.spawn_load_threads();
                 }
@@ -71,6 +71,9 @@ impl App {
         }
         if let Some(selected) = self.attachment_list {
             return self.handle_attachment_key(key, selected);
+        }
+        if let Some(event) = self.handle_outbox_key(key.code) {
+            return event;
         }
         match key.code {
             KeyCode::Char('q') => return AppEvent::Quit,
@@ -115,6 +118,9 @@ impl App {
                     self.selected_thread = 0;
                     self.threads.clear();
                     self.close_conversation();
+                    self.outbox.items.clear();
+                    self.outbox.selected = 0;
+                    self.refresh_outbox();
                     if self.active().folders.is_empty() {
                         self.spawn_load_folders();
                     } else {
@@ -186,15 +192,20 @@ impl App {
                     self.focus = Focus::Folders;
                     // Row within the pane (subtract border top)
                     let local_row = row.saturating_sub(lr.folders.y + 1) as usize;
-                    if local_row < self.active().folders.len() && local_row != self.selected_folder
-                    {
+                    if local_row < self.folder_rows() && local_row != self.selected_folder {
                         self.selected_folder = local_row;
                         self.spawn_load_threads();
                     }
                 } else if in_rect(&lr.messages.clone()) {
                     self.focus = Focus::Messages;
                     let local_row = row.saturating_sub(lr.messages.y + 1) as usize;
-                    if local_row < self.threads.len() {
+                    if self.in_outbox() {
+                        // Two lines a message.
+                        let item = local_row / 2;
+                        if item < self.outbox.items.len() {
+                            self.outbox.selected = item;
+                        }
+                    } else if local_row < self.threads.len() {
                         self.selected_thread = local_row;
                         self.spawn_open_conversation();
                     }
@@ -218,7 +229,7 @@ impl App {
                 if in_rect(&lr.body.clone()) {
                     self.body_scroll = self.body_scroll.saturating_add(3);
                 } else if in_rect(&lr.folders.clone()) {
-                    if self.selected_folder + 1 < self.active().folders.len() {
+                    if self.selected_folder + 1 < self.folder_rows() {
                         self.selected_folder += 1;
                         self.spawn_load_threads();
                     }

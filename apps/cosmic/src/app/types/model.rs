@@ -119,6 +119,8 @@ pub struct AppModel {
     pub(in crate::app) compose_error: Option<String>,
     pub(in crate::app) compose_drag_hover: bool,
     pub(in crate::app) compose_draft: crate::app::drafts::ComposeDraft,
+    /// Each account's outbox, the one open in the list pane, next drains (#11).
+    pub(in crate::app) outbox: crate::app::Outbox,
     // Cached for dialog() lifetime (updated when compose_account changes)
     pub(in crate::app) compose_account_labels: Vec<String>,
     pub(in crate::app) compose_cached_from: Vec<String>,

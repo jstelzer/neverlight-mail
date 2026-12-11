@@ -96,7 +96,6 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, F
 
     let folders = mailbox::fetch_all(&client).await.unwrap_or_default();
     let drafts_mailbox_id = mailbox::find_by_role(&folders, "drafts");
-    let sent_mailbox_id = mailbox::find_by_role(&folders, "sent");
 
     let (push_tx, push_rx) = tokio::sync::mpsc::channel::<String>(16);
 
@@ -147,7 +146,6 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, F
         identities,
         sender_choices,
         drafts_mailbox_id,
-        sent_mailbox_id,
         history_sync,
         push_rx: tokio::sync::Mutex::new(push_rx),
     })

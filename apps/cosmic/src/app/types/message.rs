@@ -129,6 +129,8 @@ pub enum Message {
     ComposeSend,
     ComposeCancel,
     Draft(crate::app::drafts::DraftMsg),
+    /// The outbox (#11).
+    Outbox(crate::app::OutboxMsg),
 
     /// EventSource push: server state changed, trigger delta sync.
     PushStateChanged(AccountId),

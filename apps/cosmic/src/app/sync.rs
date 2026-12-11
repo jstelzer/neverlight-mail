@@ -48,7 +48,8 @@ impl AppModel {
                 account_id,
                 result: Ok(folders),
             } => {
-                return self.handle_cached_folders_ok(account_id, folders);
+                let outbox = self.list_outbox(&account_id);
+                return Task::batch([self.handle_cached_folders_ok(account_id, folders), outbox]);
             }
             Message::CachedFoldersLoaded { result: Err(e), .. } => {
                 log::warn!("Failed to load cached folders: {}", e);
@@ -122,8 +123,13 @@ impl AppModel {
                 result: Ok(folders),
             } => {
                 let applied = self.handle_sync_folders_ok(account_id.clone(), epoch, folders);
-                // With the folders in, push drafts saved offline or before the app quit.
-                return Task::batch([applied, self.push_pending_drafts(&account_id)]);
+                // With the folders in, push drafts saved offline or before the
+                // app quit, and send what waits in the outbox (#11).
+                return Task::batch([
+                    applied,
+                    self.push_pending_drafts(&account_id),
+                    self.drain_outbox(&account_id),
+                ]);
             }
             Message::SyncFoldersComplete {
                 account_id,
@@ -151,6 +157,7 @@ impl AppModel {
             }
 
             Message::SelectFolder(acct_idx, folder_idx) => {
+                self.outbox.close();
                 return self.handle_select_folder(acct_idx, folder_idx);
             }
 

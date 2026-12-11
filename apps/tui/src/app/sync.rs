@@ -73,6 +73,10 @@ impl App {
     /// once, then delta sync and the authoritative first page. A refresh of
     /// the same folder keeps as many rows as are already loaded.
     pub(super) fn spawn_load_threads(&mut self) {
+        if self.in_outbox() {
+            self.open_outbox();
+            return;
+        }
         let acct = &self.accounts[self.active_account];
         let Some(folder) = acct.folders.get(self.selected_folder) else {
             return;

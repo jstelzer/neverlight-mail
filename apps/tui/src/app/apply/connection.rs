@@ -109,6 +109,7 @@ impl App {
                 acct.reconnect_attempts = 0;
                 acct.last_error = None;
                 self.spawn_watcher_for(account_idx);
+                self.spawn_drain(account_idx);
                 if account_idx == self.active_account {
                     self.spawn_load_folders();
                 }

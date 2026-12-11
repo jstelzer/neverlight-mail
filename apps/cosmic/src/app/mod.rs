@@ -7,6 +7,7 @@ mod drafts;
 mod init;
 mod layout;
 mod navigation;
+mod outbox;
 mod search;
 mod setup;
 mod subscriptions;
@@ -17,6 +18,7 @@ mod view;
 mod watch;
 
 pub use drafts::DraftMsg;
+pub use outbox::{Outbox, OutboxMsg};
 pub use types::*;
 
 use init::connect_account;
@@ -77,6 +79,7 @@ impl cosmic::Application for AppModel {
             | Message::ComposeSend
             | Message::ComposeCancel => self.handle_compose(message),
             Message::Draft(m) => self.handle_draft(m),
+            Message::Outbox(m) => self.handle_outbox(m),
             #[cfg(target_os = "linux")]
             Message::ComposeFileTransfer(_) | Message::ComposeFileTransferResolved(_) => {
                 self.handle_compose(message)

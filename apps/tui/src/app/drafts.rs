@@ -1,19 +1,18 @@
 //! Drafts (#10): compose saves on this device a moment after each edit,
-//! pushes to the Drafts mailbox now and then, and sends or discards through
-//! core. Esc keeps the draft; `e` on a Drafts-folder message edits it.
-//! Ctrl-A attaches a file by path (#38).
+//! pushes to the Drafts mailbox now and then, and queues (outbox.rs, #11) or
+//! discards through core. Esc keeps the draft; `e` on a Drafts-folder message
+//! edits it. Ctrl-A attaches a file by path (#38).
 
 use std::time::{Duration, Instant};
 
 use neverlight_mail_core::attachment;
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::drafts::{
-    self, AttachmentLimits, Discarded, Draft, DraftId, SavedDraft, SendMailboxes,
+    self, AttachmentLimits, Discarded, Draft, DraftId, SavedDraft, outbox,
 };
-use neverlight_mail_core::mailbox::{self, find_by_role};
+use neverlight_mail_core::mailbox::find_by_role;
 use neverlight_mail_core::models::AttachmentData;
 use neverlight_mail_core::store::CacheHandle;
-use neverlight_mail_core::submit;
 use ratatui_textarea::TextArea;
 
 use super::{App, BgResult, Phase};
@@ -37,7 +36,8 @@ pub enum DraftResult {
     Resumed(Result<Box<SavedDraft>, String>),
     /// `Ok(Some(why))`: discarded here, but the server copy stayed.
     Discarded(Result<Option<String>, String>),
-    Sent(Result<(), String>),
+    /// Saved and queued in account `.0`'s outbox.
+    Queued(usize, Result<(), String>),
     /// Work nobody waits on, for the log.
     Background(Result<String, String>),
 }
@@ -82,12 +82,18 @@ impl App {
                     Err(e) => format!("Couldn't discard the draft: {e}"),
                 };
             }
-            DraftResult::Sent(Ok(())) => {
+            DraftResult::Queued(account, Ok(())) => {
                 self.phase = Phase::Idle;
                 self.compose = None;
-                self.status = "Message sent.".into();
+                self.status = if self.accounts[account].client.is_some() {
+                    "Sending…".into()
+                } else {
+                    "In the Outbox: it goes when the account connects.".into()
+                };
+                self.refresh_outbox();
+                self.spawn_drain(account);
             }
-            DraftResult::Sent(Err(e)) => {
+            DraftResult::Queued(_, Err(e)) => {
                 // The draft stays saved: send again, or Esc to keep it.
                 self.phase = Phase::Error;
                 if let Some(state) = self.compose.as_mut() {
@@ -203,8 +209,8 @@ impl App {
         });
     }
 
-    /// Ctrl-S: save compose as a draft (so a failed send leaves it saved),
-    /// then send the draft.
+    /// Ctrl-S: save compose as a draft and queue it in the outbox, which
+    /// sends it now if connected, else when the account connects (#11).
     pub(super) fn spawn_send(&mut self) {
         let Some(state) = self.compose.as_mut() else {
             return;
@@ -213,21 +219,19 @@ impl App {
         let Some((account, draft)) = self.draft_snapshot() else {
             return;
         };
-        let Some(client) = self.accounts[account].client.clone() else {
-            self.status = "No connection — cannot send".into();
-            return;
-        };
         let attachments = self.take_changed_attachments();
-        let folders = &self.accounts[account].folders;
-        let known = find_by_role(folders, "drafts").zip(find_by_role(folders, "sent"));
         if let Some(state) = self.compose.as_mut() {
             state.step = ComposeStep::Sending;
         }
         let (cache, tx) = (self.cache.clone(), self.bg_tx.clone());
-        self.status = "Sending…".into();
+        self.status = "Queueing…".into();
         tokio::spawn(async move {
-            let result = send(&client, &cache, draft, attachments, known).await;
-            let _ = tx.send(BgResult::Draft(DraftResult::Sent(result)));
+            let id = draft.id.clone();
+            let result = match save(&cache, draft, attachments, None).await {
+                Ok(()) => outbox::queue(&cache, &id).await.map_err(|e| e.to_string()),
+                Err(e) => Err(e),
+            };
+            let _ = tx.send(BgResult::Draft(DraftResult::Queued(account, result)));
         });
     }
 
@@ -275,7 +279,7 @@ impl App {
         });
     }
 
-    fn open_resumed(&mut self, saved: SavedDraft) {
+    pub(super) fn open_resumed(&mut self, saved: SavedDraft) {
         let d = saved.draft;
         let mut body = TextArea::new(d.body.lines().map(String::from).collect());
         body.set_cursor_line_style(ratatui::style::Style::default());
@@ -401,45 +405,4 @@ async fn save(
         log::warn!("Draft push failed: {e}");
     }
     Ok(())
-}
-
-/// Send a draft. `mailboxes` are the account's Drafts and Sent IDs, fetched
-/// here if its folders aren't loaded.
-async fn send(
-    client: &JmapClient,
-    cache: &CacheHandle,
-    mut draft: Draft,
-    attachments: Option<Vec<AttachmentData>>,
-    mailboxes: Option<(String, String)>,
-) -> Result<(), String> {
-    let (drafts_mailbox, sent_mailbox) = match mailboxes {
-        Some(known) => known,
-        None => {
-            let folders = mailbox::fetch_all(client)
-                .await
-                .map_err(|e| format!("Couldn't fetch folders: {e}"))?;
-            find_by_role(&folders, "drafts")
-                .zip(find_by_role(&folders, "sent"))
-                .ok_or("This account has no Drafts or Sent folder")?
-        }
-    };
-    let identities = submit::get_identities(client)
-        .await
-        .map_err(|e| format!("Couldn't fetch sending identities: {e}"))?;
-    if draft.from.is_empty() {
-        // No address configured: the server's identity supplies one.
-        if let Some((_, from)) = submit::resolve_sender(&identities, None) {
-            draft.from = from;
-        }
-    }
-    let id = draft.id.clone();
-    save(cache, draft, attachments, None).await?;
-    let mailboxes = SendMailboxes {
-        drafts: &drafts_mailbox,
-        sent: &sent_mailbox,
-    };
-    drafts::send(client, cache, &id, &identities, mailboxes)
-        .await
-        .map(|_| ())
-        .map_err(|e| e.to_string())
 }

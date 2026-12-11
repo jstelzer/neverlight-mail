@@ -73,6 +73,7 @@ extension MailState {
             await refreshDiagnosticsSnapshot()
             startIdleWatch()
             startBackfillForAllAccounts()
+            drainAllOutboxes()
             #if os(iOS)
             Self.scheduleBackgroundRefresh()
             #endif

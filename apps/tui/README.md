@@ -86,12 +86,23 @@ Multiple accounts are supported. All accounts from config resolution are connect
 | `g`      | Reply to all                     |
 | `f`      | Forward selected message         |
 | `e`      | Edit a draft (in the Drafts folder) |
-| `Ctrl-S` | Send (in compose mode)           |
+| `Ctrl-S` | Send (in compose mode): queued in the Outbox, it goes now, or when the account reconnects |
 | `Ctrl-A` | Attach a file by path            |
 | `Esc`    | Close compose, keeping the draft |
 | `Ctrl-X` | Discard the draft (`y` confirms) |
 | `Tab`    | Next field (To → Cc → Subject → Body → Attachments) |
 | `←` `→` `Delete` | Pick and remove an attachment (Attachments field) |
+
+### Outbox
+
+While a message waits to send or failed, an Outbox row sits under the folders.
+Select it to list them; in the list:
+
+| Key           | Action                                  |
+|---------------|-----------------------------------------|
+| `r`           | Retry now                               |
+| `e` / `Enter` | Edit: back to a draft, open in compose  |
+| `d`           | Discard, here and from Drafts           |
 
 ### Attachments
 

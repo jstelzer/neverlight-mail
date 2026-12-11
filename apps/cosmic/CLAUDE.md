@@ -44,7 +44,9 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   ├── actions.rs             — Flag/move handlers (toggle read/star, trash, archive)
 │   │   ├── body.rs                — Body/attachment viewing handlers
 │   │   ├── compose.rs             — Compose handlers + quote/forward helpers
-│   │   ├── drafts.rs              — Drafts: autosave, push, close/discard, send, Edit draft (#10)
+│   │   ├── drafts.rs              — Drafts: autosave, push, close/discard, Send queues, Edit draft (#10)
+│   │   ├── outbox.rs              — Outbox (#11): drains (after folder sync, a queue, at the next
+│   │   │                            attempt), each account's list, Retry / Edit / Discard
 │   │   ├── layout.rs              — Pane layout persistence
 │   │   ├── navigation.rs          — Keyboard nav; load more at the last row
 │   │   ├── search.rs              — FTS search handlers
@@ -60,6 +62,7 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   └── ui/
 │       ├── sidebar.rs             — Folder list + diagnostics panel
 │       ├── message_list.rs        — Thread rows + load more + search bar
+│       ├── outbox_list.rs         — An account's outbox in the list pane; the sidebar row's label
 │       ├── message_view.rs        — Conversation pane (one card per email) + row toolbar
 │       └── compose_dialog.rs      — Compose/reply/forward dialog
 ```
@@ -122,11 +125,11 @@ threads::move_thread(&client, &cache, &thread, &to_mailbox_id) -> Result<()>
 email::get_body(&client, &email_id) -> Result<(String, String, Vec<AttachmentData>)>
 
 // Drafts and sending (#10; app/drafts.rs). Compose is always a draft; Send
-// sends the draft, Close keeps it, Discard deletes it.
+// queues it in the outbox (app/outbox.rs), Close keeps it, Discard deletes it.
 CacheHandle::save_draft / set_draft_attachments / discard_draft
 drafts::push(&client, &cache, &draft_id, &drafts_mailbox) -> Result<Option<DraftSync>>
-drafts::send(&client, &cache, &draft_id, &identities, SendMailboxes) -> Result<String, SendError>
 drafts::discard / drafts::resume / drafts::push_pending (after folders load)
+drafts::outbox::queue / drain / retry / unqueue / list   // Send queues; drains send (#11)
 submit::get_identities(&client) -> Result<Vec<Identity>>
 
 // Push (replaces IMAP IDLE)
@@ -219,4 +222,4 @@ These are hard-won lessons. Do not re-learn them.
 - **No mailbox management** — create/rename/delete mailboxes not supported
 - **Fastmail validated only** — other JMAP providers may work but are untested
 - **Drafts (#10)** — compose saves locally 1.5 s after an edit (prefilled reply/forward text isn't one) and pushes to Drafts at most every 30 s; Close saves and pushes; "Edit draft" in a Drafts folder resumes one
-- **Sending needs a connection** — offline, the draft is saved and pushed when the account reconnects
+- **Outbox (#11)** — Send queues the message; offline it waits and goes once the account's folders sync again. While anything waits or failed, an Outbox row sits under the account's folders, with Retry, Edit and Discard

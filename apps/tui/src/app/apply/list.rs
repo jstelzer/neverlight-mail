@@ -34,6 +34,7 @@ impl App {
                 acct.folders = folders;
                 if !acct.folders.is_empty() {
                     self.spawn_push_pending_drafts(account_idx);
+                    self.spawn_drain(account_idx);
                     self.spawn_history_sync(account_idx);
                     self.spawn_load_threads();
                 }

@@ -5,7 +5,9 @@ struct MessageListView: View {
 
     var body: some View {
         Group {
-            if state.selectedFolder == nil && !state.isSearching {
+            if let accountId = state.outboxAccount, !state.isSearching {
+                OutboxListView(state: state, accountId: accountId)
+            } else if state.selectedFolder == nil && !state.isSearching {
                 ContentUnavailableView(
                     "Select a folder", systemImage: "tray", description: Text("Choose a folder from the sidebar"))
             } else if state.messages.isEmpty {

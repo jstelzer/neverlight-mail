@@ -95,10 +95,6 @@ extension MailStore {
         try await draftSession(accountId).push_draft(draftId)
     }
 
-    func sendDraft(accountId: String, draftId: String) async throws {
-        try await draftSession(accountId).send_draft(draftId)
-    }
-
     /// Delete a draft here and on the server. Returns why its server copy
     /// stayed in Drafts, if it did (offline).
     func discardDraft(accountId: String, draftId: String) async throws -> String? {
@@ -111,7 +107,16 @@ extension MailStore {
     }
 
     func resumeDraft(accountId: String, emailId: String) async throws -> ResumedDraft {
-        let resumed = try await draftSession(accountId).resume_draft(emailId)
+        Self.resumed(try await draftSession(accountId).resume_draft(emailId))
+    }
+
+    /// This device's copy of a draft, by draft ID: one taken out of the
+    /// outbox to edit (#11).
+    func loadDraft(accountId: String, draftId: String) async throws -> ResumedDraft {
+        Self.resumed(try await draftSession(accountId).load_draft(draftId))
+    }
+
+    private static func resumed(_ resumed: FfiResumedDraft) -> ResumedDraft {
         let draft = resumed.draft()
         var attachments: [ComposeAttachment] = []
         for index in 0..<resumed.attachment_count() {

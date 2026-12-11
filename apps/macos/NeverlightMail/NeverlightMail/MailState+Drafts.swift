@@ -107,24 +107,38 @@ extension MailState {
     private func editDraft(_ message: MessageInfo) async {
         do {
             let resumed = try await store.resumeDraft(accountId: message.accountId, emailId: message.emailId)
-            resetCompose()
-            let fields = resumed.fields
-            composeAccountId = message.accountId
-            composeDraftId = fields.draftId
-            composeFrom = fields.from
-            composeTo = fields.to
-            composeCc = fields.cc
-            composeSubject = fields.subject
-            composeBody = fields.body
-            composeInReplyTo = fields.inReplyTo
-            composeReferences = fields.references
-            composeRespondsTo = fields.respondsTo
-            composeAttachments = resumed.attachments
-            lastDraftPush = Date()
-            isComposing = true
+            openResumed(resumed, accountId: message.accountId)
         } catch {
             status = "Couldn't open the draft: \(errorMessage(error))"
         }
+    }
+
+    /// Open this device's copy of a draft in compose: one taken out of the
+    /// outbox to edit (#11).
+    func resumeLocalDraft(accountId: String, draftId: String) async {
+        do {
+            openResumed(try await store.loadDraft(accountId: accountId, draftId: draftId), accountId: accountId)
+        } catch {
+            status = "Couldn't open the draft: \(errorMessage(error))"
+        }
+    }
+
+    private func openResumed(_ resumed: ResumedDraft, accountId: String) {
+        resetCompose()
+        let fields = resumed.fields
+        composeAccountId = accountId
+        composeDraftId = fields.draftId
+        composeFrom = fields.from
+        composeTo = fields.to
+        composeCc = fields.cc
+        composeSubject = fields.subject
+        composeBody = fields.body
+        composeInReplyTo = fields.inReplyTo
+        composeReferences = fields.references
+        composeRespondsTo = fields.respondsTo
+        composeAttachments = resumed.attachments
+        lastDraftPush = Date()
+        isComposing = true
     }
 
     /// Compose as a draft, with the account it belongs to. `nil` before the
