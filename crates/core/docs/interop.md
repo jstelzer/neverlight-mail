@@ -15,7 +15,7 @@ weekly; `just test-interop` runs the same locally.
 | `sync_push_search` | ✅ | ✅ | ✅ | ✅ |
 | `threads_paging` | ✅ | ✅ | ✅ | ✅ |
 | `send_identity` | ✅ | ✅ | ✅ | ✅ |
-| `drafts_sync` (real send) | ✅ | ✅ | ✅, delivery not checked (5) | ✅ (3) |
+| `drafts_sync` (real send) | ✅ | ✅ | ✅ | ✅ (3) |
 | `oauth_signin` | ✅ | n/a (2) | n/a (2) | discovery ✅, sign-in not run (4) |
 
 1. `updating_a_missing_email_is_not_found` is skipped (`--skip` in
@@ -23,29 +23,27 @@ weekly; `just test-interop` runs the same locally.
    ("For input string" on the memory build, "Invalid UUID string" on the
    distributed one), not `notFound` (#41).
 2. Password (HTTP Basic) only; no OAuth.
-3. `a_sent_draft_moves_to_sent_and_arrives` sends real mail, so it needs
-   `NEVERLIGHT_MAIL_TEST_SEND=true` and a recipient and runs against Fastmail
-   only when asked for. On 2026-12-10 it sent to the account owner's own
-   address; the test confirmed the Sent copy, and the owner confirmed
-   delivery (no recipient token, so the test didn't sign in to check).
+3. Against two test users on our own Fastmail account (#110):
+   `alice@neverlight.com` runs the suites and sends to `bob@neverlight.com`,
+   and the test signs in as bob to confirm delivery.
 4. Sign-in, refresh and denied consent drive Stalwart's own sign-in API;
    against Fastmail only discovering the authorization server runs.
-5. The send and the Sent copy are checked; delivery to bob isn't (no
-   recipient token). James does deliver, within a fraction of a second (its
-   log shows it), but the test finds bob's copy with a subject filter, and
-   the memory build's search doesn't match text after a `[`: the test's
-   `[neverlight test] …` subject finds nothing (see below).
 
-Fastmail is the production target and a real account, so its column comes
-from `just test-integration`, run by hand with the account owner's go-ahead
-(last: 2026-12-10), never in CI. A test that skips reports `ok`; notes 4
-and 5 say which ones skipped.
+Fastmail is the production target, so its column comes from `just
+test-fastmail`: the Fastmail workflow (`.github/workflows/fastmail.yml`) runs
+it weekly, on demand, and on a PR that changes the workflow, with the two
+users' API tokens as the secrets `NEVERLIGHT_MAIL_ALICE` and
+`NEVERLIGHT_MAIL_BOB` (locally, from 1Password:
+`op://Private/neverlight-mail-test-users/{alice,bob}_jmap_token`). `just
+test-integration` runs the suites against any account by hand; don't point it
+at one with mail you care about. A test that skips reports `ok`; note 4 says
+which ones skip.
 
 | | Stalwart | Cyrus | Apache James | Fastmail |
 |---|---|---|---|---|
 | Version | 1.2.4 (digest-pinned) | `cyrus-docker-test-server` (digest-pinned) | 3.9.1 `memory` (digest-pinned) | production |
-| Run with | `just test-stalwart` | `just test-cyrus` | `just test-james` | `just test-integration` (a real account; by hand) |
-| In CI | yes | yes | yes | no |
+| Run with | `just test-stalwart` | `just test-cyrus` | `just test-james` | `just test-fastmail` (two test users) |
+| In CI | yes | yes | yes | weekly (Fastmail workflow) |
 | Transport | HTTPS, per-run test CA | HTTP | HTTP | HTTPS |
 | Footprint | 1 container | 1 container (amd64 + arm64) | 1 container (amd64; emulated on Apple silicon) | n/a |
 
@@ -62,7 +60,8 @@ what catch a regression.
 | Identities | one per address | default-domain user: one identity, `email` empty, can't be changed | | Sending falls back to an address-less identity (`submit::identity_for_sending`); "which addresses are mine" still needs a match |
 | `Email/query` `total` with `calculateTotal` | present | present | omitted (seen on the distributed build) | `QueryResult.total` is `Option<u32>`: missing is unknown, not zero |
 | Unknown id in `Email/set` | `notFound` | `notFound` (as Fastmail) | `invalidArguments` | Classified as the server said (`SetErrorKind`); not papered over (#41) |
-| `subject` filter with text after `[` | matches | matches | memory build: no match | None; the James run doesn't check delivery by subject |
+| `subject` filter with text after `[` | matches | matches | memory build: no match | None. The delivery check lists the recipient's inbox instead of searching |
+| Full-text search for a long word | | | | Fastmail: a 27-letter word in a new message was never found; a 13-letter one was, within a second. `search_by_text` searches a 13-letter word |
 | `canCalculateChanges` | | | `false` | Full resync on `cannotCalculateChanges` |
 | `primaryAccounts` in the session | set | set | set (memory); empty (distributed) | Read first (#101); else the personal account with the mail capability |
 | A new user's mailboxes | | | created on the first `Mailbox/get`; a `Mailbox/query` before that finds none | None needed. The test seed (`_seed-alice`) finds the inbox with `Mailbox/get` |

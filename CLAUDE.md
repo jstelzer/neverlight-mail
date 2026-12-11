@@ -86,6 +86,7 @@ just test-stalwart  # core integration tests (incl. OAuth sign-in) against a thr
 just test-cyrus     # the same suites (minus OAuth) against a throwaway Cyrus, the server Fastmail runs on (Docker Compose)
 just test-james     # the same suites (minus OAuth and James's known differences) against a throwaway Apache James (Docker Compose; amd64, emulated on Apple silicon)
 just test-interop   # all three, one after the other (what the Interop workflow runs)
+just test-fastmail  # the same suites against Fastmail as two test users (1Password or env tokens; the Fastmail workflow)
 just check-security # cargo deny: advisories, licenses, bans, sources (deny.toml; needs network)
 just mac build      # FFI release build -> copy .a + Swift bindings -> xcodegen
 just mac xcode-build-debug
@@ -125,6 +126,11 @@ to a PR cancels its running checks.
   job per test server (`stalwart`, `cyrus`, `james`), each running `just
   test-<server>`: the core integration suites against a throwaway server in
   Docker, no secrets. `just test-interop` runs them all locally.
+- `.github/workflows/fastmail.yml` (ubuntu-24.04; weekly, on demand, and
+  PRs that change it): `just test-fastmail`, the same suites against
+  Fastmail as two test users on our own account (`alice@`/`bob@neverlight.com`),
+  with their API tokens as secrets (`NEVERLIGHT_MAIL_ALICE`, `_BOB`), in the
+  `fastmail` environment. Not a required check.
 - `.github/workflows/security.yml` (ubuntu-24.04; pushes, PRs, weekly):
   `just check-security`, and on PRs GitHub's dependency review. `deny.toml`
   is the policy: every exception in it carries its reason. The apps ship as
