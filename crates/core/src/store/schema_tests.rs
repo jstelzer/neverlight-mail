@@ -1,6 +1,6 @@
 use rusqlite::{Connection, Transaction};
 
-use super::{migrate, migrated_in_memory, run, Step, BASELINE, STEPS};
+use super::{BASELINE, STEPS, Step, migrate, migrated_in_memory, run};
 use crate::store::error::CacheError;
 
 fn user_version(conn: &Connection) -> usize {

@@ -1,7 +1,7 @@
+use cosmic::Element;
 use cosmic::iced::{ContentFit, Length};
 use cosmic::widget;
 use cosmic::widget::{image, markdown, text_editor};
-use cosmic::Element;
 
 use crate::app::{ConversationEntry, DraftMsg, Message};
 use neverlight_mail_core::models::{AttachmentData, MessageSummary, ThreadSummary};

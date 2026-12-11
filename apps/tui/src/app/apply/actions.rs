@@ -29,10 +29,11 @@ impl App {
             }
             self.status = format!("Flag error: {e}");
             if let Some(account_idx) = self.account_idx_by_id(&account_id)
-                && (self.accounts[account_idx].client.is_none() || e.recovery == Recovery::Reconnect)
-                {
-                    self.drop_client_and_reconnect(account_idx, "flag-failed");
-                }
+                && (self.accounts[account_idx].client.is_none()
+                    || e.recovery == Recovery::Reconnect)
+            {
+                self.drop_client_and_reconnect(account_idx, "flag-failed");
+            }
         }
     }
 
@@ -63,9 +64,9 @@ impl App {
                 if let Some(account_idx) = self.account_idx_by_id(&account_id)
                     && (self.accounts[account_idx].client.is_none()
                         || e.recovery == Recovery::Reconnect)
-                    {
-                        self.drop_client_and_reconnect(account_idx, "move-failed");
-                    }
+                {
+                    self.drop_client_and_reconnect(account_idx, "move-failed");
+                }
             }
         }
     }

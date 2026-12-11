@@ -2,12 +2,12 @@
 //! which attachments are uploaded, which server copy is current, and
 //! drafts fetched from the server. The network side is `crate::drafts`.
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use tokio::sync::oneshot;
 
 use super::commands::CacheCmd;
 use super::drafts::{do_load_draft, now_ms, sync_state};
-use super::error::{sqlite, CacheError};
+use super::error::{CacheError, sqlite};
 use super::handle::CacheHandle;
 use crate::drafts::{DraftId, ImportedDraft, Marked, PushPlan};
 

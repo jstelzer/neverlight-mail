@@ -7,7 +7,7 @@ use rusqlite::Connection;
 
 use super::members::{counts_toward_conversation, excluded_mailboxes, load_members};
 use crate::models::MessageSummary;
-use crate::store::error::{sqlite, CacheError};
+use crate::store::error::{CacheError, sqlite};
 use crate::store::message_queries::save_by_context_in_tx;
 
 /// A thread's cached emails for the conversation view, oldest first. Trash

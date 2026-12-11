@@ -16,7 +16,7 @@ use crate::models::AttachmentData;
 mod send;
 mod sync;
 
-pub use send::{discard, send, Discarded, SendError, SendMailboxes};
+pub use send::{Discarded, SendError, SendMailboxes, discard, send};
 pub use sync::{destroy_server_copy, import, push, push_pending, resume};
 
 /// The most attachment bytes one draft keeps.

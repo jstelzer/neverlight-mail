@@ -5,9 +5,9 @@
 //! date. A timestamp of 0 means `receivedAt` didn't parse; both forms then
 //! fall back to the raw string.
 
+use jiff::Timestamp;
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
-use jiff::Timestamp;
 
 /// The short form for a list row: the time today, the weekday within the
 /// last week, month and day this year, otherwise the full date.

@@ -53,9 +53,11 @@ fn oauth_account_edits_without_username_or_token() {
 #[test]
 fn oauth_account_refuses_a_token_or_a_new_server() {
     let existing = stored(oauth(), "");
-    assert!(edit("", "fmu1-x")
-        .validate_edit(&existing, URL, "")
-        .is_some());
+    assert!(
+        edit("", "fmu1-x")
+            .validate_edit(&existing, URL, "")
+            .is_some()
+    );
     let other = "https://other.example/jmap/session";
     assert!(edit("", "").validate_edit(&existing, other, "").is_some());
 }
@@ -65,9 +67,11 @@ fn token_account_needs_a_username_and_a_token_for_new_credentials() {
     let existing = stored(PasswordBackend::Keyring, "me");
     assert_eq!(edit("me", "").validate_edit(&existing, URL, "me"), None);
     assert!(edit("", "").validate_edit(&existing, URL, "").is_some());
-    assert!(edit("you", "")
-        .validate_edit(&existing, URL, "you")
-        .is_some());
+    assert!(
+        edit("you", "")
+            .validate_edit(&existing, URL, "you")
+            .is_some()
+    );
     assert_eq!(
         edit("you", "fmu1-x").validate_edit(&existing, URL, "you"),
         None

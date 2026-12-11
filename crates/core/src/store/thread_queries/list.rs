@@ -10,13 +10,13 @@ use std::collections::{HashMap, HashSet};
 
 use rusqlite::Connection;
 
-use super::members::{counts_toward_conversation, excluded_mailboxes, load_members, ThreadMember};
+use super::members::{ThreadMember, counts_toward_conversation, excluded_mailboxes, load_members};
 use crate::models::{
     CachedPageEnd, CachedThreadPage, Coverage, CoverageEnd, MessageSummary, ThreadCursor,
     ThreadEmail, ThreadSummary,
 };
 use crate::store::coverage_queries::do_get_coverage;
-use crate::store::error::{sqlite, CacheError};
+use crate::store::error::{CacheError, sqlite};
 
 pub(in crate::store) fn do_load_threads(
     conn: &Connection,

@@ -6,7 +6,7 @@ use crate::client::{JmapClient, JmapError};
 use crate::models::MessageSummary;
 use crate::types::FlagOp;
 
-use super::query::{parse_email_list, parse_query_result, QueryResult, SUMMARY_PROPERTIES};
+use super::query::{QueryResult, SUMMARY_PROPERTIES, parse_email_list, parse_query_result};
 
 // ---------------------------------------------------------------------------
 // Flag operations (Email/set keyword patches)

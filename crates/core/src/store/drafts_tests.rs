@@ -51,9 +51,11 @@ fn a_saved_draft_loads_back_as_typed() {
     assert_eq!(saved.draft, d);
     assert!(saved.attachments.is_empty());
     assert_eq!(saved.sync, DraftSync::LocalOnly);
-    assert!(do_load_draft(&conn, &DraftId("nope".into()))
-        .expect("load")
-        .is_none());
+    assert!(
+        do_load_draft(&conn, &DraftId("nope".into()))
+            .expect("load")
+            .is_none()
+    );
 }
 
 #[test]

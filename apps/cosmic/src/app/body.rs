@@ -392,9 +392,10 @@ impl AppModel {
 
             Message::ConversationBodyAction { index, action } => {
                 if !action.is_edit()
-                    && let Some(editor) = self.conversation_editors.get_mut(index) {
-                        editor.perform(action);
-                    }
+                    && let Some(editor) = self.conversation_editors.get_mut(index)
+                {
+                    editor.perform(action);
+                }
             }
 
             Message::SaveAttachmentComplete(Ok(path)) => {

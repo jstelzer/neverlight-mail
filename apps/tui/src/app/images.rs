@@ -46,8 +46,9 @@ impl App {
     /// Apply a completed image resize (from ThreadProtocol background work).
     pub fn apply_image_resize(&mut self, request: ResizeRequest) {
         if let Ok(resized) = request.resize_encode()
-            && let Some(proto) = self.image_protos.get_mut(self.image_index) {
-                proto.update_resized_protocol(resized);
-            }
+            && let Some(proto) = self.image_protos.get_mut(self.image_index)
+        {
+            proto.update_resized_protocol(resized);
+        }
     }
 }

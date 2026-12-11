@@ -1,6 +1,6 @@
 use super::*;
 use crate::models::CoverageEnd;
-use crate::store::test_support::{email, save_head, setup_conn, ACCOUNT};
+use crate::store::test_support::{ACCOUNT, email, save_head, setup_conn};
 
 #[test]
 fn conversation_is_oldest_first_and_spans_mailboxes() {
@@ -68,9 +68,11 @@ fn empty_server_thread_clears_the_conversation() {
         CoverageEnd::Reached,
     );
     do_save_conversation(&conn, ACCOUNT, "t1", &[]).expect("save");
-    assert!(do_load_conversation(&conn, ACCOUNT, "t1", "inbox")
-        .expect("load")
-        .is_empty());
+    assert!(
+        do_load_conversation(&conn, ACCOUNT, "t1", "inbox")
+            .expect("load")
+            .is_empty()
+    );
     assert!(
         super::super::do_load_threads(&conn, ACCOUNT, "inbox", None, 50)
             .expect("load threads")

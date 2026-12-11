@@ -2,12 +2,12 @@
 
 use serde_json::json;
 
-use super::{destroy_server_copy, push, DraftId, DraftSync};
+use super::{DraftId, DraftSync, destroy_server_copy, push};
 use crate::address::parse_address_list;
 use crate::client::JmapClient;
-use crate::error::{check_set, response, Failure, JmapError, Recovery};
+use crate::error::{Failure, JmapError, Recovery, check_set, response};
 use crate::store::{CacheError, CacheHandle};
-use crate::submit::{identity_for_sending, Identity};
+use crate::submit::{Identity, identity_for_sending};
 
 /// Why a draft wasn't sent.
 #[derive(Debug, thiserror::Error)]
@@ -266,10 +266,12 @@ mod tests {
             discard(&client, &cache, &never_pushed).await,
             Ok(Discarded::Everywhere)
         ));
-        assert!(cache
-            .load_draft(never_pushed)
-            .await
-            .expect("load")
-            .is_none());
+        assert!(
+            cache
+                .load_draft(never_pushed)
+                .await
+                .expect("load")
+                .is_none()
+        );
     }
 }

@@ -1,8 +1,8 @@
 //! Folders and sync state (`folder_queries`): save, load, upsert and remove
 //! folders, remove an account, and the per-resource sync state.
 
-use crate::store::error::CacheError;
 use crate::store::CacheHandle;
+use crate::store::error::CacheError;
 
 use crate::models::Folder;
 use crate::store::commands::CacheCmd;

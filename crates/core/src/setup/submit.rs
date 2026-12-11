@@ -5,9 +5,9 @@ use super::form::{SetupOutcome, SetupTransition};
 use super::model::SetupModel;
 use super::request::SetupRequest;
 use super::validate::parse_email_list;
-use crate::account_identity::{ensure_new, NewAccount};
+use crate::account_identity::{NewAccount, ensure_new};
 use crate::config::{
-    new_account_id, AccountCapabilities, FileAccountConfig, MultiAccountFileConfig, PasswordBackend,
+    AccountCapabilities, FileAccountConfig, MultiAccountFileConfig, PasswordBackend, new_account_id,
 };
 use crate::keyring;
 

@@ -1,6 +1,6 @@
+use cosmic::Element;
 use cosmic::iced::Length;
 use cosmic::widget;
-use cosmic::Element;
 
 use crate::app::{ListEnd, Message};
 use neverlight_mail_core::models::ThreadSummary;

@@ -3,8 +3,8 @@
 
 use super::*;
 use std::collections::HashMap;
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::config::AccountConfig;

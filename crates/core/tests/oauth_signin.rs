@@ -16,8 +16,8 @@ use neverlight_mail_core::error::{ConnectError, Recovery};
 use neverlight_mail_core::mailbox;
 use neverlight_mail_core::session::{JmapSession, OAUTH_SCOPE};
 use neverlight_mail_oauth::{
-    discover_oauth_metadata, http_client_builder, refresh_access_token, AppInfo,
-    LocalServerRedirect, OAuthError, OAuthFlow, OAuthRedirectHandler, Redirect,
+    AppInfo, LocalServerRedirect, OAuthError, OAuthFlow, OAuthRedirectHandler, Redirect,
+    discover_oauth_metadata, http_client_builder, refresh_access_token,
 };
 use neverlight_mail_test_support::{session_url, skip_if_no_env};
 

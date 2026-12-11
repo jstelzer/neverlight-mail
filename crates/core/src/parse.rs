@@ -24,7 +24,7 @@ pub fn parse_body(raw: &[u8]) -> ParsedBody {
                 text_plain: None,
                 text_html: None,
                 attachments: Vec::new(),
-            }
+            };
         }
     };
 

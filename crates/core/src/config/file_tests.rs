@@ -135,9 +135,11 @@ fn config_round_trips_history_sync() {
     // Absent means off, and off is left out when saved.
     let off = parse(&account(""));
     assert_eq!(off.history_sync, HistorySync::Off);
-    assert!(!serde_json::to_string(&off)
-        .unwrap()
-        .contains("history_sync"));
+    assert!(
+        !serde_json::to_string(&off)
+            .unwrap()
+            .contains("history_sync")
+    );
 }
 
 #[cfg(unix)]

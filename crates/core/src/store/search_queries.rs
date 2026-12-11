@@ -1,4 +1,4 @@
-use super::error::{sqlite, CacheError};
+use super::error::{CacheError, sqlite};
 use rusqlite::Connection;
 
 use super::message_queries::row_to_summary;

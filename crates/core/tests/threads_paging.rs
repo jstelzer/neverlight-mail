@@ -194,9 +194,11 @@ async fn conversation_matches_thread_get() {
         .map(|f| f.mailbox_id.as_str())
         .collect();
 
-    assert!(conversation
-        .iter()
-        .any(|m| m.email_id == thread.latest.email_id));
+    assert!(
+        conversation
+            .iter()
+            .any(|m| m.email_id == thread.latest.email_id)
+    );
     for m in &conversation {
         assert!(
             server_ids.contains(&m.email_id),

@@ -1,10 +1,10 @@
 //! The main window (panes, status bar, file drop target) and the dialog over
 //! it (delete account, setup, compose).
 
+use cosmic::Element;
 use cosmic::iced::Length;
 use cosmic::widget;
 use cosmic::widget::pane_grid;
-use cosmic::Element;
 
 use crate::dnd_models::DraggedFiles;
 

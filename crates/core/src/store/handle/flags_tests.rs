@@ -1,6 +1,6 @@
-use crate::store::flags_to_u8;
-use crate::store::test_support::{email, folder, ACCOUNT};
 use crate::store::CacheHandle;
+use crate::store::flags_to_u8;
+use crate::store::test_support::{ACCOUNT, email, folder};
 
 /// A cache holding `e1` in inbox, read and not starred on the server.
 async fn cache() -> CacheHandle {

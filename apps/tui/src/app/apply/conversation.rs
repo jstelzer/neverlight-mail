@@ -32,9 +32,9 @@ impl App {
                 if let Some(account_idx) = self.account_idx_by_id(&account_id)
                     && (self.accounts[account_idx].client.is_none()
                         || e.recovery == Recovery::Reconnect)
-                    {
-                        self.drop_client_and_reconnect(account_idx, "conversation-failed");
-                    }
+                {
+                    self.drop_client_and_reconnect(account_idx, "conversation-failed");
+                }
             }
         }
     }

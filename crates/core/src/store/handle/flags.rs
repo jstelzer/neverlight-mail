@@ -1,8 +1,8 @@
 //! Flags (`flag_queries`): optimistic local flags with a pending op, and
 //! confirming, reverting or expiring them.
 
-use crate::store::error::CacheError;
 use crate::store::CacheHandle;
+use crate::store::error::CacheError;
 
 use crate::store::commands::CacheCmd;
 

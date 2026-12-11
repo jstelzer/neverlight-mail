@@ -1,6 +1,6 @@
 //! Folder, account, and sync state SQL operations.
 
-use super::error::{sqlite, CacheError};
+use super::error::{CacheError, sqlite};
 use rusqlite::Connection;
 
 use crate::models::Folder;

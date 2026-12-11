@@ -225,9 +225,10 @@ impl App {
             };
             if let Ok(cached) =
                 threads::cached_conversation(&cache, &account_id, &thread_id, &viewed).await
-                && !cached.is_empty() {
-                    send(Ok(with_bodies(&client, &cache, cached).await));
-                }
+                && !cached.is_empty()
+            {
+                send(Ok(with_bodies(&client, &cache, cached).await));
+            }
             let fresh =
                 threads::load_conversation(&client, &cache, &account_id, &thread_id, &viewed)
                     .await
@@ -294,9 +295,5 @@ async fn body_of(
 }
 
 fn prefer_plain(plain: String, markdown: String) -> String {
-    if plain.is_empty() {
-        markdown
-    } else {
-        plain
-    }
+    if plain.is_empty() { markdown } else { plain }
 }

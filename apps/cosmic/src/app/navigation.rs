@@ -50,7 +50,7 @@ impl AppModel {
 
 #[cfg(test)]
 mod tests {
-    use super::{stepped_selection, Step};
+    use super::{Step, stepped_selection};
 
     #[test]
     fn steps_clamp_at_both_ends() {

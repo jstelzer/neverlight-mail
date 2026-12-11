@@ -2,7 +2,7 @@ use neverlight_mail_core::config::{self, ConfigNeedsInput};
 use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::session::JmapSession;
 use neverlight_mail_core::setup::{
-    needs_input_after_connect_error, SetupInput, SetupModel, SetupOutcome, SetupTransition,
+    SetupInput, SetupModel, SetupOutcome, SetupTransition, needs_input_after_connect_error,
 };
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::{keyring, mailbox, submit};

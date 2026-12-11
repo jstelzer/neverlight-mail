@@ -13,8 +13,8 @@ mod watch;
 
 use neverlight_mail_core::error::Failure;
 use std::collections::HashMap;
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use ratatui::prelude::Rect;

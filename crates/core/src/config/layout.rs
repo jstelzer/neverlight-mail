@@ -27,13 +27,14 @@ impl LayoutConfig {
     pub fn load() -> Self {
         let path = config_dir().join("layout.json");
         if let Ok(data) = fs::read_to_string(&path)
-            && let Ok(cfg) = serde_json::from_str::<LayoutConfig>(&data) {
-                // Clamp to sane range
-                return LayoutConfig {
-                    sidebar_ratio: cfg.sidebar_ratio.clamp(0.05, 0.50),
-                    list_ratio: cfg.list_ratio.clamp(0.15, 0.85),
-                };
-            }
+            && let Ok(cfg) = serde_json::from_str::<LayoutConfig>(&data)
+        {
+            // Clamp to sane range
+            return LayoutConfig {
+                sidebar_ratio: cfg.sidebar_ratio.clamp(0.05, 0.50),
+                list_ratio: cfg.list_ratio.clamp(0.15, 0.85),
+            };
+        }
         Self::default()
     }
 
