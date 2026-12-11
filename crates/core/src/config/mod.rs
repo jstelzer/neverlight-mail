@@ -8,14 +8,14 @@ mod layout;
 mod resolve;
 
 pub use account::{
-    new_account_id, AccountConfig, AccountId, AuthMethod, DEFAULT_JMAP_SESSION_URL, ENV_ACCOUNT_ID,
+    AccountConfig, AccountId, AuthMethod, DEFAULT_JMAP_SESSION_URL, ENV_ACCOUNT_ID, new_account_id,
 };
 pub use file::{
-    remove_account, AccountCapabilities, AuthBackend, FileAccountConfig, HistorySync,
-    MultiAccountFileConfig, PasswordBackend,
+    AccountCapabilities, AuthBackend, FileAccountConfig, HistorySync, MultiAccountFileConfig,
+    PasswordBackend, remove_account,
 };
 pub use layout::LayoutConfig;
 pub use resolve::{
-    resolve_all_accounts, resolve_all_accounts_detailed, resolve_token, AccountResolution,
-    AccountResolutionError, ConfigNeedsInput,
+    AccountResolution, AccountResolutionError, ConfigNeedsInput, resolve_all_accounts,
+    resolve_all_accounts_detailed, resolve_token,
 };

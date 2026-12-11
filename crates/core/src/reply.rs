@@ -5,9 +5,9 @@
 //! already in To, or duplicates. Replying to a message you sent goes to its
 //! recipients instead of back to you.
 
-use crate::address::{format_address, parse_unfinished_address_list, Recipient};
+use crate::address::{Recipient, format_address, parse_unfinished_address_list};
 use crate::models::MessageSummary;
-use crate::submit::{identity_permitting, Identity};
+use crate::submit::{Identity, identity_permitting};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReplyScope {

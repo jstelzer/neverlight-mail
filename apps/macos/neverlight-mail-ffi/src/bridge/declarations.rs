@@ -272,7 +272,7 @@ pub(super) mod ffi {
         ) -> Result<FfiOAuthStartResult, FfiError>;
 
         async fn ffi_oauth_complete(response: FfiOAuthCallback)
-            -> Result<FfiTokenResult, FfiError>;
+        -> Result<FfiTokenResult, FfiError>;
 
         async fn ffi_oauth_save_account(
             account: FfiNewOAuthAccount,

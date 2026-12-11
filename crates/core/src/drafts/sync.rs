@@ -1,12 +1,12 @@
 //! Copying drafts to the server and back (#10): [`push`], [`import`],
 //! [`destroy_server_copy`]. The bookkeeping is in `store/draft_sync.rs`.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use super::{Draft, DraftId, DraftSync, ImportedDraft, Marked, SavedDraft};
 use crate::address::{format_address, parse_unfinished_address_list};
 use crate::client::JmapClient;
-use crate::error::{check_set, response, JmapError, SetErrorKind};
+use crate::error::{JmapError, SetErrorKind, check_set, response};
 use crate::models::AttachmentData;
 use crate::store::CacheHandle;
 

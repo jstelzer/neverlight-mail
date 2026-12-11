@@ -14,7 +14,7 @@
 
 use serde_json::Value;
 
-use super::query::{parse_email_list, parse_rfc3339_timestamp, SUMMARY_PROPERTIES};
+use super::query::{SUMMARY_PROPERTIES, parse_email_list, parse_rfc3339_timestamp};
 use crate::client::{JmapClient, JmapError, JmapResponse};
 use crate::models::{
     CoverageEnd, CoverageMark, FetchedThreadPage, MessageSummary, ThreadPageRequest,

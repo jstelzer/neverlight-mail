@@ -2,7 +2,7 @@ use rusqlite::Connection;
 
 use super::*;
 use crate::store::message_queries::do_save_messages;
-use crate::store::test_support::{email, save_head, setup_conn, ACCOUNT};
+use crate::store::test_support::{ACCOUNT, email, save_head, setup_conn};
 
 fn load(
     conn: &Connection,

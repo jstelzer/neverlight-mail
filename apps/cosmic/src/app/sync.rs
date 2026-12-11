@@ -175,7 +175,7 @@ impl AppModel {
 #[cfg(test)]
 mod tests {
     use super::{
-        mark_refresh_account_complete, refresh_has_timed_out, should_apply_page, ListContext,
+        ListContext, mark_refresh_account_complete, refresh_has_timed_out, should_apply_page,
     };
     use crate::app::RefreshPhase;
     use std::collections::HashSet;
@@ -218,11 +218,13 @@ mod tests {
 
     #[test]
     fn refresh_is_queued_when_in_flight() {
-        assert!(RefreshPhase::InFlight {
-            pending: false,
-            timeout_reported: false
-        }
-        .is_in_flight());
+        assert!(
+            RefreshPhase::InFlight {
+                pending: false,
+                timeout_reported: false
+            }
+            .is_in_flight()
+        );
         assert!(!RefreshPhase::Idle.is_in_flight());
     }
 

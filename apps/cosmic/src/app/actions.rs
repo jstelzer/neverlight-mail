@@ -1,8 +1,8 @@
 use cosmic::app::Task;
+use neverlight_mail_core::FlagOp;
 use neverlight_mail_core::error::{Failure, Recovery};
 use neverlight_mail_core::models::ThreadSummary;
 use neverlight_mail_core::threads;
-use neverlight_mail_core::FlagOp;
 
 use super::{
     ActionKind, AppModel, FlagIntentKind, MailboxIdentity, Message, PendingFlagIntent,
@@ -141,14 +141,12 @@ impl AppModel {
                         }
 
                         // Dead session likely caused the failure — drop and reconnect
-                        if let Some(idx) = self.account_index(&thread.account_id) {
-                            if self.accounts[idx].client.is_none()
-                                || e.recovery == Recovery::Reconnect
-                            {
-                                tasks.push(
-                                    self.drop_session_and_schedule_reconnect(idx, "flag-failed"),
-                                );
-                            }
+                        if let Some(idx) = self.account_index(&thread.account_id)
+                            && (self.accounts[idx].client.is_none()
+                                || e.recovery == Recovery::Reconnect)
+                        {
+                            tasks
+                                .push(self.drop_session_and_schedule_reconnect(idx, "flag-failed"));
                         }
                     }
                 }
@@ -219,14 +217,12 @@ impl AppModel {
 
                         // Dead session likely caused the failure — drop and reconnect
                         let mut tasks: Vec<Task<Message>> = Vec::new();
-                        if let Some(idx) = self.account_index(&source.account_id) {
-                            if self.accounts[idx].client.is_none()
-                                || e.recovery == Recovery::Reconnect
-                            {
-                                tasks.push(
-                                    self.drop_session_and_schedule_reconnect(idx, "move-failed"),
-                                );
-                            }
+                        if let Some(idx) = self.account_index(&source.account_id)
+                            && (self.accounts[idx].client.is_none()
+                                || e.recovery == Recovery::Reconnect)
+                        {
+                            tasks
+                                .push(self.drop_session_and_schedule_reconnect(idx, "move-failed"));
                         }
                         tasks.push(self.try_run_next_move_intent_for(&source.account_id));
                         return cosmic::task::batch(tasks);

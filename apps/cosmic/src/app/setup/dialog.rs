@@ -1,7 +1,7 @@
 //! The setup dialog's view.
 
-use cosmic::widget;
 use cosmic::Element;
+use cosmic::widget;
 
 use neverlight_mail_core::config::DEFAULT_JMAP_SESSION_URL;
 use neverlight_mail_core::setup::SetupRequest;

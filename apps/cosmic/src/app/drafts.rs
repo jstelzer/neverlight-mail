@@ -431,10 +431,10 @@ async fn save(
             .await
             .map_err(failed)?;
     }
-    if let Some((client, mailbox)) = target {
-        if let Err(e) = drafts::push(&client, cache, &id, &mailbox).await {
-            log::warn!("Draft push failed: {e}");
-        }
+    if let Some((client, mailbox)) = target
+        && let Err(e) = drafts::push(&client, cache, &id, &mailbox).await
+    {
+        log::warn!("Draft push failed: {e}");
     }
     Ok(())
 }

@@ -21,10 +21,10 @@ pub use types::*;
 
 use init::connect_account;
 
+use cosmic::Element;
 use cosmic::app::{Core, Task};
 use cosmic::iced::Subscription;
 use cosmic::widget::pane_grid;
-use cosmic::Element;
 
 impl cosmic::Application for AppModel {
     type Executor = cosmic::executor::Default;

@@ -3,10 +3,10 @@
 
 use cosmic::app::Task;
 
-use neverlight_mail_core::account_identity::{ensure_new, NewAccount, ServerIdentity};
+use neverlight_mail_core::account_identity::{NewAccount, ServerIdentity, ensure_new};
 use neverlight_mail_core::config::{
-    new_account_id, AccountCapabilities, AccountConfig, AuthBackend, AuthMethod, FileAccountConfig,
-    HistorySync, MultiAccountFileConfig,
+    AccountCapabilities, AccountConfig, AuthBackend, AuthMethod, FileAccountConfig, HistorySync,
+    MultiAccountFileConfig, new_account_id,
 };
 use neverlight_mail_core::setup::{self, SetupRequest};
 use neverlight_mail_oauth::{AppInfo, OAuthRedirectHandler};

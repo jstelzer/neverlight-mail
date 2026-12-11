@@ -31,13 +31,13 @@ impl AppModel {
             self.stale_apply_drop_count = self.stale_apply_drop_count.saturating_add(1);
             return Task::none();
         }
-        if let Some(idx) = self.active_account {
-            if let Some(acct) = self.accounts.get_mut(idx) {
-                acct.conn_state = ConnectionState::Connected;
-                // Resume history sync now the head is synced
-                acct.backfill_pause
-                    .store(false, std::sync::atomic::Ordering::Relaxed);
-            }
+        if let Some(idx) = self.active_account
+            && let Some(acct) = self.accounts.get_mut(idx)
+        {
+            acct.conn_state = ConnectionState::Connected;
+            // Resume history sync now the head is synced
+            acct.backfill_pause
+                .store(false, std::sync::atomic::Ordering::Relaxed);
         }
         self.clear_error_surface();
         self.phase = Phase::Idle;

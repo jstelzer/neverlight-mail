@@ -6,9 +6,9 @@ mod ui;
 use std::env;
 use std::io;
 
+use crossterm::ExecutableCommand;
 use crossterm::event::{Event, EventStream, KeyEventKind, MouseEventKind};
 use crossterm::terminal::{self, EnterAlternateScreen, LeaveAlternateScreen};
-use crossterm::ExecutableCommand;
 use futures::StreamExt;
 use ratatui::prelude::*;
 use ratatui_image::picker::{Picker, ProtocolType};

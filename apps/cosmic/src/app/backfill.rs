@@ -1,7 +1,7 @@
 //! History sync subscription for accounts that opt in (`history_sync`).
 
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use neverlight_mail_core::backfill;
 use neverlight_mail_core::client::JmapClient;

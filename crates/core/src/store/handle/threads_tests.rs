@@ -2,8 +2,8 @@ use crate::models::Coverage;
 use crate::models::{
     CoverageEnd, CoverageMark, FetchedThreadPage, MessageSummary, ThreadPageRequest,
 };
-use crate::store::test_support::{email, folder, ACCOUNT};
 use crate::store::CacheHandle;
+use crate::store::test_support::{ACCOUNT, email, folder};
 
 /// A cache with the standard folders and `messages` saved as inbox's head
 /// page, whole mailbox covered.

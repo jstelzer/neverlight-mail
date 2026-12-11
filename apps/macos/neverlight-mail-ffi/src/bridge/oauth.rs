@@ -1,14 +1,14 @@
-use neverlight_mail_core::account_identity::{ensure_new, NewAccount, ServerIdentity};
+use neverlight_mail_core::account_identity::{NewAccount, ServerIdentity, ensure_new};
 use neverlight_mail_core::config::{
-    new_account_id, AccountCapabilities, AuthBackend, FileAccountConfig, HistorySync,
-    MultiAccountFileConfig,
+    AccountCapabilities, AuthBackend, FileAccountConfig, HistorySync, MultiAccountFileConfig,
+    new_account_id,
 };
 use neverlight_mail_core::keyring;
 use neverlight_mail_core::session::OAUTH_SCOPE;
 use neverlight_mail_core::setup::parse_email_list;
 use neverlight_mail_oauth::{
-    accept_redirect, discover_oauth_metadata, exchange_code, generate_code_verifier,
-    pkce_challenge_s256, AppInfo, ExpectedRedirect, IssuerParameter, OAuthFlow, Redirect, TokenSet,
+    AppInfo, ExpectedRedirect, IssuerParameter, OAuthFlow, Redirect, TokenSet, accept_redirect,
+    discover_oauth_metadata, exchange_code, generate_code_verifier, pkce_challenge_s256,
 };
 
 use super::ffi;

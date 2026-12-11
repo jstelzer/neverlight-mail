@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, Transaction};
 
-use super::error::{sqlite, CacheError};
+use super::error::{CacheError, sqlite};
 
 /// One migration: a name for errors and logs, and the change.
 pub(super) type Step = (&'static str, fn(&Transaction) -> rusqlite::Result<()>);
@@ -338,7 +338,7 @@ pub(super) fn move_aside(db_file: &Path) -> Result<PathBuf, CacheError> {
             Err(e) => {
                 return Err(CacheError::Open(format!(
                     "Failed to move the cache aside: {e}"
-                )))
+                )));
             }
         }
     }

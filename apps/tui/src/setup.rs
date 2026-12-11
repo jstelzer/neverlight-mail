@@ -1,18 +1,18 @@
 use std::io;
 
+use crossterm::ExecutableCommand;
 use crossterm::event::{self, Event, KeyCode, KeyModifiers};
 use crossterm::terminal::{self, EnterAlternateScreen, LeaveAlternateScreen};
-use crossterm::ExecutableCommand;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 
-use neverlight_mail_core::account_identity::{ensure_new, NewAccount, ServerIdentity};
+use neverlight_mail_core::account_identity::{NewAccount, ServerIdentity, ensure_new};
 use neverlight_mail_core::config::{
-    new_account_id, AccountCapabilities, AuthBackend, ConfigNeedsInput, FileAccountConfig,
-    HistorySync, MultiAccountFileConfig,
+    AccountCapabilities, AuthBackend, ConfigNeedsInput, FileAccountConfig, HistorySync,
+    MultiAccountFileConfig, new_account_id,
 };
 use neverlight_mail_core::setup::{
-    parse_email_list, FieldId, SetupInput, SetupModel, SetupTransition,
+    FieldId, SetupInput, SetupModel, SetupTransition, parse_email_list,
 };
 use neverlight_mail_oauth::{AppInfo, OAuthRedirectHandler};
 

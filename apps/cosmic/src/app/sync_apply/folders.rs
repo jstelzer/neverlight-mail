@@ -7,7 +7,7 @@ use cosmic::app::Task;
 use neverlight_mail_core::models::Folder;
 
 use crate::app::sync::{
-    mark_refresh_account_complete, refresh_has_timed_out, REFRESH_STUCK_TIMEOUT,
+    REFRESH_STUCK_TIMEOUT, mark_refresh_account_complete, refresh_has_timed_out,
 };
 use crate::app::{AppModel, ConnectionState, Message, Phase, RefreshPhase};
 
@@ -99,16 +99,16 @@ impl AppModel {
         );
 
         // Auto-select INBOX if this is the active account and no folder selected
-        if self.active_account == Some(idx) && self.selected_folder.is_none() {
-            if let Some(fi) = self.accounts[idx]
+        if self.active_account == Some(idx)
+            && self.selected_folder.is_none()
+            && let Some(fi) = self.accounts[idx]
                 .folders
                 .iter()
                 .position(|f| f.path == "INBOX")
-            {
-                self.selected_folder = Some(fi);
-                self.selected_mailbox_id = Some(self.accounts[idx].folders[fi].mailbox_id.clone());
-                self.selected_folder_evicted = false;
-            }
+        {
+            self.selected_folder = Some(fi);
+            self.selected_mailbox_id = Some(self.accounts[idx].folders[fi].mailbox_id.clone());
+            self.selected_folder_evicted = false;
         }
         if self.active_account.is_none() {
             self.active_account = Some(idx);

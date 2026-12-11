@@ -2,7 +2,7 @@
 //! migrated), the attached drafts database, the cache thread, and `ask`, which
 //! every method uses to send a command and wait for the reply.
 
-use crate::store::error::{sqlite, CacheError};
+use crate::store::error::{CacheError, sqlite};
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;

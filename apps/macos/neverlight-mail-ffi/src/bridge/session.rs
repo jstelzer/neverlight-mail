@@ -2,7 +2,7 @@ use neverlight_mail_core::backfill::BackfillStep;
 use neverlight_mail_core::config::HistorySync;
 use neverlight_mail_core::models::{ThreadCursor, ThreadSummary};
 use neverlight_mail_core::store::CacheHandle;
-use neverlight_mail_core::{backfill, email, mailbox, submit, sync, threads, FlagOp};
+use neverlight_mail_core::{FlagOp, backfill, email, mailbox, submit, sync, threads};
 
 use neverlight_mail_core::reply::{self, Original, Own, ReplyScope};
 

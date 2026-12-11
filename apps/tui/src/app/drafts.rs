@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use neverlight_mail_core::attachment;
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::drafts::{
-    self, Discarded, Draft, DraftId, SavedDraft, SendMailboxes, MAX_ATTACHMENT_BYTES,
+    self, Discarded, Draft, DraftId, MAX_ATTACHMENT_BYTES, SavedDraft, SendMailboxes,
 };
 use neverlight_mail_core::mailbox::{self, find_by_role};
 use neverlight_mail_core::models::AttachmentData;
@@ -389,10 +389,10 @@ async fn save(
             .await
             .map_err(|e| format!("Couldn't save the attachments: {e}"))?;
     }
-    if let Some((client, mailbox)) = target {
-        if let Err(e) = drafts::push(&client, cache, &id, &mailbox).await {
-            log::warn!("Draft push failed: {e}");
-        }
+    if let Some((client, mailbox)) = target
+        && let Err(e) = drafts::push(&client, cache, &id, &mailbox).await
+    {
+        log::warn!("Draft push failed: {e}");
     }
     Ok(())
 }

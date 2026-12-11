@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use rusqlite::Connection;
 
 use crate::models::MessageSummary;
-use crate::store::error::{sqlite, CacheError};
+use crate::store::error::{CacheError, sqlite};
 use crate::store::message_queries::row_to_summary;
 
 /// One cached email of a thread, with its relation to the viewed mailbox.

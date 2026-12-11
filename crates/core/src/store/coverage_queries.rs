@@ -3,7 +3,7 @@
 //! Coverage records how far down a mailbox the cache is complete. See
 //! `models::Coverage` for the invariant and `docs/plan.md` Phase 5b.
 
-use super::error::{sqlite, CacheError};
+use super::error::{CacheError, sqlite};
 use rusqlite::{Connection, Transaction};
 
 use super::message_queries::save_by_context_in_tx;
@@ -41,7 +41,7 @@ pub(super) fn do_get_coverage(
         _ => {
             return Err(CacheError::Invalid(
                 "get_coverage: half-set oldest mark".into(),
-            ))
+            ));
         }
     };
     let end = if reached_end != 0 {
@@ -188,7 +188,7 @@ mod tests {
     use super::*;
     use crate::models::MessageSummary;
     use crate::store::folder_queries::{do_get_state, do_set_state};
-    use crate::store::test_support::{email, setup_conn, ACCOUNT};
+    use crate::store::test_support::{ACCOUNT, email, setup_conn};
     use crate::types::State;
 
     fn page(

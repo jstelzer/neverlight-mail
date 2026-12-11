@@ -1,6 +1,6 @@
+use neverlight_mail_core::FlagOp;
 use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::threads;
-use neverlight_mail_core::FlagOp;
 
 use super::{App, BgResult, Lane};
 

@@ -64,9 +64,11 @@ fn half_typed_recipients_are_kept_as_typed() {
         "what parses is kept parsed"
     );
     assert_eq!(recipients(""), json!([]));
-    assert!(email_create(&saved("", vec![]), &[], "mb")
-        .get("attachments")
-        .is_none());
+    assert!(
+        email_create(&saved("", vec![]), &[], "mb")
+            .get("attachments")
+            .is_none()
+    );
 }
 
 #[test]

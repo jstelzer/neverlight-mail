@@ -1,8 +1,8 @@
 //! The thread view (`thread_queries`, `coverage_queries`): thread list pages
 //! and rows, conversations, and how far down a mailbox the cache is complete.
 
-use crate::store::error::CacheError;
 use crate::store::CacheHandle;
+use crate::store::error::CacheError;
 
 use crate::models::{
     CachedThreadPage, Coverage, FetchedThreadPage, MessageSummary, ThreadCursor, ThreadPageRequest,

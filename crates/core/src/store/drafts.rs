@@ -1,13 +1,13 @@
 //! Drafts in the attached `drafts` database (#10): the `CacheHandle`
 //! methods, their commands, and the queries behind them.
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use tokio::sync::oneshot;
 
 use super::commands::CacheCmd;
-use super::error::{sqlite, CacheError};
+use super::error::{CacheError, sqlite};
 use super::handle::CacheHandle;
-use crate::drafts::{Draft, DraftId, DraftSummary, DraftSync, SavedDraft, MAX_ATTACHMENT_BYTES};
+use crate::drafts::{Draft, DraftId, DraftSummary, DraftSync, MAX_ATTACHMENT_BYTES, SavedDraft};
 use crate::models::AttachmentData;
 
 type Reply<T> = oneshot::Sender<Result<T, CacheError>>;

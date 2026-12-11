@@ -6,7 +6,7 @@ use neverlight_mail_core::models::AttachmentData;
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::{email, mailbox, submit};
 use neverlight_mail_test_support::{connect_as, connect_client, skip_if_no_env};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 const ACCOUNT: &str = "acct";
 
@@ -216,11 +216,13 @@ async fn discard_destroys_the_server_copy() {
         .await
         .expect("discard");
     assert!(matches!(discarded, Discarded::Everywhere), "{discarded:?}");
-    assert!(cache
-        .load_draft(d.id.clone())
-        .await
-        .expect("load")
-        .is_none());
+    assert!(
+        cache
+            .load_draft(d.id.clone())
+            .await
+            .expect("load")
+            .is_none()
+    );
     assert!(server_copy(&client, &copy).await.is_none());
 }
 
@@ -276,11 +278,13 @@ async fn a_sent_draft_moves_to_sent_and_arrives() {
     let sent = drafts::send(&client, &cache, &d.id, &identities, mailboxes)
         .await
         .expect("send");
-    assert!(cache
-        .load_draft(d.id.clone())
-        .await
-        .expect("load")
-        .is_none());
+    assert!(
+        cache
+            .load_draft(d.id.clone())
+            .await
+            .expect("load")
+            .is_none()
+    );
     assert!(server_copy(&client, &earlier).await.is_none());
     let copy = server_copy(&client, &sent).await.expect("the sent message");
     assert_eq!(copy["mailboxIds"][&sent_id], true);
