@@ -61,6 +61,11 @@ pub(super) enum CacheCmd {
         email_id: String,
         reply: oneshot::Sender<Result<(), CacheError>>,
     },
+    CachedEmailIds {
+        account_id: String,
+        email_ids: Vec<String>,
+        reply: oneshot::Sender<Result<Vec<String>, CacheError>>,
+    },
     Search {
         account_id: String,
         query: String,

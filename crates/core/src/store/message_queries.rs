@@ -216,6 +216,27 @@ pub(super) fn do_save_messages(
 }
 
 /// Atomic: remove destroyed emails + save created/updated + set state.
+/// Which of `email_ids` are cached for `account_id`.
+pub(super) fn do_cached_email_ids(
+    conn: &Connection,
+    account_id: &str,
+    email_ids: &[String],
+) -> Result<Vec<String>, CacheError> {
+    let mut stmt = conn
+        .prepare_cached("SELECT 1 FROM messages WHERE account_id = ?1 AND email_id = ?2")
+        .map_err(sqlite("cached_email_ids prepare error"))?;
+    let mut cached = Vec::new();
+    for id in email_ids {
+        let found = stmt
+            .exists(rusqlite::params![account_id, id])
+            .map_err(sqlite("cached_email_ids query error"))?;
+        if found {
+            cached.push(id.clone());
+        }
+    }
+    Ok(cached)
+}
+
 pub(super) fn do_delta_email_batch(
     conn: &Connection,
     account_id: &str,

@@ -116,6 +116,17 @@ pub(super) fn run_loop(conn: Connection, mut rx: mpsc::UnboundedReceiver<CacheCm
                     &email_id,
                 ));
             }
+            CacheCmd::CachedEmailIds {
+                account_id,
+                email_ids,
+                reply,
+            } => {
+                let _ = reply.send(message_queries::do_cached_email_ids(
+                    &conn,
+                    &account_id,
+                    &email_ids,
+                ));
+            }
             CacheCmd::Search {
                 account_id,
                 query,

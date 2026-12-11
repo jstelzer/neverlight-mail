@@ -68,6 +68,20 @@ impl CacheHandle {
         .await
     }
 
+    /// Which of `email_ids` the cache holds (#13), in no particular order.
+    pub async fn cached_email_ids(
+        &self,
+        account_id: String,
+        email_ids: Vec<String>,
+    ) -> Result<Vec<String>, CacheError> {
+        self.ask(|reply| CacheCmd::CachedEmailIds {
+            account_id,
+            email_ids,
+            reply,
+        })
+        .await
+    }
+
     /// Atomic: remove destroyed + save created/updated + set state.
     pub async fn delta_email_batch(
         &self,
