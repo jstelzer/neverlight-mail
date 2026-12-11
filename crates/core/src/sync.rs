@@ -61,7 +61,9 @@ async fn sync_mailboxes_full(
     let call = client.method(
         "Mailbox/get",
         serde_json::json!({
-            "properties": ["id", "name", "parentId", "role", "sortOrder", "totalEmails", "unreadEmails"],
+            // The same properties as `mailbox::fetch_all`, myRights included
+            // (#103): a list of its own here left full syncs without them.
+            "properties": mailbox::MAILBOX_PROPERTIES,
         }),
         "m0",
     );
@@ -375,6 +377,46 @@ mod tests {
         let result = parse_changes_response(&data).unwrap();
         assert!(result.has_more_changes);
         assert_eq!(result.created.len(), 1);
+    }
+
+    /// The first folder sync asks for myRights and caches them (#103): it
+    /// had a property list of its own that left them out, so every folder
+    /// allowed everything until a delta sync.
+    #[tokio::test]
+    async fn a_full_mailbox_sync_asks_for_and_keeps_the_rights() {
+        use crate::rights::Right;
+        use crate::session::JmapSession;
+        use crate::test_http;
+
+        let response = serde_json::json!({
+            "methodResponses": [["Mailbox/get", {
+                "state": "m1",
+                "list": [{
+                    "id": "team", "name": "Team",
+                    "myRights": { "maySetSeen": false, "mayAddItems": false },
+                }],
+            }, "m0"]],
+            "sessionState": "s1",
+        });
+        let (base, request) =
+            test_http::serve_once_recording(vec![test_http::json_response(&response)]).await;
+        let client = test_http::client(&base, JmapSession::for_test(&base));
+        let cache = CacheHandle::open_in_memory().expect("cache");
+
+        let folders = sync_mailboxes(&client, &cache, "a").await.expect("sync");
+
+        let request: Value =
+            serde_json::from_slice(&request.await.expect("request")).expect("json");
+        let properties = &request["methodCalls"][0][1]["properties"];
+        assert!(
+            properties
+                .as_array()
+                .is_some_and(|p| p.contains(&"myRights".into())),
+            "{properties}"
+        );
+        assert!(!folders[0].rights.may(Right::SetSeen));
+        let cached = cache.load_folders("a".into()).await.expect("load");
+        assert!(!cached[0].rights.may(Right::AddItems));
     }
 
     #[test]
