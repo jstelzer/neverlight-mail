@@ -87,10 +87,6 @@ final class MailState {
     var reauthAccountId: String = ""
     var reauthUsername: String = ""
     var reauthJmapUrl: String = ""
-    var reauthIssuer: String = ""
-    var reauthClientId: String = ""
-    var reauthResource: String = ""
-    var reauthTokenEndpoint: String = ""
 
     // Conversation state
     var conversation: [ConversationEntry] = []

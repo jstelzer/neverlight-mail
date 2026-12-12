@@ -276,10 +276,6 @@ extension MailState {
         reauthAccountId = info.account_id.toString()
         reauthUsername = info.username.toString()
         reauthJmapUrl = info.jmap_url.toString()
-        reauthIssuer = info.issuer.toString()
-        reauthClientId = info.client_id.toString()
-        reauthResource = info.resource.toString()
-        reauthTokenEndpoint = info.token_endpoint.toString()
         return true
     }
 
@@ -297,12 +293,8 @@ extension MailState {
         defer { isOAuthInProgress = false }
 
         do {
-            let oauthStart = try await ffi_oauth_reauth_start(
-                reauthJmapUrl,
-                reauthClientId,
-                reauthResource,
-                redirectUri
-            )
+            // A new registration, as for a new account (-08 §4.5).
+            let oauthStart = try await ffi_oauth_start(reauthJmapUrl, redirectUri)
 
             let authUrlString = oauthStart.auth_url.toString()
             guard let authURL = URL(string: authUrlString) else {
@@ -343,10 +335,7 @@ extension MailState {
             let tokens = try await completeOAuth(oauthStart, callbackURL: callbackURL, redirectUri: redirectUri)
 
             status = "Updating credentials..."
-            try ffi_oauth_reauth_account(
-                reauthAccountId,
-                tokens.refresh_token.toString()
-            )
+            try ffi_oauth_reauth_account(reauthAccountId, oauthStart, tokens)
 
             needsOAuthReauth = false
             await connect()

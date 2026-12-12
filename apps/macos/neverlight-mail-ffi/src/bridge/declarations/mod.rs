@@ -279,16 +279,10 @@ pub(super) mod ffi {
         async fn ffi_oauth_complete(response: FfiOAuthCallback)
         -> Result<FfiTokenResult, FfiError>;
 
-        async fn ffi_oauth_reauth_start(
-            jmap_url: String,
-            client_id: String,
-            resource: String,
-            redirect_uri: String,
-        ) -> Result<FfiOAuthStartResult, FfiError>;
-
         fn ffi_oauth_reauth_account(
             account_id: String,
-            refresh_token: String,
+            start: FfiOAuthStartResult,
+            tokens: FfiTokenResult,
         ) -> Result<(), FfiError>;
 
         async fn fetch_folders(&self) -> Result<FfiFolderList, FfiError>;

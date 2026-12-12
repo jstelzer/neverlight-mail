@@ -5,7 +5,8 @@ use crate::types::{OAuthError, TokenSet};
 /// Exchange an authorization code for tokens.
 ///
 /// `resource` is the one the code was authorized for (RFC 8707 §2.2), as
-/// discovery found it.
+/// discovery found it. `scope` is what the tokens must grant (-08 §6.2:
+/// the client checks). The answer must carry a refresh token (§6.2).
 pub async fn exchange_code(
     token_endpoint: &str,
     client_id: &str,
@@ -13,6 +14,7 @@ pub async fn exchange_code(
     redirect_uri: &str,
     code_verifier: &str,
     resource: &str,
+    scope: &str,
 ) -> Result<TokenSet, OAuthError> {
     let params = [
         ("grant_type", "authorization_code"),
@@ -23,12 +25,19 @@ pub async fn exchange_code(
         ("resource", resource),
     ];
 
-    send_token_request(token_endpoint, &params).await
+    let tokens = send_token_request(token_endpoint, &params, scope).await?;
+    if tokens.refresh_token.is_none() {
+        return Err(OAuthError::Exchange(
+            "The server issued no refresh token".into(),
+        ));
+    }
+    Ok(tokens)
 }
 
 /// Refresh an access token using a refresh token.
 ///
-/// `scope` is the OAuth scope to request (e.g. `"urn:ietf:params:oauth:scope:mail"`).
+/// `scope` is the OAuth scope to request (e.g. `"urn:ietf:params:oauth:scope:mail"`),
+/// which the new access token must grant.
 /// `resource` must match the resource used during the original authorization
 /// (RFC 8707 — required by servers that use resource indicators).
 pub async fn refresh_access_token(
@@ -46,12 +55,17 @@ pub async fn refresh_access_token(
         ("resource", resource),
     ];
 
-    send_token_request(token_endpoint, &params).await
+    send_token_request(token_endpoint, &params, scope).await
 }
 
+/// POST a token request and read the answer (-08 §6.2). The token must be a
+/// bearer token (this crate doesn't do DPoP), and must grant every scope in
+/// `required`. A response without `scope` grants what was asked
+/// (RFC 6749 §5.1).
 async fn send_token_request(
     token_endpoint: &str,
     params: &[(&str, &str)],
+    required: &str,
 ) -> Result<TokenSet, OAuthError> {
     // No redirects at all, not even within the origin: the body is a code
     // and verifier, or a refresh token. As the mailmaint draft requires for
@@ -85,6 +99,17 @@ async fn send_token_request(
         .ok_or_else(|| OAuthError::Exchange("Missing access_token".into()))?
         .to_string();
 
+    // Case-insensitive (RFC 6749 §5.1): servers often send "bearer".
+    let token_type = body
+        .get("token_type")
+        .and_then(|v| v.as_str())
+        .unwrap_or("none");
+    if !token_type.eq_ignore_ascii_case("bearer") {
+        return Err(OAuthError::Exchange(format!(
+            "The token is of type {token_type}, not Bearer"
+        )));
+    }
+
     let refresh_token = body
         .get("refresh_token")
         .and_then(|v| v.as_str())
@@ -98,8 +123,16 @@ async fn send_token_request(
     let scope = body
         .get("scope")
         .and_then(|v| v.as_str())
-        .unwrap_or("")
+        .unwrap_or(required)
         .to_string();
+    if let Some(missing) = required
+        .split_whitespace()
+        .find(|r| !scope.split_whitespace().any(|g| g == *r))
+    {
+        return Err(OAuthError::Exchange(format!(
+            "The server granted \"{scope}\", without {missing}"
+        )));
+    }
 
     Ok(TokenSet {
         access_token,
@@ -148,5 +181,64 @@ mod tests {
             panic!("not a token error");
         };
         assert_eq!((status, error), (502, None));
+    }
+
+    use crate::test_server::{TestServer, json};
+
+    const MAIL: &str = "urn:ietf:params:oauth:scope:mail";
+
+    async fn exchange(response: &str) -> Result<TokenSet, OAuthError> {
+        let server = TestServer::start(vec![json(response)]).await;
+        let endpoint = format!("{}/token", server.base);
+        exchange_code(&endpoint, "c", "code", "uri", "verifier", "res", MAIL).await
+    }
+
+    #[tokio::test]
+    async fn the_token_type_is_compared_without_case() {
+        let tokens = exchange(r#"{"access_token":"a","token_type":"bearer","refresh_token":"r"}"#)
+            .await
+            .expect("bearer");
+        assert_eq!(tokens.scope, MAIL, "no scope in the answer: as asked");
+    }
+
+    #[tokio::test]
+    async fn a_token_that_isnt_bearer_is_refused() {
+        for body in [
+            r#"{"access_token":"a","token_type":"DPoP","refresh_token":"r"}"#,
+            r#"{"access_token":"a","refresh_token":"r"}"#,
+        ] {
+            let err = exchange(body).await.expect_err(body).to_string();
+            assert!(err.contains("not Bearer"), "{err}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_grant_without_the_scope_asked_for_is_refused() {
+        let body =
+            r#"{"access_token":"a","token_type":"Bearer","refresh_token":"r","scope":"openid"}"#;
+        let err = exchange(body).await.expect_err("no mail").to_string();
+        assert!(err.contains(&format!("without {MAIL}")), "{err}");
+    }
+
+    #[tokio::test]
+    async fn a_code_exchange_without_a_refresh_token_is_refused() {
+        let err = exchange(r#"{"access_token":"a","token_type":"Bearer"}"#)
+            .await
+            .expect_err("no refresh token")
+            .to_string();
+        assert!(err.contains("no refresh token"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn a_refresh_may_keep_the_refresh_token() {
+        let server = TestServer::start(vec![json(
+            r#"{"access_token":"a","token_type":"Bearer","scope":"urn:ietf:params:oauth:scope:mail offline_access"}"#,
+        )])
+        .await;
+        let endpoint = format!("{}/token", server.base);
+        let tokens = refresh_access_token(&endpoint, "c", "r", MAIL, "res")
+            .await
+            .expect("refreshed");
+        assert_eq!(tokens.refresh_token, None);
     }
 }

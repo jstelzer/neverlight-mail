@@ -2,11 +2,12 @@
 //! origin, never out of it (#16).
 
 use crate::registration::register_client;
-use crate::test_server::{TestServer, json, redirect};
-use crate::types::{AppInfo, OAuthError, OAuthMetadata};
+use crate::test_server::{TestServer, conforming_metadata, json, redirect};
+use crate::types::{AppInfo, OAuthError};
 use crate::{exchange_code, refresh_access_token};
 
-const TOKENS: &str = r#"{"access_token":"a","refresh_token":"r","expires_in":60}"#;
+const TOKENS: &str =
+    r#"{"access_token":"a","token_type":"Bearer","refresh_token":"r","expires_in":60}"#;
 
 /// The token endpoint redirects to another site, which would answer with
 /// tokens: nothing is sent there, and the caller learns where it pointed.
@@ -49,6 +50,7 @@ async fn a_code_exchange_redirected_to_another_site_doesnt_send_the_code_there()
         "http://127.0.0.1/callback",
         "the-verifier",
         "resource",
+        "scope",
     )
     .await
     .expect_err("not followed");
@@ -103,15 +105,7 @@ async fn the_builder_follows_redirects_within_the_origin_only() {
 async fn a_registration_redirected_to_another_site_isnt_sent_there() {
     let elsewhere = TestServer::start(vec![json(r#"{"client_id":"theirs"}"#)]).await;
     let server = TestServer::start(vec![redirect(307, &elsewhere.base)]).await;
-    let metadata = OAuthMetadata {
-        issuer: server.base.clone(),
-        authorization_endpoint: format!("{}/authorize", server.base),
-        token_endpoint: format!("{}/token", server.base),
-        registration_endpoint: format!("{}/register", server.base),
-        scopes_supported: Vec::new(),
-        revocation_endpoint: None,
-        authorization_response_iss_parameter_supported: false,
-    };
+    let metadata = conforming_metadata(&server.base);
     let app = AppInfo {
         client_name: "test".into(),
         client_uri: "https://example.com".into(),

@@ -1,4 +1,4 @@
-//! OAuth 2.0 for public mail clients (draft-ietf-mailmaint-oauth-public-02).
+//! OAuth 2.0 for public mail clients (draft-ietf-mailmaint-oauth-public-08).
 //!
 //! Provider-agnostic implementation — no opinions about JMAP, IMAP, or any
 //! specific mail protocol. Consumers supply their own scope, app identity,
@@ -17,6 +17,7 @@ mod exchange;
 mod flow;
 mod http;
 mod pkce;
+mod profile;
 mod redirect;
 mod registration;
 mod types;

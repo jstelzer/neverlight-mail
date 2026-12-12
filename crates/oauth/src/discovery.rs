@@ -1,6 +1,8 @@
 //! OAuth metadata discovery per RFC 9728 (protected resource metadata)
-//! and RFC 8414 (authorization server metadata).
+//! and RFC 8414 (authorization server metadata), as
+//! draft-ietf-mailmaint-oauth-public-08 §2.1 and §3 profile them.
 
+use crate::profile::{check_issuer, check_metadata, resource_indicator};
 use crate::types::{Discovered, OAuthError, OAuthMetadata};
 
 /// Discover OAuth authorization server metadata from a protected resource URL.
@@ -10,9 +12,14 @@ use crate::types::{Discovered, OAuthError, OAuthMetadata};
 ///    the `WWW-Authenticate` header of a 401 to an unauthenticated GET of
 ///    `resource_url` (Fastmail), else the well-known locations built from
 ///    `resource_url` (Stalwart serves the JMAP session without auth).
-/// 2. Take the resource identifier (`resource`) and `authorization_servers[0]`
-///    from it.
-/// 3. GET `{issuer}/.well-known/oauth-authorization-server` -> `OAuthMetadata`
+/// 2. Check its `resource` is `resource_url` and take `authorization_servers[0]`.
+/// 3. Fetch the issuer's metadata (RFC 8414, else OpenID Connect discovery)
+///    and check it follows the profile (-08 §3.4).
+/// 4. Choose the resource indicator, which also checks that the issuer's
+///    tokens may go to `resource_url` at all (§5.2, §7.1).
+///
+/// Every check that fails stops the sign-in: the server isn't one this
+/// client trusts with a token.
 pub async fn discover_oauth_metadata(resource_url: &str) -> Result<Discovered, OAuthError> {
     let http = crate::http_client_builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -25,17 +32,14 @@ pub async fn discover_oauth_metadata(resource_url: &str) -> Result<Discovered, O
     // Step 3: Fetch authorization server metadata
     let metadata = fetch_as_metadata(&http, &found.issuer).await?;
 
-    // RFC 9728 requires `resource`; fall back to the URL we were given.
-    let resource = found.resource.unwrap_or_else(|| {
-        log::warn!("Resource metadata has no `resource`; using {resource_url}");
-        resource_url.to_string()
-    });
+    // Step 4
+    let resource = resource_indicator(&metadata, resource_url)?;
     Ok(Discovered { resource, metadata })
 }
 
 /// The parts of protected resource metadata (RFC 9728) we use.
 struct ResourceMetadata {
-    resource: Option<String>,
+    resource: String,
     issuer: String,
 }
 
@@ -55,17 +59,16 @@ async fn discover_resource(
     }
     candidates.extend(well_known_resource_metadata_urls(resource_url)?);
 
-    // RFC 9728 §3.3: metadata whose `resource` isn't the resource we asked
-    // about must not be used.
+    // RFC 9728 §3.3, -08 §2.1: metadata whose `resource` isn't the
+    // resource we asked about must not be used.
     let mut failures = Vec::new();
     for url in candidates {
         match fetch_resource_metadata(http, &url).await {
-            Ok(found) => match &found.resource {
-                Some(r) if !same_resource(r, resource_url) => {
-                    failures.push(format!("{url}: names resource {r}, not {resource_url}"));
-                }
-                _ => return Ok(found),
-            },
+            Ok(found) if same_resource(&found.resource, resource_url) => return Ok(found),
+            Ok(found) => failures.push(format!(
+                "{url}: names resource {}, not {resource_url}",
+                found.resource
+            )),
             Err(e) => failures.push(format!("{url}: {e}")),
         }
     }
@@ -114,17 +117,15 @@ async fn challenge_metadata_url(
     })
 }
 
-/// Whether two URLs name the same resource: same scheme, host, port
-/// (defaults filled in), query, and path apart from a trailing `/`.
+/// Whether two URLs are the same resource identifier (RFC 9728 §3.3:
+/// identical). Compared parsed, so only what RFC 3986 says is the same URL
+/// matches: host case, a default port, an empty path as `/`. A trailing `/`
+/// on a path is a different URL.
 fn same_resource(a: &str, b: &str) -> bool {
     let (Ok(a), Ok(b)) = (reqwest::Url::parse(a), reqwest::Url::parse(b)) else {
         return false;
     };
-    a.scheme() == b.scheme()
-        && a.host_str() == b.host_str()
-        && a.port_or_known_default() == b.port_or_known_default()
-        && a.path().trim_end_matches('/') == b.path().trim_end_matches('/')
-        && a.query() == b.query()
+    a == b
 }
 
 /// Whether two URLs share scheme, host and port.
@@ -204,47 +205,69 @@ async fn fetch_resource_metadata(
     let resource = body
         .get("resource")
         .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
+        .map(|s| s.to_string())
+        .ok_or_else(|| OAuthError::Discovery("Missing resource in resource metadata".into()))?;
 
     Ok(ResourceMetadata { resource, issuer })
 }
 
-/// Step 3: Fetch authorization server metadata (RFC 8414).
-///
-/// Per RFC 8414 §3, the well-known URI is constructed by inserting
-/// `/.well-known/oauth-authorization-server` after the host (and port),
-/// followed by the issuer path. For example:
-///   `https://example.com/oauth2/default` →
-///   `https://example.com/.well-known/oauth-authorization-server/oauth2/default`
+/// Step 3: Fetch authorization server metadata (-08 §3.1): the RFC 8414
+/// location first, then OpenID Connect discovery's, and check it (§3.4).
+/// Only a fetch that fails moves on to the next location; metadata that
+/// doesn't conform stops the sign-in.
 async fn fetch_as_metadata(
     http: &reqwest::Client,
     issuer: &str,
 ) -> Result<OAuthMetadata, OAuthError> {
-    let url = build_as_metadata_url(issuer)?;
-
-    let resp = http.get(&url).send().await?;
-
-    if !resp.status().is_success() {
-        return Err(OAuthError::Discovery(format!(
-            "AS metadata HTTP {} from {url}",
-            resp.status()
-        )));
+    check_issuer(issuer)?;
+    let locations = [
+        build_as_metadata_url(issuer)?,
+        format!(
+            "{}/.well-known/openid-configuration",
+            issuer.trim_end_matches('/')
+        ),
+    ];
+    let mut failures = Vec::new();
+    for url in locations {
+        match fetch_metadata_document(http, &url).await {
+            Ok(metadata) => {
+                check_metadata(&metadata, issuer)?;
+                return Ok(metadata);
+            }
+            Err(e) => {
+                log::info!("No authorization server metadata at {url}: {e}");
+                failures.push(format!("{url}: {e}"));
+            }
+        }
     }
+    Err(OAuthError::Discovery(format!(
+        "No authorization server metadata for {issuer} ({})",
+        failures.join("; ")
+    )))
+}
 
-    let metadata: OAuthMetadata = resp
-        .json()
+/// GET one metadata document. Only a 200 with `application/json` counts
+/// (-08 §3.1); a redirect is an error like any other status.
+async fn fetch_metadata_document(
+    http: &reqwest::Client,
+    url: &str,
+) -> Result<OAuthMetadata, String> {
+    let resp = http.get(url).send().await.map_err(|e| e.to_string())?;
+    if resp.status() != reqwest::StatusCode::OK {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+    let content_type = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("none");
+    let media_type = content_type.split(';').next().unwrap_or("").trim();
+    if !media_type.eq_ignore_ascii_case("application/json") {
+        return Err(format!("content type {content_type}, not application/json"));
+    }
+    resp.json()
         .await
-        .map_err(|e| OAuthError::Discovery(format!("Failed to parse AS metadata: {e}")))?;
-
-    // Validate issuer matches
-    if metadata.issuer.trim_end_matches('/') != issuer.trim_end_matches('/') {
-        return Err(OAuthError::IssuerMismatch {
-            expected: issuer.to_string(),
-            actual: Some(metadata.issuer.clone()),
-        });
-    }
-
-    Ok(metadata)
+        .map_err(|e| format!("not authorization server metadata: {e}"))
 }
 
 /// Build the RFC 8414 well-known URL for an issuer.
@@ -303,10 +326,18 @@ mod tests {
     }
 
     #[test]
-    fn same_resource_ignores_a_trailing_slash_and_default_ports() {
+    fn same_resource_allows_only_equivalent_spellings() {
         assert!(same_resource(
             "https://api.fastmail.com/jmap/session",
-            "https://api.fastmail.com:443/jmap/session/"
+            "https://API.fastmail.com:443/jmap/session"
+        ));
+        assert!(same_resource(
+            "https://mail.example.com",
+            "https://mail.example.com/"
+        ));
+        assert!(!same_resource(
+            "https://api.fastmail.com/jmap/session",
+            "https://api.fastmail.com/jmap/session/"
         ));
     }
 

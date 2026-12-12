@@ -1,17 +1,24 @@
-//! Dynamic client registration (RFC 7591).
+//! Dynamic client registration (RFC 7591), as
+//! draft-ietf-mailmaint-oauth-public-08 §4 profiles it.
 
+use crate::profile::registered_redirect_uri;
 use crate::types::{AppInfo, ClientRegistration, OAuthError, OAuthMetadata};
 
 /// Register a public client with the authorization server.
 ///
-/// `scope` is the OAuth scope to request (e.g. `"urn:ietf:params:oauth:scope:mail"`).
+/// `scope` is every scope to register, space-separated (e.g.
+/// `"urn:ietf:params:oauth:scope:mail offline_access"`). A loopback redirect
+/// URI is registered without its port (-08 §4.2). The response's
+/// `redirect_uris` must still hold it (§4.4); its `scope` comes back in the
+/// registration for the caller to check.
 pub async fn register_client(
     metadata: &OAuthMetadata,
     app_info: &AppInfo,
     scope: &str,
 ) -> Result<ClientRegistration, OAuthError> {
+    let redirect_uri = registered_redirect_uri(&app_info.redirect_uri);
     let payload = serde_json::json!({
-        "redirect_uris": [&app_info.redirect_uri],
+        "redirect_uris": [&redirect_uri],
         "token_endpoint_auth_method": "none",
         "grant_types": ["authorization_code", "refresh_token"],
         "response_types": ["code"],
@@ -58,5 +65,17 @@ pub async fn register_client(
         })?
         .to_string();
 
-    Ok(ClientRegistration { client_id })
+    if let Some(uris) = body.get("redirect_uris").and_then(|v| v.as_array())
+        && !uris.iter().any(|u| u.as_str() == Some(&redirect_uri))
+    {
+        return Err(OAuthError::Registration(format!(
+            "The server registered the client without the redirect URI {redirect_uri}"
+        )));
+    }
+    let scope = body
+        .get("scope")
+        .and_then(|v| v.as_str())
+        .map(str::to_owned);
+
+    Ok(ClientRegistration { client_id, scope })
 }

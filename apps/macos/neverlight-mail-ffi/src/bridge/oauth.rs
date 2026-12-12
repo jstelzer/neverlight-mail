@@ -1,29 +1,12 @@
-use neverlight_mail_core::keyring;
 use neverlight_mail_core::session::OAUTH_SCOPE;
+use neverlight_mail_core::setup::{OAuthGrant, save_reauth};
 use neverlight_mail_oauth::{
     AppInfo, ExpectedRedirect, IssuerParameter, OAuthFlow, Redirect, TokenSet, accept_redirect,
-    discover_oauth_metadata, exchange_code, generate_code_verifier, pkce_challenge_s256,
+    exchange_code,
 };
 
 use super::ffi;
 use super::ffi::FfiError;
-
-fn pct_encode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() * 3);
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char);
-            }
-            _ => {
-                out.push('%');
-                out.push(char::from(b"0123456789ABCDEF"[(b >> 4) as usize]));
-                out.push(char::from(b"0123456789ABCDEF"[(b & 0x0F) as usize]));
-            }
-        }
-    }
-    out
-}
 
 pub async fn ffi_oauth_start(
     jmap_url: String,
@@ -85,6 +68,7 @@ pub async fn ffi_oauth_complete(
         &redirect_uri,
         &pkce_verifier,
         &resource,
+        OAUTH_SCOPE,
     )
     .await?;
 
@@ -122,46 +106,24 @@ fn token_result(token_set: TokenSet) -> Result<ffi::FfiTokenResult, FfiError> {
     })
 }
 
-pub async fn ffi_oauth_reauth_start(
-    jmap_url: String,
-    client_id: String,
-    resource: String,
-    redirect_uri: String,
-) -> Result<ffi::FfiOAuthStartResult, FfiError> {
-    let metadata = discover_oauth_metadata(&jmap_url).await?.metadata;
-
-    // Unguessable, like the sign-in flow's (it guards the redirect).
-    let state = generate_code_verifier();
-    let issuer_parameter = IssuerParameter::of(&metadata).into();
-
-    let pkce_verifier = generate_code_verifier();
-    let pkce_challenge = pkce_challenge_s256(&pkce_verifier);
-
-    let auth_url = format!(
-        "{}?response_type=code&client_id={}&redirect_uri={}&state={}&code_challenge={}&code_challenge_method=S256&scope={}&resource={}",
-        metadata.authorization_endpoint,
-        pct_encode(&client_id),
-        pct_encode(&redirect_uri),
-        pct_encode(&state),
-        pct_encode(&pkce_challenge),
-        pct_encode(OAUTH_SCOPE),
-        pct_encode(&resource),
-    );
-
-    Ok(ffi::FfiOAuthStartResult {
-        auth_url,
-        state,
-        client_id,
-        token_endpoint: metadata.token_endpoint,
-        issuer: metadata.issuer,
-        issuer_parameter,
-        resource,
-        pkce_verifier,
-    })
-}
-
-pub fn ffi_oauth_reauth_account(account_id: String, refresh_token: String) -> Result<(), FfiError> {
-    Ok(keyring::set_oauth_refresh(&account_id, &refresh_token)?)
+/// Save a browser re-authorization. It starts like a new sign-in
+/// (`ffi_oauth_start`): the old client id isn't reused, since -08 §4.5 has
+/// the client register again whenever it signs in again. So the account
+/// keeps everything but its grant, which is replaced whole.
+pub fn ffi_oauth_reauth_account(
+    account_id: String,
+    start: ffi::FfiOAuthStartResult,
+    tokens: ffi::FfiTokenResult,
+) -> Result<(), FfiError> {
+    let grant = OAuthGrant {
+        issuer: start.issuer,
+        client_id: start.client_id,
+        resource: start.resource,
+        token_endpoint: start.token_endpoint,
+        access_token: tokens.access_token,
+        refresh_token: tokens.refresh_token,
+    };
+    save_reauth(&account_id, grant).map_err(FfiError::from)
 }
 
 #[cfg(test)]

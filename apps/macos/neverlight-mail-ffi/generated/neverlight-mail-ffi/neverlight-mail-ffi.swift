@@ -136,32 +136,8 @@ class CbWrapper$ffi_oauth_complete {
         self.cb = cb
     }
 }
-public func ffi_oauth_reauth_start<GenericIntoRustString: IntoRustString>(_ jmap_url: GenericIntoRustString, _ client_id: GenericIntoRustString, _ resource: GenericIntoRustString, _ redirect_uri: GenericIntoRustString) async throws -> FfiOAuthStartResult {
-    func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiOAuthStartResultAndFfiError) {
-        let wrapper = Unmanaged<CbWrapper$ffi_oauth_reauth_start>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
-        switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiOAuthStartResultAndFfiError$ResultOk: wrapper.cb(.success(rustFnRetVal.payload.ok.intoSwiftRepr())) case __swift_bridge__$ResultFfiOAuthStartResultAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
-    }
-
-    return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiOAuthStartResult, Error>) in
-        let callback = { rustFnRetVal in
-            continuation.resume(with: rustFnRetVal)
-        }
-
-        let wrapper = CbWrapper$ffi_oauth_reauth_start(cb: callback)
-        let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
-
-        __swift_bridge__$ffi_oauth_reauth_start(wrapperPtr, onComplete, { let rustString = jmap_url.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { let rustString = client_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { let rustString = resource.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { let rustString = redirect_uri.intoRustString(); rustString.isOwned = false; return rustString.ptr }())
-    })
-}
-class CbWrapper$ffi_oauth_reauth_start {
-    var cb: (Result<FfiOAuthStartResult, Error>) -> ()
-
-    public init(cb: @escaping (Result<FfiOAuthStartResult, Error>) -> ()) {
-        self.cb = cb
-    }
-}
-public func ffi_oauth_reauth_account<GenericIntoRustString: IntoRustString>(_ account_id: GenericIntoRustString, _ refresh_token: GenericIntoRustString) throws -> () {
-    try { let val = __swift_bridge__$ffi_oauth_reauth_account({ let rustString = account_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { let rustString = refresh_token.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); switch val.tag { case __swift_bridge__$ResultVoidAndFfiError$ResultOk: return case __swift_bridge__$ResultVoidAndFfiError$ResultErr: throw val.payload.err.intoSwiftRepr() default: fatalError() } }()
+public func ffi_oauth_reauth_account<GenericIntoRustString: IntoRustString>(_ account_id: GenericIntoRustString, _ start: FfiOAuthStartResult, _ tokens: FfiTokenResult) throws -> () {
+    try { let val = __swift_bridge__$ffi_oauth_reauth_account({ let rustString = account_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), start.intoFfiRepr(), tokens.intoFfiRepr()); switch val.tag { case __swift_bridge__$ResultVoidAndFfiError$ResultOk: return case __swift_bridge__$ResultVoidAndFfiError$ResultErr: throw val.payload.err.intoSwiftRepr() default: fatalError() } }()
 }
 public func ffi_new_attachments() -> FfiOutgoingAttachments {
     FfiOutgoingAttachments(ptr: __swift_bridge__$ffi_new_attachments())

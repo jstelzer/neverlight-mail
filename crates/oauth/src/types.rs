@@ -12,10 +12,23 @@ pub struct OAuthMetadata {
     #[serde(default)]
     pub scopes_supported: Vec<String>,
     #[serde(default)]
+    pub response_types_supported: Vec<String>,
+    #[serde(default)]
+    pub grant_types_supported: Vec<String>,
+    #[serde(default)]
+    pub token_endpoint_auth_methods_supported: Vec<String>,
+    #[serde(default)]
+    pub code_challenge_methods_supported: Vec<String>,
+    #[serde(default)]
     pub revocation_endpoint: Option<String>,
     /// RFC 9207: the server puts `iss` on its redirects.
     #[serde(default)]
     pub authorization_response_iss_parameter_supported: bool,
+    /// The resource indicators this server's tokens may be used with
+    /// (-08 §3.3.1). When present, the resource sent and every URL a token
+    /// goes to must match an entry (§5.2, §7.1).
+    #[serde(default)]
+    pub protected_resources: Option<Vec<String>>,
 }
 
 /// What discovery found for a protected resource.
@@ -33,6 +46,9 @@ pub struct Discovered {
 #[derive(Debug, Clone)]
 pub struct ClientRegistration {
     pub client_id: String,
+    /// The scope the server registered, if its response says (-08 §4.4:
+    /// it wins over the one asked for).
+    pub scope: Option<String>,
 }
 
 /// Token set returned from authorization code exchange or refresh.
