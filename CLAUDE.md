@@ -68,7 +68,8 @@ Dependency flow: `html-safe-md`, `oauth` -> `core` -> the three frontends
   recipes) and `cargo-deny` (`check-security`), plus (macOS only)
   `xcodegen` and `ripgrep` (the macOS justfile pipes xcodebuild through
   `rg`). The interop recipes also need Docker with Compose. Run `mise install`. Bump with `mise lock --platform
-  linux-x64,macos-arm64` after editing `mise.toml`.
+  linux-x64,linux-arm64,macos-arm64` after editing `mise.toml` (linux-arm64
+  is the Linux container on Apple silicon).
 - **Machine-specific:** `mise.local.toml` (gitignored), e.g. `[env]
   DEVELOPER_DIR = "/Applications/Xcode-beta.app/Contents/Developer"` when the
   active developer dir is the Command Line Tools.
@@ -88,12 +89,26 @@ just test-james     # the same suites (minus OAuth and James's known differences
 just test-interop   # all three, one after the other (what the Interop workflow runs)
 just test-fastmail  # the same suites against Fastmail as two test users (1Password or env tokens; the Fastmail workflow)
 just check-security # cargo deny: advisories, licenses, bans, sources (deny.toml; needs network)
+just linux just check   # the Linux checks (COSMIC included) in a container, from macOS too
+just linux-shell    # a shell in it; `just linux <cmd>` runs any command there
 just mac build      # FFI release build -> copy .a + Swift bindings -> xcodegen
 just mac xcode-build-debug
 just cosmic run
 just tui run
 ```
 
+- **Linux container (#129, `ci/linux/`):** Ubuntu 24.04 (the release's
+  glibc floor) with the pinned toolchain and tools; apt reads a dated
+  snapshot of the archive, and every input is pinned in `ci/linux/pins.env`.
+  The image tag is a hash of its inputs, so a pin, toolchain or `mise.lock`
+  change builds a new one. The image holds no source or build output: the
+  checkout is mounted, and the cargo cache and target dir are named volumes
+  (`neverlight-linux-*`; the target volume is per toolchain, so a bump starts
+  clean). Commands run with no network (only `cargo fetch` gets one),
+  unprivileged, on a read-only root. This Mac's architecture by default;
+  `LINUX_PLATFORM=linux/amd64` for what the release ships (emulated, slower).
+  It's for iteration and pre-tag checks: published artifacts still come
+  from `release.yml`, which attests them. `just linux-clean` deletes it all.
 - Build output for every crate, including the FFI static lib, lands in
   the root `target/`. `apps/macos/justfile` reads it via `target_dir`.
 - The swift-bridge declarations live alone in
