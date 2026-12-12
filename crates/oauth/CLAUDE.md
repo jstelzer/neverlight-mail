@@ -65,7 +65,20 @@ Every sign-in checks its redirect with `accept_redirect`: the desktop flow (`OAu
 
 ### One place to build HTTP clients
 
-Every HTTP client in the workspace (this crate and core) starts from `http_client_builder()`, so TLS trust is decided in one place. Don't call `reqwest::Client::builder()` or `Client::new()` directly.
+Every HTTP client in the workspace (this crate and core) starts from `http_client_builder()`, so TLS trust and redirects are decided in one place. Don't call `reqwest::Client::builder()` or `Client::new()` directly.
+
+### HTTP redirects never carry a secret off the server
+
+reqwest's default follows up to 10 redirects anywhere. It drops `Authorization` when one leaves the origin, and nothing else: a **307 or 308 sends the request body again, to the new location**. On the token endpoint that body is the authorization code and PKCE verifier, or the **refresh token**, sent in the background on every refresh with no user present. The answer from the other site is taken as the server's, too. So:
+
+| Requests | Redirects followed |
+|---|---|
+| Token endpoint (`exchange.rs`), registration (`registration.rs`), metadata discovery (`discovery.rs`) | none: a redirect is an error, `OAuthError::Redirected { to }` (the origin only) |
+| Everything else from `http_client_builder()` (core's JMAP calls, blobs, push, session) | within the first request's origin (scheme, host, port) only |
+
+A redirect that isn't followed comes back to the caller as the 3xx; `redirect_target` names its origin, never its path or query. Core reads a redirected refresh as `RetryLater` (usually a captive portal), not as a revoked sign-in.
+
+**What the standards say (checked 2026-12-12):** draft-ietf-mailmaint-oauth-public-08 §3.1 requires this for metadata ("Clients MUST NOT follow HTTP redirects when fetching the metadata; a redirect MUST be treated the same as an error response"). Nothing covers the token or registration endpoints: not that draft, RFC 6749 (§3.2 requires POST and TLS only), RFC 7591, RFC 8414, or RFC 9700. RFC 9700 §4.12 is the 307 problem from the other side: it forbids an *authorization server* from 307-redirecting the user's browser after a credentials POST, not a *client* following a 307 on the back channel. This crate applies the draft's metadata rule to the token and registration endpoints too.
 
 ## Dependencies
 
@@ -87,7 +100,7 @@ Every HTTP client in the workspace (this crate and core) starts from `http_clien
 cargo test -p neverlight-mail-oauth
 ```
 
-Tests are unit tests only — PKCE vectors, URL parsing, redirect callback parsing, HTML escaping. No network access required.
+Tests are unit tests only — PKCE vectors, URL parsing, redirect callback parsing, HTML escaping, and HTTP redirects against a recording server on 127.0.0.1 (`test_server.rs`, `http_tests.rs`). No network access required.
 
 ## What to Avoid
 
