@@ -47,7 +47,10 @@ crates/core/
 │   │                         with none configured: an identity's address, else who the account
 │   │                         signed in as (#128: Cyrus's identity has no address)
 │   ├── sync.rs             — Delta sync loop: Email/changes + Mailbox/changes; a new email's
-│   │                         thread comes with it, the uncached emails only (#13)
+│   │                         thread comes with it, the uncached emails only (#13);
+│   │                         sync_failure_tests.rs: each failure against fake_jmap
+│   ├── fake_jmap.rs        — (tests) A fake JMAP API that fails on cue (#16): a status, a drop,
+│   │                         a garbled body, a method error; test_http.rs is the raw server
 │   ├── threads.rs          — Thread-list paging, conversations, thread row actions
 │   ├── backfill.rs         — Opt-in history sync: extend coverage downward
 │   ├── address.rs          — Address lists: parse To/Cc, quote display names
@@ -233,6 +236,14 @@ Nothing skips by returning early (#42): the suites need the `server-tests` featu
 `just test-cyrus` runs the same suites, minus `oauth_signin` (Cyrus takes passwords), against the Cyrus project's own test image (one container, `tests/cyrus/`, pinned by digest). It creates `alice` and `bob` through the image's management API (`account.json`), seeds alice's inbox from the Stalwart `seed.json`, and runs as alice over plain HTTP on `127.0.0.1:18090`. Any password works; mail between alice and bob stays in the container. Fastmail runs on Cyrus, so this is the closest stand-in for it. Two Cyrus behaviours the core handles: its parsed To/Cc drop an entry that isn't an address yet (draft resume reads the raw header), and a user in the default domain has one identity with an empty `email` that it won't let anyone change (`submit::identity_for_sending` sends through it). `just cyrus-up` / `just cyrus-down` keep a server around.
 
 `just test-james` runs the same suites against Apache James's `memory` image (one container, `tests/james/`, pinned by digest; amd64 only, so Apple silicon runs it under emulation). It creates the `neverlight.test` domain and `alice` and `bob` (password `<user>-test-pass`) through WebAdmin, seeds alice's inbox from the Stalwart `seed.json`, and runs as alice over plain HTTP on `127.0.0.1:18081`. It leaves out what James is known to do differently: `oauth_signin` (passwords only), `updating_a_missing_email_is_not_found` (James answers `invalidArguments`, #41), and the delivery check in `a_sent_draft_moves_to_sent_and_arrives` (no recipient token: the memory build's search doesn't match the test's `[neverlight test]` subject; the send and the Sent copy are still checked). James returns a draft body with CRLF line endings; `drafts::sync::draft_body` converts them to LF. `just james-up` / `just james-down` keep a server around.
+
+Failures real servers won't produce on demand run against `fake_jmap.rs`
+(#16), in the lib tests, so `just check` runs them: no Docker, no network.
+It implements no JMAP: a test scripts what each method answers (`on`) and
+which request fails how (`fail`, `pass`), then checks the `Recovery` the
+caller gets and what the cache holds. Where a failure's exact shape matters,
+copy what the real server sent. The interop suites cover how servers
+behave; this covers what the client does when one fails.
 
 Tests include:
 - Unit tests for types, client serialization, session parsing, body extraction
