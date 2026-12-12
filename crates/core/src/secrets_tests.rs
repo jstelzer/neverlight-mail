@@ -199,6 +199,23 @@ fn the_keyring_taking_a_token_deletes_the_vaults_copy() {
     assert_eq!(stored.get("a").unwrap().as_deref(), Some("r2"));
 }
 
+/// An older config's clear-text token, on a host whose keyring doesn't
+/// work: it moves into the vault, and out of the config file.
+#[test]
+fn a_plaintext_token_from_before_moves_into_an_open_vault() {
+    let fake = Fake::default();
+    fake.legacy.lock().unwrap().insert("a".into(), "r1".into());
+    fake.broken(true);
+    fake.open_vault();
+    let stored = Stored::new(&fake);
+
+    assert_eq!(stored.get("a").unwrap().as_deref(), Some("r1"));
+
+    assert_eq!(fake.in_vault("a").as_deref(), Some("r1"));
+    assert!(fake.legacy.lock().unwrap().is_empty(), "out of the file");
+    assert!(stored.memory().is_empty());
+}
+
 #[test]
 fn the_vault_is_read_before_the_keyring() {
     let fake = Fake::default();

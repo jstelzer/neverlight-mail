@@ -203,6 +203,11 @@ fn config_path() -> PathBuf {
 /// Write data to a temp file then atomically rename into place.
 /// Prevents truncation/corruption on crash or concurrent access.
 ///
+/// Durable too: the temp file is flushed before the rename, and on Unix the
+/// directory after it, so a power loss can't bring the old file back. For
+/// the vault that matters: the old file's refresh token is one the server
+/// already replaced, and presenting it may get the sign-in revoked.
+///
 /// The config directory holds credentials (an older version's clear-text
 /// copy, the vault), so on Unix the file is the owner's alone (0600)
 /// and so is its directory (0700), whatever the umask. The temp file is
@@ -220,7 +225,16 @@ pub(crate) fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         format!("rename config: {e}")
-    })
+    })?;
+    // The rename is done; a failed flush only leaves it less certain to
+    // survive a power loss, so it's reported, not an error.
+    #[cfg(unix)]
+    if let Some(parent) = path.parent()
+        && let Err(e) = fs::File::open(parent).and_then(|dir| dir.sync_all())
+    {
+        log::warn!("Couldn't flush {} to disk: {e}", parent.display());
+    }
+    Ok(())
 }
 
 /// Create `dir` (and missing parents) owner-only, and make an existing `dir`
