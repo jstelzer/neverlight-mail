@@ -150,8 +150,14 @@ pub enum JmapError {
         status: u16,
         retry_after: Option<Duration>,
     },
+    /// JSON in a shape we don't understand: the server and the client
+    /// disagree, which trying again won't fix.
     #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),
+    /// A body that isn't JSON at all: a proxy's or captive portal's page,
+    /// or a response cut short. The body isn't kept (it may not be ours).
+    #[error("The server's response wasn't JSON ({content_type}, {bytes} bytes)")]
+    NotJson { content_type: String, bytes: usize },
     #[error("{method} failed ({kind:?}): {description}")]
     Method {
         method: String,
@@ -290,6 +296,7 @@ impl JmapError {
             Self::Transport(e) if e.is_decode() => Recovery::Permanent,
             Self::Transport(_) | Self::Unauthorized { .. } => Recovery::Reconnect,
             Self::Status { status, .. } => status_recovery(*status),
+            Self::NotJson { .. } => Recovery::RetryLater,
             Self::Method { kind, .. } => match kind {
                 MethodErrorKind::CannotCalculateChanges | MethodErrorKind::StateMismatch => {
                     Recovery::Resync

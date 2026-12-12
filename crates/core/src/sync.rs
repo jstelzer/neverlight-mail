@@ -357,3 +357,7 @@ fn parse_id_list(v: Option<&Value>) -> Vec<String> {
 #[cfg(test)]
 #[path = "sync_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "sync_failure_tests.rs"]
+mod failure_tests;

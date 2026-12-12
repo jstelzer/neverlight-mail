@@ -39,6 +39,8 @@ mod engine {
 }
 
 #[cfg(test)]
+mod fake_jmap;
+#[cfg(test)]
 mod test_http;
 
 pub mod account_identity {

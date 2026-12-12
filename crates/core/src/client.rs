@@ -330,7 +330,7 @@ impl JmapClient {
                 return Err(failed);
             }
 
-            let jmap_resp: JmapResponse = resp.json().await?;
+            let jmap_resp: JmapResponse = read_json(resp).await?;
             self.note_session_state(jmap_resp.session_state.as_deref())
                 .await;
 
@@ -411,7 +411,7 @@ impl JmapClient {
         if !resp.status().is_success() {
             return Err(JmapError::from_status(resp.status(), retry_after(&resp)));
         }
-        let body: Value = resp.json().await?;
+        let body: Value = read_json(resp).await?;
         JmapSession::parse(&body).map_err(JmapError::Protocol)
     }
 
@@ -434,6 +434,25 @@ impl JmapClient {
             "path": path,
         })
     }
+}
+
+/// A response's body as `T`. A body that isn't JSON at all is `NotJson`
+/// (worth trying again); JSON of the wrong shape is `Json` (it isn't).
+pub(crate) async fn read_json<T: serde::de::DeserializeOwned>(
+    resp: reqwest::Response,
+) -> Result<T, JmapError> {
+    let content_type = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("no content type")
+        .to_owned();
+    let bytes = resp.bytes().await?;
+    let value: Value = serde_json::from_slice(&bytes).map_err(|_| JmapError::NotJson {
+        content_type,
+        bytes: bytes.len(),
+    })?;
+    Ok(serde_json::from_value(value)?)
 }
 
 /// `Retry-After` in seconds (RFC 9110 §10.2.3), capped at a minute. The
