@@ -8,8 +8,8 @@ use super::account::{
 use super::file::{
     AccountCapabilities, AuthBackend, FileAccountConfig, HistorySync, MultiAccountFileConfig,
 };
-use crate::engine::keyring;
-use crate::engine::oauth_refresh::{RefreshTokenStore, STORED};
+use crate::engine::keyring::password_key;
+use crate::engine::secrets::{APP_PASSWORDS, REFRESH_TOKENS, SecretStore};
 
 /// What the dialog needs to show when credentials can't be resolved automatically.
 #[derive(Debug, Clone)]
@@ -179,11 +179,12 @@ fn auth_backend_name(backend: &AuthBackend) -> String {
 /// Resolve a FileAccountConfig into a runtime AccountConfig.
 fn resolve_account(fac: &FileAccountConfig) -> Result<AccountConfig, String> {
     match &fac.auth {
-        AuthBackend::Plaintext { value } => {
-            Ok(AccountConfig::from_file_account(fac, value.clone()))
-        }
-        AuthBackend::Keyring => {
-            let token = keyring::get_password(&fac.username, &fac.jmap_url)?;
+        // Memory, the keyring, or (`plaintext`, from older versions) the
+        // config file, which this moves the token out of (`secrets`).
+        AuthBackend::Plaintext { .. } | AuthBackend::Keyring => {
+            let token = APP_PASSWORDS
+                .get(&password_key(&fac.username, &fac.jmap_url))?
+                .ok_or_else(|| "No token is stored".to_string())?;
             Ok(AccountConfig::from_file_account(fac, token))
         }
         AuthBackend::OAuth {
@@ -194,8 +195,8 @@ fn resolve_account(fac: &FileAccountConfig) -> Result<AccountConfig, String> {
             ..
         } => {
             // Memory, the keyring, or a leftover plaintext copy, which this
-            // moves out of the config file (`oauth_refresh::Stored`).
-            let refresh_token = STORED
+            // moves out of the config file (`secrets`).
+            let refresh_token = REFRESH_TOKENS
                 .get(&fac.id)?
                 .ok_or_else(|| "Signed out: no refresh token is stored".to_string())?;
             Ok(AccountConfig::from_file_account_oauth(

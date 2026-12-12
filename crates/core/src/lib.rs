@@ -30,6 +30,7 @@ mod engine {
     pub(crate) mod push;
     pub(crate) mod reply;
     pub(crate) mod rights;
+    pub(crate) mod secrets;
     pub(crate) mod session;
     pub(crate) mod setup;
     pub(crate) mod store;
@@ -97,7 +98,7 @@ pub mod error {
 }
 
 pub mod keyring {
-    pub use crate::engine::keyring::{set_oauth_refresh, set_password};
+    pub use crate::engine::secrets::store_app_password;
 }
 
 pub mod mailbox {

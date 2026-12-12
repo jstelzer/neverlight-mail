@@ -125,7 +125,7 @@ which stores and refreshes the tokens. Checked 2026-12-12 (#149).
 | 7.3, 7.4 | SASL / OAUTHBEARER | Not applicable: JMAP only |
 | 8 | Registered scopes | `urn:ietf:params:oauth:scope:mail` (core `OAUTH_SCOPE`) |
 | 9 | TLS with certificate checks for every token | Done: rustls with webpki roots, `http_client_builder` |
-| 9 | Refresh tokens never logged; in protected storage | Never logged. Kept in the OS keyring, else only in memory, never in a file, even where -08 would allow one (no keyring on the platform): a lost token costs a browser sign-in, which beats a long-lived token on disk. A plaintext copy left in the config file by an older version is moved out on first read (`oauth_refresh::Stored`). Headless hosts with no browser: #151 |
+| 9 | Refresh tokens never logged; in protected storage | Never logged. Kept in the OS keyring, else only in memory, never in a file, even where -08 would allow one (no keyring on the platform): a lost token costs a browser sign-in, which beats a long-lived token on disk. A plaintext copy left in the config file by an older version is moved out on first read, and the config file refuses to be written with one (core `secrets.rs`; app passwords and API tokens get the same rule). Headless hosts with no browser: #151 |
 | 9 | Loopback listener on 127.0.0.1 only, one matching response, then closed | Done (`redirect.rs`) |
 
 Where this crate is stricter than -08 or deviates from it, the row says

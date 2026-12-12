@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use super::account::AccountId;
 use crate::engine::account_identity::ServerIdentity;
-use crate::engine::keyring;
+use crate::engine::secrets::{APP_PASSWORDS, REFRESH_TOKENS, SecretStore};
 
 /// Capabilities discovered during account setup.
 /// Stored alongside the account so we don't need to re-probe on every launch.
@@ -81,7 +81,9 @@ pub enum AuthBackend {
     /// App password stored in OS keyring.
     #[serde(rename = "keyring")]
     Keyring,
-    /// App password stored as plaintext (keyring fallback).
+    /// An app password in clear text, from older versions. Only ever read:
+    /// the first read moves it to the keyring (or memory) and rewrites the
+    /// account as `keyring` (`secrets`). Nothing writes it.
     #[serde(rename = "plaintext")]
     Plaintext { value: String },
     /// OAuth 2.0 credentials. Refresh token in keyring, client_id in config.
@@ -91,10 +93,26 @@ pub enum AuthBackend {
         client_id: String,
         resource: String,
         token_endpoint: String,
-        /// Plaintext fallback for refresh token (when keyring unavailable).
+        /// A refresh token in clear text, from older versions. Only ever
+        /// read, then moved out (`secrets`). Nothing writes it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         refresh_token_plaintext: Option<String>,
     },
+}
+
+impl AuthBackend {
+    /// Whether this carries a secret in clear text (only ever read from an
+    /// older version's file).
+    pub(crate) fn has_clear_text(&self) -> bool {
+        matches!(
+            self,
+            Self::Plaintext { .. }
+                | Self::OAuth {
+                    refresh_token_plaintext: Some(_),
+                    ..
+                }
+        )
+    }
 }
 
 /// Legacy alias for backward compatibility in setup.rs and other call sites.
@@ -120,11 +138,27 @@ impl MultiAccountFileConfig {
         Err("Failed to parse config file".into())
     }
 
+    /// Write the file, unless an account still carries a secret in clear
+    /// text: a credential never reaches the disk unencrypted (`secrets`).
+    /// Reading moves old clear-text secrets out first, so this only stops a
+    /// bug.
     pub fn save(&self) -> Result<(), String> {
+        self.check_no_clear_text()?;
         let path = config_path();
         let data =
             serde_json::to_string_pretty(self).map_err(|e| format!("serialize config: {e}"))?;
         atomic_write(&path, data.as_bytes())
+    }
+
+    /// `Err` naming the first account that holds a credential in clear text.
+    pub(crate) fn check_no_clear_text(&self) -> Result<(), String> {
+        match self.accounts.iter().find(|a| a.auth.has_clear_text()) {
+            Some(account) => Err(format!(
+                "refusing to write the config file: account {} holds a credential in clear text",
+                account.id
+            )),
+            None => Ok(()),
+        }
     }
 
     /// Take an account out of the list. `None` if no account has that ID.
@@ -145,9 +179,10 @@ pub fn remove_account(account_id: &str) -> Result<FileAccountConfig, String> {
         .ok_or_else(|| format!("Account '{account_id}' not found"))?;
     multi.save()?;
     let forgotten = match &removed.auth {
-        AuthBackend::Keyring => keyring::delete_password(&removed.username, &removed.jmap_url),
-        AuthBackend::OAuth { .. } => keyring::delete_oauth_refresh(&removed.id),
-        AuthBackend::Plaintext { .. } => Ok(()),
+        AuthBackend::Keyring | AuthBackend::Plaintext { .. } => APP_PASSWORDS.discard(
+            &crate::engine::keyring::password_key(&removed.username, &removed.jmap_url),
+        ),
+        AuthBackend::OAuth { .. } => REFRESH_TOKENS.discard(&removed.id),
     };
     if let Err(e) = forgotten {
         log::warn!("Removed account {account_id}; its credential stays: {e}");

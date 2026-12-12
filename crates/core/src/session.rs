@@ -89,7 +89,7 @@ impl JmapSession {
                 };
                 let access_token = crate::engine::oauth_refresh::refresh(
                     &grant,
-                    &*crate::engine::oauth_refresh::STORED,
+                    &*crate::engine::secrets::REFRESH_TOKENS,
                 )
                 .await?;
 

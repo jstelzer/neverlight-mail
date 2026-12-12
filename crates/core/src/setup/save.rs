@@ -9,7 +9,7 @@ use crate::engine::config::{
     AccountCapabilities, AccountId, FileAccountConfig, HistorySync, MultiAccountFileConfig,
     PasswordBackend, new_account_id,
 };
-use crate::engine::oauth_refresh::{RefreshTokenStore, STORED};
+use crate::engine::secrets::{REFRESH_TOKENS, SecretStore};
 
 /// What the user chose on the confirm step.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,10 +99,10 @@ pub fn save_reauth(account_id: &str, grant: OAuthGrant) -> Result<(), String> {
 }
 
 /// The refresh token goes to the keyring, else memory, never the config
-/// file (`oauth_refresh::Stored`).
+/// file (`secrets`).
 fn oauth_backend(account_id: &str, grant: OAuthGrant) -> PasswordBackend {
     // Infallible: memory takes what the keyring won't.
-    let _ = STORED.set(account_id, &grant.refresh_token);
+    let _ = REFRESH_TOKENS.set(account_id, &grant.refresh_token);
     PasswordBackend::OAuth {
         issuer: grant.issuer,
         client_id: grant.client_id,

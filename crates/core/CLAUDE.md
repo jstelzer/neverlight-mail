@@ -48,7 +48,11 @@ crates/core/
 │   ├── oauth_refresh.rs    — Refreshing an OAuth access token (draft -08 §6.4, §6.5): one at a time
 │   │                         per account, the stored refresh token, the new one stored before the
 │   │                         access token is used, a refused one discarded (SignedOut after);
-│   │                         Stored keeps it in the keyring, else memory, never a file
+│   │                         kept by secrets.rs
+│   ├── secrets.rs          — Where credentials live (#149): the keyring, else memory, NEVER a file in
+│   │                         clear text. REFRESH_TOKENS (OAuth), APP_PASSWORDS (tokens); memory read
+│   │                         first; an older config's clear-text copy is moved out on first read;
+│   │                         MultiAccountFileConfig::save refuses to write one
 │   ├── email/              — Email/query, Email/get, Email/set, Email/changes; junk.rs: moves into
 │   │                         Junk set $junk, out of it (not to Trash) $notjunk (JunkTraining, #104)
 │   ├── mailbox.rs          — Mailbox/get, Mailbox/changes, Mailbox/set
@@ -88,7 +92,7 @@ crates/core/
 │   │                         failed sends kept with their error, no resend of a copy already sent
 │   ├── drafts/send.rs      — send a draft (SendError), discard one (Discarded); a sent reply or
 │   │                         forward marks its original $answered / $forwarded (RespondsTo, #102)
-│   ├── keyring.rs          — OS keyring credential backend
+│   ├── keyring.rs          — OS keyring entries (find, set, delete by key); no fallback here
 │   ├── limits.rs           — The server's request limits (ServerLimits, #98): Email/get and Email/set
 │   │                         split to maxObjectsInGet/Set, Email/changes capped with maxChanges,
 │   │                         maxCallsInRequest and maxSizeRequest checked before sending, in-flight
