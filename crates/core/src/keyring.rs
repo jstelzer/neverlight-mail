@@ -48,16 +48,6 @@ fn oauth_refresh_key(account_id: &str) -> String {
     format!("oauth-refresh:{account_id}")
 }
 
-pub(crate) fn get_oauth_refresh(account_id: &str) -> Result<String, String> {
-    let key = oauth_refresh_key(account_id);
-    log::debug!("keyring GET oauth: service={SERVICE:?} key={key:?}");
-    let entry = keyring::Entry::new(SERVICE, &key).map_err(|e| format!("keyring error: {e}"))?;
-    entry.get_password().map_err(|e| {
-        log::warn!("keyring get oauth refresh failed for key={key:?}: {e}");
-        format!("keyring get: {e}")
-    })
-}
-
 /// The stored refresh token, or `None` if the keyring has none for the
 /// account. `Err` only if the keyring can't be read.
 pub(crate) fn find_oauth_refresh(account_id: &str) -> Result<Option<String>, String> {

@@ -9,7 +9,7 @@ use crate::engine::config::{
     AccountCapabilities, AccountId, FileAccountConfig, HistorySync, MultiAccountFileConfig,
     PasswordBackend, new_account_id,
 };
-use crate::engine::keyring;
+use crate::engine::oauth_refresh::{RefreshTokenStore, STORED};
 
 /// What the user chose on the confirm step.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,21 +98,16 @@ pub fn save_reauth(account_id: &str, grant: OAuthGrant) -> Result<(), String> {
         .map_err(|e| format!("Failed to save config: {e}"))
 }
 
-/// The refresh token in the keyring, else in the config file.
+/// The refresh token goes to the keyring, else memory, never the config
+/// file (`oauth_refresh::Stored`).
 fn oauth_backend(account_id: &str, grant: OAuthGrant) -> PasswordBackend {
-    let refresh_token_plaintext = match keyring::set_oauth_refresh(account_id, &grant.refresh_token)
-    {
-        Ok(()) => None,
-        Err(e) => {
-            log::warn!("Keyring unavailable for OAuth ({e}), using plaintext");
-            Some(grant.refresh_token)
-        }
-    };
+    // Infallible: memory takes what the keyring won't.
+    let _ = STORED.set(account_id, &grant.refresh_token);
     PasswordBackend::OAuth {
         issuer: grant.issuer,
         client_id: grant.client_id,
         resource: grant.resource,
         token_endpoint: grant.token_endpoint,
-        refresh_token_plaintext,
+        refresh_token_plaintext: None,
     }
 }

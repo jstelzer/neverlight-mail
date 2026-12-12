@@ -200,3 +200,125 @@ async fn an_unreadable_store_sends_nothing() {
         .expect_err("unreadable");
     assert!(matches!(err, ConnectError::TokenStore(_)), "{err}");
 }
+
+// Where `Stored` keeps a token: the keyring, else memory, never a file.
+
+/// A keyring that works or doesn't, and a config file that may hold a
+/// plaintext token from before.
+#[derive(Default)]
+struct Fake {
+    keyring: Mutex<HashMap<String, String>>,
+    keyring_broken: std::sync::atomic::AtomicBool,
+    legacy: Mutex<HashMap<String, String>>,
+}
+
+impl Fake {
+    fn broken(&self, broken: bool) {
+        self.keyring_broken
+            .store(broken, std::sync::atomic::Ordering::SeqCst);
+    }
+    fn is_broken(&self) -> Result<(), String> {
+        match self
+            .keyring_broken
+            .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            true => Err("keyring locked".into()),
+            false => Ok(()),
+        }
+    }
+}
+
+impl Backing for &Fake {
+    fn keyring_get(&self, id: &str) -> Result<Option<String>, String> {
+        self.is_broken()?;
+        Ok(self.keyring.lock().unwrap().get(id).cloned())
+    }
+    fn keyring_set(&self, id: &str, token: &str) -> Result<(), String> {
+        self.is_broken()?;
+        self.keyring.lock().unwrap().insert(id.into(), token.into());
+        Ok(())
+    }
+    fn keyring_delete(&self, id: &str) -> Result<(), String> {
+        self.is_broken()?;
+        self.keyring.lock().unwrap().remove(id);
+        Ok(())
+    }
+    fn legacy_get(&self, id: &str) -> Result<Option<String>, String> {
+        Ok(self.legacy.lock().unwrap().get(id).cloned())
+    }
+    fn legacy_clear(&self, id: &str) -> Result<(), String> {
+        self.legacy.lock().unwrap().remove(id);
+        Ok(())
+    }
+}
+
+#[test]
+fn a_token_the_keyring_wont_take_is_kept_in_memory_not_written() {
+    let fake = Fake::default();
+    fake.broken(true);
+    let stored = Stored::new(&fake);
+
+    stored.set("a", "r1").expect("memory takes it");
+    assert_eq!(stored.get("a").unwrap().as_deref(), Some("r1"));
+    assert!(
+        fake.legacy.lock().unwrap().is_empty(),
+        "nothing in the file"
+    );
+}
+
+#[test]
+fn memory_wins_over_a_keyring_that_came_back_with_an_older_token() {
+    let fake = Fake::default();
+    let stored = Stored::new(&fake);
+    stored.set("a", "r1").unwrap();
+    fake.broken(true);
+    stored.set("a", "r2").unwrap();
+    fake.broken(false);
+
+    assert_eq!(stored.get("a").unwrap().as_deref(), Some("r2"));
+    stored.set("a", "r3").unwrap();
+    assert_eq!(fake.keyring.lock().unwrap()["a"], "r3");
+    assert!(stored.memory().is_empty(), "the keyring has it again");
+}
+
+#[test]
+fn a_plaintext_token_from_before_is_moved_out_of_the_config_file() {
+    for broken in [false, true] {
+        let fake = Fake::default();
+        fake.legacy.lock().unwrap().insert("a".into(), "r1".into());
+        fake.broken(broken);
+        let stored = Stored::new(&fake);
+
+        assert_eq!(stored.get("a").unwrap().as_deref(), Some("r1"));
+        assert!(fake.legacy.lock().unwrap().is_empty(), "broken={broken}");
+        fake.broken(false);
+        let kept_in = match broken {
+            false => fake.keyring.lock().unwrap().get("a").cloned(),
+            true => stored.memory().get("a").cloned(),
+        };
+        assert_eq!(kept_in.as_deref(), Some("r1"), "broken={broken}");
+    }
+}
+
+#[test]
+fn nothing_stored_is_signed_out_and_an_unreadable_keyring_is_an_error() {
+    let fake = Fake::default();
+    let stored = Stored::new(&fake);
+    assert_eq!(stored.get("a"), Ok(None));
+    fake.broken(true);
+    assert!(stored.get("a").is_err());
+}
+
+#[test]
+fn discarding_clears_memory_keyring_and_file() {
+    let fake = Fake::default();
+    let stored = Stored::new(&fake);
+    stored.set("a", "r1").unwrap();
+    fake.broken(true);
+    stored.set("a", "r2").unwrap();
+    fake.broken(false);
+    fake.legacy.lock().unwrap().insert("a".into(), "r0".into());
+
+    stored.discard("a").unwrap();
+    assert_eq!(stored.get("a"), Ok(None));
+}

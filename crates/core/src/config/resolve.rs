@@ -9,6 +9,7 @@ use super::file::{
     AccountCapabilities, AuthBackend, FileAccountConfig, HistorySync, MultiAccountFileConfig,
 };
 use crate::engine::keyring;
+use crate::engine::oauth_refresh::{RefreshTokenStore, STORED};
 
 /// What the dialog needs to show when credentials can't be resolved automatically.
 #[derive(Debug, Clone)]
@@ -190,14 +191,13 @@ fn resolve_account(fac: &FileAccountConfig) -> Result<AccountConfig, String> {
             client_id,
             resource,
             token_endpoint,
-            refresh_token_plaintext,
+            ..
         } => {
-            // Try keyring first, fall back to plaintext
-            let refresh_token = keyring::get_oauth_refresh(&fac.id).or_else(|_| {
-                refresh_token_plaintext
-                    .clone()
-                    .ok_or_else(|| "No refresh token in keyring or config".to_string())
-            })?;
+            // Memory, the keyring, or a leftover plaintext copy, which this
+            // moves out of the config file (`oauth_refresh::Stored`).
+            let refresh_token = STORED
+                .get(&fac.id)?
+                .ok_or_else(|| "Signed out: no refresh token is stored".to_string())?;
             Ok(AccountConfig::from_file_account_oauth(
                 fac,
                 issuer.clone(),

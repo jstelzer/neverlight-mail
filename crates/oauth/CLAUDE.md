@@ -115,7 +115,7 @@ which stores and refreshes the tokens. Checked 2026-12-12 (#149).
 | 6.2 | `token_type` Bearer, case-insensitive; granted scope sufficient; refresh token in the code exchange | Done (`exchange.rs`). A DPoP token is refused |
 | 6.3 | Be ready for a 401 at any time and get a new token | Core: a 401 means reconnect, and connecting refreshes. Proactive refresh before `expires_in` (SHOULD) isn't done |
 | 6.4 | Replace the stored refresh token when a new one comes; retry with the same one after a network error or 5xx; discard only on `invalid_grant`/`invalid_client` | Core: done |
-| 6.4 | Persist the new refresh token before using the access token | Core: done. If it can't be stored (keyring, then config file), the access token isn't used: `ConnectError::TokenStore`, `RetryLater` |
+| 6.4 | Persist the new refresh token before using the access token | Core: done; stored in the keyring, else memory (see §9). A token store that can't be read is `ConnectError::TokenStore`, `RetryLater`, and nothing is sent |
 | 6.4 | One token request in flight per refresh token | Core: done within a process (a lock per account), reading the stored token under it. Two apps signed in to the same account at once (COSMIC and TUI share the config) aren't serialized |
 | 6.5 | On `invalid_grant`/`invalid_client`, discard the tokens and sign in again | Core: done. The refresh token is deleted; the account asks for a new sign-in (`NeedsCredentials`, then `SignedOut` without asking the server again) |
 | 7.1 | Decide per request URL, redirects included | The session URL passed discovery. Deviation: redirects are followed within the origin of a permitted URL (#16) without a fresh check against `protected_resources` |
@@ -125,7 +125,7 @@ which stores and refreshes the tokens. Checked 2026-12-12 (#149).
 | 7.3, 7.4 | SASL / OAUTHBEARER | Not applicable: JMAP only |
 | 8 | Registered scopes | `urn:ietf:params:oauth:scope:mail` (core `OAUTH_SCOPE`) |
 | 9 | TLS with certificate checks for every token | Done: rustls with webpki roots, `http_client_builder` |
-| 9 | Refresh tokens never logged; in protected storage | Never logged. Stored in the OS keyring; if the keyring fails, core falls back to the config file (readable by the user's other programs), a deviation kept so a broken keyring doesn't lock the user out |
+| 9 | Refresh tokens never logged; in protected storage | Never logged. Kept in the OS keyring, else only in memory, never in a file, even where -08 would allow one (no keyring on the platform): a lost token costs a browser sign-in, which beats a long-lived token on disk. A plaintext copy left in the config file by an older version is moved out on first read (`oauth_refresh::Stored`). Headless hosts with no browser: #151 |
 | 9 | Loopback listener on 127.0.0.1 only, one matching response, then closed | Done (`redirect.rs`) |
 
 Where this crate is stricter than -08 or deviates from it, the row says

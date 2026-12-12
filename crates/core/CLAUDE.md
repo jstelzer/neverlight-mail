@@ -47,7 +47,8 @@ crates/core/
 │   │                         other endpoints must be https when the session is (check_endpoints)
 │   ├── oauth_refresh.rs    — Refreshing an OAuth access token (draft -08 §6.4, §6.5): one at a time
 │   │                         per account, the stored refresh token, the new one stored before the
-│   │                         access token is used, a refused one discarded (SignedOut after)
+│   │                         access token is used, a refused one discarded (SignedOut after);
+│   │                         Stored keeps it in the keyring, else memory, never a file
 │   ├── email/              — Email/query, Email/get, Email/set, Email/changes; junk.rs: moves into
 │   │                         Junk set $junk, out of it (not to Trash) $notjunk (JunkTraining, #104)
 │   ├── mailbox.rs          — Mailbox/get, Mailbox/changes, Mailbox/set

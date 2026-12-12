@@ -6,14 +6,12 @@
 //!   take as theft and answer by revoking the whole sign-in);
 //! - the refresh token read from where it's stored now, not from the copy
 //!   loaded at startup, which a refresh since may have superseded;
-//! - a new refresh token stored before the access token is used: if it
-//!   can't be, the access token isn't used and the refresh fails (try again
-//!   later; the server returns the same new token for the old one meanwhile);
+//! - a new refresh token stored before the access token is used;
 //! - a refresh token the server refused (`invalid_grant`, `invalid_client`)
 //!   discarded, so the account asks for a new sign-in instead of trying it
 //!   again.
 //!
-//! Tokens are stored in the OS keyring, else in the config file
+//! Tokens are kept in the OS keyring, else in memory, never in a file
 //! (`Stored`); tests use their own store.
 
 use std::collections::HashMap;
@@ -111,43 +109,93 @@ fn revoked(e: &OAuthError) -> bool {
     )
 }
 
-/// The OS keyring, else the config file's plaintext fallback
-/// (`refresh_token_plaintext`), for when the keyring can't be used.
-pub(crate) struct Stored;
+/// Where refresh tokens are kept: the OS keyring, else this process's
+/// memory. Never in a file (-08 §9: not where other programs can read
+/// it). A token that only made it to memory is lost when the app quits,
+/// and the account then asks for a browser sign-in, which is the trade:
+/// a sign-in rather than a long-lived token on disk.
+///
+/// Memory is read first: a token kept there is newer than whatever a
+/// keyring that failed and came back still holds. Configs from before this
+/// may have a plaintext copy in the config file (`refresh_token_plaintext`);
+/// the first read moves it to the keyring or memory and deletes it.
+pub(crate) struct Stored<B: Backing> {
+    backing: B,
+    memory: Mutex<HashMap<String, String>>,
+}
 
-impl RefreshTokenStore for Stored {
-    fn get(&self, account_id: &str) -> Result<Option<String>, String> {
-        match keyring::find_oauth_refresh(account_id) {
-            Ok(Some(token)) => Ok(Some(token)),
-            Ok(None) => plaintext(account_id),
-            // The keyring can't be read: the fallback may hold it.
-            Err(keyring_error) => match plaintext(account_id) {
-                Ok(Some(token)) => Ok(Some(token)),
-                _ => Err(keyring_error),
-            },
+/// The OS keyring and the config file, behind a trait so the policy above
+/// can be tested without either.
+pub(crate) trait Backing: Sync {
+    fn keyring_get(&self, account_id: &str) -> Result<Option<String>, String>;
+    fn keyring_set(&self, account_id: &str, token: &str) -> Result<(), String>;
+    fn keyring_delete(&self, account_id: &str) -> Result<(), String>;
+    /// The config file's leftover plaintext token, if any.
+    fn legacy_get(&self, account_id: &str) -> Result<Option<String>, String>;
+    fn legacy_clear(&self, account_id: &str) -> Result<(), String>;
+}
+
+/// The real thing, shared by every connect, sign-in save and config
+/// resolve in the process.
+pub(crate) static STORED: LazyLock<Stored<Os>> = LazyLock::new(|| Stored::new(Os));
+
+impl<B: Backing> Stored<B> {
+    pub(crate) fn new(backing: B) -> Self {
+        Self {
+            backing,
+            memory: Mutex::default(),
         }
     }
 
-    fn set(&self, account_id: &str, token: &str) -> Result<(), String> {
-        match keyring::set_oauth_refresh(account_id, token) {
-            Ok(()) => {
-                // A plaintext copy would now be superseded: drop it.
-                if let Err(e) = set_plaintext(account_id, None) {
-                    log::warn!("Couldn't clear the plaintext refresh token: {e}");
-                }
-                Ok(())
+    fn memory(&self) -> std::sync::MutexGuard<'_, HashMap<String, String>> {
+        self.memory.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl<B: Backing> RefreshTokenStore for Stored<B> {
+    fn get(&self, account_id: &str) -> Result<Option<String>, String> {
+        if let Some(token) = self.memory().get(account_id) {
+            return Ok(Some(token.clone()));
+        }
+        let keyring = self.backing.keyring_get(account_id);
+        if let Ok(Some(token)) = keyring {
+            return Ok(Some(token));
+        }
+        match self.backing.legacy_get(account_id) {
+            Ok(Some(token)) => {
+                self.set(account_id, &token)?;
+                Ok(Some(token))
             }
-            Err(keyring_error) => {
-                log::warn!("Keyring unavailable for OAuth ({keyring_error}), using plaintext");
-                set_plaintext(account_id, Some(token))
-                    .map_err(|e| format!("{keyring_error}; and the config file: {e}"))
+            // Nothing anywhere: signed out, unless the keyring couldn't say.
+            _ => keyring,
+        }
+    }
+
+    /// Always succeeds: the keyring, else memory. A plaintext copy left in
+    /// the config file is deleted either way (it would be superseded).
+    fn set(&self, account_id: &str, token: &str) -> Result<(), String> {
+        match self.backing.keyring_set(account_id, token) {
+            Ok(()) => {
+                self.memory().remove(account_id);
+            }
+            Err(e) => {
+                log::warn!(
+                    "Keyring unavailable for OAuth ({e}); the sign-in for {account_id} is kept \
+                     in memory only, and will be asked for again after a restart"
+                );
+                self.memory().insert(account_id.into(), token.into());
             }
         }
+        if let Err(e) = self.backing.legacy_clear(account_id) {
+            log::warn!("Couldn't delete the plaintext refresh token from the config file: {e}");
+        }
+        Ok(())
     }
 
     fn discard(&self, account_id: &str) -> Result<(), String> {
-        let keyring = keyring::delete_oauth_refresh(account_id);
-        let file = set_plaintext(account_id, None);
+        self.memory().remove(account_id);
+        let keyring = self.backing.keyring_delete(account_id);
+        let file = self.backing.legacy_clear(account_id);
         match (keyring, file) {
             (Ok(()), Ok(())) => Ok(()),
             (Err(e), Ok(())) | (Ok(()), Err(e)) => Err(e),
@@ -156,53 +204,54 @@ impl RefreshTokenStore for Stored {
     }
 }
 
-/// The config file's plaintext refresh token for the account, if any.
-fn plaintext(account_id: &str) -> Result<Option<String>, String> {
-    let Some(multi) = MultiAccountFileConfig::load()? else {
-        return Ok(None);
-    };
-    Ok(multi
-        .accounts
-        .iter()
-        .find(|a| a.id == account_id)
-        .and_then(|a| match &a.auth {
-            AuthBackend::OAuth {
-                refresh_token_plaintext,
-                ..
-            } => refresh_token_plaintext.clone(),
-            _ => None,
-        }))
-}
+/// The OS keyring and the config file.
+pub(crate) struct Os;
 
-/// Set (or, with `None`, clear) the config file's plaintext refresh token.
-/// Doesn't write the file when nothing changes.
-fn set_plaintext(account_id: &str, token: Option<&str>) -> Result<(), String> {
-    let Some(mut multi) = MultiAccountFileConfig::load()? else {
-        return match token {
-            Some(_) => Err("no config file".into()),
-            None => Ok(()),
-        };
-    };
-    let Some(AuthBackend::OAuth {
-        refresh_token_plaintext,
-        ..
-    }) = multi
-        .accounts
-        .iter_mut()
-        .find(|a| a.id == account_id)
-        .map(|a| &mut a.auth)
-    else {
-        return match token {
-            Some(_) => Err(format!("no OAuth account {account_id} in the config file")),
-            None => Ok(()),
-        };
-    };
-    let token = token.map(str::to_owned);
-    if *refresh_token_plaintext == token {
-        return Ok(());
+impl Backing for Os {
+    fn keyring_get(&self, account_id: &str) -> Result<Option<String>, String> {
+        keyring::find_oauth_refresh(account_id)
     }
-    *refresh_token_plaintext = token;
-    multi.save()
+    fn keyring_set(&self, account_id: &str, token: &str) -> Result<(), String> {
+        keyring::set_oauth_refresh(account_id, token)
+    }
+    fn keyring_delete(&self, account_id: &str) -> Result<(), String> {
+        keyring::delete_oauth_refresh(account_id)
+    }
+    fn legacy_get(&self, account_id: &str) -> Result<Option<String>, String> {
+        let Some(multi) = MultiAccountFileConfig::load()? else {
+            return Ok(None);
+        };
+        Ok(multi
+            .accounts
+            .iter()
+            .find(|a| a.id == account_id)
+            .and_then(|a| match &a.auth {
+                AuthBackend::OAuth {
+                    refresh_token_plaintext,
+                    ..
+                } => refresh_token_plaintext.clone(),
+                _ => None,
+            }))
+    }
+    /// Writes the file only if it holds a plaintext token for the account.
+    fn legacy_clear(&self, account_id: &str) -> Result<(), String> {
+        let Some(mut multi) = MultiAccountFileConfig::load()? else {
+            return Ok(());
+        };
+        let Some(AuthBackend::OAuth {
+            refresh_token_plaintext: plaintext @ Some(_),
+            ..
+        }) = multi
+            .accounts
+            .iter_mut()
+            .find(|a| a.id == account_id)
+            .map(|a| &mut a.auth)
+        else {
+            return Ok(());
+        };
+        *plaintext = None;
+        multi.save()
+    }
 }
 
 #[cfg(test)]
