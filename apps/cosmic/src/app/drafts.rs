@@ -350,7 +350,9 @@ impl AppModel {
     fn draft_snapshot(&self) -> Option<Draft> {
         let id = self.compose_draft.id.clone()?;
         let acct = self.accounts.get(self.compose_account)?;
-        let addresses = &acct.config.email_addresses;
+        // The list the picker shows (`compose_cached_from`), so the index
+        // means the address the user chose.
+        let addresses = &self.compose_cached_from;
         let from = addresses
             .get(self.compose_from)
             .or_else(|| addresses.first())

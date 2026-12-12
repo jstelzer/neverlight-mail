@@ -341,6 +341,11 @@ pub(super) mod ffi {
 
         fn sender_address(&self) -> String;
         fn sender_choices(&self) -> Vec<String>;
+        // The From addresses in order, the last sent from first (#152); the
+        // first is a new message's From.
+        // Never fails: swift-bridge returns an opaque type from an async
+        // method only in a Result.
+        async fn ordered_senders(&self) -> Result<FfiSenders, FfiError>;
         fn reply_sender(&self, recipients: String) -> String;
         // `reply_to` empty: the original has none.
         fn reply_recipients(
@@ -386,6 +391,13 @@ pub(super) mod ffi {
         ) -> Option<String>;
         fn add(&mut self, filename: String, mime_type: String, data: Vec<u8>);
         fn count(&self) -> usize;
+    }
+
+    extern "Rust" {
+        type FfiSenders;
+
+        fn sender_count(&self) -> usize;
+        fn sender_at(&self, index: usize) -> Option<String>;
     }
 
     extern "Rust" {
@@ -439,6 +451,7 @@ pub(super) mod ffi {
     // calls them.
     extern "Rust" {
         fn ffi_fixture_folders() -> FfiFolderList;
+        fn ffi_fixture_senders() -> FfiSenders;
         fn ffi_fixture_messages() -> FfiMessageList;
         fn ffi_fixture_threads() -> FfiThreadList;
         fn ffi_fixture_accounts() -> FfiAccountList;

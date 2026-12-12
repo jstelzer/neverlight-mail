@@ -16,8 +16,10 @@ extension MailState {
         return accounts.first
     }
 
+    /// A new message's From: the address last sent from, else the first of
+    /// Send as, else the session's sender (#152; core `ordered_senders`).
     var senderAddress: String {
-        composeAccount?.email ?? ""
+        composeAccount?.senderAddresses.first ?? composeAccount?.email ?? ""
     }
 
     /// From addresses to offer. Any other address can be typed; the server

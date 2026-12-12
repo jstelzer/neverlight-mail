@@ -427,6 +427,7 @@ pub(super) fn do_remove_account(conn: &Connection, account_id: &str) -> Result<(
         "folders",
         "sync_state",
         "drafts.draft",
+        "drafts.sent_from",
     ] {
         tx.execute(
             &format!("DELETE FROM {table} WHERE account_id = ?1"),

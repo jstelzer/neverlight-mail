@@ -161,7 +161,7 @@ pub mod store {
 
 pub mod submit {
     pub use crate::engine::submit::{
-        Identity, get_identities, reply_sender, resolve_sender, sender_choices,
+        Identity, get_identities, ordered_senders, reply_sender, resolve_sender, sender_choices,
     };
 }
 

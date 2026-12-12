@@ -88,10 +88,11 @@ impl App {
             .unwrap_or(self.active_account);
         if let Some(acct) = self.accounts.get(account) {
             state.account_id = Some(acct.config.id.clone());
+            // The address last sent from, else the first of Send as (#152).
             state.draft.from = acct
-                .config
-                .email_addresses
+                .senders
                 .first()
+                .or(acct.config.email_addresses.first())
                 .cloned()
                 .unwrap_or_default();
         }

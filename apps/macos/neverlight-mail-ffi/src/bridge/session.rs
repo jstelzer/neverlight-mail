@@ -237,6 +237,27 @@ impl FfiJmapSession {
         self.sender_choices.clone()
     }
 
+    /// From addresses in the order to offer them; the first is a new
+    /// message's From (#152): the ones last sent from, then Send as, then the
+    /// server's identities (`submit::ordered_senders`). Without the cache, or
+    /// if it can't be read, the order without history.
+    pub async fn ordered_senders(&self) -> Result<super::types::FfiSenders, FfiError> {
+        let sent_from = match &self.cache {
+            // A cache that can't be read only loses the ordering.
+            Some(cache) => cache
+                .sent_from(self.account_id.clone())
+                .await
+                .unwrap_or_default(),
+            None => Vec::new(),
+        };
+        Ok(super::types::FfiSenders::new(submit::ordered_senders(
+            &sent_from,
+            &self.configured_from,
+            &self.identities,
+            &self.client.signed_in_as(),
+        )))
+    }
+
     /// The address to reply from given the original's recipients: the first
     /// one an identity allows, else empty (use the default sender).
     pub fn reply_sender(&self, recipients: String) -> String {

@@ -61,7 +61,9 @@ crates/core/
 │   ├── mailbox.rs          — Mailbox/get, Mailbox/changes, Mailbox/set
 │   ├── submit.rs           — Sending identities: fetch, choose From (sending is drafts/send.rs);
 │   │                         with none configured: an identity's address, else who the account
-│   │                         signed in as (#128: Cyrus's identity has no address)
+│   │                         signed in as (#128: Cyrus's identity has no address); ordered_senders:
+│   │                         the From list, the addresses last sent from first (#152), so a new
+│   │                         message starts on the last one used
 │   ├── sync.rs             — Delta sync loop: Email/changes + Mailbox/changes; a new email's
 │   │                         thread comes with it, the uncached emails only (#13);
 │   │                         sync_failure_tests.rs: each failure against fake_jmap
@@ -124,6 +126,8 @@ crates/core/
 │       ├── drafts.rs            — Drafts: CacheHandle methods, DraftCmd, queries (attached drafts db)
 │       ├── draft_sync.rs        — Draft sync bookkeeping: push plan, blobs, server copy, import
 │       ├── outbox.rs            — Outbox queries (#11): queue, claim, due, requeue, fail, unqueue
+│       ├── sent_from.rs         — Addresses each account sent from, newest first (#152; drafts db,
+│       │                          recorded by drafts::send)
 │       ├── message_queries.rs   — Message CRUD, save/load/prune/delta
 │       ├── body_queries.rs      — Body cache load/save
 │       ├── flag_queries.rs      — Flag ops, pending-op expiry

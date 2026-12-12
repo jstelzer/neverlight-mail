@@ -138,6 +138,14 @@ pub async fn send(
         other => other?,
     }
     // Sent: the server copy is the sent message now, so it isn't destroyed.
+    // The next new message starts on this From (#152); failing to note it
+    // doesn't unsend anything.
+    if let Err(e) = cache
+        .record_sent_from(saved.draft.account_id.clone(), from.to_owned())
+        .await
+    {
+        log::warn!("Couldn't remember the From address just sent from: {e}");
+    }
     cache.discard_draft(id.clone()).await?;
     if let Some(original) = &saved.draft.responds_to {
         mark_original(client, original).await;

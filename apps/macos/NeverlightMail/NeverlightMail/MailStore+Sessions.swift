@@ -29,15 +29,17 @@ extension MailStore {
                 let sess = try await ffi_connect_account(account.id)
                 sessions[account.id] = sess
                 // The session's sender: the configured address, else the
-                // server identity it resolved to; plus the From choices.
+                // server identity it resolved to; plus the From choices, the
+                // last sent from first (#152).
                 let sender = sess.sender_address().toString()
+                let senders = Self.senders(try await sess.ordered_senders())
                 accounts[index] = AccountInfo(
                     id: account.id,
                     label: account.label,
                     jmapUrl: account.jmapUrl,
                     username: account.username,
                     email: account.email.isEmpty ? sender : account.email,
-                    senderAddresses: sess.sender_choices().map { $0.as_str().toString() }
+                    senderAddresses: senders
                 )
 
                 if let cached = try? await sess.load_cached_folders() {

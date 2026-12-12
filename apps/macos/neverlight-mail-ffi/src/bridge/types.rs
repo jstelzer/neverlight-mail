@@ -19,6 +19,8 @@ pub struct FfiJmapSession {
     pub(crate) identities: Vec<Identity>,
     /// From addresses to offer (`submit::sender_choices`).
     pub(crate) sender_choices: Vec<String>,
+    /// The account's configured From addresses (Send as), in order.
+    pub(crate) configured_from: Vec<String>,
     pub(crate) drafts_mailbox_id: Option<String>,
     pub(crate) history_sync: HistorySync,
     /// Receiver for SSE state-change events from the persistent listener.
@@ -27,6 +29,26 @@ pub struct FfiJmapSession {
     /// `wait_for_changes` starts it again (Swift's re-probe).
     pub(crate) push_rx:
         tokio::sync::Mutex<Option<tokio::sync::mpsc::Receiver<super::push::PushEvent>>>,
+}
+
+/// From addresses in order (`ordered_senders`, #152): an async method
+/// can't return `Vec<String>` across the bridge.
+pub struct FfiSenders {
+    items: Vec<String>,
+}
+
+impl FfiSenders {
+    pub fn new(items: Vec<String>) -> Self {
+        Self { items }
+    }
+
+    pub fn sender_count(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn sender_at(&self, index: usize) -> Option<String> {
+        self.items.get(index).cloned()
+    }
 }
 
 pub struct FfiFolderList {

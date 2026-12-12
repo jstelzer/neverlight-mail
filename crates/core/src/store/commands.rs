@@ -2,6 +2,7 @@ use super::draft_sync::DraftSyncCmd;
 use super::drafts::DraftCmd;
 use super::error::CacheError;
 use super::outbox::OutboxCmd;
+use super::sent_from::SentFromCmd;
 use std::time::Instant;
 
 use tokio::sync::oneshot;
@@ -179,6 +180,7 @@ pub(super) enum CacheCmd {
     Drafts(DraftCmd),
     DraftSync(DraftSyncCmd),
     Outbox(OutboxCmd),
+    SentFrom(SentFromCmd),
 }
 
 impl CacheCmd {
@@ -216,6 +218,7 @@ impl CacheCmd {
             CacheCmd::Drafts(_) => "Drafts",
             CacheCmd::DraftSync(_) => "DraftSync",
             CacheCmd::Outbox(_) => "Outbox",
+            CacheCmd::SentFrom(_) => "SentFrom",
         }
     }
 }

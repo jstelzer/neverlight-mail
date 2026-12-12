@@ -182,6 +182,9 @@ pub struct AccountState {
     pub last_error: Option<String>,
     /// Retries of syncs that failed with `RetryLater` (core policy, #146).
     pub sync_retry: SyncRetry,
+    /// From addresses, the last sent from first (core `ordered_senders`,
+    /// #152); empty until the first drain. A new message starts on the first.
+    pub senders: Vec<String>,
     /// Monotonic generation counter for watcher identity.
     pub watch_generation: u64,
     /// Polls while the server has no push; aborted when a watcher starts.
@@ -424,6 +427,7 @@ impl App {
                 folders: Vec::new(),
                 reconnect_attempts: 0,
                 sync_retry: SyncRetry::new(),
+                senders: Vec::new(),
                 last_error: None,
                 watch_generation: 0,
                 poll_task: None,
