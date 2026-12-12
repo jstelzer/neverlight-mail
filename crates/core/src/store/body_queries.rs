@@ -1,7 +1,7 @@
 use super::error::{CacheError, sqlite};
 use rusqlite::Connection;
 
-use crate::models::AttachmentData;
+use crate::engine::models::AttachmentData;
 
 pub(super) fn do_load_body(
     conn: &Connection,
@@ -37,7 +37,7 @@ pub(super) fn do_load_body(
         .query_map(rusqlite::params![account_id, email_id], |row| {
             // Cached before names were cleaned on decode: clean them here too.
             Ok(AttachmentData {
-                filename: crate::attachment::safe_filename(&row.get::<_, String>(1)?),
+                filename: crate::engine::attachment::safe_filename(&row.get::<_, String>(1)?),
                 mime_type: row.get(2)?,
                 data: row.get(3)?,
             })

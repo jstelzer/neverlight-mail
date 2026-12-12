@@ -15,7 +15,7 @@ pub const PUSH_REPROBE_AFTER: Duration = Duration::from_secs(15 * 60);
 
 /// After the server closes a stream cleanly, wait this long to reopen it,
 /// so a server that closes at once isn't asked in a tight loop.
-pub const RELISTEN_AFTER_CLOSE: Duration = Duration::from_secs(1);
+pub(crate) const RELISTEN_AFTER_CLOSE: Duration = Duration::from_secs(1);
 
 /// How a push stream ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,7 +34,7 @@ pub enum PushEnded {
 
 /// What to do about it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PushResponse {
+pub(crate) enum PushResponse {
     /// Keep the session; open the stream again after `after`.
     Relisten { after: Duration },
     /// Reconnect the account (which asks for a credential if it's
@@ -47,7 +47,7 @@ pub enum PushResponse {
 
 /// What a push stream ending calls for. `failures` counts the stream's
 /// consecutive failures, this one included; a clean close resets it.
-pub fn push_ended(ended: PushEnded, failures: u32) -> PushResponse {
+pub(crate) fn push_ended(ended: PushEnded, failures: u32) -> PushResponse {
     match ended {
         PushEnded::Closed => PushResponse::Relisten {
             after: RELISTEN_AFTER_CLOSE,

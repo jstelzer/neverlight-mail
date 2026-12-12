@@ -135,7 +135,7 @@ fn a_resumed_body_has_lf_line_endings() {
 
 #[tokio::test]
 async fn an_upload_refused_as_too_large_names_the_file() {
-    use crate::session::JmapSession;
+    use crate::engine::session::JmapSession;
     use crate::test_http::{self, Step};
 
     let base = test_http::serve_once(vec![Step::text(

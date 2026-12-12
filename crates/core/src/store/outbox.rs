@@ -1,5 +1,5 @@
 //! The outbox (#11): drafts marked for sending, in the attached `drafts`
-//! database. `crate::drafts::outbox` drives it; these are its queries.
+//! database. `crate::engine::drafts::outbox` drives it; these are its queries.
 //!
 //! A message is claimed (`queued` → `sending`) by one atomic update before
 //! it's sent, so two processes sharing the drafts database never both send
@@ -12,7 +12,7 @@ use tokio::sync::oneshot;
 use super::commands::CacheCmd;
 use super::error::{CacheError, sqlite};
 use super::handle::CacheHandle;
-use crate::drafts::{DraftId, OutboxItem, SendState};
+use crate::engine::drafts::{DraftId, OutboxItem, SendState};
 
 type Reply<T> = oneshot::Sender<Result<T, CacheError>>;
 

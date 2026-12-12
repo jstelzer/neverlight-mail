@@ -8,8 +8,8 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 
-use crate::client::JmapClient;
-use crate::session::JmapSession;
+use crate::engine::client::JmapClient;
+use crate::engine::session::JmapSession;
 
 /// What the server does once it has read the request, in order. The
 /// response's status line and headers are the caller's to send.

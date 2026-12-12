@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use tokio::io::AsyncWriteExt;
 
-use crate::models::AttachmentData;
+use crate::engine::models::AttachmentData;
 
 /// Types `open` hands to another app: documents and media, opened by a
 /// viewer. Anything else (programs and scripts, installers, archives,
@@ -192,7 +192,7 @@ pub async fn read_file(path: &Path) -> Result<AttachmentData, String> {
 
 /// The MIME type for a file, from its extension; `application/octet-stream`
 /// when it's unknown or missing.
-pub fn mime_type_for(path: &Path) -> &'static str {
+pub(crate) fn mime_type_for(path: &Path) -> &'static str {
     mime_guess::from_path(path)
         .first_raw()
         .unwrap_or("application/octet-stream")

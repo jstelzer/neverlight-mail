@@ -93,9 +93,9 @@ fn a_shared_read_only_mailbox_keeps_its_rights() {
     })];
     let folders = parse_mailboxes_from_list(&list).unwrap();
     let rights = folders[0].rights;
-    assert!(!rights.may(crate::rights::Right::SetSeen));
-    assert!(!rights.may(crate::rights::Right::AddItems));
-    assert!(rights.may(crate::rights::Right::ReadItems));
+    assert!(!rights.may(crate::engine::rights::Right::SetSeen));
+    assert!(!rights.may(crate::engine::rights::Right::AddItems));
+    assert!(rights.may(crate::engine::rights::Right::ReadItems));
 }
 
 fn folder(id: &str, parent: Option<&str>, role: Option<&str>, sort_order: u32) -> Folder {

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::types::State;
+use crate::engine::types::State;
 
 /// A mail folder (JMAP mailbox).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -22,7 +22,7 @@ pub struct Folder {
     pub parent_id: Option<String>,
     /// What the user may do here (`myRights`, #103).
     #[serde(default)]
-    pub rights: crate::rights::MailboxRights,
+    pub rights: crate::engine::rights::MailboxRights,
 }
 
 /// Summary of a message for the list view (no body).
@@ -283,7 +283,8 @@ impl AttachmentData {
         let declared = self.mime_type.trim().to_ascii_lowercase();
         match declared.as_str() {
             "" | "application/octet-stream" => {
-                crate::attachment::mime_type_for(std::path::Path::new(&self.filename)).to_owned()
+                crate::engine::attachment::mime_type_for(std::path::Path::new(&self.filename))
+                    .to_owned()
             }
             _ => declared,
         }

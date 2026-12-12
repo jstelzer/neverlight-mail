@@ -6,17 +6,17 @@
 
 use mail_parser::MimeHeaders;
 
-use crate::models::AttachmentData;
+use crate::engine::models::AttachmentData;
 
 /// Parsed email body parts.
-pub struct ParsedBody {
+pub(crate) struct ParsedBody {
     pub text_plain: Option<String>,
     pub text_html: Option<String>,
     pub attachments: Vec<AttachmentData>,
 }
 
 /// Parse a raw RFC 5322 message and extract body parts.
-pub fn parse_body(raw: &[u8]) -> ParsedBody {
+pub(crate) fn parse_body(raw: &[u8]) -> ParsedBody {
     let message = match mail_parser::MessageParser::default().parse(raw) {
         Some(msg) => msg,
         None => {
@@ -34,7 +34,8 @@ pub fn parse_body(raw: &[u8]) -> ParsedBody {
 
     let mut attachments = Vec::new();
     for attachment in message.attachments() {
-        let filename = crate::attachment::safe_filename(attachment.attachment_name().unwrap_or(""));
+        let filename =
+            crate::engine::attachment::safe_filename(attachment.attachment_name().unwrap_or(""));
         let mime_type = attachment
             .content_type()
             .map(|ct: &mail_parser::ContentType| {

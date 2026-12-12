@@ -2,7 +2,7 @@ use super::error::{CacheError, sqlite};
 use rusqlite::Connection;
 
 use super::message_queries::row_to_summary;
-use crate::models::MessageSummary;
+use crate::engine::models::MessageSummary;
 
 pub(super) fn do_search(
     conn: &Connection,
@@ -64,11 +64,11 @@ mod tests {
     use rusqlite::Connection;
 
     use super::*;
-    use crate::models::Folder;
-    use crate::store::folder_queries::do_save_folders;
-    use crate::store::message_queries::{do_remove_message, do_save_messages};
-    use crate::store::schema::migrated_in_memory;
-    use crate::store::test_support::sample_message;
+    use crate::engine::models::Folder;
+    use crate::engine::store::folder_queries::do_save_folders;
+    use crate::engine::store::message_queries::{do_remove_message, do_save_messages};
+    use crate::engine::store::schema::migrated_in_memory;
+    use crate::engine::store::test_support::sample_message;
 
     fn setup_conn() -> Connection {
         migrated_in_memory()

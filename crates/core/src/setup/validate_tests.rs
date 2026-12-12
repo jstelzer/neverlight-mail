@@ -1,6 +1,6 @@
 use super::*;
-use crate::config::AccountCapabilities;
-use crate::setup::form::SetupFields;
+use crate::engine::config::AccountCapabilities;
+use crate::engine::setup::form::SetupFields;
 
 const URL: &str = "https://api.fastmail.com/jmap/session";
 

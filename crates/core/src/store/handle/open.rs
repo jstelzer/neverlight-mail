@@ -2,15 +2,15 @@
 //! migrated), the attached drafts database, the cache thread, and `ask`, which
 //! every method uses to send a command and wait for the reply.
 
-use crate::store::error::{CacheError, sqlite};
+use crate::engine::store::error::{CacheError, sqlite};
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::store::commands::CacheCmd;
-use crate::store::dispatch;
-use crate::store::schema::{attach_drafts, migrate, move_aside};
+use crate::engine::store::commands::CacheCmd;
+use crate::engine::store::dispatch;
+use crate::engine::store::schema::{attach_drafts, migrate, move_aside};
 
 #[derive(Clone)]
 pub struct CacheHandle {
@@ -24,7 +24,10 @@ impl CacheHandle {
     }
 
     /// `open`, with `cache-<app>.db` and `drafts-<app>.db` in `db_path`.
-    pub(in crate::store) fn open_in(db_path: &Path, app_id: &str) -> Result<Self, CacheError> {
+    pub(in crate::engine::store) fn open_in(
+        db_path: &Path,
+        app_id: &str,
+    ) -> Result<Self, CacheError> {
         std::fs::create_dir_all(db_path)
             .map_err(|e| CacheError::Open(format!("Failed to create cache dir: {e}")))?;
         let db_file = db_path.join(format!("cache-{app_id}.db"));
@@ -85,7 +88,7 @@ impl CacheHandle {
     }
 
     /// Send a command to the cache thread and wait for its reply.
-    pub(in crate::store) async fn ask<T>(
+    pub(in crate::engine::store) async fn ask<T>(
         &self,
         command: impl FnOnce(oneshot::Sender<Result<T, CacheError>>) -> CacheCmd,
     ) -> Result<T, CacheError> {

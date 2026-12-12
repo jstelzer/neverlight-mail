@@ -1,7 +1,7 @@
 //! The setup form's vocabulary: its fields, the input events frontends map
 //! theirs to, and what the model tells them back.
 
-use crate::config::HistorySync;
+use crate::engine::config::HistorySync;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FieldId {

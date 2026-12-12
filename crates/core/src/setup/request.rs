@@ -1,7 +1,7 @@
 //! What prompted setup, and which fields that leaves editable.
 
 use super::form::FieldId;
-use crate::config::{AccountId, ConfigNeedsInput};
+use crate::engine::config::{AccountId, ConfigNeedsInput};
 
 /// What prompted the setup — drives which fields are editable.
 #[derive(Debug, Clone)]

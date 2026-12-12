@@ -1,6 +1,6 @@
 //! The bookkeeping behind copying drafts to the server (#10): what to push,
 //! which attachments are uploaded, which server copy is current, and
-//! drafts fetched from the server. The network side is `crate::drafts`.
+//! drafts fetched from the server. The network side is `crate::engine::drafts`.
 
 use rusqlite::{Connection, OptionalExtension, params};
 use tokio::sync::oneshot;
@@ -9,7 +9,7 @@ use super::commands::CacheCmd;
 use super::drafts::{do_load_draft, now_ms, sync_state};
 use super::error::{CacheError, sqlite};
 use super::handle::CacheHandle;
-use crate::drafts::{DraftId, ImportedDraft, Marked, PushPlan};
+use crate::engine::drafts::{DraftId, ImportedDraft, Marked, PushPlan};
 
 type Reply<T> = oneshot::Sender<Result<T, CacheError>>;
 
@@ -257,9 +257,9 @@ fn do_import(conn: &Connection, imported: &ImportedDraft) -> Result<DraftId, Cac
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::drafts::{Draft, DraftSync};
-    use crate::store::drafts::do_save_draft;
-    use crate::store::schema::migrated_in_memory;
+    use crate::engine::drafts::{Draft, DraftSync};
+    use crate::engine::store::drafts::do_save_draft;
+    use crate::engine::store::schema::migrated_in_memory;
 
     fn saved(conn: &Connection) -> (DraftId, i64) {
         let id = DraftId("d1".into());

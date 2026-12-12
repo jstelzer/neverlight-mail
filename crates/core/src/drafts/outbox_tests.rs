@@ -1,10 +1,10 @@
 use serde_json::{Value, json};
 
 use super::*;
-use crate::drafts::Draft;
-use crate::models::Folder;
-use crate::rights::MailboxRights;
-use crate::session::JmapSession;
+use crate::engine::drafts::Draft;
+use crate::engine::models::Folder;
+use crate::engine::rights::MailboxRights;
+use crate::engine::session::JmapSession;
 use crate::test_http::{self, Step};
 
 const ME: &str = "me@example.com";

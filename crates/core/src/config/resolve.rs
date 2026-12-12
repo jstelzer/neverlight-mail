@@ -8,7 +8,7 @@ use super::account::{
 use super::file::{
     AccountCapabilities, AuthBackend, FileAccountConfig, HistorySync, MultiAccountFileConfig,
 };
-use crate::keyring;
+use crate::engine::keyring;
 
 /// What the dialog needs to show when credentials can't be resolved automatically.
 #[derive(Debug, Clone)]
@@ -36,7 +36,7 @@ pub enum ConfigNeedsInput {
 
 /// Per-account resolution failure — enough context for the UI to guide the fix.
 #[derive(Debug, Clone)]
-pub struct AccountResolutionError {
+pub(crate) struct AccountResolutionError {
     pub account_id: AccountId,
     pub label: String,
     pub jmap_url: String,
@@ -47,7 +47,7 @@ pub struct AccountResolutionError {
 
 /// Result of resolving all accounts, including partial failures.
 #[derive(Debug)]
-pub struct AccountResolution {
+pub(crate) struct AccountResolution {
     /// Successfully resolved accounts.
     pub accounts: Vec<AccountConfig>,
     /// Accounts that failed to resolve, with per-account error details.
@@ -94,7 +94,7 @@ fn accounts_or_input(result: AccountResolution) -> Result<Vec<AccountConfig>, Co
 /// Unlike `resolve_all_accounts`, this never returns `Err` — the caller gets
 /// full visibility into which accounts resolved and which failed, and can
 /// present targeted recovery UI per account.
-pub fn resolve_all_accounts_detailed() -> AccountResolution {
+pub(crate) fn resolve_all_accounts_detailed() -> AccountResolution {
     // 1. Env vars → single env account (JMAP token + user)
     if let Some(account) = account_from_env() {
         log::info!("Config loaded from environment variables");
@@ -207,19 +207,6 @@ fn resolve_account(fac: &FileAccountConfig) -> Result<AccountConfig, String> {
                 resource.clone(),
             ))
         }
-    }
-}
-
-/// Resolve an app password token from an AuthBackend (legacy helper).
-pub fn resolve_token(
-    backend: &AuthBackend,
-    username: &str,
-    jmap_url: &str,
-) -> Result<String, String> {
-    match backend {
-        AuthBackend::Plaintext { value } => Ok(value.clone()),
-        AuthBackend::Keyring => keyring::get_password(username, jmap_url),
-        AuthBackend::OAuth { .. } => Err("Cannot resolve app password from OAuth backend".into()),
     }
 }
 

@@ -1,7 +1,7 @@
 use super::*;
-use crate::drafts::Draft;
-use crate::store::drafts::do_save_draft;
-use crate::store::schema::migrated_in_memory;
+use crate::engine::drafts::Draft;
+use crate::engine::store::drafts::do_save_draft;
+use crate::engine::store::schema::migrated_in_memory;
 
 fn conn_with(ids: &[&str]) -> Connection {
     let conn = migrated_in_memory();

@@ -1,8 +1,8 @@
 use rusqlite::Connection;
 
 use super::*;
-use crate::store::message_queries::do_save_messages;
-use crate::store::test_support::{ACCOUNT, email, save_head, setup_conn};
+use crate::engine::store::message_queries::do_save_messages;
+use crate::engine::store::test_support::{ACCOUNT, email, save_head, setup_conn};
 
 fn load(
     conn: &Connection,
@@ -364,7 +364,7 @@ fn an_email_with_unknown_membership_does_not_count() {
         Some(("e1", 100)),
         CoverageEnd::Reached,
     );
-    crate::store::coverage_queries::do_reset_coverage(&conn, ACCOUNT).expect("reset");
+    crate::engine::store::coverage_queries::do_reset_coverage(&conn, ACCOUNT).expect("reset");
     // The inbox is fetched again; the archived reply isn't.
     do_save_messages(&conn, ACCOUNT, &[email("e1", "t1", &["inbox"], 100)]).expect("refetch");
 

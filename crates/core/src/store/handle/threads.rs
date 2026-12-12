@@ -1,14 +1,14 @@
 //! The thread view (`thread_queries`, `coverage_queries`): thread list pages
 //! and rows, conversations, and how far down a mailbox the cache is complete.
 
-use crate::store::CacheHandle;
-use crate::store::error::CacheError;
+use crate::engine::store::CacheHandle;
+use crate::engine::store::error::CacheError;
 
-use crate::models::{
+use crate::engine::models::{
     CachedThreadPage, Coverage, FetchedThreadPage, MessageSummary, ThreadCursor, ThreadPageRequest,
     ThreadSummary,
 };
-use crate::store::commands::CacheCmd;
+use crate::engine::store::commands::CacheCmd;
 
 impl CacheHandle {
     /// One page of a mailbox's thread list, continuing strictly after `after`.

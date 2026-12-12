@@ -1,7 +1,7 @@
 /// Render an email body to plain text for display.
 ///
 /// Prefers text/plain when available; falls back to sanitized HTML conversion.
-pub fn render_body(text_plain: Option<&str>, text_html: Option<&str>) -> String {
+pub(crate) fn render_body(text_plain: Option<&str>, text_html: Option<&str>) -> String {
     neverlight_mail_html_safe_md::render_email_plain(text_plain, text_html)
 }
 
@@ -11,7 +11,7 @@ pub fn render_body(text_plain: Option<&str>, text_html: Option<&str>) -> String 
 /// parts and the plain version is usually fine. Falls back to the sanitized
 /// HTML → markdown pipeline when plain text is missing or looks like a tracking
 /// stub.
-pub fn render_body_markdown(text_plain: Option<&str>, text_html: Option<&str>) -> String {
+pub(crate) fn render_body_markdown(text_plain: Option<&str>, text_html: Option<&str>) -> String {
     neverlight_mail_html_safe_md::render_email(text_plain, text_html)
 }
 

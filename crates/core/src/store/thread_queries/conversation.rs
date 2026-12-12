@@ -6,13 +6,13 @@ use std::collections::HashSet;
 use rusqlite::Connection;
 
 use super::members::{counts_toward_conversation, excluded_mailboxes, load_members};
-use crate::models::MessageSummary;
-use crate::store::error::{CacheError, sqlite};
-use crate::store::message_queries::save_messages_in_tx;
+use crate::engine::models::MessageSummary;
+use crate::engine::store::error::{CacheError, sqlite};
+use crate::engine::store::message_queries::save_messages_in_tx;
 
 /// A thread's cached emails for the conversation view, oldest first. Trash
 /// and Junk are left out unless the viewed mailbox is one of them.
-pub(in crate::store) fn do_load_conversation(
+pub(in crate::engine::store) fn do_load_conversation(
     conn: &Connection,
     account_id: &str,
     thread_id: &str,
@@ -36,7 +36,7 @@ pub(in crate::store) fn do_load_conversation(
 
 /// Atomic: save a thread's emails as the server reported them, and remove
 /// cached emails of the thread the server no longer has.
-pub(in crate::store) fn do_save_conversation(
+pub(in crate::engine::store) fn do_save_conversation(
     conn: &Connection,
     account_id: &str,
     thread_id: &str,

@@ -1,10 +1,10 @@
 //! Flags (`flag_queries`): optimistic local flags with a pending op, and
 //! confirming, reverting or expiring them.
 
-use crate::store::CacheHandle;
-use crate::store::error::CacheError;
+use crate::engine::store::CacheHandle;
+use crate::engine::store::error::CacheError;
 
-use crate::store::commands::CacheCmd;
+use crate::engine::store::commands::CacheCmd;
 
 impl CacheHandle {
     pub async fn update_flags(

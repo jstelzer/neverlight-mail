@@ -3,11 +3,11 @@
 use serde_json::json;
 
 use super::{AttachmentRefusal, DraftId, DraftSync, RespondsTo, destroy_server_copy, push};
-use crate::address::parse_address_list;
-use crate::client::{JmapClient, MethodCall};
-use crate::error::{Failure, JmapError, Recovery, SetErrorKind, check_set, response};
-use crate::store::{CacheError, CacheHandle};
-use crate::submit::{Identity, identity_for_sending};
+use crate::engine::address::parse_address_list;
+use crate::engine::client::{JmapClient, MethodCall};
+use crate::engine::error::{Failure, JmapError, Recovery, SetErrorKind, check_set, response};
+use crate::engine::store::{CacheError, CacheHandle};
+use crate::engine::submit::{Identity, identity_for_sending};
 
 /// Why a draft wasn't sent.
 #[derive(Debug, thiserror::Error)]
@@ -222,8 +222,8 @@ pub async fn discard(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::drafts::{Draft, SavedDraft};
-    use crate::session::JmapSession;
+    use crate::engine::drafts::{Draft, SavedDraft};
+    use crate::engine::session::JmapSession;
 
     /// A client whose every request fails before leaving the machine (no
     /// retries): anything that reaches the network is an error.
@@ -303,7 +303,7 @@ mod tests {
     async fn an_attachment_over_the_servers_limit_stops_the_send_before_any_upload() {
         let cache = CacheHandle::open_in_memory().expect("cache");
         let id = saved(&cache, "bob@example.com").await;
-        let photo = crate::models::AttachmentData {
+        let photo = crate::engine::models::AttachmentData {
             filename: "photo.jpg".into(),
             mime_type: "image/jpeg".into(),
             data: vec![0; 2048],

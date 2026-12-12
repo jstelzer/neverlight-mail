@@ -1,13 +1,13 @@
 use rusqlite::Connection;
 
 use super::*;
-use crate::models::{AttachmentData, Folder};
-use crate::store::body_queries::{do_load_body, do_save_body};
-use crate::store::flag_queries::do_update_flags;
-use crate::store::flags::flags_to_u8;
-use crate::store::folder_queries::{do_get_state, do_save_folders};
-use crate::store::schema::migrated_in_memory;
-use crate::store::test_support::sample_message;
+use crate::engine::models::{AttachmentData, Folder};
+use crate::engine::store::body_queries::{do_load_body, do_save_body};
+use crate::engine::store::flag_queries::do_update_flags;
+use crate::engine::store::flags::flags_to_u8;
+use crate::engine::store::folder_queries::{do_get_state, do_save_folders};
+use crate::engine::store::schema::migrated_in_memory;
+use crate::engine::store::test_support::sample_message;
 
 fn setup_conn() -> Connection {
     migrated_in_memory()

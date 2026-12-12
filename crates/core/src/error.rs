@@ -169,14 +169,14 @@ pub enum JmapError {
     #[error("Unexpected JMAP response: {0}")]
     Protocol(String),
     #[error("Cache error: {0}")]
-    Cache(#[from] crate::store::CacheError),
+    Cache(#[from] crate::engine::store::CacheError),
     /// Attachments over a size limit (#99), found before uploading or
     /// refused by the server.
     #[error("Can't send the attachments: {0}")]
-    Attachments(#[from] crate::drafts::AttachmentRefusal),
+    Attachments(#[from] crate::engine::drafts::AttachmentRefusal),
     /// The mailbox's rights don't allow the change (#103); nothing was sent.
     #[error("{0}")]
-    NotAllowed(#[from] crate::rights::NotAllowed),
+    NotAllowed(#[from] crate::engine::rights::NotAllowed),
     /// The whole request was refused (RFC 8620 §3.6.1), by the server or,
     /// for a limit the client can see, before sending it (#98).
     #[error("{}", request_error_text(kind, detail))]
@@ -416,7 +416,7 @@ impl From<ConnectError> for Failure {
 
 /// The response to the method call `call_id`.
 pub(crate) fn response<'a>(
-    resp: &'a crate::client::JmapResponse,
+    resp: &'a crate::engine::client::JmapResponse,
     call_id: &str,
     method: &str,
 ) -> Result<&'a Value, JmapError> {

@@ -14,17 +14,17 @@
 use serde_json::json;
 
 use super::{DraftId, DraftSync, OutboxItem, SendError, SendMailboxes, SendState, send};
-use crate::address::parse_address_list;
-use crate::client::JmapClient;
-use crate::error::{JmapError, Recovery, response};
-use crate::mailbox::{self, find_by_role};
-use crate::store::{CacheHandle, Unqueued};
-use crate::submit::{self, Identity};
+use crate::engine::address::parse_address_list;
+use crate::engine::client::JmapClient;
+use crate::engine::error::{JmapError, Recovery, response};
+use crate::engine::mailbox::{self, find_by_role};
+use crate::engine::store::{CacheHandle, Unqueued};
+use crate::engine::submit::{self, Identity};
 
 /// How long a claim lasts before it's taken to be from an app that died
 /// mid-send (ms). Before sending again, [`drain`] checks the server copy, so
 /// a message that did go out isn't sent twice.
-pub const CLAIM_EXPIRES_MS: i64 = 10 * 60 * 1000;
+pub(crate) const CLAIM_EXPIRES_MS: i64 = 10 * 60 * 1000;
 
 /// What a [`drain`] did.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -39,7 +39,7 @@ pub struct Drained {
 
 /// The wait before attempt `attempts + 1`, after `attempts` failures (ms):
 /// 30 s, 1 min, 2 min, 5 min, then every 15 min.
-pub fn backoff(attempts: u32) -> i64 {
+pub(crate) fn backoff(attempts: u32) -> i64 {
     const SECS: [i64; 4] = [30, 60, 120, 300];
     let index = usize::try_from(attempts.saturating_sub(1)).unwrap_or(usize::MAX);
     SECS.get(index).copied().unwrap_or(900) * 1000

@@ -8,8 +8,8 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use super::account::AccountId;
-use crate::account_identity::ServerIdentity;
-use crate::keyring;
+use crate::engine::account_identity::ServerIdentity;
+use crate::engine::keyring;
 
 /// Capabilities discovered during account setup.
 /// Stored alongside the account so we don't need to re-probe on every launch.
@@ -98,7 +98,7 @@ pub enum AuthBackend {
 }
 
 /// Legacy alias for backward compatibility in setup.rs and other call sites.
-pub type PasswordBackend = AuthBackend;
+pub(crate) type PasswordBackend = AuthBackend;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct MultiAccountFileConfig {

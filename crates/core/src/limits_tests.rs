@@ -45,11 +45,11 @@ fn a_refresh_keeps_the_gates_unless_their_caps_change() {
 mod requests {
     use serde_json::{Value, json};
 
-    use crate::client::JmapClient;
-    use crate::email;
-    use crate::error::{JmapError, Recovery, RequestErrorKind};
-    use crate::session::JmapSession;
-    use crate::store::CacheHandle;
+    use crate::engine::client::JmapClient;
+    use crate::engine::email;
+    use crate::engine::error::{JmapError, Recovery, RequestErrorKind};
+    use crate::engine::session::JmapSession;
+    use crate::engine::store::CacheHandle;
     use crate::test_http::{self, Step};
 
     /// A response to whichever method `call_id` names, with `args`.
@@ -144,7 +144,7 @@ mod requests {
             .await
             .expect("state");
 
-        crate::sync::sync_email_changes(&client(&base, session), &cache, "a")
+        crate::engine::sync::sync_email_changes(&client(&base, session), &cache, "a")
             .await
             .expect("sync");
 

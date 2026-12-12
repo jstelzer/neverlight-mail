@@ -11,13 +11,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Capabilities URN constants.
-pub const CAP_CORE: &str = "urn:ietf:params:jmap:core";
-pub const CAP_MAIL: &str = "urn:ietf:params:jmap:mail";
-pub const CAP_SUBMISSION: &str = "urn:ietf:params:jmap:submission";
+pub(crate) const CAP_CORE: &str = "urn:ietf:params:jmap:core";
+pub(crate) const CAP_MAIL: &str = "urn:ietf:params:jmap:mail";
+pub(crate) const CAP_SUBMISSION: &str = "urn:ietf:params:jmap:submission";
 
 /// A JMAP API request (RFC 8620 §3.3).
 #[derive(Debug, Serialize)]
-pub struct JmapRequest {
+pub(crate) struct JmapRequest {
     pub using: Vec<String>,
     #[serde(rename = "methodCalls")]
     pub method_calls: Vec<MethodCall>,
@@ -37,11 +37,11 @@ pub struct JmapResponse {
     pub session_state: Option<String>,
 }
 
-use crate::drafts::AttachmentLimits;
-pub use crate::error::JmapError;
-use crate::error::MethodErrorKind;
-use crate::limits::{Gates, ServerLimits};
-use crate::session::JmapSession;
+use crate::engine::drafts::AttachmentLimits;
+pub(crate) use crate::engine::error::JmapError;
+use crate::engine::error::MethodErrorKind;
+use crate::engine::limits::{Gates, ServerLimits};
+use crate::engine::session::JmapSession;
 
 /// JMAP HTTP client. Holds the session's URLs and sends batched requests.
 ///

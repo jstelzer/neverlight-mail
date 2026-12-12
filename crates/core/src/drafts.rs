@@ -11,10 +11,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::models::AttachmentData;
+use crate::engine::models::AttachmentData;
 
 mod limits;
-pub mod outbox;
+pub(crate) mod outbox;
 mod send;
 mod sync;
 

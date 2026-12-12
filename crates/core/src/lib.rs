@@ -1,35 +1,176 @@
-pub mod account_identity;
-pub mod address;
-pub mod attachment;
-pub mod backfill;
-pub mod client;
-pub mod config;
-pub mod datefmt;
-pub mod discovery;
-pub mod drafts;
-pub mod email;
-pub mod error;
-pub mod keyring;
-pub mod limits;
-pub mod mailbox;
-pub mod mime;
-pub mod models;
-pub mod parse;
-pub mod policy;
-pub mod push;
-pub mod reply;
-pub mod rights;
-pub mod session;
-pub mod setup;
-pub mod store;
-pub mod submit;
-pub mod sync;
+//! The public API is the modules below `engine`: each re-exports what the apps,
+//! the FFI and the integration tests use (#17). Everything else is private to
+//! the crate, and the `unreachable_pub` lint (Cargo.toml) keeps it so: an item
+//! marked `pub` that isn't re-exported here fails the build. To widen the API,
+//! add the item to its module's list.
+
+// The implementation. `#[path = "."]` keeps its files where they are
+// (src/store/, src/push.rs, ...); inside the crate they're `crate::engine::*`.
+#[path = "."]
+mod engine {
+    pub(crate) mod account_identity;
+    pub(crate) mod address;
+    pub(crate) mod attachment;
+    pub(crate) mod backfill;
+    pub(crate) mod client;
+    pub(crate) mod config;
+    pub(crate) mod datefmt;
+    pub(crate) mod drafts;
+    pub(crate) mod email;
+    pub(crate) mod error;
+    pub(crate) mod keyring;
+    pub(crate) mod limits;
+    pub(crate) mod mailbox;
+    pub(crate) mod mime;
+    pub(crate) mod models;
+    pub(crate) mod parse;
+    pub(crate) mod policy;
+    pub(crate) mod push;
+    pub(crate) mod reply;
+    pub(crate) mod rights;
+    pub(crate) mod session;
+    pub(crate) mod setup;
+    pub(crate) mod store;
+    pub(crate) mod submit;
+    pub(crate) mod sync;
+    pub(crate) mod threads;
+    pub(crate) mod types;
+}
+
 #[cfg(test)]
 mod test_http;
-pub mod threads;
-pub mod types;
 
-// Re-export core types for consumers
-pub use types::{
+pub mod account_identity {
+    pub use crate::engine::account_identity::{NewAccount, ServerIdentity, ensure_new};
+}
+
+pub mod attachment {
+    pub use crate::engine::attachment::{
+        OpenError, downloads_dir, may_open, open, read_file, safe_filename, save,
+    };
+}
+
+pub mod backfill {
+    pub use crate::engine::backfill::{BackfillStep, backfill_batch, backfill_order, sync_history};
+}
+
+pub mod client {
+    pub use crate::engine::client::{JmapClient, JmapResponse};
+}
+
+pub mod config {
+    pub use crate::engine::config::{
+        AccountCapabilities, AccountConfig, AccountId, AuthBackend, AuthMethod, ConfigNeedsInput,
+        DEFAULT_JMAP_SESSION_URL, FileAccountConfig, HistorySync, LayoutConfig,
+        MultiAccountFileConfig, new_account_id, remove_account, resolve_all_accounts,
+    };
+}
+
+pub mod datefmt {
+    pub use crate::engine::datefmt::{full_date, list_date};
+}
+
+pub mod drafts {
+    pub use crate::engine::drafts::{
+        AttachmentLimits, AttachmentRefusal, Discarded, Draft, DraftId, DraftSync,
+        MAX_ATTACHMENT_BYTES, OutboxItem, RespondsTo, SavedDraft, SendError, SendMailboxes,
+        SendState, destroy_server_copy, discard, import, push, push_pending, resume, send,
+    };
+    pub mod outbox {
+        pub use crate::engine::drafts::outbox::{Drained, drain, list, queue, retry, unqueue};
+    }
+}
+
+pub mod email {
+    pub use crate::engine::email::{
+        JunkTraining, SearchFilter, destroy, get_body, get_summaries, move_batch, move_to,
+        query_and_get, search, set_flag, set_flags_batch, trash,
+    };
+}
+
+pub mod error {
+    pub use crate::engine::error::{ConnectError, Failure, JmapError, Recovery, SetErrorKind};
+}
+
+pub mod keyring {
+    pub use crate::engine::keyring::{set_oauth_refresh, set_password};
+}
+
+pub mod mailbox {
+    pub use crate::engine::mailbox::{
+        create, destroy, fetch_all, find_by_role, folder_depths, parse_mailboxes_from_list, rename,
+    };
+}
+
+pub mod mime {
+    pub use crate::engine::mime::open_link;
+}
+
+pub mod models {
+    pub use crate::engine::models::{
+        AttachmentData, Coverage, CoverageEnd, Folder, MessageSummary, PageEnd, ThreadCursor,
+        ThreadEmail, ThreadSummary,
+    };
+}
+
+pub mod policy {
+    pub use crate::engine::policy::{
+        Doing, Finish, POLL_INTERVAL, PUSH_REPROBE_AFTER, REFRESH_STUCK_AFTER, RefreshDecision,
+        RefreshGate, RefreshTicket, Response, Urgency, reconnect_delay, respond,
+    };
+}
+
+pub mod push {
+    pub use crate::engine::push::{
+        EventSourceConfig, PushStop, build_event_source_url, listen, watch,
+    };
+}
+
+pub mod reply {
+    pub use crate::engine::reply::{Original, Own, ReplyScope, recipients};
+}
+
+pub mod rights {
+    pub use crate::engine::rights::{MailboxRights, Right, check_flag, check_move};
+}
+
+pub mod session {
+    pub use crate::engine::session::{JmapSession, OAUTH_SCOPE};
+}
+
+pub mod setup {
+    pub use crate::engine::setup::{
+        FieldId, SetupFields, SetupInput, SetupModel, SetupOutcome, SetupRequest, SetupTransition,
+        needs_input_after_connect_error, parse_email_list, store_token,
+    };
+}
+
+pub mod store {
+    pub use crate::engine::store::{CacheError, CacheHandle, Unqueued};
+}
+
+pub mod submit {
+    pub use crate::engine::submit::{
+        Identity, get_identities, reply_sender, resolve_sender, sender_choices,
+    };
+}
+
+pub mod sync {
+    pub use crate::engine::sync::{EmailChanges, sync_email_changes, sync_mailboxes};
+}
+
+pub mod threads {
+    pub use crate::engine::threads::{
+        THREAD_PAGE_SIZE, cached_conversation, load_conversation, move_thread, set_thread_flag,
+        thread_flag_changes, threads_page,
+    };
+}
+
+pub mod types {
+    pub use crate::engine::types::FlagOp;
+}
+
+// Core types, also at the crate root
+pub use engine::types::{
     BlobId, EmailId, FlagOp, Flags, IdentityId, MailboxId, MailboxRole, State, SyncEvent, ThreadId,
 };

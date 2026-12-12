@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::client::{JmapClient, JmapError};
+use crate::engine::client::{JmapClient, JmapError};
 
 /// A sender identity from Identity/get.
 ///
@@ -69,7 +69,10 @@ pub fn resolve_sender<'a>(
 
 /// The identity that allows sending as `address`: an exact match, else a
 /// `*@domain` identity for its domain. `None` if no identity covers it.
-pub fn identity_permitting<'a>(identities: &'a [Identity], address: &str) -> Option<&'a Identity> {
+pub(crate) fn identity_permitting<'a>(
+    identities: &'a [Identity],
+    address: &str,
+) -> Option<&'a Identity> {
     let address = address.trim().to_lowercase();
     if let Some(id) = identities
         .iter()
@@ -89,7 +92,10 @@ pub fn identity_permitting<'a>(identities: &'a [Identity], address: &str) -> Opt
 /// identity with an empty `email` and accepts any From the account may use,
 /// leaving the check to submission. That fallback is for sending only:
 /// "which addresses are mine" (reply, reply all) stays `identity_permitting`.
-pub fn identity_for_sending<'a>(identities: &'a [Identity], address: &str) -> Option<&'a Identity> {
+pub(crate) fn identity_for_sending<'a>(
+    identities: &'a [Identity],
+    address: &str,
+) -> Option<&'a Identity> {
     identity_permitting(identities, address)
         .or_else(|| identities.iter().find(|id| id.email.trim().is_empty()))
 }
@@ -102,7 +108,7 @@ pub fn identity_for_sending<'a>(identities: &'a [Identity], address: &str) -> Op
 /// 3. Falls back to the first identity if nothing matches
 ///
 /// Returns `None` only when the identity list is empty.
-pub fn find_identity_for_address<'a>(
+pub(crate) fn find_identity_for_address<'a>(
     identities: &'a [Identity],
     from_address: &str,
 ) -> Option<&'a Identity> {
@@ -133,7 +139,7 @@ pub fn sender_choices(configured: &[String], identities: &[Identity]) -> Vec<Str
 /// an identity allows sending as (exactly or by `*@domain`). `None` when the
 /// list doesn't parse or no recipient is one of yours.
 pub fn reply_sender(identities: &[Identity], recipients: &str) -> Option<String> {
-    crate::address::parse_address_list(recipients)
+    crate::engine::address::parse_address_list(recipients)
         .ok()?
         .into_iter()
         .find(|r| identity_permitting(identities, &r.email).is_some())

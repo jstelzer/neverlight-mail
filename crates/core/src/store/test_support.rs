@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use super::coverage_queries::do_save_thread_page;
 use super::folder_queries::do_save_folders;
 use super::schema::migrated_in_memory;
-use crate::models::{
+use crate::engine::models::{
     CoverageEnd, CoverageMark, FetchedThreadPage, Folder, MessageSummary, ThreadPageRequest,
 };
 

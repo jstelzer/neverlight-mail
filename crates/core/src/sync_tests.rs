@@ -57,8 +57,8 @@ fn parses_changes_with_more() {
 /// allowed everything until a delta sync.
 #[tokio::test]
 async fn a_full_mailbox_sync_asks_for_and_keeps_the_rights() {
-    use crate::rights::Right;
-    use crate::session::JmapSession;
+    use crate::engine::rights::Right;
+    use crate::engine::session::JmapSession;
     use crate::test_http;
 
     let response = serde_json::json!({
@@ -106,8 +106,8 @@ fn handles_missing_fields() {
 mod new_threads {
     use serde_json::{Value, json};
 
-    use crate::session::JmapSession;
-    use crate::store::CacheHandle;
+    use crate::engine::session::JmapSession;
+    use crate::engine::store::CacheHandle;
     use crate::test_http::{self, Step};
 
     fn answer(method: &str, args: Value, call_id: &str) -> Vec<Step> {
@@ -168,7 +168,7 @@ mod new_threads {
         .await;
         let client = test_http::client(&base, JmapSession::for_test(&base));
         let cache = CacheHandle::open_in_memory().expect("cache");
-        let inbox = crate::models::Folder {
+        let inbox = crate::engine::models::Folder {
             name: "Inbox".into(),
             path: "Inbox".into(),
             unread_count: 0,
@@ -177,7 +177,7 @@ mod new_threads {
             role: Some("inbox".into()),
             sort_order: 0,
             parent_id: None,
-            rights: crate::rights::MailboxRights::ALL,
+            rights: crate::engine::rights::MailboxRights::ALL,
         };
         cache
             .save_folders("a".into(), vec![inbox])

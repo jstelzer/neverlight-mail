@@ -7,15 +7,11 @@ mod file;
 mod layout;
 mod resolve;
 
-pub use account::{
-    AccountConfig, AccountId, AuthMethod, DEFAULT_JMAP_SESSION_URL, ENV_ACCOUNT_ID, new_account_id,
-};
+pub use account::{AccountConfig, AccountId, AuthMethod, DEFAULT_JMAP_SESSION_URL, new_account_id};
+pub(crate) use file::PasswordBackend;
 pub use file::{
     AccountCapabilities, AuthBackend, FileAccountConfig, HistorySync, MultiAccountFileConfig,
-    PasswordBackend, remove_account,
+    remove_account,
 };
 pub use layout::LayoutConfig;
-pub use resolve::{
-    AccountResolution, AccountResolutionError, ConfigNeedsInput, resolve_all_accounts,
-    resolve_all_accounts_detailed, resolve_token,
-};
+pub use resolve::{ConfigNeedsInput, resolve_all_accounts};

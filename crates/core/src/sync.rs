@@ -5,16 +5,16 @@
 
 use serde_json::Value;
 
-use crate::client::{JmapClient, JmapError};
-use crate::email;
-use crate::mailbox;
-use crate::models::{Folder, MessageSummary};
-use crate::store::CacheHandle;
-use crate::types::State;
+use crate::engine::client::{JmapClient, JmapError};
+use crate::engine::email;
+use crate::engine::mailbox;
+use crate::engine::models::{Folder, MessageSummary};
+use crate::engine::store::CacheHandle;
+use crate::engine::types::State;
 
 /// Result of a delta sync operation.
 #[derive(Debug)]
-pub struct SyncResult {
+pub(crate) struct SyncResult {
     pub new_state: State,
     pub created: Vec<String>,
     pub updated: Vec<String>,
@@ -256,7 +256,7 @@ pub async fn sync_email_changes(
         let rest =
             rest_of_new_threads(client, cache, account_id, &changes.created, &fetched).await?;
         fetched.extend(rest);
-        let fetched = crate::threads::stamp_and_keep_placed(fetched, account_id);
+        let fetched = crate::engine::threads::stamp_and_keep_placed(fetched, account_id);
         changed += fetched.len();
         destroyed += changes.destroyed.len();
 

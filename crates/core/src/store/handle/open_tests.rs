@@ -1,6 +1,6 @@
-use crate::drafts::DraftId;
-use crate::store::CacheHandle;
-use crate::store::test_support::{ACCOUNT, folder};
+use crate::engine::drafts::DraftId;
+use crate::engine::store::CacheHandle;
+use crate::engine::store::test_support::{ACCOUNT, folder};
 
 fn temp_dir() -> std::path::PathBuf {
     std::env::temp_dir().join(format!("nm-handle-{}", DraftId::new().as_str()))

@@ -6,13 +6,13 @@
 
 /// One recipient: an address with an optional display name.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Recipient {
+pub(crate) struct Recipient {
     pub name: Option<String>,
     pub email: String,
 }
 
 impl Recipient {
-    pub fn new(email: impl Into<String>) -> Self {
+    pub(crate) fn new(email: impl Into<String>) -> Self {
         Recipient {
             name: None,
             email: email.into(),
@@ -22,7 +22,7 @@ impl Recipient {
 
 /// The display form of an address: `email`, or `Name <email>`, with the name
 /// quoted when it holds a character that separates or delimits addresses.
-pub fn format_address(name: Option<&str>, email: &str) -> String {
+pub(crate) fn format_address(name: Option<&str>, email: &str) -> String {
     let Some(name) = name.map(str::trim).filter(|n| !n.is_empty()) else {
         return email.to_string();
     };
@@ -39,7 +39,7 @@ pub fn format_address(name: Option<&str>, email: &str) -> String {
 /// Accepts `addr`, `Name <addr>`, `"Name, Inc" <addr>`, and an unquoted name
 /// with a comma (`Name, Inc <addr>`): a piece with no address joins the next
 /// one. Empty entries are skipped. Fails on an entry without a usable address.
-pub fn parse_address_list(input: &str) -> Result<Vec<Recipient>, String> {
+pub(crate) fn parse_address_list(input: &str) -> Result<Vec<Recipient>, String> {
     let mut recipients = Vec::new();
     let mut pending = String::new();
     for piece in split_outside_quotes(input) {
@@ -65,7 +65,7 @@ pub fn parse_address_list(input: &str) -> Result<Vec<Recipient>, String> {
 /// `parse_address_list` accepts parses the same; otherwise each entry that
 /// parses is kept as parsed, and each that doesn't yet (`jo`, `bob@`) is kept
 /// as typed, as its address.
-pub fn parse_unfinished_address_list(input: &str) -> Vec<Recipient> {
+pub(crate) fn parse_unfinished_address_list(input: &str) -> Vec<Recipient> {
     if let Ok(list) = parse_address_list(input) {
         return list;
     }

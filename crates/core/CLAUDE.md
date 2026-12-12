@@ -30,7 +30,8 @@ crates/core/
 │   ├── plan.md             — Phased build plan with status
 │   └── cache.md            — Cache layer design and invariants
 ├── src/
-│   ├── lib.rs              — pub mod declarations + type re-exports
+│   ├── lib.rs              — The public API (#17): private `engine` holds every module;
+│   │                         public facade modules re-export what the apps, FFI and tests use
 │   ├── types.rs            — Owned types: EmailId, MailboxId, Flags, SyncEvent, etc.
 │   ├── client.rs           — JmapClient: HTTP transport, request batching, blob ops; fetches
 │   │                         the session again when a response's sessionState changes
@@ -65,7 +66,6 @@ crates/core/
 │   ├── config/             — mod.rs re-exports; file.rs (config.json: accounts, credential storage),
 │   │                         resolve.rs (env → file+keyring → ConfigNeedsInput), account.rs
 │   │                         (runtime AccountConfig), layout.rs (pane layout); tests in *_tests.rs
-│   ├── discovery.rs        — .well-known/jmap probe (RFC 8620 §2.2)
 │   ├── drafts.rs           — Drafts (#10): types
 │   ├── drafts/sync.rs      — push a draft to the server, import one, destroy a copy
 │   ├── drafts/outbox.rs    — the outbox (#11): every send is queued, then drained; claims, backoff,
@@ -134,6 +134,17 @@ This engine speaks JMAP. There is no `MailBackend` trait, no protocol enum dispa
 - `SyncEvent` — delta sync events (replaces melib's BackendEvent)
 - `BlobId`, `IdentityId`, `State`, `MailboxRole`
 
+### A narrow public API (#17)
+
+Every module lives in a private `engine` module (`lib.rs`, `#[path = "."]`,
+so the files stay put; inside the crate, paths are `crate::engine::store::…`).
+The public API is the facade modules in `lib.rs`, each re-exporting what the
+apps, the FFI and the integration tests use, under the paths they always had
+(`neverlight_mail_core::store::CacheHandle`). The `unreachable_pub` lint
+(`Cargo.toml`) fails the build on a `pub` item that isn't re-exported, so
+internals are `pub(crate)`. To give a frontend something new, add it to its
+facade list.
+
 ### No COSMIC deps
 
 This crate must never depend on `libcosmic`, `iced`, or any GUI framework.
@@ -190,8 +201,6 @@ history sync (`backfill`) runs only for accounts whose config entry has
 `"history_sync": {"mode": "on"}`, optionally with `"max_per_mailbox": N`.
 Every frontend starts it only then.
 
-`config::resolve_all_accounts_detailed()` returns both successes and per-account failures for UIs that need targeted recovery.
-
 ## Testing
 
 ```bash
@@ -226,5 +235,5 @@ Tests include:
 - Adding any GUI dependency (cosmic, iced, winit, wgpu)
 - Nested `if let` trees — see `docs/code-conventions.md` (repo root)
 - Boolean flags to represent states — use enums with context
-- Making `CacheHandle` or store internals public beyond `mod.rs` re-exports
+- Widening the API without a consumer: an item goes in a `lib.rs` facade when an app, the FFI or a test needs it
 - Protocol abstraction layers — this is JMAP-only, keep it direct

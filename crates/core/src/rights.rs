@@ -6,8 +6,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::models::Folder;
-use crate::types::FlagOp;
+use crate::engine::models::Folder;
+use crate::engine::types::FlagOp;
 
 /// One right of `myRights`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,7 +141,7 @@ impl NotAllowed {
 }
 
 /// The right a flag change needs.
-pub fn right_for_flag(op: FlagOp) -> Right {
+pub(crate) fn right_for_flag(op: FlagOp) -> Right {
     match op {
         FlagOp::SetSeen(_) => Right::SetSeen,
         FlagOp::SetFlagged(_) => Right::SetKeywords,

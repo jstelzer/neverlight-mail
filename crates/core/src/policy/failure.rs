@@ -8,7 +8,7 @@
 //! had drifted: one dropped the connection on any sync failure, another on
 //! any fetch failure, and none stopped retrying a rejected credential.
 
-use crate::error::Recovery;
+use crate::engine::error::Recovery;
 
 /// What was being done when it failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

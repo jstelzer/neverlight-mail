@@ -7,7 +7,9 @@ use super::error::{CacheError, sqlite};
 use rusqlite::{Connection, Transaction};
 
 use super::message_queries::save_messages_in_tx;
-use crate::models::{Coverage, CoverageEnd, CoverageMark, FetchedThreadPage, ThreadPageRequest};
+use crate::engine::models::{
+    Coverage, CoverageEnd, CoverageMark, FetchedThreadPage, ThreadPageRequest,
+};
 
 pub(super) fn do_get_coverage(
     conn: &Connection,
@@ -186,10 +188,10 @@ pub(super) fn do_count_mailbox_emails(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::MessageSummary;
-    use crate::store::folder_queries::{do_get_state, do_set_state};
-    use crate::store::test_support::{ACCOUNT, email, setup_conn};
-    use crate::types::State;
+    use crate::engine::models::MessageSummary;
+    use crate::engine::store::folder_queries::{do_get_state, do_set_state};
+    use crate::engine::store::test_support::{ACCOUNT, email, setup_conn};
+    use crate::engine::types::State;
 
     fn page(
         messages: Vec<MessageSummary>,

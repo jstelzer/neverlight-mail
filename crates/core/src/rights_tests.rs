@@ -1,11 +1,11 @@
 use serde_json::json;
 
 use super::*;
-use crate::client::{JmapClient, JmapError};
-use crate::models::{MessageSummary, ThreadEmail, ThreadSummary};
-use crate::session::JmapSession;
-use crate::store::CacheHandle;
-use crate::threads::{move_thread, set_thread_flag};
+use crate::engine::client::{JmapClient, JmapError};
+use crate::engine::models::{MessageSummary, ThreadEmail, ThreadSummary};
+use crate::engine::session::JmapSession;
+use crate::engine::store::CacheHandle;
+use crate::engine::threads::{move_thread, set_thread_flag};
 
 fn folder(id: &str, name: &str, rights: MailboxRights) -> Folder {
     Folder {

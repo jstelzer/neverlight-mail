@@ -3,7 +3,7 @@
 /// We use a simple two-bit encoding for the flags we care about:
 ///   bit 0 = SEEN
 ///   bit 1 = FLAGGED
-pub fn flags_to_u8(is_read: bool, is_starred: bool) -> u8 {
+pub(crate) fn flags_to_u8(is_read: bool, is_starred: bool) -> u8 {
     let mut f: u8 = 0;
     if is_read {
         f |= 1;
@@ -14,6 +14,6 @@ pub fn flags_to_u8(is_read: bool, is_starred: bool) -> u8 {
     f
 }
 
-pub fn flags_from_u8(f: u8) -> (bool, bool) {
+pub(crate) fn flags_from_u8(f: u8) -> (bool, bool) {
     (f & 1 != 0, f & 2 != 0)
 }

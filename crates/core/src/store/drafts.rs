@@ -7,10 +7,10 @@ use tokio::sync::oneshot;
 use super::commands::CacheCmd;
 use super::error::{CacheError, sqlite};
 use super::handle::CacheHandle;
-use crate::drafts::{
+use crate::engine::drafts::{
     Draft, DraftId, DraftSummary, DraftSync, MAX_ATTACHMENT_BYTES, RespondsTo, SavedDraft,
 };
-use crate::models::AttachmentData;
+use crate::engine::models::AttachmentData;
 
 type Reply<T> = oneshot::Sender<Result<T, CacheError>>;
 

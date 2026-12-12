@@ -1,7 +1,7 @@
 use rusqlite::{Connection, Transaction};
 
 use super::{BASELINE, STEPS, Step, migrate, migrated_in_memory, run};
-use crate::store::error::CacheError;
+use crate::engine::store::error::CacheError;
 
 /// The index of the htmd re-render step (#27).
 fn htmd_step() -> usize {
