@@ -193,15 +193,6 @@ public func ffi_oauth_reauth_account<GenericIntoRustString: IntoRustString>(_ ac
 public func ffi_new_attachments() -> FfiOutgoingAttachments {
     FfiOutgoingAttachments(ptr: __swift_bridge__$ffi_new_attachments())
 }
-public func ffi_all_rights() -> UInt16 {
-    __swift_bridge__$ffi_all_rights()
-}
-public func ffi_flag_refusal<GenericIntoRustString: IntoRustString>(_ rights: UInt16, _ mailbox: GenericIntoRustString, _ flag: GenericIntoRustString) -> Optional<RustString> {
-    { let val = __swift_bridge__$ffi_flag_refusal(rights, { let rustString = mailbox.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { let rustString = flag.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); if val != nil { return RustString(ptr: val!) } else { return nil } }()
-}
-public func ffi_move_refusal<GenericIntoRustString: IntoRustString>(_ from_rights: UInt16, _ from_mailbox: GenericIntoRustString, _ to_rights: UInt16, _ to_mailbox: GenericIntoRustString) -> Optional<RustString> {
-    { let val = __swift_bridge__$ffi_move_refusal(from_rights, { let rustString = from_mailbox.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), to_rights, { let rustString = to_mailbox.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); if val != nil { return RustString(ptr: val!) } else { return nil } }()
-}
 public func ffi_attachment_refusal_local<GenericIntoRustString: IntoRustString>(_ attached_bytes: UInt64, _ filename: GenericIntoRustString, _ size: UInt64) -> Optional<RustString> {
     { let val = __swift_bridge__$ffi_attachment_refusal_local(attached_bytes, { let rustString = filename.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), size); if val != nil { return RustString(ptr: val!) } else { return nil } }()
 }
@@ -1396,6 +1387,7 @@ public enum FfiError {
     case RetryLater(message: RustString)
     case Resync(message: RustString)
     case Failed(message: RustString)
+    case NeedsCredentials(message: RustString)
 }
 extension FfiError {
     func intoFfiRepr() -> __swift_bridge__$FfiError {
@@ -1414,6 +1406,8 @@ extension FfiError {
                 return __swift_bridge__$FfiError(tag: __swift_bridge__$FfiError$Resync, payload: __swift_bridge__$FfiErrorFields(Resync: __swift_bridge__$FfiError$FieldOfResync(message: { let rustString = message.intoRustString(); rustString.isOwned = false; return rustString.ptr }())))
             case FfiError.Failed(let message):
                 return __swift_bridge__$FfiError(tag: __swift_bridge__$FfiError$Failed, payload: __swift_bridge__$FfiErrorFields(Failed: __swift_bridge__$FfiError$FieldOfFailed(message: { let rustString = message.intoRustString(); rustString.isOwned = false; return rustString.ptr }())))
+            case FfiError.NeedsCredentials(let message):
+                return __swift_bridge__$FfiError(tag: __swift_bridge__$FfiError$NeedsCredentials, payload: __swift_bridge__$FfiErrorFields(NeedsCredentials: __swift_bridge__$FfiError$FieldOfNeedsCredentials(message: { let rustString = message.intoRustString(); rustString.isOwned = false; return rustString.ptr }())))
         }
     }
 }
@@ -1434,6 +1428,8 @@ extension __swift_bridge__$FfiError {
                 return FfiError.Resync(message: RustString(ptr: self.payload.Resync.message))
             case __swift_bridge__$FfiError$Failed:
                 return FfiError.Failed(message: RustString(ptr: self.payload.Failed.message))
+            case __swift_bridge__$FfiError$NeedsCredentials:
+                return FfiError.NeedsCredentials(message: RustString(ptr: self.payload.NeedsCredentials.message))
             default:
                 fatalError("Unreachable")
         }
@@ -3289,5 +3285,297 @@ extension FfiOutboxList: Vectorizable {
     }
 }
 
+
+
+public func ffi_respond(_ recovery: FfiRecovery, _ doing: FfiDoing) -> FfiResponse {
+    __swift_bridge__$ffi_respond(recovery.intoFfiRepr(), doing.intoFfiRepr()).intoSwiftRepr()
+}
+public func ffi_reconnect_delay(_ failures: UInt32) -> UInt64 {
+    __swift_bridge__$ffi_reconnect_delay(failures)
+}
+public func ffi_all_rights() -> UInt16 {
+    __swift_bridge__$ffi_all_rights()
+}
+public func ffi_flag_refusal<GenericIntoRustString: IntoRustString>(_ rights: UInt16, _ mailbox: GenericIntoRustString, _ flag: GenericIntoRustString) -> Optional<RustString> {
+    { let val = __swift_bridge__$ffi_flag_refusal(rights, { let rustString = mailbox.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { let rustString = flag.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); if val != nil { return RustString(ptr: val!) } else { return nil } }()
+}
+public func ffi_move_refusal<GenericIntoRustString: IntoRustString>(_ from_rights: UInt16, _ from_mailbox: GenericIntoRustString, _ to_rights: UInt16, _ to_mailbox: GenericIntoRustString) -> Optional<RustString> {
+    { let val = __swift_bridge__$ffi_move_refusal(from_rights, { let rustString = from_mailbox.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), to_rights, { let rustString = to_mailbox.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); if val != nil { return RustString(ptr: val!) } else { return nil } }()
+}
+public enum FfiRecovery {
+    case Reconnect
+    case RetryLater
+    case NeedsCredentials
+    case Resync
+    case Permanent
+}
+extension FfiRecovery {
+    func intoFfiRepr() -> __swift_bridge__$FfiRecovery {
+        switch self {
+            case FfiRecovery.Reconnect:
+                return __swift_bridge__$FfiRecovery(tag: __swift_bridge__$FfiRecovery$Reconnect)
+            case FfiRecovery.RetryLater:
+                return __swift_bridge__$FfiRecovery(tag: __swift_bridge__$FfiRecovery$RetryLater)
+            case FfiRecovery.NeedsCredentials:
+                return __swift_bridge__$FfiRecovery(tag: __swift_bridge__$FfiRecovery$NeedsCredentials)
+            case FfiRecovery.Resync:
+                return __swift_bridge__$FfiRecovery(tag: __swift_bridge__$FfiRecovery$Resync)
+            case FfiRecovery.Permanent:
+                return __swift_bridge__$FfiRecovery(tag: __swift_bridge__$FfiRecovery$Permanent)
+        }
+    }
+}
+extension __swift_bridge__$FfiRecovery {
+    func intoSwiftRepr() -> FfiRecovery {
+        switch self.tag {
+            case __swift_bridge__$FfiRecovery$Reconnect:
+                return FfiRecovery.Reconnect
+            case __swift_bridge__$FfiRecovery$RetryLater:
+                return FfiRecovery.RetryLater
+            case __swift_bridge__$FfiRecovery$NeedsCredentials:
+                return FfiRecovery.NeedsCredentials
+            case __swift_bridge__$FfiRecovery$Resync:
+                return FfiRecovery.Resync
+            case __swift_bridge__$FfiRecovery$Permanent:
+                return FfiRecovery.Permanent
+            default:
+                fatalError("Unreachable")
+        }
+    }
+}
+extension __swift_bridge__$Option$FfiRecovery {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiRecovery> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiRecovery>) -> __swift_bridge__$Option$FfiRecovery {
+        if let v = val {
+            return __swift_bridge__$Option$FfiRecovery(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiRecovery(is_some: false, val: __swift_bridge__$FfiRecovery())
+        }
+    }
+}
+extension FfiRecovery: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiRecovery$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiRecovery$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: Self) {
+        __swift_bridge__$Vec_FfiRecovery$push(vecPtr, value.intoFfiRepr())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiRecovery$pop(vecPtr)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiRecovery$get(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiRecovery$get_mut(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<Self> {
+        UnsafePointer<Self>(OpaquePointer(__swift_bridge__$Vec_FfiRecovery$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiRecovery$len(vecPtr)
+    }
+}
+public enum FfiDoing {
+    case Connect
+    case Sync
+    case Action
+}
+extension FfiDoing {
+    func intoFfiRepr() -> __swift_bridge__$FfiDoing {
+        switch self {
+            case FfiDoing.Connect:
+                return __swift_bridge__$FfiDoing(tag: __swift_bridge__$FfiDoing$Connect)
+            case FfiDoing.Sync:
+                return __swift_bridge__$FfiDoing(tag: __swift_bridge__$FfiDoing$Sync)
+            case FfiDoing.Action:
+                return __swift_bridge__$FfiDoing(tag: __swift_bridge__$FfiDoing$Action)
+        }
+    }
+}
+extension __swift_bridge__$FfiDoing {
+    func intoSwiftRepr() -> FfiDoing {
+        switch self.tag {
+            case __swift_bridge__$FfiDoing$Connect:
+                return FfiDoing.Connect
+            case __swift_bridge__$FfiDoing$Sync:
+                return FfiDoing.Sync
+            case __swift_bridge__$FfiDoing$Action:
+                return FfiDoing.Action
+            default:
+                fatalError("Unreachable")
+        }
+    }
+}
+extension __swift_bridge__$Option$FfiDoing {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiDoing> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiDoing>) -> __swift_bridge__$Option$FfiDoing {
+        if let v = val {
+            return __swift_bridge__$Option$FfiDoing(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiDoing(is_some: false, val: __swift_bridge__$FfiDoing())
+        }
+    }
+}
+extension FfiDoing: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiDoing$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiDoing$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: Self) {
+        __swift_bridge__$Vec_FfiDoing$push(vecPtr, value.intoFfiRepr())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiDoing$pop(vecPtr)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiDoing$get(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiDoing$get_mut(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<Self> {
+        UnsafePointer<Self>(OpaquePointer(__swift_bridge__$Vec_FfiDoing$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiDoing$len(vecPtr)
+    }
+}
+public enum FfiResponse {
+    case Reconnect
+    case PromptCredentials
+    case Resync
+    case RetryLater
+    case Report
+}
+extension FfiResponse {
+    func intoFfiRepr() -> __swift_bridge__$FfiResponse {
+        switch self {
+            case FfiResponse.Reconnect:
+                return __swift_bridge__$FfiResponse(tag: __swift_bridge__$FfiResponse$Reconnect)
+            case FfiResponse.PromptCredentials:
+                return __swift_bridge__$FfiResponse(tag: __swift_bridge__$FfiResponse$PromptCredentials)
+            case FfiResponse.Resync:
+                return __swift_bridge__$FfiResponse(tag: __swift_bridge__$FfiResponse$Resync)
+            case FfiResponse.RetryLater:
+                return __swift_bridge__$FfiResponse(tag: __swift_bridge__$FfiResponse$RetryLater)
+            case FfiResponse.Report:
+                return __swift_bridge__$FfiResponse(tag: __swift_bridge__$FfiResponse$Report)
+        }
+    }
+}
+extension __swift_bridge__$FfiResponse {
+    func intoSwiftRepr() -> FfiResponse {
+        switch self.tag {
+            case __swift_bridge__$FfiResponse$Reconnect:
+                return FfiResponse.Reconnect
+            case __swift_bridge__$FfiResponse$PromptCredentials:
+                return FfiResponse.PromptCredentials
+            case __swift_bridge__$FfiResponse$Resync:
+                return FfiResponse.Resync
+            case __swift_bridge__$FfiResponse$RetryLater:
+                return FfiResponse.RetryLater
+            case __swift_bridge__$FfiResponse$Report:
+                return FfiResponse.Report
+            default:
+                fatalError("Unreachable")
+        }
+    }
+}
+extension __swift_bridge__$Option$FfiResponse {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiResponse> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiResponse>) -> __swift_bridge__$Option$FfiResponse {
+        if let v = val {
+            return __swift_bridge__$Option$FfiResponse(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiResponse(is_some: false, val: __swift_bridge__$FfiResponse())
+        }
+    }
+}
+extension FfiResponse: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiResponse$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiResponse$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: Self) {
+        __swift_bridge__$Vec_FfiResponse$push(vecPtr, value.intoFfiRepr())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiResponse$pop(vecPtr)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiResponse$get(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiResponse$get_mut(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<Self> {
+        UnsafePointer<Self>(OpaquePointer(__swift_bridge__$Vec_FfiResponse$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiResponse$len(vecPtr)
+    }
+}
 
 

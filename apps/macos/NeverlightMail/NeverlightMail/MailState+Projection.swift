@@ -287,8 +287,7 @@ extension MailState {
                 "folderUnread": String(mismatch.folder.unreadCount),
                 "tocUnread": String(mismatch.tocUnread),
             ])
-        let reconnected = await store.reconnectAccount(mismatch.folder.accountId)
-        guard reconnected else {
+        guard await store.reconnectAccount(mismatch.folder.accountId) == nil else {
             trace(
                 opId, "selected-unread-mismatch-reconnect-failed",
                 [

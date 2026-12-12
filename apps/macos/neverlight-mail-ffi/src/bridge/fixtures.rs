@@ -155,7 +155,7 @@ pub fn ffi_fixture_resumed_draft() -> FfiResumedDraft {
 
 /// How many error cases `ffi_fixture_error` has.
 pub fn ffi_fixture_error_count() -> u32 {
-    7
+    8
 }
 
 /// Fail with error case `index`, in FfiError's declaration order; past the
@@ -176,6 +176,7 @@ pub fn ffi_fixture_error(index: u32) -> Result<(), FfiError> {
         4 => FfiError::RetryLater { message },
         5 => FfiError::Resync { message },
         6 => FfiError::Failed { message },
+        7 => FfiError::NeedsCredentials { message },
         _ => return Ok(()),
     })
 }

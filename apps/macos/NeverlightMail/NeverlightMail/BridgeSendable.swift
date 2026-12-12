@@ -21,6 +21,9 @@ extension FfiDraft: @unchecked Sendable {}
 extension FfiBackfillStep: @unchecked Sendable {}
 extension FfiIssuerParameter: @unchecked Sendable {}
 extension FfiError: @unchecked Sendable {}
+extension FfiRecovery: @unchecked Sendable {}
+extension FfiDoing: @unchecked Sendable {}
+extension FfiResponse: @unchecked Sendable {}
 extension FfiDiscarded: @unchecked Sendable {}
 extension FfiOutboxItem: @unchecked Sendable {}
 extension FfiDrained: @unchecked Sendable {}
@@ -38,8 +41,26 @@ extension FfiError: LocalizedError {
         case .OAuthReauth:
             return "Sign in again to continue"
         case .Reconnect(let message), .RetryLater(let message), .Resync(let message),
-            .Failed(let message):
+            .Failed(let message), .NeedsCredentials(let message):
             return message.toString()
+        }
+    }
+}
+
+extension FfiError {
+    /// What kind of failure this is, for core's policy (ffi_respond, #17).
+    var recovery: FfiRecovery {
+        switch self {
+        case .NeedsSetup, .TokenNeeded, .OAuthReauth, .NeedsCredentials:
+            return .NeedsCredentials
+        case .Reconnect:
+            return .Reconnect
+        case .RetryLater:
+            return .RetryLater
+        case .Resync:
+            return .Resync
+        case .Failed:
+            return .Permanent
         }
     }
 }

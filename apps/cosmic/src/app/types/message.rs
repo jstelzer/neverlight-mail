@@ -7,6 +7,7 @@ use cosmic::widget::{markdown, pane_grid, text_editor};
 
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::config::AccountId;
+use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::models::{
     AttachmentData, Folder, MessageSummary, PageEnd, ThreadEmail, ThreadSummary,
 };
@@ -35,10 +36,11 @@ pub enum Message {
     SaveAttachmentComplete(Result<String, String>),
 
     ConversationLoaded {
+        account_id: AccountId,
         thread_id: String,
         epoch: u64,
         source: ConversationSource,
-        result: Result<Vec<MessageSummary>, String>,
+        result: Result<Vec<MessageSummary>, Failure>,
     },
     ConversationBodyLoaded {
         thread_id: String,
@@ -64,19 +66,19 @@ pub enum Message {
         mailbox_id: String,
         load: ListLoad,
         epoch: u64,
-        result: Result<(Vec<ThreadSummary>, PageEnd), String>,
+        result: Result<(Vec<ThreadSummary>, PageEnd), Failure>,
     },
     SyncFoldersComplete {
         account_id: AccountId,
         epoch: u64,
-        result: Result<Vec<Folder>, String>,
+        result: Result<Vec<Folder>, Failure>,
     },
     /// Delta sync then the first page: authoritative.
     SyncMessagesComplete {
         account_id: AccountId,
         mailbox_id: String,
         epoch: u64,
-        result: Result<(Vec<ThreadSummary>, PageEnd), String>,
+        result: Result<(Vec<ThreadSummary>, PageEnd), Failure>,
     },
     LoadMoreThreads,
 

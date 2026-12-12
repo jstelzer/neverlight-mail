@@ -1,3 +1,5 @@
+use neverlight_mail_core::error::Failure;
+use neverlight_mail_core::policy::{self, Doing, Response};
 use neverlight_mail_core::push::EventSourceConfig;
 use neverlight_mail_core::session::JmapSession;
 
@@ -40,16 +42,44 @@ impl App {
         });
     }
 
-    pub(super) fn drop_client_and_reconnect(&mut self, account_idx: usize, reason: &str) {
-        let acct = &mut self.accounts[account_idx];
-        log::warn!(
-            "Dropping client for '{}' (reason: {reason})",
-            acct.config.label,
-        );
-        acct.client = None;
-        acct.last_error = Some(format!("Session lost: {reason}"));
-        acct.reconnect_attempts = acct.reconnect_attempts.saturating_add(1);
-        self.spawn_reconnect(account_idx);
+    /// Do what a failure calls for (core policy, #17). The caller has
+    /// already shown it and rolled back what it changed.
+    pub(super) fn handle_failure(&mut self, account_idx: usize, failure: &Failure, doing: Doing) {
+        let Some(acct) = self.accounts.get_mut(account_idx) else {
+            return;
+        };
+        acct.last_error = Some(failure.message.clone());
+        match policy::respond(failure.recovery, doing) {
+            Response::Reconnect => {
+                log::warn!(
+                    "Reconnecting '{}' after a {doing:?} failure: {failure}",
+                    acct.config.label
+                );
+                acct.client = None;
+                acct.reconnect_attempts = acct.reconnect_attempts.saturating_add(1);
+                self.spawn_reconnect(account_idx);
+            }
+            Response::PromptCredentials => {
+                // Setup runs before the TUI starts, so the prompt is a
+                // restart; retrying a rejected credential would only repeat.
+                log::error!("Sign-in rejected for '{}': {failure}", acct.config.label);
+                acct.client = None;
+                if let Some(handle) = self.reconnect_tasks.remove(&account_idx) {
+                    handle.abort();
+                }
+                self.status = format!(
+                    "{}: sign-in rejected ({failure}). Restart to sign in again.",
+                    self.accounts[account_idx].config.label
+                );
+            }
+            Response::Resync => {
+                if account_idx == self.active_account {
+                    self.spawn_load_folders();
+                }
+            }
+            // Shown by the caller; the session stays.
+            Response::RetryLater | Response::Report => {}
+        }
     }
 
     pub(super) fn spawn_reconnect(&mut self, account_idx: usize) {
@@ -58,7 +88,7 @@ impl App {
         }
         let acct = &self.accounts[account_idx];
         let config = acct.config.clone();
-        let delay = acct.reconnect_backoff();
+        let delay = policy::reconnect_delay(acct.reconnect_attempts);
         let tx = self.bg_tx.clone();
         log::info!(
             "Scheduling reconnect for '{}' in {}s (attempt {})",
@@ -71,7 +101,7 @@ impl App {
             let result = JmapSession::connect(&config)
                 .await
                 .map(|(_session, client)| client)
-                .map_err(|e| e.to_string());
+                .map_err(Failure::from);
             let _ = tx.send(BgResult::Reconnected {
                 account_idx,
                 result,

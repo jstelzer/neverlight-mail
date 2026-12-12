@@ -1,6 +1,6 @@
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::config::HistorySync;
-use neverlight_mail_core::error::Failure;
+use neverlight_mail_core::error::{Failure, JmapError};
 use neverlight_mail_core::models::{AttachmentData, MessageSummary, PageEnd};
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::threads::{self, THREAD_PAGE_SIZE};
@@ -59,7 +59,7 @@ impl App {
         let handle = tokio::spawn(async move {
             let result = neverlight_mail_core::sync::sync_mailboxes(&client, &cache, &account_id)
                 .await
-                .map_err(|e| e.to_string());
+                .map_err(Failure::from);
             let _ = tx.send(BgResult::Folders {
                 account_idx,
                 lane_epoch,
@@ -125,7 +125,7 @@ impl App {
                 .load_threads(task_account_id, task_mailbox_id.clone(), None, limit)
                 .await
                 .map(|page| (page.threads, PageEnd::End))
-                .map_err(|e| e.to_string());
+                .map_err(|e| Failure::from(JmapError::from(e)));
             let _ = task_tx.send(BgResult::Threads {
                 account_idx,
                 lane_epoch,
@@ -144,7 +144,7 @@ impl App {
             }
             .await
             .map(|page| (page.threads, page.end))
-            .map_err(|e| e.to_string());
+            .map_err(Failure::from);
             let _ = tx.send(BgResult::Threads {
                 account_idx,
                 lane_epoch,
@@ -186,7 +186,7 @@ impl App {
             )
             .await
             .map(|page| (page.threads, page.end))
-            .map_err(|e| e.to_string());
+            .map_err(Failure::from);
             let _ = tx.send(BgResult::MoreThreads {
                 account_idx,
                 lane_epoch,

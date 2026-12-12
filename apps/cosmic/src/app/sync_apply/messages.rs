@@ -4,7 +4,9 @@
 use std::time::Instant;
 
 use cosmic::app::Task;
+use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::models::{PageEnd, ThreadSummary};
+use neverlight_mail_core::policy::Doing;
 
 use crate::app::{AppModel, ConnectionState, Message, Phase};
 
@@ -62,40 +64,25 @@ impl AppModel {
         &mut self,
         account_id: &str,
         epoch: u64,
-        e: &str,
+        e: &Failure,
     ) -> Task<Message> {
         if epoch != self.message_epoch {
             self.stale_apply_drop_count = self.stale_apply_drop_count.saturating_add(1);
             return Task::none();
         }
         self.message_abort = None;
-        // Clear deferred pending refresh — reconnect will start a fresh sync.
+        // A reconnect or resync starts a fresh sync.
         self.refresh_pending_after_sync = false;
-        if let Some(idx) = self.account_index(account_id) {
-            let acct = &mut self.accounts[idx];
-            acct.conn_state = ConnectionState::Error(e.to_string());
-            acct.last_error = Some(e.to_string());
-            acct.client = None;
-            acct.reconnect_attempts = acct.reconnect_attempts.saturating_add(1);
-            let label = &acct.config.label;
-            log::error!(
-                "Message sync failed for '{}': {} — dropping client",
-                label,
-                e
-            );
-
-            let delay = acct.reconnect_backoff();
-            let aid = account_id.to_string();
-            self.status_message = format!("Sync failed: {}", e);
-            self.set_status_error(self.status_message.clone());
-            return cosmic::task::future(async move {
-                tokio::time::sleep(delay).await;
-                Message::ForceReconnect(aid)
-            });
-        }
-        self.status_message = format!("Sync failed: {}", e);
-        log::error!("Message sync failed: {}", e);
+        self.status_message = format!("Sync failed: {e}");
         self.set_status_error(self.status_message.clone());
-        Task::none()
+        let Some(idx) = self.account_index(account_id) else {
+            log::error!("Message sync failed: {e}");
+            return Task::none();
+        };
+        log::error!(
+            "Message sync failed for '{}': {e}",
+            self.accounts[idx].config.label
+        );
+        self.handle_failure(idx, e, Doing::Sync)
     }
 }

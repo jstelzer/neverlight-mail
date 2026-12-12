@@ -17,7 +17,7 @@ use neverlight_mail_core::error::Failure;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use ratatui::prelude::Rect;
 use tokio::sync::mpsc;
@@ -47,7 +47,7 @@ pub enum BgResult {
     Folders {
         account_idx: usize,
         lane_epoch: u64,
-        result: Result<Vec<Folder>, String>,
+        result: Result<Vec<Folder>, Failure>,
     },
     /// The first page of the selected mailbox's thread list.
     Threads {
@@ -56,7 +56,7 @@ pub enum BgResult {
         folder_idx: usize,
         mailbox_id: String,
         source: ThreadsSource,
-        result: Result<(Vec<ThreadSummary>, PageEnd), String>,
+        result: Result<(Vec<ThreadSummary>, PageEnd), Failure>,
     },
     /// The next page after `after` ("load more").
     MoreThreads {
@@ -64,7 +64,7 @@ pub enum BgResult {
         lane_epoch: u64,
         mailbox_id: String,
         after: ThreadCursor,
-        result: Result<(Vec<ThreadSummary>, PageEnd), String>,
+        result: Result<(Vec<ThreadSummary>, PageEnd), Failure>,
     },
     /// An opened conversation with its bodies.
     Conversation {
@@ -117,7 +117,7 @@ pub enum BgResult {
     /// Reconnect attempt completed
     Reconnected {
         account_idx: usize,
-        result: Result<JmapClient, String>,
+        result: Result<JmapClient, Failure>,
     },
 }
 
@@ -172,18 +172,7 @@ pub struct AccountState {
     pub backfill_pause: Arc<AtomicBool>,
 }
 
-impl AccountState {
-    /// Backoff duration for reconnect retries: 5s, 15s, 30s, 60s cap.
-    pub fn reconnect_backoff(&self) -> Duration {
-        let secs = match self.reconnect_attempts {
-            0 => 5,
-            1 => 15,
-            2 => 30,
-            _ => 60,
-        };
-        Duration::from_secs(secs)
-    }
-}
+impl AccountState {}
 
 // ---------------------------------------------------------------------------
 // App state

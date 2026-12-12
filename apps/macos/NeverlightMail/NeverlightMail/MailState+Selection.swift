@@ -74,40 +74,46 @@ extension MailState {
                 trace(op, "discard-error-stale")
                 return
             }
-            // Session likely went stale — try reconnecting once
-            if await store.reconnectAccount(folder.accountId) {
-                do {
-                    let msgList = try await store.fetchMessages(
-                        accountId: folder.accountId, mailboxId: folder.mailboxId)
-                    guard await store.isCurrentFolderSelectionTicket(ticket),
-                        selectedFolder?.id == folder.id
-                    else {
-                        trace(op, "discard-reconnect-stale")
+            // A lost session gets one reconnect now; anything else, or a
+            // failed reconnect, goes to core's policy (#17).
+            if case .Reconnect = ffi_respond(failureRecovery(error), .Sync) {
+                if let reconnectError = await store.reconnectAccount(folder.accountId) {
+                    await handleFailure(
+                        reconnectError, accountId: folder.accountId, doing: .Connect,
+                        reason: "select-folder-reconnect-failed")
+                } else {
+                    do {
+                        let msgList = try await store.fetchMessages(
+                            accountId: folder.accountId, mailboxId: folder.mailboxId)
+                        guard await store.isCurrentFolderSelectionTicket(ticket),
+                            selectedFolder?.id == folder.id
+                        else {
+                            trace(op, "discard-reconnect-stale")
+                            return
+                        }
+                        if !cached.isEmpty, TocReconciler.didDrift(cached: cached, live: msgList) {
+                            diagnosticsTocDriftCount += 1
+                            trace(
+                                op, "toc-reconciled-jmap-over-cache",
+                                ["cached": String(cached.count), "live": String(msgList.count)])
+                        }
+                        _ = await projectSelectedMailboxTOC(
+                            source: "jmap",
+                            preserveSelection: preserveSelection,
+                            opId: op,
+                            expectedFolderId: folder.id
+                        )
+                        foldersByAccount = await store.foldersSnapshot()
+                        updateApplicationBadge()
+                        trace(op, "live-applied-after-reconnect", ["count": String(messages.count)])
                         return
+                    } catch {
+                        await handleFailure(
+                            error, accountId: folder.accountId, doing: .Sync, reason: "fetch-after-reconnect")
                     }
-                    if !cached.isEmpty, TocReconciler.didDrift(cached: cached, live: msgList) {
-                        diagnosticsTocDriftCount += 1
-                        trace(
-                            op, "toc-reconciled-jmap-over-cache",
-                            ["cached": String(cached.count), "live": String(msgList.count)])
-                    }
-                    _ = await projectSelectedMailboxTOC(
-                        source: "jmap",
-                        preserveSelection: preserveSelection,
-                        opId: op,
-                        expectedFolderId: folder.id
-                    )
-                    foldersByAccount = await store.foldersSnapshot()
-                    updateApplicationBadge()
-                    trace(op, "live-applied-after-reconnect", ["count": String(messages.count)])
-                    return
-                } catch {
-                    // Reconnect succeeded but fetch still failed — drop and schedule
-                    await dropSessionAndScheduleReconnect(folder.accountId, reason: "fetch-after-reconnect")
                 }
             } else {
-                // Reconnect itself failed — drop session and schedule backoff reconnect
-                await dropSessionAndScheduleReconnect(folder.accountId, reason: "select-folder-reconnect-failed")
+                await handleFailure(error, accountId: folder.accountId, doing: .Sync, reason: "select-folder-failed")
             }
             if messages.isEmpty {
                 status = "Error loading messages: \(errorMessage(error))"

@@ -6,6 +6,8 @@
 use cosmic::app::Task;
 use std::time::{Duration, Instant};
 
+use neverlight_mail_core::policy::Doing;
+
 use super::{AppModel, ListLoad, Message};
 
 /// The list a page result was loaded for.
@@ -100,6 +102,9 @@ impl AppModel {
                     (ListLoad::After(_), Err(e)) => {
                         self.list_end = super::ListEnd::End;
                         self.set_status_error(format!("Load more failed: {e}"));
+                        if let Some(idx) = self.account_index(&account_id) {
+                            return self.handle_failure(idx, &e, Doing::Sync);
+                        }
                     }
                 }
             }

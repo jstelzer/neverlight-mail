@@ -5,7 +5,9 @@ use futures::stream::Abortable;
 
 use super::{AppModel, ConversationEntry, ConversationSource, Message};
 use neverlight_mail_core::client::JmapClient;
+use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::models::{AttachmentData, MessageSummary};
+use neverlight_mail_core::policy::Doing;
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::threads;
 
@@ -231,9 +233,10 @@ impl AppModel {
                     let cached =
                         threads::cached_conversation(&cache, &account_id, &thread_id, &viewed)
                             .await
-                            .map_err(|e| e.to_string());
+                            .map_err(Failure::from);
                     let _ = output
                         .send(Message::ConversationLoaded {
+                            account_id: account_id.clone(),
                             thread_id: thread_id.clone(),
                             epoch,
                             source: ConversationSource::Cache,
@@ -251,9 +254,10 @@ impl AppModel {
                         &viewed,
                     )
                     .await
-                    .map_err(|e| e.to_string());
+                    .map_err(Failure::from);
                     let _ = output
                         .send(Message::ConversationLoaded {
+                            account_id,
                             thread_id,
                             epoch,
                             source: ConversationSource::Server,
@@ -266,6 +270,7 @@ impl AppModel {
             }
 
             Message::ConversationLoaded {
+                account_id,
                 thread_id,
                 epoch,
                 source,
@@ -291,7 +296,10 @@ impl AppModel {
                         if self.conversation.is_empty() {
                             self.set_status_error(format!("Failed to load conversation: {e}"));
                         }
-                        return Task::none();
+                        let Some(idx) = self.account_index(&account_id) else {
+                            return Task::none();
+                        };
+                        return self.handle_failure(idx, &e, Doing::Sync);
                     }
                 };
                 return self.apply_conversation(thread_id, epoch, messages);

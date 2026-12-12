@@ -79,17 +79,19 @@ extension MailStore {
         )
     }
 
-    func reconnectAccount(_ accountId: String) async -> Bool {
+    /// Connect the account again. Nil once connected; otherwise why not, for
+    /// MailState.handleFailure.
+    func reconnectAccount(_ accountId: String) async -> (any Error & Sendable)? {
         do {
             let session = try await ffi_connect_account(accountId)
             sessions[accountId] = session
             reconnectAttempts[accountId] = 0
             lastError.removeValue(forKey: accountId)
-            return true
+            return nil
         } catch {
             reconnectAttempts[accountId] = (reconnectAttempts[accountId] ?? 0) + 1
             lastError[accountId] = storeErrorMessage(error)
-            return false
+            return (error as? FfiError) ?? MailStoreError.accountSessionMissing(accountId)
         }
     }
 
@@ -104,14 +106,9 @@ extension MailStore {
         sessions[accountId] != nil
     }
 
-    func reconnectBackoff(_ accountId: String) -> TimeInterval {
-        let attempts = reconnectAttempts[accountId] ?? 0
-        switch attempts {
-        case 0: return 5
-        case 1: return 15
-        case 2: return 30
-        default: return 60
-        }
+    /// Core's reconnect delay (#17), counting the failure that led here.
+    func reconnectDelay(_ accountId: String) -> TimeInterval {
+        TimeInterval(ffi_reconnect_delay((reconnectAttempts[accountId] ?? 0) + 1))
     }
 
     func forceResetRefreshLane() -> UInt64 {

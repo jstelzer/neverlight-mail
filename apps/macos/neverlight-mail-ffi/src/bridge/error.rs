@@ -18,6 +18,7 @@ impl std::fmt::Debug for FfiError {
             FfiError::RetryLater { message } => write!(f, "RetryLater({message})"),
             FfiError::Resync { message } => write!(f, "Resync({message})"),
             FfiError::Failed { message } => write!(f, "Failed({message})"),
+            FfiError::NeedsCredentials { message } => write!(f, "NeedsCredentials({message})"),
         }
     }
 }
@@ -29,9 +30,10 @@ impl From<Failure> for FfiError {
             Recovery::Reconnect => FfiError::Reconnect { message },
             Recovery::RetryLater => FfiError::RetryLater { message },
             Recovery::Resync => FfiError::Resync { message },
-            // A rejected credential becomes TokenNeeded / OAuthReauth where
-            // the account is known (connect); elsewhere there's no prompt.
-            Recovery::NeedsCredentials | Recovery::Permanent => FfiError::Failed { message },
+            // Connect turns a rejected credential into TokenNeeded /
+            // OAuthReauth, where the account is known.
+            Recovery::NeedsCredentials => FfiError::NeedsCredentials { message },
+            Recovery::Permanent => FfiError::Failed { message },
         }
     }
 }
@@ -136,7 +138,11 @@ mod tests {
             retry_after: None,
         });
         assert!(matches!(e, FfiError::RetryLater { .. }), "{e:?}");
+        // Without the account, a rejected credential can't name its prompt,
+        // but it still says what it is (#17), never a plain failure.
         let e = FfiError::from(ConnectError::Rejected { status: 401 });
+        assert!(matches!(e, FfiError::NeedsCredentials { .. }), "{e:?}");
+        let e = FfiError::from(ConnectError::InvalidSession("no mail".into()));
         assert!(matches!(e, FfiError::Failed { .. }), "{e:?}");
     }
 }

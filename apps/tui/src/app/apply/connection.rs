@@ -3,6 +3,9 @@
 
 use std::sync::atomic::Ordering;
 
+use neverlight_mail_core::error::Failure;
+use neverlight_mail_core::policy::Doing;
+
 use crate::app::{App, BgResult};
 
 impl App {
@@ -83,7 +86,7 @@ impl App {
     pub(super) fn apply_reconnected(
         &mut self,
         account_idx: usize,
-        result: Result<neverlight_mail_core::client::JmapClient, String>,
+        result: Result<neverlight_mail_core::client::JmapClient, Failure>,
     ) {
         self.reconnect_tasks.remove(&account_idx);
         match result {
@@ -115,18 +118,15 @@ impl App {
                 }
             }
             Err(e) => {
-                let Some(acct) = self.accounts.get_mut(account_idx) else {
+                let Some(acct) = self.accounts.get(account_idx) else {
                     return;
                 };
-                acct.last_error = Some(e.clone());
-                acct.reconnect_attempts = acct.reconnect_attempts.saturating_add(1);
                 log::error!(
-                    "Reconnect failed for '{}' (attempt {}): {}",
+                    "Reconnect failed for '{}' (attempt {}): {e}",
                     acct.config.label,
-                    acct.reconnect_attempts,
-                    e,
+                    acct.reconnect_attempts + 1,
                 );
-                self.spawn_reconnect(account_idx);
+                self.handle_failure(account_idx, &e, Doing::Connect);
             }
         }
     }

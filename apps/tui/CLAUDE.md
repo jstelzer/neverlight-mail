@@ -113,7 +113,7 @@ session::JmapSession::connect(&config) -> Result<(JmapSession, JmapClient)>
 ```
 
 ### Connection Health & Reconnect
-EventSource (SSE) replaces IMAP IDLE. When the SSE stream ends or errors, `PushEnded` triggers reconnect with exponential backoff (5s → 15s → 30s → 60s cap). Sync failures also drop the client and schedule reconnect.
+EventSource (SSE) replaces IMAP IDLE. When the SSE stream ends or errors, `PushEnded` triggers reconnect. Every other failure (connect, folder and thread sync, load more, conversations, flag and move) carries a core `Failure` to `handle_failure` (`watch.rs`), which does what core's `policy::respond` says (#17): reconnect after `policy::reconnect_delay` (5s → 15s → 30s → 60s), stop and say so for a rejected credential, reload folders on `Resync`, or only show it.
 
 ## Known Limitations
 

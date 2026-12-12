@@ -4,6 +4,7 @@ mod error;
 mod fixtures;
 mod oauth;
 mod outbox;
+mod policy;
 mod session;
 mod settings;
 mod types;
@@ -13,6 +14,7 @@ pub use drafts::FfiResumedDraft;
 pub use fixtures::*;
 pub use oauth::*;
 pub use outbox::FfiOutboxList;
+pub use policy::*;
 pub use settings::*;
 pub use types::*;
 
