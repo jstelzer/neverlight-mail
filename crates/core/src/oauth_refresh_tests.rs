@@ -1,81 +1,10 @@
 //! -08 §6.4 and §6.5 against a recording token endpoint and a store in
 //! memory: what's sent, what's stored, and in which order.
 
-use std::collections::HashMap;
-use std::sync::Mutex;
-
 use super::*;
 use crate::engine::error::Recovery;
-use crate::test_http::{Step, serve_each};
-
-/// Whether writes to the store work.
-#[derive(Clone, Copy)]
-enum Writes {
-    Work,
-    Fail,
-}
-
-struct Memory {
-    tokens: Mutex<HashMap<String, String>>,
-    writes: Writes,
-    reads_fail: bool,
-}
-
-impl Memory {
-    fn holding(account_id: &str, token: &str) -> Self {
-        Self {
-            tokens: Mutex::new(HashMap::from([(account_id.into(), token.into())])),
-            writes: Writes::Work,
-            reads_fail: false,
-        }
-    }
-
-    fn stored(&self, account_id: &str) -> Option<String> {
-        self.tokens.lock().unwrap().get(account_id).cloned()
-    }
-}
-
-impl SecretStore for Memory {
-    fn get(&self, account_id: &str) -> Result<Option<String>, String> {
-        if self.reads_fail {
-            return Err("keychain locked".into());
-        }
-        Ok(self.stored(account_id))
-    }
-    fn set(&self, account_id: &str, token: &str) -> Result<(), String> {
-        match self.writes {
-            Writes::Work => {
-                self.tokens
-                    .lock()
-                    .unwrap()
-                    .insert(account_id.into(), token.into());
-                Ok(())
-            }
-            Writes::Fail => Err("disk full".into()),
-        }
-    }
-    fn discard(&self, account_id: &str) -> Result<(), String> {
-        self.tokens.lock().unwrap().remove(account_id);
-        Ok(())
-    }
-}
-
-fn answer(status: &str, body: &str) -> Vec<Step> {
-    vec![Step::text(&format!(
-        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
-         Connection: close\r\n\r\n{body}",
-        body.len()
-    ))]
-}
-
-fn tokens(access: &str, refresh: &str) -> Vec<Step> {
-    answer(
-        "200 OK",
-        &format!(
-            r#"{{"access_token":"{access}","token_type":"Bearer","refresh_token":"{refresh}","expires_in":3600}}"#
-        ),
-    )
-}
+use crate::test_http::serve_each;
+use crate::test_secrets::{Memory, Writes, answer, tokens};
 
 fn grant<'a>(account_id: &'a str, endpoint: &'a str) -> Grant<'a> {
     Grant {
@@ -103,7 +32,8 @@ async fn a_new_refresh_token_is_stored_before_the_access_token_is_used() {
 
     let access = refresh(&grant("rotates", &endpoint), &store)
         .await
-        .expect("refreshed");
+        .expect("refreshed")
+        .access_token;
     assert_eq!(access, "a2");
     assert_eq!(store.stored("rotates").as_deref(), Some("r2"));
     assert_eq!(sent(&bodies.recv().await.unwrap()), "r1");

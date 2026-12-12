@@ -44,6 +44,8 @@ mod engine {
 mod fake_jmap;
 #[cfg(test)]
 mod test_http;
+#[cfg(test)]
+mod test_secrets;
 
 pub mod account_identity {
     pub use crate::engine::account_identity::{NewAccount, ServerIdentity, ensure_new};

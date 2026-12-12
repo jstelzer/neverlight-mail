@@ -113,7 +113,7 @@ which stores and refreshes the tokens. Checked 2026-12-12 (#149).
 | 5.4, 5.5 | Check `state` and `iss` before acting on a response or its error; ignore another `state` and keep waiting; abort on `iss` | Done (`callback.rs`, `redirect.rs`). On abort the app shows why; the loopback page only says the response arrived |
 | 6.1 | Code exchange parameters; `resource` one of those sent | Done |
 | 6.2 | `token_type` Bearer, case-insensitive; granted scope sufficient; refresh token in the code exchange | Done (`exchange.rs`). A DPoP token is refused |
-| 6.3 | Be ready for a 401 at any time and get a new token | Core: a 401 means reconnect, and connecting refreshes. Proactive refresh before `expires_in` (SHOULD) isn't done |
+| 6.3 | Be ready for a 401 at any time and get a new token | Core: a 401 means reconnect, and connecting refreshes. The SHOULD is done too: a request in the token's last tenth of life (at most 5 min before `expires_in`) renews it first, one renewal per client at a time; an idle account doesn't (`client/renewal.rs`) |
 | 6.4 | Replace the stored refresh token when a new one comes; retry with the same one after a network error or 5xx; discard only on `invalid_grant`/`invalid_client` | Core: done |
 | 6.4 | Persist the new refresh token before using the access token | Core: done; stored in the keyring, else memory (see §9). A token store that can't be read is `ConnectError::TokenStore`, `RetryLater`, and nothing is sent |
 | 6.4 | One token request in flight per refresh token | Core: done within a process (a lock per account), reading the stored token under it. Two apps signed in to the same account at once (COSMIC and TUI share the config) aren't serialized |

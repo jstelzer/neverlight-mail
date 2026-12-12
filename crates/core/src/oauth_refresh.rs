@@ -44,12 +44,26 @@ fn account_lock(account_id: &str) -> Arc<tokio::sync::Mutex<()>> {
         .clone()
 }
 
+/// A refreshed access token.
+pub(crate) struct Fresh {
+    pub(crate) access_token: String,
+    /// Its lifetime in seconds, as the server said (3600 if it didn't).
+    pub(crate) expires_in: u64,
+}
+
+/// Never prints the token (-08 §9).
+impl std::fmt::Debug for Fresh {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Fresh {{ expires_in: {} }}", self.expires_in)
+    }
+}
+
 /// Refresh the account's access token and return it, once its new refresh
 /// token, if any, is stored.
 pub(crate) async fn refresh(
     grant: &Grant<'_>,
-    store: &impl SecretStore,
-) -> Result<String, ConnectError> {
+    store: &(impl SecretStore + ?Sized),
+) -> Result<Fresh, ConnectError> {
     let lock = account_lock(grant.account_id);
     let _one_at_a_time = lock.lock().await;
 
@@ -86,7 +100,10 @@ pub(crate) async fn refresh(
             .set(grant.account_id, new)
             .map_err(ConnectError::TokenStore)?;
     }
-    Ok(tokens.access_token)
+    Ok(Fresh {
+        access_token: tokens.access_token,
+        expires_in: tokens.expires_in,
+    })
 }
 
 /// The token endpoint says the refresh token or the client id is dead

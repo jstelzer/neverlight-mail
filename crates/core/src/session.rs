@@ -4,7 +4,7 @@
 //! and construction of `JmapClient` from session data.
 
 use crate::engine::account_identity::ServerIdentity;
-use crate::engine::client::JmapClient;
+use crate::engine::client::{JmapClient, Renewal};
 use crate::engine::config::AccountConfig;
 use crate::engine::error::ConnectError;
 
@@ -87,13 +87,15 @@ impl JmapSession {
                     client_id,
                     resource,
                 };
-                let access_token = crate::engine::oauth_refresh::refresh(
-                    &grant,
-                    &*crate::engine::secrets::REFRESH_TOKENS,
-                )
-                .await?;
+                let store = &*crate::engine::secrets::REFRESH_TOKENS;
+                let fresh = crate::engine::oauth_refresh::refresh(&grant, store).await?;
 
-                Self::connect_with_token(&config.jmap_url, &access_token).await
+                // Renewed before it expires, while the account is in use
+                // (-08 §6.3; `client/renewal.rs`).
+                let renewal = Renewal::after(&grant, store, fresh.expires_in);
+                Self::connect_with_token(&config.jmap_url, &fresh.access_token)
+                    .await
+                    .map(|(session, client)| (session, client.with_renewal(renewal)))
             }
         };
 
