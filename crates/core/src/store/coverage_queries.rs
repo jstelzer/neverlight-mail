@@ -22,9 +22,9 @@ pub(super) fn do_get_coverage(
         rusqlite::params![account_id, mailbox_id],
         |row| {
             Ok((
-                row.get::<_, Option<String>>(0)?,
-                row.get::<_, Option<i64>>(1)?,
-                row.get::<_, i64>(2)?,
+                row.get::<_, Option<String>>("oldest_email_id")?,
+                row.get::<_, Option<i64>>("oldest_received_at")?,
+                row.get::<_, i64>("reached_end")?,
             ))
         },
     );
@@ -178,9 +178,10 @@ pub(super) fn do_count_mailbox_emails(
     mailbox_id: &str,
 ) -> Result<u32, CacheError> {
     conn.query_row(
-        "SELECT COUNT(*) FROM message_mailboxes WHERE account_id = ?1 AND mailbox_id = ?2",
+        "SELECT COUNT(*) AS emails FROM message_mailboxes
+         WHERE account_id = ?1 AND mailbox_id = ?2",
         rusqlite::params![account_id, mailbox_id],
-        |row| row.get(0),
+        |row| row.get("emails"),
     )
     .map_err(sqlite("count_mailbox_emails error"))
 }
@@ -382,17 +383,17 @@ mod tests {
         );
         let membership: i64 = conn
             .query_row(
-                "SELECT COUNT(*) FROM message_mailboxes WHERE account_id = ?1",
+                "SELECT COUNT(*) AS memberships FROM message_mailboxes WHERE account_id = ?1",
                 [ACCOUNT],
-                |r| r.get(0),
+                |r| r.get("memberships"),
             )
             .expect("count");
         assert_eq!(membership, 0);
         let messages: i64 = conn
             .query_row(
-                "SELECT COUNT(*) FROM messages WHERE account_id = ?1",
+                "SELECT COUNT(*) AS messages FROM messages WHERE account_id = ?1",
                 [ACCOUNT],
-                |r| r.get(0),
+                |r| r.get("messages"),
             )
             .expect("count");
         assert_eq!(messages, 1);
