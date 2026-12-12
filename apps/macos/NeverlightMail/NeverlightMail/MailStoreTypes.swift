@@ -60,8 +60,10 @@ struct MailStoreUnreadDelta: Sendable {
 }
 
 struct MailStoreRefreshLaneSnapshot: Sendable {
-    let isRefreshing: Bool
+    /// The running refresh's ticket, if one is running.
+    let runningTicket: UInt64?
     let refreshPending: Bool
+    var isRefreshing: Bool { runningTicket != nil }
     let lastStartedAt: Date
     let completionCount: UInt64
 }

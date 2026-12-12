@@ -100,12 +100,8 @@ extension MailState {
     }
 
     #if DEBUG
-    func _debugSetRefreshState(isRefreshing: Bool, refreshPending: Bool, lastStartedAt: Date) async {
-        await store.debugSetRefreshLaneState(
-            isRefreshing: isRefreshing,
-            refreshPending: refreshPending,
-            lastStartedAt: lastStartedAt
-        )
+    func _debugSetRefreshLane(_ lane: DebugRefreshLane) async {
+        await store.debugSetRefreshLane(lane)
         await projectRefreshLaneDiagnostics(opId: "refresh-debug-set")
     }
 
@@ -113,18 +109,13 @@ extension MailState {
         await store.debugIncrementRefreshCompletionCount()
     }
 
-    func _debugSetRefreshWatchdogThreshold(seconds: Double) {
-        refreshStuckThresholdSeconds = max(0.01, seconds)
-    }
-
-    func _debugTriggerRefreshWatchdog(opId: String = "refresh-test") async {
-        let startedAt = Date()
+    /// Start a refresh that never ends, and make the watchdog check after
+    /// `seconds` with the gate's clock past its stuck time.
+    func _debugTriggerStuckRefresh(checkAfter seconds: Double, opId: String = "refresh-test") async {
+        refreshWatchdogDelaySeconds = max(0.01, seconds)
         refreshInFlightOpId = opId
-        await store.debugSetRefreshLaneState(
-            isRefreshing: true,
-            refreshPending: false,
-            lastStartedAt: startedAt
-        )
+        await store.debugSetRefreshLane(.running)
+        await store.debugAdvanceRefreshClock(by: ffi_refresh_stuck_after_secs())
         await projectRefreshLaneDiagnostics(opId: opId)
     }
 
@@ -149,40 +140,31 @@ extension MailState {
     }
 
     func applyRefreshWatchdogObserver(lane: MailStoreRefreshLaneSnapshot, opId: String?) {
-        guard lane.isRefreshing else {
+        guard let ticket = lane.runningTicket else {
             diagnosticsRefreshStuck = false
             refreshInFlightOpId = nil
-            refreshWatchdogObservedStartAt = .distantPast
+            refreshWatchdogObservedTicket = nil
             refreshWatchdogTask?.cancel()
             refreshWatchdogTask = nil
             return
         }
-
-        let startedAt = lane.lastStartedAt
-        guard startedAt != refreshWatchdogObservedStartAt else { return }
-        refreshWatchdogObservedStartAt = startedAt
+        guard ticket != refreshWatchdogObservedTicket else { return }
+        refreshWatchdogObservedTicket = ticket
         diagnosticsRefreshStuck = false
         refreshInFlightOpId = opId ?? refreshInFlightOpId ?? diagnosticsLastOperationId
         refreshWatchdogTask?.cancel()
-        let thresholdSeconds = refreshStuckThresholdSeconds
+        let delaySeconds = refreshWatchdogDelaySeconds
         let observedOp = refreshInFlightOpId ?? "refresh-watchdog"
+        let startedAt = lane.lastStartedAt
         refreshWatchdogTask = Task {
-            try? await Task.sleep(for: .seconds(thresholdSeconds))
+            try? await Task.sleep(for: .seconds(delaySeconds))
             guard !Task.isCancelled else { return }
-            let current = await store.refreshLaneSnapshot()
-            guard current.isRefreshing, current.lastStartedAt == startedAt else { return }
+            // The gate decides (core policy, #17); a forced request then
+            // abandons the stuck refresh and starts another.
+            guard await store.refreshIsStuck(ticket: ticket) else { return }
             diagnosticsRefreshStuck = true
-            diagnosticsRefreshStuckCount += 1
             let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1000)
-            trace(
-                observedOp, "stuck",
-                ["elapsedMs": String(elapsedMs), "thresholdMs": String(Int(thresholdSeconds * 1000))])
-            // Force-clear the stuck refresh lane and start a fresh one
-            let newGen = await store.forceResetRefreshLane()
-            let lane = await store.refreshLaneSnapshot()
-            diagnosticsIsRefreshing = lane.isRefreshing
-            diagnosticsRefreshPending = lane.refreshPending
-            trace(observedOp, "force-cleared", ["newOperationGeneration": String(newGen)])
+            trace(observedOp, "stuck", ["elapsedMs": String(elapsedMs), "ticket": String(ticket)])
             await enqueueRefresh(force: true)
         }
     }

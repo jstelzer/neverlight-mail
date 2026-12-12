@@ -1,6 +1,7 @@
-//! Core's synchronous decisions for Swift: what a failure calls for and how
-//! long to wait before reconnecting (#17, `bridge/policy.rs`), and what a
-//! mailbox's rights refuse (#103, `bridge/types.rs`).
+//! Core's synchronous decisions for Swift: what a failure calls for, how
+//! long to wait before reconnecting, and the refresh gate (#17,
+//! `bridge/policy.rs`); and what a mailbox's rights refuse (#103,
+//! `bridge/types.rs`).
 
 use super::super::*;
 
@@ -37,6 +38,46 @@ mod ffi_policy {
         Report,
     }
 
+    // Why a refresh is asked for: Routine is throttled, Forced never.
+    enum FfiUrgency {
+        Routine,
+        Forced,
+    }
+
+    // What to do with a refresh request (core's RefreshDecision).
+    enum FfiRefreshDecision {
+        Start { ticket: u64 },
+        // One is running; another runs when it finishes.
+        Queued,
+        Throttled { since_last_ms: u64 },
+        // The running one is stuck: drop its results and run this one.
+        Restart { abandoned: u64, ticket: u64 },
+    }
+
+    // What a finished refresh leaves to do.
+    enum FfiFinish {
+        Done,
+        // Refresh again (forced): a request came in while it ran.
+        RunQueued,
+        // Not the running refresh: ignore it.
+        Stale,
+    }
+
+    // One refresh lane. Times are monotonic seconds (systemUptime).
+    extern "Rust" {
+        type FfiRefreshGate;
+
+        fn ffi_refresh_gate() -> FfiRefreshGate;
+        // How long a refresh runs before it's stuck.
+        fn ffi_refresh_stuck_after_secs() -> f64;
+        fn request(&mut self, urgency: FfiUrgency, now_secs: f64) -> FfiRefreshDecision;
+        fn finish(&mut self, ticket: u64) -> FfiFinish;
+        fn running(&self) -> Option<u64>;
+        fn is_queued(&self) -> bool;
+        fn is_stuck(&self, now_secs: f64) -> bool;
+        fn reset(&mut self);
+    }
+
     extern "Rust" {
         fn ffi_respond(recovery: FfiRecovery, doing: FfiDoing) -> FfiResponse;
         // Seconds to wait after `failures` consecutive failures, counting
@@ -56,4 +97,6 @@ mod ffi_policy {
     }
 }
 
-pub(in crate::bridge) use ffi_policy::{FfiDoing, FfiRecovery, FfiResponse};
+pub(in crate::bridge) use ffi_policy::{
+    FfiDoing, FfiFinish, FfiRecovery, FfiRefreshDecision, FfiResponse, FfiUrgency,
+};

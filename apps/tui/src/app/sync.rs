@@ -46,9 +46,9 @@ impl App {
     }
 
     pub(super) fn spawn_load_folders(&mut self) {
-        let client = match self.active_client() {
-            Some(c) => c,
-            None => return,
+        let Some(client) = self.active_client() else {
+            self.end_refresh();
+            return;
         };
         let account_idx = self.active_account;
         let lane_epoch = self.start_lane(Lane::Folder);
@@ -102,11 +102,6 @@ impl App {
         } else {
             Phase::Refreshing
         };
-        if self.phase == Phase::Refreshing {
-            self.begin_refresh_watchdog();
-        } else {
-            self.clear_refresh_watchdog();
-        }
         self.status = format!("Loading {folder_name}…");
 
         let Some(client) = self.active_client() else {

@@ -46,11 +46,7 @@ final class MailStateBehaviorTests: XCTestCase {
 
     func testRequestRefreshAndWaitReturnsWhenThrottled() async {
         let state = MailState()
-        await state._debugSetRefreshState(
-            isRefreshing: false,
-            refreshPending: false,
-            lastStartedAt: Date()
-        )
+        await state._debugSetRefreshLane(.justRan)
 
         let start = Date()
         await state.requestRefreshAndWait(force: false)
@@ -61,11 +57,7 @@ final class MailStateBehaviorTests: XCTestCase {
 
     func testRequestRefreshAndWaitQueuedNeedsTwoCompletions() async {
         let state = MailState()
-        await state._debugSetRefreshState(
-            isRefreshing: true,
-            refreshPending: false,
-            lastStartedAt: .distantPast
-        )
+        await state._debugSetRefreshLane(.running)
         let completion = CompletionFlag()
 
         Task {
@@ -89,8 +81,7 @@ final class MailStateBehaviorTests: XCTestCase {
 
     func testRefreshWatchdogStuckAndClear() async {
         let state = MailState()
-        state._debugSetRefreshWatchdogThreshold(seconds: 0.05)
-        await state._debugTriggerRefreshWatchdog(opId: "refresh-watchdog-test")
+        await state._debugTriggerStuckRefresh(checkAfter: 0.05, opId: "refresh-watchdog-test")
 
         // Wait for the watchdog to fire, force-clear, and the recovery refresh
         // to finish.

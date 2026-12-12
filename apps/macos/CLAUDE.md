@@ -195,6 +195,7 @@ Cache calls use the same string IDs: `save_messages(account_id, msgs)` (membersh
 - **iOS external-change convergence:** run targeted inbox reconcile on scene `.active` and after push change signals before/with broader refresh.
 - **Error surfacing on iOS:** delete/move failures are durable alerts with retry, not transient status-only messages.
 - **Intent lane rule:** SwiftUI dispatches mailbox/lifecycle/setup/compose actions via `request*` entrypoints on `MailState`; view code should not spawn ad-hoc async tasks for these operations.
+- **Refresh lane (#17):** `MailStore.refreshGate` is core's `RefreshGate` over the FFI (`FfiRefreshGate`, monotonic seconds). `enqueueRefresh` asks it (start, queue, throttle 1.5 s unless forced, or restart a stuck one); `refresh()` ends with its ticket (`completeRefreshCycle`). The watchdog checks at the gate's stuck time (90 s) and asks the gate, never its own threshold.
 - **Mailbox lanes:** delete/move intents run on a mutation lane; read/star intents run on a flag lane so flag toggles are not serialized behind move/delete work.
 - **Stale-apply guard rule:** stale suppression for folder/message/search and operation-level paths is store-owned via typed tickets, not UI-owned raw generation math.
 

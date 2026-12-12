@@ -54,57 +54,6 @@ impl SearchPhase {
     }
 }
 
-/// Refresh lane coalescing state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RefreshPhase {
-    Idle,
-    InFlight {
-        pending: bool,
-        timeout_reported: bool,
-    },
-}
-
-impl RefreshPhase {
-    pub fn is_in_flight(self) -> bool {
-        matches!(self, Self::InFlight { .. })
-    }
-
-    pub fn set_pending(&mut self) {
-        if let Self::InFlight { pending, .. } = self {
-            *pending = true;
-        }
-    }
-
-    pub fn take_pending(&mut self) -> bool {
-        if let Self::InFlight { pending, .. } = self {
-            let was = *pending;
-            *pending = false;
-            was
-        } else {
-            false
-        }
-    }
-
-    pub fn mark_timeout_reported(&mut self) {
-        if let Self::InFlight {
-            timeout_reported, ..
-        } = self
-        {
-            *timeout_reported = true;
-        }
-    }
-
-    pub fn is_timeout_reported(self) -> bool {
-        matches!(
-            self,
-            Self::InFlight {
-                timeout_reported: true,
-                ..
-            }
-        )
-    }
-}
-
 /// OAuth setup progress phases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OAuthSetupPhase {

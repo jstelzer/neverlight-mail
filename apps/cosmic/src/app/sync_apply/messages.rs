@@ -6,7 +6,7 @@ use std::time::Instant;
 use cosmic::app::Task;
 use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::models::{PageEnd, ThreadSummary};
-use neverlight_mail_core::policy::Doing;
+use neverlight_mail_core::policy::{Doing, Urgency};
 
 use crate::app::{AppModel, ConnectionState, Message, Phase};
 
@@ -55,7 +55,7 @@ impl AppModel {
         // Dispatch the deferred pending refresh now that the message sync is done.
         if self.refresh_pending_after_sync {
             self.refresh_pending_after_sync = false;
-            return self.dispatch(Message::Refresh);
+            return self.dispatch(Message::Refresh(Urgency::Forced));
         }
         Task::none()
     }

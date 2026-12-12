@@ -24,6 +24,9 @@ extension FfiError: @unchecked Sendable {}
 extension FfiRecovery: @unchecked Sendable {}
 extension FfiDoing: @unchecked Sendable {}
 extension FfiResponse: @unchecked Sendable {}
+extension FfiUrgency: @unchecked Sendable {}
+extension FfiRefreshDecision: @unchecked Sendable {}
+extension FfiFinish: @unchecked Sendable {}
 extension FfiDiscarded: @unchecked Sendable {}
 extension FfiOutboxItem: @unchecked Sendable {}
 extension FfiDrained: @unchecked Sendable {}

@@ -1,5 +1,5 @@
 use neverlight_mail_core::error::Failure;
-use neverlight_mail_core::policy::{self, Doing, Response};
+use neverlight_mail_core::policy::{self, Doing, Response, Urgency};
 use neverlight_mail_core::push::EventSourceConfig;
 use neverlight_mail_core::session::JmapSession;
 
@@ -74,7 +74,7 @@ impl App {
             }
             Response::Resync => {
                 if account_idx == self.active_account {
-                    self.spawn_load_folders();
+                    self.request_refresh(Urgency::Forced);
                 }
             }
             // Shown by the caller; the session stays.

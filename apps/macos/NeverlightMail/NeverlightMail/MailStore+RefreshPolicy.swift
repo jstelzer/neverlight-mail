@@ -1,60 +1,77 @@
 import Foundation
 
 extension MailStore {
-    // MARK: - Refresh Policy
+    // MARK: - Refresh lane: core's gate (#17); the store keeps the tickets.
 
-    func requestRefreshDecision(force: Bool, now: Date) -> RefreshRequestDecision {
-        let decision = RefreshPolicy.decideRequest(
-            isRefreshing: refreshIsRefreshing,
-            force: force,
-            lastStartedAt: refreshLastStartedAt,
-            minInterval: refreshMinInterval,
-            now: now
-        )
-        switch decision {
-        case .queued:
-            refreshPending = true
-        case .startNow:
-            refreshIsRefreshing = true
-            refreshLastStartedAt = now
-        case .throttled:
-            break
-        }
-        return decision
+    /// The gate's clock: monotonic seconds.
+    func refreshNow() -> Double {
+        ProcessInfo.processInfo.systemUptime + refreshClockOffset
     }
 
-    func completeRefreshCycle(startedAt: Date) -> Bool {
-        guard refreshIsRefreshing, refreshLastStartedAt == startedAt else {
+    func requestRefreshDecision(force: Bool) -> RefreshRequestDecision {
+        switch refreshGate.request(force ? .Forced : .Routine, refreshNow()) {
+        case .Start(let ticket):
+            refreshLastStartedAt = Date()
+            return .startNow(ticket: ticket)
+        case .Queued:
+            return .queued
+        case .Throttled(let sinceLastMs):
+            return .throttled(elapsed: TimeInterval(sinceLastMs) / 1000)
+        case .Restart(_, let ticket):
+            // Results of the abandoned refresh are stale from here.
+            operationGeneration &+= 1
+            refreshLastStartedAt = Date()
+            return .restarted(ticket: ticket)
+        }
+    }
+
+    /// End refresh `ticket`. True if one was asked for while it ran.
+    func completeRefreshCycle(ticket: UInt64?) -> Bool {
+        guard let ticket else { return false }
+        switch refreshGate.finish(ticket) {
+        case .Done:
+            refreshCompletionCount &+= 1
+            return false
+        case .RunQueued:
+            refreshCompletionCount &+= 1
+            return true
+        case .Stale:
             return false
         }
-        refreshIsRefreshing = false
-        let runQueuedRefresh = refreshPending
-        refreshPending = false
-        refreshCompletionCount &+= 1
-        return runQueuedRefresh
+    }
+
+    /// Whether refresh `ticket` is still running and past its time.
+    func refreshIsStuck(ticket: UInt64) -> Bool {
+        refreshGate.running() == ticket && refreshGate.is_stuck(refreshNow())
     }
 
     func refreshLaneSnapshot() -> MailStoreRefreshLaneSnapshot {
         MailStoreRefreshLaneSnapshot(
-            isRefreshing: refreshIsRefreshing,
-            refreshPending: refreshPending,
+            runningTicket: refreshGate.running(),
+            refreshPending: refreshGate.is_queued(),
             lastStartedAt: refreshLastStartedAt,
             completionCount: refreshCompletionCount
         )
     }
 
     func resetRefreshLane() {
-        refreshIsRefreshing = false
-        refreshPending = false
+        refreshGate.reset()
         refreshLastStartedAt = .distantPast
         refreshCompletionCount = 0
     }
 
     #if DEBUG
-    func debugSetRefreshLaneState(isRefreshing: Bool, refreshPending: Bool, lastStartedAt: Date) {
-        refreshIsRefreshing = isRefreshing
-        self.refreshPending = refreshPending
-        refreshLastStartedAt = lastStartedAt
+    /// Put the lane in a state for a test, through the gate.
+    func debugSetRefreshLane(_ lane: DebugRefreshLane) {
+        resetRefreshLane()
+        guard case .startNow(let ticket) = requestRefreshDecision(force: true) else { return }
+        if case .justRan = lane {
+            _ = refreshGate.finish(ticket)
+        }
+    }
+
+    func debugAdvanceRefreshClock(by seconds: TimeInterval) {
+        refreshClockOffset += seconds
     }
 
     func debugIncrementRefreshCompletionCount() {
@@ -62,3 +79,12 @@ extension MailStore {
     }
     #endif
 }
+
+#if DEBUG
+enum DebugRefreshLane {
+    /// One is running.
+    case running
+    /// One just started and finished: a routine request is throttled.
+    case justRan
+}
+#endif

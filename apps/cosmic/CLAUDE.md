@@ -165,10 +165,11 @@ Lane operations also use explicit abort handles for supersession:
 - `body_abort` cancels superseded body fetches
 
 ### Refresh Lane Coalescing
-`Refresh` requests are coalesced:
-- if a refresh is already running, new `Refresh` intents set `refresh_pending = true` and do not start overlapping work
-- when the current refresh finishes (`refresh_accounts_outstanding` drains), one queued refresh starts if pending
-- if a refresh appears stuck (45s timeout), `refresh_in_flight` is force-cleared, epoch bumped, and a new refresh starts immediately
+`Refresh(Urgency)` asks core's `RefreshGate` (`refresh_gate`, #17):
+- while a refresh runs, a request queues one rerun instead of overlapping
+- when the current refresh finishes (`refresh_accounts_outstanding` drains), `finish_refresh` returns `RunQueued` if one was asked for, and it runs (forced)
+- `Routine` requests (the 5-minute timer) within 1.5 s of the last start are dropped; F5, the status pill, push changes and `Resync` are `Forced`
+- each refresh schedules a `RefreshWatchdog(ticket)` at the gate's stuck time (90 s); if it's still running, a forced request restarts it and the bumped `refresh_epoch` drops its late results
 
 ### Selection Revalidation
 The list is keyed by thread ID. A page that replaces the list (`replace_threads`) keeps the selection on the same thread if it is still listed, else clears it and the conversation. Appended pages (`append_threads`) apply only if the list still ends at their cursor, and skip threads already listed.
@@ -208,7 +209,7 @@ These are hard-won lessons. Do not re-learn them.
 
 **Defenses (sync.rs, watch.rs):**
 - Every failure (connect, folder and message sync, load more, conversations and their bodies, flag and move) goes through `handle_failure` (`accounts.rs`), which does what core's `policy::respond` says (#17): reconnect with `policy::reconnect_delay` (5s → 15s → 30s → 60s; the counter resets on success), open the setup dialog for a rejected credential and stop retrying, refresh on `Resync`, or only show it
-- Stuck refresh (45s timeout) force-clears `refresh_in_flight` + bumps epoch so stale completions are dropped, then starts a new refresh immediately
+- Stuck refresh: the gate's watchdog (above) restarts it
 - `PushError` / `PushEnded` set `last_error` for diagnostics and trigger 5s-delayed reconnect
 
 **neverlight-mail-core boundary:** Connection health *decisions* (what a failure calls for, the backoff) are core's `policy` (#17), shared by all three apps; the tasks that carry them out (timers, subscriptions, stuck detection) stay here.

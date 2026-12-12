@@ -7,7 +7,9 @@ use super::*;
 mod outbox;
 mod policy;
 pub(super) use outbox::{FfiDrained, FfiOutboxItem, FfiSendState, FfiUnqueued};
-pub(super) use policy::{FfiDoing, FfiRecovery, FfiResponse};
+pub(super) use policy::{
+    FfiDoing, FfiFinish, FfiRecovery, FfiRefreshDecision, FfiResponse, FfiUrgency,
+};
 
 #[swift_bridge::bridge]
 pub(super) mod ffi {

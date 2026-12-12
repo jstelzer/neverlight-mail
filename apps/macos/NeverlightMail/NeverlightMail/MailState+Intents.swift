@@ -83,18 +83,23 @@ extension MailState {
     @discardableResult
     func enqueueRefresh(force: Bool, changedTypes: String? = nil) async -> RefreshRequestDecision {
         let opId = beginOperation("refresh")
-        let decision = await store.requestRefreshDecision(force: force, now: Date())
-        await projectRefreshLaneDiagnostics(opId: opId)
+        let decision = await store.requestRefreshDecision(force: force)
         switch decision {
         case .queued:
             trace(opId, "queued-while-refreshing")
+            await projectRefreshLaneDiagnostics(opId: opId)
             return decision
         case .throttled(let elapsed):
             trace(opId, "throttled", ["elapsed": String(format: "%.2f", elapsed)])
+            await projectRefreshLaneDiagnostics(opId: opId)
             return decision
+        case .restarted:
+            diagnosticsRefreshStuckCount += 1
+            trace(opId, "restarted-stuck-refresh")
         case .startNow:
             break
         }
+        await projectRefreshLaneDiagnostics(opId: opId)
         let types = changedTypes
         await store.scheduleLatestRefreshIntent {
             await self.refresh(opId: opId, changedTypes: types)

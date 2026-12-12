@@ -1,8 +1,63 @@
-use std::time::Duration;
+use std::sync::atomic::Ordering;
+use std::time::Instant;
 
-use super::{App, Lane, Phase};
+use neverlight_mail_core::policy::{
+    Finish, REFRESH_STUCK_AFTER, RefreshDecision, RefreshTicket, Urgency,
+};
+
+use super::{App, BgResult, Lane};
 
 impl App {
+    /// Refresh the active account (folders, then its thread list) if the
+    /// refresh gate lets it start (core policy, #17). One that's running
+    /// queues another; a stuck one is abandoned and started again.
+    pub(super) fn request_refresh(&mut self, urgency: Urgency) {
+        let ticket = match self.refresh_gate.request(urgency, Instant::now()) {
+            RefreshDecision::Start(ticket) => ticket,
+            RefreshDecision::Queued | RefreshDecision::Throttled { .. } => return,
+            RefreshDecision::Restart { ticket, .. } => {
+                // Its lane tasks are superseded by the load below.
+                self.diagnostics.refresh_stuck_count =
+                    self.diagnostics.refresh_stuck_count.saturating_add(1);
+                log::warn!(
+                    "Refresh stuck ({}s), restarting (count={})",
+                    REFRESH_STUCK_AFTER.as_secs(),
+                    self.diagnostics.refresh_stuck_count
+                );
+                ticket
+            }
+        };
+        // History sync pauses until the thread list is synced; only the
+        // active account refreshes, so only it pauses.
+        self.active().backfill_pause.store(true, Ordering::Relaxed);
+        let tx = self.bg_tx.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(REFRESH_STUCK_AFTER).await;
+            let _ = tx.send(BgResult::RefreshWatchdog { ticket });
+        });
+        self.spawn_load_folders();
+    }
+
+    /// The running refresh ended (its thread list synced, or it failed).
+    /// Runs the queued one, if a request came in meanwhile.
+    pub(super) fn end_refresh(&mut self) {
+        let Some(ticket) = self.refresh_gate.running() else {
+            return;
+        };
+        if self.refresh_gate.finish(ticket) == Finish::RunQueued {
+            self.request_refresh(Urgency::Forced);
+        }
+    }
+
+    /// A refresh's watchdog fired: if it's still running and past its
+    /// time, a forced request restarts it.
+    pub(super) fn apply_refresh_watchdog(&mut self, ticket: RefreshTicket) {
+        if self.refresh_gate.running() == Some(ticket) && self.refresh_gate.is_stuck(Instant::now())
+        {
+            self.request_refresh(Urgency::Forced);
+        }
+    }
+
     pub(super) fn bump_lane_epoch(&mut self, lane: Lane) -> u64 {
         let slot = match lane {
             Lane::Folder => &mut self.lane_epochs.folder,
@@ -42,48 +97,6 @@ impl App {
             Lane::Search => self.diagnostics.current_op_ids.search = op_id,
             Lane::Flag => self.diagnostics.current_op_ids.flag = op_id,
             Lane::Mutation => self.diagnostics.current_op_ids.mutation = op_id,
-        }
-    }
-
-    pub(super) fn begin_refresh_watchdog(&mut self) {
-        self.diagnostics.refresh_started_at = Some(std::time::Instant::now());
-        self.diagnostics.refresh_stuck_reported = false;
-        self.diagnostics.refresh_timeout_reported = false;
-    }
-
-    pub(super) fn clear_refresh_watchdog(&mut self) {
-        self.diagnostics.refresh_started_at = None;
-        self.diagnostics.refresh_stuck_reported = false;
-        self.diagnostics.refresh_timeout_reported = false;
-    }
-
-    pub(super) fn check_refresh_watchdog(&mut self) {
-        const REFRESH_STUCK_AFTER: Duration = Duration::from_secs(10);
-        const REFRESH_TIMEOUT_AFTER: Duration = Duration::from_secs(20);
-        if self.phase != Phase::Refreshing {
-            return;
-        }
-        let Some(started) = self.diagnostics.refresh_started_at else {
-            return;
-        };
-        let elapsed = started.elapsed();
-        if elapsed >= REFRESH_STUCK_AFTER && !self.diagnostics.refresh_stuck_reported {
-            self.diagnostics.refresh_stuck_count =
-                self.diagnostics.refresh_stuck_count.saturating_add(1);
-            self.diagnostics.refresh_stuck_reported = true;
-            log::warn!(
-                "refresh-stuck count={}",
-                self.diagnostics.refresh_stuck_count
-            );
-        }
-        if elapsed >= REFRESH_TIMEOUT_AFTER && !self.diagnostics.refresh_timeout_reported {
-            self.diagnostics.refresh_timeout_count =
-                self.diagnostics.refresh_timeout_count.saturating_add(1);
-            self.diagnostics.refresh_timeout_reported = true;
-            log::warn!(
-                "refresh-timeout count={}",
-                self.diagnostics.refresh_timeout_count
-            );
         }
     }
 

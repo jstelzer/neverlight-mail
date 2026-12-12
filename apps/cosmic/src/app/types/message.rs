@@ -11,6 +11,7 @@ use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::models::{
     AttachmentData, Folder, MessageSummary, PageEnd, ThreadEmail, ThreadSummary,
 };
+use neverlight_mail_core::policy::{RefreshTicket, Urgency};
 
 use crate::dnd_models::DraggedFiles;
 
@@ -172,7 +173,10 @@ pub enum Message {
     AutoMarkRead(String),
 
     ForceReconnect(AccountId),
-    Refresh,
+    /// Refresh every account, if the refresh gate lets it start (#17).
+    Refresh(Urgency),
+    /// The refresh started with this ticket may be stuck: check it.
+    RefreshWatchdog(RefreshTicket),
     Noop,
 
     // Account management

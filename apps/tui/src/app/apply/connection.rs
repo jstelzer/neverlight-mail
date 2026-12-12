@@ -1,10 +1,8 @@
 //! Push and connection results: push state changes, a push stream that ended,
 //! its retry, and a reconnect.
 
-use std::sync::atomic::Ordering;
-
 use neverlight_mail_core::error::Failure;
-use neverlight_mail_core::policy::Doing;
+use neverlight_mail_core::policy::{Doing, Urgency};
 
 use crate::app::{App, BgResult};
 
@@ -23,15 +21,9 @@ impl App {
             return;
         }
         // Refresh the active account: folders (counts), then its threads.
-        // History sync pauses until its thread list is synced. Only the
-        // active account refreshes, so only it pauses.
-        let is_active = account_idx == self.active_account;
-        if is_active {
-            self.accounts[account_idx]
-                .backfill_pause
-                .store(true, Ordering::Relaxed);
+        if account_idx == self.active_account {
             self.status = "State changed — refreshing…".into();
-            self.spawn_load_folders();
+            self.request_refresh(Urgency::Forced);
         }
     }
 

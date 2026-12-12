@@ -1,11 +1,10 @@
 //! The entry point: route each background result to its handler.
 
-use crate::app::{App, BgResult, Phase};
+use crate::app::{App, BgResult};
 
 impl App {
     /// Apply a background result to app state.
     pub fn apply(&mut self, result: BgResult) {
-        self.check_refresh_watchdog();
         match result {
             BgResult::Folders {
                 account_idx,
@@ -74,9 +73,7 @@ impl App {
                 account_idx,
                 result,
             } => self.apply_reconnected(account_idx, result),
-        }
-        if self.phase != Phase::Refreshing {
-            self.clear_refresh_watchdog();
+            BgResult::RefreshWatchdog { ticket } => self.apply_refresh_watchdog(ticket),
         }
         self.revalidate_selection();
     }

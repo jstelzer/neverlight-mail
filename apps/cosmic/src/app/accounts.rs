@@ -4,7 +4,7 @@ use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::config::ConfigNeedsInput;
 use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::models::Folder;
-use neverlight_mail_core::policy::{self, Doing, Response};
+use neverlight_mail_core::policy::{self, Doing, Response, Urgency};
 use neverlight_mail_core::setup::SetupModel;
 
 use super::{AppModel, Message, Phase};
@@ -244,7 +244,7 @@ impl AppModel {
                 }
                 Task::none()
             }
-            Response::Resync => self.dispatch(Message::Refresh),
+            Response::Resync => self.dispatch(Message::Refresh(Urgency::Forced)),
             // Shown by the caller; the session stays.
             Response::RetryLater | Response::Report => Task::none(),
         }

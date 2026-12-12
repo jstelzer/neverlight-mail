@@ -25,7 +25,9 @@ extension MailState {
         let ticket = await store.beginOperationTicket()
         await projectRefreshLaneDiagnostics(opId: op)
         mailboxPhase = .refreshing
-        let startedAt = (await store.refreshLaneSnapshot()).lastStartedAt
+        let lane = await store.refreshLaneSnapshot()
+        let refreshTicket = lane.runningTicket
+        let startedAt = lane.lastStartedAt
 
         await store.pauseBackfill()
         diagnosticsBackfillPaused = true
@@ -50,7 +52,7 @@ extension MailState {
             foldersByAccount = await store.fetchFoldersForAllAccountsWithReconnect()
         }
         guard await store.isCurrentOperationTicket(ticket) else {
-            let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(startedAt: startedAt)
+            let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(ticket: refreshTicket)
             await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)
             trace(op, "discard-stale-operation")
             return
@@ -59,7 +61,7 @@ extension MailState {
             guard enforceSelectedFolderCanonicalOrEvict(source: "refresh", opId: op),
                 let canonicalFolder = selectedFolder
             else {
-                let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(startedAt: startedAt)
+                let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(ticket: refreshTicket)
                 await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)
                 return
             }
@@ -74,20 +76,20 @@ extension MailState {
             if !status.hasPrefix("Failed") && !status.hasPrefix("Error") {
                 status = "Error: No active mail session"
             }
-            let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(startedAt: startedAt)
+            let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(ticket: refreshTicket)
             await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)
             trace(op, "no-sessions-fast-fail")
             return
         }
         guard await store.isCurrentOperationTicket(ticket) else {
-            let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(startedAt: startedAt)
+            let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(ticket: refreshTicket)
             await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)
             trace(op, "discard-stale-operation")
             return
         }
         await reconcileSelectedFolderIfUnreadLeadsTOC(opId: op)
         guard await store.isCurrentOperationTicket(ticket) else {
-            let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(startedAt: startedAt)
+            let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(ticket: refreshTicket)
             await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)
             trace(op, "discard-stale-operation")
             return
@@ -96,7 +98,7 @@ extension MailState {
         updateApplicationBadge()
         drainAllOutboxes()
         diagnosticsLastRefreshAt = Date()
-        let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(startedAt: startedAt)
+        let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(ticket: refreshTicket)
         await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)
         trace(op, "completed", ["durationMs": String(diagnosticsLastRefreshDurationMs)])
     }
