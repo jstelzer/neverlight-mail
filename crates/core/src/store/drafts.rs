@@ -214,21 +214,25 @@ pub(super) fn do_load_draft(
              FROM drafts.draft WHERE draft_id = ?1",
             [id.as_str()],
             |row| {
-                let updated_at = row.get(10)?;
+                let updated_at = row.get("updated_at")?;
                 Ok((
                     Draft {
                         id: id.clone(),
-                        account_id: row.get(0)?,
-                        from: row.get(1)?,
-                        to: row.get(2)?,
-                        cc: row.get(3)?,
-                        subject: row.get(4)?,
-                        body: row.get(5)?,
-                        in_reply_to: row.get(6)?,
-                        references: row.get(7)?,
-                        responds_to: responds_to(row.get(11)?, row.get(12)?),
+                        account_id: row.get("account_id")?,
+                        from: row.get("from_addr")?,
+                        to: row.get("to_addrs")?,
+                        cc: row.get("cc_addrs")?,
+                        subject: row.get("subject")?,
+                        body: row.get("body")?,
+                        in_reply_to: row.get("in_reply_to")?,
+                        references: row.get("reference_ids")?,
+                        responds_to: responds_to(row.get("responds_to")?, row.get("responds_how")?),
                     },
-                    sync_state(row.get(8)?, row.get(9)?, updated_at),
+                    sync_state(
+                        row.get("server_email_id")?,
+                        row.get("synced_at")?,
+                        updated_at,
+                    ),
                     updated_at,
                 ))
             },
@@ -246,9 +250,9 @@ pub(super) fn do_load_draft(
         .and_then(|mut stmt| {
             stmt.query_map([id.as_str()], |row| {
                 Ok(AttachmentData {
-                    filename: row.get(0)?,
-                    mime_type: row.get(1)?,
-                    data: row.get(2)?,
+                    filename: row.get("filename")?,
+                    mime_type: row.get("mime_type")?,
+                    data: row.get("data")?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()
@@ -269,13 +273,17 @@ fn do_list_drafts(conn: &Connection, account_id: &str) -> Result<Vec<DraftSummar
     )
     .and_then(|mut stmt| {
         stmt.query_map([account_id], |row| {
-            let updated_at = row.get(5)?;
+            let updated_at = row.get("updated_at")?;
             Ok(DraftSummary {
-                id: DraftId(row.get(0)?),
+                id: DraftId(row.get("draft_id")?),
                 account_id: account_id.to_owned(),
-                to: row.get(1)?,
-                subject: row.get(2)?,
-                sync: sync_state(row.get(3)?, row.get(4)?, updated_at),
+                to: row.get("to_addrs")?,
+                subject: row.get("subject")?,
+                sync: sync_state(
+                    row.get("server_email_id")?,
+                    row.get("synced_at")?,
+                    updated_at,
+                ),
                 updated_at,
             })
         })?
@@ -288,7 +296,7 @@ fn do_discard_draft(conn: &Connection, id: &DraftId) -> Result<Option<String>, C
     conn.query_row(
         "DELETE FROM drafts.draft WHERE draft_id = ?1 RETURNING server_email_id",
         [id.as_str()],
-        |row| row.get(0),
+        |row| row.get("server_email_id"),
     )
     .optional()
     .map(Option::flatten)
