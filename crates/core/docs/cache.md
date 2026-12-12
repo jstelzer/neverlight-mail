@@ -27,6 +27,37 @@ bounded by sync frequency and user actions.
 
 The database opens with `journal_mode=WAL` and `busy_timeout=5000`.
 
+### One thread, measured (#18)
+
+Every command for every account runs in arrival order on that one thread:
+interactive work, sync, history sync and search share one queue. Each
+command is timed from when it was sent: queued time and running time are
+logged at debug (`cache: LoadThreads queued 2ms, ran 31ms`), and a warning
+when the two add up to 250 ms or more.
+
+`store/dispatch_tests.rs` measures it (`cargo test --release -p
+neverlight-mail-core --lib cache_latency -- --ignored --nocapture`): a cache
+file of 50,000 messages in one mailbox (10,000 with a 4 KB body), and an
+interactive loop (open the folder, toggle a flag, open a conversation and a
+body) while history sync saves pages and searches run, each back to back.
+On an M-series Mac (2026-12-12), release build:
+
+| interactive command | idle p50 | worst load p50 / p95 / max |
+|---|---|---|
+| open folder (first page) | 32 ms | 62 / 78 / 91 ms |
+| toggle flag | 0.2 ms | 7 / 17 / 30 ms |
+| open conversation | 1.7 ms | 9 / 12 / 21 ms |
+| open body | 0.02 ms | 6 / 10 / 11 ms |
+
+A history sync page (100 messages) takes about 5 ms to save, a search about
+3 ms (30 ms at most). So nothing waits long behind them, even with both
+running back to back, which history sync doesn't (one page every 2 s). One
+queue stays: no priority lane, no connection pool, no bounded channel.
+
+The slowest command is opening a folder, and that's the query, not the
+queue: `load_page_keys` groups every email in the mailbox into threads
+before taking a page, so it grows with the mailbox (32 ms at 50,000).
+
 ## Tables
 
 ### `folders`
