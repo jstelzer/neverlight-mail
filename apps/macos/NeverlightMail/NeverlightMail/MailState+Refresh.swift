@@ -180,9 +180,38 @@ extension MailState {
             }
         case .Resync:
             await enqueueRefresh(force: true)
-        case .RetryLater, .Report:
+        case .RetryLater:
+            scheduleSyncRetry(accountId: accountId, reason: reason)
+        case .Report:
             break
         }
+    }
+
+    /// A sync failed with RetryLater: refresh (routine) after core's wait,
+    /// unless the account synced since (#146). A push change or the user may
+    /// refresh first; the gate throttles and coalesces this one like any other.
+    func scheduleSyncRetry(accountId: String, reason: String) {
+        let retries = syncRetries[accountId] ?? ffi_sync_retry()
+        syncRetries[accountId] = retries
+        let retry = retries.failed()
+        let opId = beginOperation(
+            "sync-retry", ["accountId": accountId, "reason": reason, "afterSecs": String(retry.after_secs)])
+        syncRetryTasks.removeValue(forKey: accountId)?.cancel()
+        syncRetryTasks[accountId] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(retry.after_secs))
+            guard !Task.isCancelled, let self else { return }
+            guard self.syncRetries[accountId]?.due(retry.ticket) == true else {
+                self.trace(opId, "moot")
+                return
+            }
+            self.trace(opId, "refresh")
+            _ = await self.enqueueRefresh(force: false)
+        }
+    }
+
+    /// A sync worked: the backoff starts over, and a scheduled retry is moot.
+    func syncSucceeded(accountId: String) {
+        syncRetries[accountId]?.succeeded()
     }
 
     func cancelReconnectTasks() {

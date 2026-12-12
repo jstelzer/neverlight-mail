@@ -91,6 +91,15 @@ impl AppModel {
                 return self.dispatch(Message::Refresh(Urgency::Routine));
             }
 
+            Message::SyncRetry(ref account_id, ticket) => {
+                let due = self
+                    .account_index(account_id)
+                    .is_some_and(|idx| self.accounts[idx].sync_retry.due(ticket));
+                if due {
+                    return self.dispatch(Message::Refresh(Urgency::Routine));
+                }
+            }
+
             _ => {}
         }
         Task::none()

@@ -14,7 +14,7 @@ mod sync;
 mod watch;
 
 use neverlight_mail_core::error::Failure;
-use neverlight_mail_core::policy::{RefreshGate, RefreshTicket};
+use neverlight_mail_core::policy::{RefreshGate, RefreshTicket, RetryTicket, SyncRetry};
 use neverlight_mail_core::push::PushStop;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -120,6 +120,12 @@ pub enum BgResult {
     },
     /// Polling long enough: try push again.
     PushRetry { account_idx: usize },
+    /// A failed sync's wait is over: refresh (routine), unless something
+    /// synced since (core `SyncRetry`, #146).
+    SyncRetry {
+        account_idx: usize,
+        ticket: RetryTicket,
+    },
     /// Reconnect attempt completed
     Reconnected {
         account_idx: usize,
@@ -174,6 +180,8 @@ pub struct AccountState {
     pub reconnect_attempts: u32,
     /// Last error message for diagnostics.
     pub last_error: Option<String>,
+    /// Retries of syncs that failed with `RetryLater` (core policy, #146).
+    pub sync_retry: SyncRetry,
     /// Monotonic generation counter for watcher identity.
     pub watch_generation: u64,
     /// Polls while the server has no push; aborted when a watcher starts.
@@ -415,6 +423,7 @@ impl App {
                 client,
                 folders: Vec::new(),
                 reconnect_attempts: 0,
+                sync_retry: SyncRetry::new(),
                 last_error: None,
                 watch_generation: 0,
                 poll_task: None,

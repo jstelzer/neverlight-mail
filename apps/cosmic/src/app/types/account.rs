@@ -9,6 +9,7 @@ use std::sync::atomic::AtomicBool;
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::config::AccountConfig;
 use neverlight_mail_core::models::Folder;
+use neverlight_mail_core::policy::SyncRetry;
 
 pub struct AccountState {
     pub config: AccountConfig,
@@ -22,6 +23,8 @@ pub struct AccountState {
     pub reconnect_attempts: u32,
     /// Last error message for diagnostics display.
     pub last_error: Option<String>,
+    /// Retries of syncs that failed with `RetryLater` (core policy, #146).
+    pub sync_retry: SyncRetry,
     /// History sync pause flag: set during head sync to avoid contention.
     pub backfill_pause: Arc<AtomicBool>,
     /// Push, or polling while the server has none (core policy, #17).
@@ -48,6 +51,7 @@ impl AccountState {
             folder_map: HashMap::new(),
             collapsed: false,
             reconnect_attempts: 0,
+            sync_retry: SyncRetry::new(),
             last_error: None,
             backfill_pause: Arc::new(AtomicBool::new(false)),
             push: PushMode::Listening,

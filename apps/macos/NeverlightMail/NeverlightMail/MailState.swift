@@ -118,6 +118,10 @@ final class MailState {
     var mailboxMutationTasks: [UUID: Task<Void, Never>] = [:]
     var mailboxFlagTasks: [UUID: Task<Void, Never>] = [:]
     var reconnectTasks: [String: Task<Void, Never>] = [:]
+    /// Per account: core's retries of syncs that failed with RetryLater
+    /// (#146), and the wait for the latest one.
+    var syncRetries: [String: FfiSyncRetry] = [:]
+    var syncRetryTasks: [String: Task<Void, Never>] = [:]
     var operationSequence: UInt64 = 0
     var hasPerformedInitialConnect = false
     static let logger = Logger(subsystem: "com.neverlight.mail", category: "mailstate")

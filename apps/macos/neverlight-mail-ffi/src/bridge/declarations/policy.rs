@@ -78,6 +78,21 @@ mod ffi_policy {
         fn reset(&mut self);
     }
 
+    // A failed sync's retry (core SyncRetry, #146): wait after_secs, then
+    // ask due(ticket).
+    #[swift_bridge(swift_repr = "struct")]
+    struct FfiRetry {
+        after_secs: f64,
+        ticket: u64,
+    }
+    // One account's sync retries.
+    extern "Rust" {
+        type FfiSyncRetry;
+        fn ffi_sync_retry() -> FfiSyncRetry;
+        fn failed(&mut self) -> FfiRetry;
+        fn succeeded(&mut self);
+        fn due(&self, ticket: u64) -> bool;
+    }
     extern "Rust" {
         fn ffi_respond(recovery: FfiRecovery, doing: FfiDoing) -> FfiResponse;
         // Seconds to wait after `failures` consecutive failures, counting
@@ -102,5 +117,5 @@ mod ffi_policy {
 }
 
 pub(in crate::bridge) use ffi_policy::{
-    FfiDoing, FfiFinish, FfiRecovery, FfiRefreshDecision, FfiResponse, FfiUrgency,
+    FfiDoing, FfiFinish, FfiRecovery, FfiRefreshDecision, FfiResponse, FfiRetry, FfiUrgency,
 };

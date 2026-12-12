@@ -2,7 +2,7 @@
 //! its retry, and a reconnect.
 
 use neverlight_mail_core::error::{Failure, Recovery};
-use neverlight_mail_core::policy::{Doing, Urgency};
+use neverlight_mail_core::policy::{Doing, RetryTicket, Urgency};
 use neverlight_mail_core::push::PushStop;
 
 use crate::app::App;
@@ -71,6 +71,17 @@ impl App {
             .get(account_idx)
             .is_some_and(|a| a.watch_generation == watch_generation);
         if current && account_idx == self.active_account {
+            self.request_refresh(Urgency::Routine);
+        }
+    }
+
+    /// A failed sync's wait is over: refresh, unless something synced since.
+    pub(super) fn apply_sync_retry(&mut self, account_idx: usize, ticket: RetryTicket) {
+        let due = self
+            .accounts
+            .get(account_idx)
+            .is_some_and(|a| a.sync_retry.due(ticket));
+        if due && account_idx == self.active_account {
             self.request_refresh(Urgency::Routine);
         }
     }

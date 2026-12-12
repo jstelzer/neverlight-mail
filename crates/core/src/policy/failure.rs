@@ -3,7 +3,7 @@
 //! [`Recovery`] says what kind of failure it was; the right response also
 //! depends on what failed. A server asking us to wait while connecting means
 //! back off and reconnect; during a sync it means keep the connection and
-//! try on the next refresh; during an action it means say so (the action was
+//! try again shortly (`SyncRetry`); during an action it means say so (the action was
 //! rolled back). Before #17 each frontend decided this its own way, and they
 //! had drifted: one dropped the connection on any sync failure, another on
 //! any fetch failure, and none stopped retrying a rejected credential.
@@ -31,7 +31,9 @@ pub enum Response {
     PromptCredentials,
     /// Local state is stale: refresh the account from the server.
     Resync,
-    /// Keep the session and show the failure; the next refresh tries again.
+    /// Keep the session and show the failure; try again after the
+    /// account's [`SyncRetry`](super::SyncRetry) delay (#146), unless a
+    /// refresh gets there first.
     RetryLater,
     /// Keep the session and show the failure; trying again won't help.
     Report,

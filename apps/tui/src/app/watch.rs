@@ -100,8 +100,26 @@ impl App {
                     self.request_refresh(Urgency::Forced);
                 }
             }
-            // Shown by the caller; the session stays.
-            Response::RetryLater | Response::Report => {}
+            // Shown by the caller; the session stays, and the sync is tried
+            // again after a wait, unless a refresh gets there first (#146).
+            Response::RetryLater => {
+                let retry = acct.sync_retry.failed();
+                log::info!(
+                    "Retrying the sync of '{}' in {}s: {failure}",
+                    acct.config.label,
+                    retry.after.as_secs()
+                );
+                let tx = self.bg_tx.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(retry.after).await;
+                    let _ = tx.send(BgResult::SyncRetry {
+                        account_idx,
+                        ticket: retry.ticket,
+                    });
+                });
+            }
+            // Shown by the caller; retrying won't help.
+            Response::Report => {}
         }
     }
 

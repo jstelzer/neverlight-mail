@@ -123,7 +123,8 @@ pub mod models {
 pub mod policy {
     pub use crate::engine::policy::{
         Doing, Finish, POLL_INTERVAL, PUSH_REPROBE_AFTER, REFRESH_STUCK_AFTER, RefreshDecision,
-        RefreshGate, RefreshTicket, Response, Urgency, reconnect_delay, respond,
+        RefreshGate, RefreshTicket, Response, Retry, RetryTicket, SyncRetry, Urgency,
+        reconnect_delay, respond,
     };
 }
 

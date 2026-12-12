@@ -47,6 +47,7 @@ extension MailState {
         // Fetch live messages (updates cache transparently)
         do {
             let msgList = try await store.fetchMessages(accountId: folder.accountId, mailboxId: folder.mailboxId)
+            syncSucceeded(accountId: folder.accountId)
             guard await store.isCurrentFolderSelectionTicket(ticket),
                 selectedFolder?.id == folder.id
             else {

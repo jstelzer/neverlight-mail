@@ -171,7 +171,8 @@ impl cosmic::Application for AppModel {
             Message::PushStateChanged(_)
             | Message::PushReconnect(..)
             | Message::PushPoll(..)
-            | Message::PollTick => self.handle_watch(message),
+            | Message::PollTick
+            | Message::SyncRetry(..) => self.handle_watch(message),
 
             // Pane layout
             Message::PaneResized(pane_grid::ResizeEvent { split, ratio }) => {
