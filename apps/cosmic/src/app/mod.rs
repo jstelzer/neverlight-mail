@@ -28,6 +28,7 @@ use cosmic::Element;
 use cosmic::app::{Core, Task};
 use cosmic::iced::Subscription;
 use cosmic::widget::pane_grid;
+use neverlight_mail_core::policy::Finish;
 
 impl cosmic::Application for AppModel {
     type Executor = cosmic::executor::Default;
@@ -115,7 +116,8 @@ impl cosmic::Application for AppModel {
             | Message::SelectFolder(_, _)
             | Message::LoadMoreThreads
             | Message::ForceReconnect(_)
-            | Message::Refresh => self.handle_sync(message),
+            | Message::Refresh(_)
+            | Message::RefreshWatchdog(_) => self.handle_sync(message),
 
             // Body / attachment viewing
             Message::OpenThread(_)
@@ -188,14 +190,18 @@ impl AppModel {
         self.error_surface = None;
     }
 
-    /// Transition refresh to idle and resume history sync.
-    pub(super) fn finish_refresh(&mut self) {
-        self.refresh_phase = RefreshPhase::Idle;
-        self.refresh_started_at = None;
+    /// End the running refresh and resume history sync. `RunQueued`: a
+    /// refresh was asked for while it ran, so run one now.
+    pub(super) fn finish_refresh(&mut self) -> Finish {
+        let finish = match self.refresh_gate.running() {
+            Some(ticket) => self.refresh_gate.finish(ticket),
+            None => Finish::Stale,
+        };
         for acct in &self.accounts {
             acct.backfill_pause
                 .store(false, std::sync::atomic::Ordering::Relaxed);
         }
+        finish
     }
 
     pub(super) fn set_status_error(&mut self, message: String) {

@@ -10,6 +10,11 @@
 
 mod backoff;
 mod failure;
+mod refresh;
 
 pub use backoff::reconnect_delay;
 pub use failure::{Doing, Response, respond};
+pub use refresh::{
+    Finish, REFRESH_MIN_INTERVAL, REFRESH_STUCK_AFTER, RefreshDecision, RefreshGate, RefreshTicket,
+    Urgency,
+};

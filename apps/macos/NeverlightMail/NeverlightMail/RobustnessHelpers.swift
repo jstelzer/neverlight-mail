@@ -1,42 +1,25 @@
 import Foundation
 
+/// The refresh gate's answer (core policy, #17), with the ticket that ends
+/// the refresh it starts.
 enum RefreshRequestDecision: Equatable, Sendable {
-    case startNow
+    case startNow(ticket: UInt64)
     case queued
     case throttled(elapsed: TimeInterval)
+    /// The running refresh was stuck: abandoned, and this one started.
+    case restarted(ticket: UInt64)
 }
 
 enum RefreshAwaitPlanner {
     static func requiredCompletions(for decision: RefreshRequestDecision) -> UInt64 {
         switch decision {
-        case .startNow:
+        case .startNow, .restarted:
             return 1
         case .queued:
             return 2
         case .throttled:
             return 0
         }
-    }
-}
-
-enum RefreshPolicy {
-    static func decideRequest(
-        isRefreshing: Bool,
-        force: Bool,
-        lastStartedAt: Date,
-        minInterval: TimeInterval,
-        now: Date
-    ) -> RefreshRequestDecision {
-        if isRefreshing {
-            return .queued
-        }
-        if !force {
-            let elapsed = now.timeIntervalSince(lastStartedAt)
-            if elapsed < minInterval {
-                return .throttled(elapsed: elapsed)
-            }
-        }
-        return .startNow
     }
 }
 

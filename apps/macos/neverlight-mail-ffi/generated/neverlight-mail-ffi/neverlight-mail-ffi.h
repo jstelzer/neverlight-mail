@@ -465,6 +465,60 @@ __swift_bridge__$Option$FfiResponse __swift_bridge__$Vec_FfiResponse$get_mut(voi
 uintptr_t __swift_bridge__$Vec_FfiResponse$len(void* vec_ptr);
 void* __swift_bridge__$Vec_FfiResponse$as_ptr(void* vec_ptr);
 
+typedef enum __swift_bridge__$FfiUrgencyTag { __swift_bridge__$FfiUrgency$Routine, __swift_bridge__$FfiUrgency$Forced, } __swift_bridge__$FfiUrgencyTag;
+typedef struct __swift_bridge__$FfiUrgency { __swift_bridge__$FfiUrgencyTag tag; } __swift_bridge__$FfiUrgency;
+typedef struct __swift_bridge__$Option$FfiUrgency { bool is_some; __swift_bridge__$FfiUrgency val; } __swift_bridge__$Option$FfiUrgency;
+
+void* __swift_bridge__$Vec_FfiUrgency$new(void);
+void __swift_bridge__$Vec_FfiUrgency$drop(void* vec_ptr);
+void __swift_bridge__$Vec_FfiUrgency$push(void* vec_ptr, __swift_bridge__$FfiUrgency item);
+__swift_bridge__$Option$FfiUrgency __swift_bridge__$Vec_FfiUrgency$pop(void* vec_ptr);
+__swift_bridge__$Option$FfiUrgency __swift_bridge__$Vec_FfiUrgency$get(void* vec_ptr, uintptr_t index);
+__swift_bridge__$Option$FfiUrgency __swift_bridge__$Vec_FfiUrgency$get_mut(void* vec_ptr, uintptr_t index);
+uintptr_t __swift_bridge__$Vec_FfiUrgency$len(void* vec_ptr);
+void* __swift_bridge__$Vec_FfiUrgency$as_ptr(void* vec_ptr);
+
+typedef struct __swift_bridge__$FfiRefreshDecision$FieldOfStart {uint64_t ticket;} __swift_bridge__$FfiRefreshDecision$FieldOfStart;
+typedef struct __swift_bridge__$FfiRefreshDecision$FieldOfThrottled {uint64_t since_last_ms;} __swift_bridge__$FfiRefreshDecision$FieldOfThrottled;
+typedef struct __swift_bridge__$FfiRefreshDecision$FieldOfRestart {uint64_t abandoned; uint64_t ticket;} __swift_bridge__$FfiRefreshDecision$FieldOfRestart;
+union __swift_bridge__$FfiRefreshDecisionFields { __swift_bridge__$FfiRefreshDecision$FieldOfStart Start; __swift_bridge__$FfiRefreshDecision$FieldOfThrottled Throttled; __swift_bridge__$FfiRefreshDecision$FieldOfRestart Restart;};
+typedef enum __swift_bridge__$FfiRefreshDecisionTag { __swift_bridge__$FfiRefreshDecision$Start, __swift_bridge__$FfiRefreshDecision$Queued, __swift_bridge__$FfiRefreshDecision$Throttled, __swift_bridge__$FfiRefreshDecision$Restart, } __swift_bridge__$FfiRefreshDecisionTag;
+typedef struct __swift_bridge__$FfiRefreshDecision { __swift_bridge__$FfiRefreshDecisionTag tag; union __swift_bridge__$FfiRefreshDecisionFields payload;} __swift_bridge__$FfiRefreshDecision;
+typedef struct __swift_bridge__$Option$FfiRefreshDecision { bool is_some; __swift_bridge__$FfiRefreshDecision val; } __swift_bridge__$Option$FfiRefreshDecision;
+
+typedef enum __swift_bridge__$FfiFinishTag { __swift_bridge__$FfiFinish$Done, __swift_bridge__$FfiFinish$RunQueued, __swift_bridge__$FfiFinish$Stale, } __swift_bridge__$FfiFinishTag;
+typedef struct __swift_bridge__$FfiFinish { __swift_bridge__$FfiFinishTag tag; } __swift_bridge__$FfiFinish;
+typedef struct __swift_bridge__$Option$FfiFinish { bool is_some; __swift_bridge__$FfiFinish val; } __swift_bridge__$Option$FfiFinish;
+
+void* __swift_bridge__$Vec_FfiFinish$new(void);
+void __swift_bridge__$Vec_FfiFinish$drop(void* vec_ptr);
+void __swift_bridge__$Vec_FfiFinish$push(void* vec_ptr, __swift_bridge__$FfiFinish item);
+__swift_bridge__$Option$FfiFinish __swift_bridge__$Vec_FfiFinish$pop(void* vec_ptr);
+__swift_bridge__$Option$FfiFinish __swift_bridge__$Vec_FfiFinish$get(void* vec_ptr, uintptr_t index);
+__swift_bridge__$Option$FfiFinish __swift_bridge__$Vec_FfiFinish$get_mut(void* vec_ptr, uintptr_t index);
+uintptr_t __swift_bridge__$Vec_FfiFinish$len(void* vec_ptr);
+void* __swift_bridge__$Vec_FfiFinish$as_ptr(void* vec_ptr);
+
+typedef struct FfiRefreshGate FfiRefreshGate;
+void __swift_bridge__$FfiRefreshGate$_free(void* self);
+
+void* __swift_bridge__$Vec_FfiRefreshGate$new(void);
+void __swift_bridge__$Vec_FfiRefreshGate$drop(void* vec_ptr);
+void __swift_bridge__$Vec_FfiRefreshGate$push(void* vec_ptr, void* item_ptr);
+void* __swift_bridge__$Vec_FfiRefreshGate$pop(void* vec_ptr);
+void* __swift_bridge__$Vec_FfiRefreshGate$get(void* vec_ptr, uintptr_t index);
+void* __swift_bridge__$Vec_FfiRefreshGate$get_mut(void* vec_ptr, uintptr_t index);
+uintptr_t __swift_bridge__$Vec_FfiRefreshGate$len(void* vec_ptr);
+void* __swift_bridge__$Vec_FfiRefreshGate$as_ptr(void* vec_ptr);
+
+void* __swift_bridge__$ffi_refresh_gate(void);
+double __swift_bridge__$ffi_refresh_stuck_after_secs(void);
+struct __swift_bridge__$FfiRefreshDecision __swift_bridge__$FfiRefreshGate$request(void* self, struct __swift_bridge__$FfiUrgency urgency, double now_secs);
+struct __swift_bridge__$FfiFinish __swift_bridge__$FfiRefreshGate$finish(void* self, uint64_t ticket);
+struct __private__OptionU64 __swift_bridge__$FfiRefreshGate$running(void* self);
+bool __swift_bridge__$FfiRefreshGate$is_queued(void* self);
+bool __swift_bridge__$FfiRefreshGate$is_stuck(void* self, double now_secs);
+void __swift_bridge__$FfiRefreshGate$reset(void* self);
 struct __swift_bridge__$FfiResponse __swift_bridge__$ffi_respond(struct __swift_bridge__$FfiRecovery recovery, struct __swift_bridge__$FfiDoing doing);
 uint64_t __swift_bridge__$ffi_reconnect_delay(uint32_t failures);
 uint16_t __swift_bridge__$ffi_all_rights(void);

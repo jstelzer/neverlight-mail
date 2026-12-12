@@ -11,6 +11,7 @@ use futures::future::AbortHandle;
 use neverlight_mail_core::config::AccountId;
 use neverlight_mail_core::drafts::RespondsTo;
 use neverlight_mail_core::models::{AttachmentData, ThreadSummary};
+use neverlight_mail_core::policy::RefreshGate;
 use neverlight_mail_core::setup::SetupModel;
 use neverlight_mail_core::store::CacheHandle;
 
@@ -76,10 +77,10 @@ pub struct AppModel {
     pub(in crate::app) mutation_epoch: u64,
     pub(in crate::app) flag_epoch: u64,
     pub(in crate::app) body_epoch: u64,
-    /// Refresh lane coalescing state.
-    pub(in crate::app) refresh_phase: RefreshPhase,
+    /// The refresh lane: whether a refresh starts, queues or is stuck (core
+    /// policy, #17).
+    pub(in crate::app) refresh_gate: RefreshGate,
     pub(in crate::app) refresh_accounts_outstanding: HashSet<AccountId>,
-    pub(in crate::app) refresh_started_at: Option<Instant>,
     /// Deferred pending refresh: set when a coalesced refresh completes while
     /// a message sync is about to start. The pending refresh is dispatched
     /// after the message sync finishes to avoid epoch races.
@@ -92,7 +93,6 @@ pub struct AppModel {
     pub(in crate::app) stale_apply_drop_count: u64,
     pub(in crate::app) toc_drift_count: u64,
     pub(in crate::app) postcondition_failure_count: u64,
-    pub(in crate::app) refresh_timeout_count: u64,
     pub(in crate::app) refresh_stuck_count: u64,
     pub(in crate::app) reconnect_count: u64,
     /// Timing for diagnostics.

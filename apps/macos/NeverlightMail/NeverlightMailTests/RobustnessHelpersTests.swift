@@ -3,47 +3,9 @@ import XCTest
 @testable import NeverlightMail
 
 final class RobustnessHelpersTests: XCTestCase {
-    func testRefreshPolicyQueuesWhenAlreadyRefreshing() {
-        let decision = RefreshPolicy.decideRequest(
-            isRefreshing: true,
-            force: false,
-            lastStartedAt: .distantPast,
-            minInterval: 1.5,
-            now: Date()
-        )
-        XCTAssertEqual(decision, .queued)
-    }
-
-    func testRefreshPolicyThrottlesWithinInterval() {
-        let now = Date()
-        let decision = RefreshPolicy.decideRequest(
-            isRefreshing: false,
-            force: false,
-            lastStartedAt: now.addingTimeInterval(-0.3),
-            minInterval: 1.5,
-            now: now
-        )
-        guard case .throttled(let elapsed) = decision else {
-            XCTFail("Expected throttled decision")
-            return
-        }
-        XCTAssertLessThan(elapsed, 1.5)
-    }
-
-    func testRefreshPolicyForceBypassesThrottle() {
-        let now = Date()
-        let decision = RefreshPolicy.decideRequest(
-            isRefreshing: false,
-            force: true,
-            lastStartedAt: now,
-            minInterval: 60,
-            now: now
-        )
-        XCTAssertEqual(decision, .startNow)
-    }
-
     func testRefreshAwaitPlannerCompletionCounts() {
-        XCTAssertEqual(RefreshAwaitPlanner.requiredCompletions(for: .startNow), 1)
+        XCTAssertEqual(RefreshAwaitPlanner.requiredCompletions(for: .startNow(ticket: 1)), 1)
+        XCTAssertEqual(RefreshAwaitPlanner.requiredCompletions(for: .restarted(ticket: 2)), 1)
         XCTAssertEqual(RefreshAwaitPlanner.requiredCompletions(for: .queued), 2)
         XCTAssertEqual(
             RefreshAwaitPlanner.requiredCompletions(for: .throttled(elapsed: 0.2)),

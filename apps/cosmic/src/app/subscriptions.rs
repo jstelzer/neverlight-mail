@@ -5,6 +5,7 @@ use cosmic::iced::keyboard;
 use cosmic::iced::{Event, Subscription};
 
 use neverlight_mail_core::config::HistorySync;
+use neverlight_mail_core::policy::Urgency;
 use neverlight_mail_core::reply::ReplyScope;
 
 use super::*;
@@ -29,7 +30,7 @@ fn periodic_refresh_stream() -> impl futures::Stream<Item = Message> {
         interval.tick().await; // skip immediate first tick
         loop {
             interval.tick().await;
-            let _ = output.send(Message::Refresh).await;
+            let _ = output.send(Message::Refresh(Urgency::Routine)).await;
         }
     })
 }
@@ -61,7 +62,7 @@ fn shortcut(key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<Messa
         keyboard::Key::Named(Named::ArrowUp) => Some(Message::SelectionUp),
         keyboard::Key::Named(Named::Enter) => Some(Message::ActivateSelection),
         keyboard::Key::Named(Named::Escape) => Some(Message::SearchClear),
-        keyboard::Key::Named(Named::F5) => Some(Message::Refresh),
+        keyboard::Key::Named(Named::F5) => Some(Message::Refresh(Urgency::Forced)),
         keyboard::Key::Character(c)
             if !(modifiers.control() || modifiers.alt() || modifiers.logo()) =>
         {

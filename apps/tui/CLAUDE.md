@@ -31,7 +31,9 @@ src/
     ├── drafts.rs    — Drafts: autosave, push, Esc keeps / Ctrl-X discards, Ctrl-S queues, `e` edits (#10), Ctrl-A attaches (#38)
     ├── outbox.rs    — Outbox (#11): drains (connect, reconnect, after a queue, at the next attempt); the Outbox row and its keys
     ├── images.rs    — Image picker/protocol detection
-    ├── lanes.rs     — Lane epoch management, stale apply protection, refresh watchdog
+    ├── lanes.rs     — Lane epochs, stale apply protection; the refresh gate (core `RefreshGate`, #17):
+    │                  push changes and `Resync` request a refresh, one running queues the next,
+    │                  a watchdog task restarts one stuck past 90 s
     ├── navigation.rs — Keyboard/mouse handlers, focus cycling, load more at the last row
     ├── search.rs    — FTS5 cache search
     ├── sync.rs      — Folder, thread-page and conversation loading (core `threads`)

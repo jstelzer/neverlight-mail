@@ -1,10 +1,16 @@
-//! Core's policy (#17) for Swift. The decisions are core's; this only
-//! converts the enums.
+//! Core's policy (#17) for Swift. The decisions are core's; this converts
+//! the enums, and the refresh gate's times from Swift's monotonic seconds.
+
+use std::time::{Duration, Instant};
 
 use neverlight_mail_core::error::Recovery;
-use neverlight_mail_core::policy::{self, Doing, Response};
+use neverlight_mail_core::policy::{
+    self, Doing, Finish, REFRESH_STUCK_AFTER, RefreshDecision, RefreshGate, Response, Urgency,
+};
 
-use super::declarations::{FfiDoing, FfiRecovery, FfiResponse};
+use super::declarations::{
+    FfiDoing, FfiFinish, FfiRecovery, FfiRefreshDecision, FfiResponse, FfiUrgency,
+};
 
 /// What a failure of kind `recovery` while `doing` calls for.
 pub fn ffi_respond(recovery: FfiRecovery, doing: FfiDoing) -> FfiResponse {
@@ -33,3 +39,91 @@ pub fn ffi_respond(recovery: FfiRecovery, doing: FfiDoing) -> FfiResponse {
 pub fn ffi_reconnect_delay(failures: u32) -> u64 {
     policy::reconnect_delay(failures).as_secs()
 }
+
+/// Core's refresh gate for one Swift refresh lane.
+pub struct FfiRefreshGate {
+    gate: RefreshGate,
+    /// Swift's seconds as Instants: the first time Swift passes, and the
+    /// Instant it stands for.
+    epoch: Option<(f64, Instant)>,
+}
+
+pub fn ffi_refresh_gate() -> FfiRefreshGate {
+    FfiRefreshGate {
+        gate: RefreshGate::new(),
+        epoch: None,
+    }
+}
+
+pub fn ffi_refresh_stuck_after_secs() -> f64 {
+    REFRESH_STUCK_AFTER.as_secs_f64()
+}
+
+/// `now_secs` as an Instant, counted from `epoch` (earlier times clamp to it).
+fn at(epoch: (f64, Instant), now_secs: f64) -> Instant {
+    let (secs, instant) = epoch;
+    instant + Duration::try_from_secs_f64(now_secs - secs).unwrap_or(Duration::ZERO)
+}
+
+impl FfiRefreshGate {
+    fn instant(&mut self, now_secs: f64) -> Instant {
+        at(
+            *self.epoch.get_or_insert_with(|| (now_secs, Instant::now())),
+            now_secs,
+        )
+    }
+
+    pub fn request(&mut self, urgency: FfiUrgency, now_secs: f64) -> FfiRefreshDecision {
+        let urgency = match urgency {
+            FfiUrgency::Routine => Urgency::Routine,
+            FfiUrgency::Forced => Urgency::Forced,
+        };
+        let now = self.instant(now_secs);
+        match self.gate.request(urgency, now) {
+            RefreshDecision::Start(ticket) => FfiRefreshDecision::Start {
+                ticket: ticket.get(),
+            },
+            RefreshDecision::Queued => FfiRefreshDecision::Queued,
+            RefreshDecision::Throttled { since_last } => FfiRefreshDecision::Throttled {
+                since_last_ms: u64::try_from(since_last.as_millis()).unwrap_or(u64::MAX),
+            },
+            RefreshDecision::Restart { abandoned, ticket } => FfiRefreshDecision::Restart {
+                abandoned: abandoned.get(),
+                ticket: ticket.get(),
+            },
+        }
+    }
+
+    /// Only the running refresh's ticket ends it; any other is stale.
+    pub fn finish(&mut self, ticket: u64) -> FfiFinish {
+        let Some(running) = self.gate.running().filter(|t| t.get() == ticket) else {
+            return FfiFinish::Stale;
+        };
+        match self.gate.finish(running) {
+            Finish::Done => FfiFinish::Done,
+            Finish::RunQueued => FfiFinish::RunQueued,
+            Finish::Stale => FfiFinish::Stale,
+        }
+    }
+
+    pub fn running(&self) -> Option<u64> {
+        self.gate.running().map(|t| t.get())
+    }
+
+    pub fn is_queued(&self) -> bool {
+        self.gate.is_queued()
+    }
+
+    pub fn is_stuck(&self, now_secs: f64) -> bool {
+        self.epoch
+            .is_some_and(|epoch| self.gate.is_stuck(at(epoch, now_secs)))
+    }
+
+    pub fn reset(&mut self) {
+        self.gate.reset();
+    }
+}
+
+#[cfg(test)]
+#[path = "policy_tests.rs"]
+mod tests;

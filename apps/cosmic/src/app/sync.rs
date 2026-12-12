@@ -4,9 +4,9 @@
 //! Handler implementations live in `sync_apply.rs`.
 
 use cosmic::app::Task;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use neverlight_mail_core::policy::Doing;
+use neverlight_mail_core::policy::{Doing, Urgency};
 
 use super::{AppModel, ListLoad, Message};
 
@@ -29,18 +29,6 @@ pub(super) fn mark_refresh_account_complete(
 ) -> bool {
     outstanding.remove(account_id);
     outstanding.is_empty()
-}
-
-pub(super) const REFRESH_STUCK_TIMEOUT: Duration = Duration::from_secs(45);
-
-pub(super) fn refresh_has_timed_out(
-    refresh_started_at: Option<Instant>,
-    refresh_timeout_reported: bool,
-) -> bool {
-    if refresh_timeout_reported {
-        return false;
-    }
-    refresh_started_at.is_some_and(|started| started.elapsed() >= REFRESH_STUCK_TIMEOUT)
 }
 
 impl AppModel {
@@ -170,8 +158,17 @@ impl AppModel {
                 return self.handle_load_more_threads();
             }
 
-            Message::Refresh => {
-                return self.handle_refresh();
+            Message::Refresh(urgency) => {
+                return self.handle_refresh(urgency);
+            }
+
+            Message::RefreshWatchdog(ticket) => {
+                // Still running and past its time: a forced request restarts it.
+                if self.refresh_gate.running() == Some(ticket)
+                    && self.refresh_gate.is_stuck(Instant::now())
+                {
+                    return self.handle_refresh(Urgency::Forced);
+                }
             }
 
             Message::ForceReconnect(ref account_id) => {
@@ -186,12 +183,8 @@ impl AppModel {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        ListContext, mark_refresh_account_complete, refresh_has_timed_out, should_apply_page,
-    };
-    use crate::app::RefreshPhase;
+    use super::{ListContext, mark_refresh_account_complete, should_apply_page};
     use std::collections::HashSet;
-    use std::time::{Duration, Instant};
 
     fn ctx<'a>(
         epoch: u64,
@@ -229,18 +222,6 @@ mod tests {
     }
 
     #[test]
-    fn refresh_is_queued_when_in_flight() {
-        assert!(
-            RefreshPhase::InFlight {
-                pending: false,
-                timeout_reported: false
-            }
-            .is_in_flight()
-        );
-        assert!(!RefreshPhase::Idle.is_in_flight());
-    }
-
-    #[test]
     fn refresh_completion_drains_outstanding_accounts() {
         let mut outstanding: HashSet<String> = ["acct-a".to_string(), "acct-b".to_string()]
             .into_iter()
@@ -249,13 +230,5 @@ mod tests {
         assert_eq!(outstanding.len(), 1);
         assert!(mark_refresh_account_complete(&mut outstanding, "acct-b"));
         assert!(outstanding.is_empty());
-    }
-
-    #[test]
-    fn refresh_timeout_detects_stuck_once_per_cycle() {
-        let started = Some(Instant::now() - Duration::from_secs(60));
-        assert!(refresh_has_timed_out(started, false));
-        assert!(!refresh_has_timed_out(started, true));
-        assert!(!refresh_has_timed_out(Some(Instant::now()), false));
     }
 }

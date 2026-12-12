@@ -1,6 +1,7 @@
 use cosmic::app::Task;
 use futures::SinkExt;
 use neverlight_mail_core::client::JmapClient;
+use neverlight_mail_core::policy::Urgency;
 use neverlight_mail_core::push::{self, EventSourceConfig};
 
 use super::{AppModel, ConnectionState, Message};
@@ -40,7 +41,7 @@ impl AppModel {
         match message {
             Message::PushStateChanged(ref account_id) => {
                 log::debug!("Push state change for account {}", account_id);
-                return self.dispatch(Message::Refresh);
+                return self.dispatch(Message::Refresh(Urgency::Forced));
             }
 
             Message::PushError(ref account_id, ref error) => {

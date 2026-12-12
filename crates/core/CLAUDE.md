@@ -52,7 +52,8 @@ crates/core/
 │   │                         the thread actions and every frontend ask before changing mail
 │   ├── policy/             — Decisions every frontend shares (#17): synchronous, no I/O or clock.
 │   │                         failure.rs (respond: Recovery × Doing → Response), backoff.rs
-│   │                         (reconnect_delay). Frontends keep the tasks; Swift calls it via the FFI
+│   │                         (reconnect_delay), refresh.rs (RefreshGate: start, queue, throttle,
+│   │                         stuck). Frontends keep the tasks; Swift calls it via the FFI
 │   ├── datefmt.rs          — Display dates in local time (list and full forms)
 │   ├── push.rs             — EventSource SSE (RFC 8620 §7.3); pings every 30 s, a stream silent
 │   │                         for two intervals is dead; no total timeout (#100); closeafter is
@@ -158,6 +159,13 @@ doing)` maps the failure's `Recovery` and what was being done (`Connect`,
 backoff. A rejected credential never retries; a busy server keeps a working
 session. Each frontend runs the response with its own tasks (tokio, iced
 tasks, Swift `Task`); none decides on its own.
+
+Refreshes go through a `RefreshGate` per lane: `request(urgency, now)`
+starts one, queues one rerun behind a running one, throttles a `Routine`
+request within 1.5 s of the last start, or restarts one running past
+`REFRESH_STUCK_AFTER` (90 s, longer than any API request can take before it
+fails by itself). `finish(ticket)` ends it; an abandoned refresh's ticket is
+`Stale`. A watchdog is a forced request at `stuck_at`. Time is passed in.
 
 ### Config resolution order
 

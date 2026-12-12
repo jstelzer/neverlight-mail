@@ -110,11 +110,4 @@ extension MailStore {
     func reconnectDelay(_ accountId: String) -> TimeInterval {
         TimeInterval(ffi_reconnect_delay((reconnectAttempts[accountId] ?? 0) + 1))
     }
-
-    func forceResetRefreshLane() -> UInt64 {
-        refreshIsRefreshing = false
-        refreshPending = false
-        operationGeneration &+= 1
-        return operationGeneration
-    }
 }

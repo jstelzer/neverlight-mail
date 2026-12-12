@@ -7,6 +7,7 @@ use crate::app::{
     Phase, ThreadIdentity,
 };
 use crate::dnd_models::DraggedThread;
+use neverlight_mail_core::policy::Urgency;
 
 pub struct DiagnosticsState<'a> {
     pub collapsed: bool,
@@ -15,7 +16,6 @@ pub struct DiagnosticsState<'a> {
     pub stale_apply_drop_count: u64,
     pub toc_drift_count: u64,
     pub postcondition_failure_count: u64,
-    pub refresh_timeout_count: u64,
     pub refresh_stuck_count: u64,
     pub reconnect_count: u64,
     pub error_surface: Option<&'a ErrorSurface>,
@@ -248,7 +248,7 @@ fn status_pill_view<'a>(
     let pill = widget::container(widget::text::caption(label)).padding([6, 8]);
 
     let action = match &acct.conn_state {
-        ConnectionState::Connected => Some(Message::Refresh),
+        ConnectionState::Connected => Some(Message::Refresh(Urgency::Forced)),
         ConnectionState::Error(_) | ConnectionState::Disconnected => {
             Some(Message::ForceReconnect(acct.config.id.clone()))
         }
@@ -362,10 +362,10 @@ fn diagnostics_view<'a>(state: DiagnosticsState<'a>) -> Element<'a, Message> {
             state.postcondition_failure_count
         )));
     }
-    if state.refresh_stuck_count > 0 || state.refresh_timeout_count > 0 {
+    if state.refresh_stuck_count > 0 {
         col = col.push(widget::text::caption(format!(
-            "Refresh stuck/timeouts: {}/{}",
-            state.refresh_stuck_count, state.refresh_timeout_count
+            "Refreshes stuck: {}",
+            state.refresh_stuck_count
         )));
     }
     if state.reconnect_count > 0 {

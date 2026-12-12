@@ -6,12 +6,10 @@ use std::time::Instant;
 use cosmic::app::Task;
 use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::models::Folder;
-use neverlight_mail_core::policy::Doing;
+use neverlight_mail_core::policy::{Doing, Finish, REFRESH_STUCK_AFTER, RefreshDecision, Urgency};
 
-use crate::app::sync::{
-    REFRESH_STUCK_TIMEOUT, mark_refresh_account_complete, refresh_has_timed_out,
-};
-use crate::app::{AppModel, ConnectionState, Message, Phase, RefreshPhase};
+use crate::app::sync::mark_refresh_account_complete;
+use crate::app::{AppModel, ConnectionState, Message, Phase};
 
 impl AppModel {
     pub(in crate::app) fn handle_cached_folders_ok(
@@ -72,20 +70,19 @@ impl AppModel {
         }
         let mut refresh_completed = false;
         let mut had_pending = false;
-        if self.refresh_phase.is_in_flight()
+        if self.refresh_gate.running().is_some()
             && mark_refresh_account_complete(
                 &mut self.refresh_accounts_outstanding,
                 account_id.as_str(),
             )
         {
-            had_pending = self.refresh_phase.take_pending();
-            self.finish_refresh();
+            had_pending = self.finish_refresh() == Finish::RunQueued;
             self.phase = Phase::Idle;
             refresh_completed = true;
         }
         let Some(idx) = self.account_index(&account_id) else {
             if refresh_completed && had_pending {
-                return self.dispatch(Message::Refresh);
+                return self.dispatch(Message::Refresh(Urgency::Forced));
             }
             return Task::none();
         };
@@ -151,7 +148,7 @@ impl AppModel {
         }
 
         if refresh_completed && had_pending {
-            return self.dispatch(Message::Refresh);
+            return self.dispatch(Message::Refresh(Urgency::Forced));
         }
         Task::none()
     }
@@ -189,17 +186,14 @@ impl AppModel {
             self.set_status_error(self.status_message.clone());
             tasks.push(self.handle_failure(idx, &e, Doing::Sync));
 
-            if self.refresh_phase.is_in_flight()
+            if self.refresh_gate.running().is_some()
                 && mark_refresh_account_complete(
                     &mut self.refresh_accounts_outstanding,
                     account_id.as_str(),
                 )
+                && self.finish_refresh() == Finish::RunQueued
             {
-                let had_pending = self.refresh_phase.take_pending();
-                self.finish_refresh();
-                if had_pending {
-                    tasks.push(self.dispatch(Message::Refresh));
-                }
+                tasks.push(self.dispatch(Message::Refresh(Urgency::Forced)));
             }
         }
         if tasks.is_empty() {
@@ -209,28 +203,24 @@ impl AppModel {
         }
     }
 
-    pub(in crate::app) fn handle_refresh(&mut self) -> Task<Message> {
-        if self.refresh_phase.is_in_flight() {
-            if refresh_has_timed_out(
-                self.refresh_started_at,
-                self.refresh_phase.is_timeout_reported(),
-            ) {
-                self.refresh_phase.mark_timeout_reported();
-                self.refresh_timeout_count = self.refresh_timeout_count.saturating_add(1);
-                self.refresh_stuck_count = self.refresh_stuck_count.saturating_add(1);
-                self.finish_refresh();
-                self.refresh_accounts_outstanding.clear();
-                self.refresh_epoch = self.refresh_epoch.saturating_add(1);
-                log::warn!(
-                    "Refresh stuck ({}s timeout), force-clearing and restarting",
-                    REFRESH_STUCK_TIMEOUT.as_secs()
-                );
-            } else {
-                self.refresh_phase.set_pending();
+    pub(in crate::app) fn handle_refresh(&mut self, urgency: Urgency) -> Task<Message> {
+        let ticket = match self.refresh_gate.request(urgency, Instant::now()) {
+            RefreshDecision::Start(ticket) => ticket,
+            RefreshDecision::Queued => {
                 self.status_message = "Refresh queued...".into();
                 return Task::none();
             }
-        }
+            RefreshDecision::Throttled { .. } => return Task::none(),
+            RefreshDecision::Restart { ticket, .. } => {
+                // The bumped refresh_epoch below drops its late results.
+                self.refresh_stuck_count = self.refresh_stuck_count.saturating_add(1);
+                log::warn!(
+                    "Refresh stuck ({}s), restarting",
+                    REFRESH_STUCK_AFTER.as_secs()
+                );
+                ticket
+            }
+        };
         self.refresh_epoch = self.refresh_epoch.saturating_add(1);
         let refresh_epoch = self.refresh_epoch;
         let mut tasks: Vec<Task<Message>> = Vec::new();
@@ -265,14 +255,13 @@ impl AppModel {
                 acct.backfill_pause
                     .store(true, std::sync::atomic::Ordering::Relaxed);
             }
-            self.refresh_phase = RefreshPhase::InFlight {
-                pending: false,
-                timeout_reported: false,
-            };
-            self.refresh_started_at = Some(Instant::now());
             self.phase = Phase::Refreshing;
             self.clear_error_surface();
             self.status_message = "Refreshing...".into();
+            tasks.push(cosmic::task::future(async move {
+                tokio::time::sleep(REFRESH_STUCK_AFTER).await;
+                Message::RefreshWatchdog(ticket)
+            }));
             return cosmic::task::batch(tasks);
         }
         self.finish_refresh();

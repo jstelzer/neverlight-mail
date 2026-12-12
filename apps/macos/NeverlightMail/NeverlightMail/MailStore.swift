@@ -18,11 +18,13 @@ actor MailStore {
     var messageSelectionGeneration: UInt64 = 0
     var searchGeneration: UInt64 = 0
     var operationGeneration: UInt64 = 0
-    var refreshIsRefreshing = false
-    var refreshPending = false
+    /// Core's refresh gate (#17): start, queue, throttle, stuck.
+    let refreshGate = ffi_refresh_gate()
+    /// When the running refresh started, for its duration.
     var refreshLastStartedAt: Date = .distantPast
     var refreshCompletionCount: UInt64 = 0
-    let refreshMinInterval: TimeInterval = 1.5
+    /// Added to the gate's clock; tests move it to reach "stuck".
+    var refreshClockOffset: TimeInterval = 0
     var mutationLane = LaneState()
     var flagLane = LaneState()
     var folderIntentTask: Task<Void, Never>?
@@ -51,8 +53,7 @@ actor MailStore {
         messageSelectionGeneration = 0
         searchGeneration = 0
         operationGeneration &+= 1
-        refreshIsRefreshing = false
-        refreshPending = false
+        refreshGate.reset()
         refreshLastStartedAt = .distantPast
         refreshCompletionCount = 0
         mutationLane = LaneState()

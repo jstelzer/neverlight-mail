@@ -14,10 +14,10 @@ mod sync;
 mod watch;
 
 use neverlight_mail_core::error::Failure;
+use neverlight_mail_core::policy::{RefreshGate, RefreshTicket};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::Instant;
 
 use ratatui::prelude::Rect;
 use tokio::sync::mpsc;
@@ -119,6 +119,8 @@ pub enum BgResult {
         account_idx: usize,
         result: Result<JmapClient, Failure>,
     },
+    /// The refresh with this ticket may be stuck.
+    RefreshWatchdog { ticket: RefreshTicket },
 }
 
 /// Where a first page of threads came from.
@@ -226,6 +228,9 @@ pub struct App {
     pub(super) account_lane_tasks: AccountLaneTasks,
     /// At most one delayed reconnect task per account.
     pub(super) reconnect_tasks: HashMap<usize, JoinHandle<()>>,
+    /// The refresh lane: whether a refresh starts, queues or is stuck (core
+    /// policy, #17).
+    pub(super) refresh_gate: RefreshGate,
     /// At most one history sync task per account.
     pub(super) backfill_tasks: HashMap<usize, JoinHandle<()>>,
     pub diagnostics: Diagnostics,
@@ -313,11 +318,7 @@ pub struct Diagnostics {
     pub current_op_ids: LaneOpIds,
     pub toc_drift_count: u64,
     pub refresh_stuck_count: u64,
-    pub refresh_timeout_count: u64,
     pub(super) next_op_id: u64,
-    pub(super) refresh_started_at: Option<Instant>,
-    pub(super) refresh_stuck_reported: bool,
-    pub(super) refresh_timeout_reported: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -451,6 +452,7 @@ impl App {
             account_lane_epochs: AccountLaneEpochs::default(),
             account_lane_tasks: AccountLaneTasks::default(),
             reconnect_tasks: HashMap::new(),
+            refresh_gate: RefreshGate::new(),
             backfill_tasks: HashMap::new(),
             diagnostics: Diagnostics::default(),
         };

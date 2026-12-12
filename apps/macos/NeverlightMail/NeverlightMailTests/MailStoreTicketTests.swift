@@ -51,21 +51,24 @@ final class MailStoreTicketTests: XCTestCase {
         XCTAssertFalse(firstStale)
     }
 
-    func testRefreshLaneCompletionRequiresMatchingStartTime() async {
+    func testRefreshLaneCompletionRequiresTheRunningTicket() async {
         let store = MailStore()
-        let now = Date()
-        let decision = await store.requestRefreshDecision(force: false, now: now)
-        XCTAssertEqual(decision, .startNow)
+        let decision = await store.requestRefreshDecision(force: false)
+        guard case .startNow(let ticket) = decision else {
+            return XCTFail("an idle lane starts: \(decision)")
+        }
 
-        let wrongStartedAt = now.addingTimeInterval(-1)
-        let completedWrongToken = await store.completeRefreshCycle(startedAt: wrongStartedAt)
-        XCTAssertFalse(completedWrongToken)
+        let completedWrongTicket = await store.completeRefreshCycle(ticket: ticket + 1)
+        XCTAssertFalse(completedWrongTicket)
 
         let laneStillRefreshing = await store.refreshLaneSnapshot()
         XCTAssertTrue(laneStillRefreshing.isRefreshing)
+        let completions = laneStillRefreshing.completionCount
 
-        let completedWithExpectedToken = await store.completeRefreshCycle(startedAt: now)
-        XCTAssertFalse(completedWithExpectedToken)
+        let completedWithExpectedTicket = await store.completeRefreshCycle(ticket: ticket)
+        XCTAssertFalse(completedWithExpectedTicket)
+        let afterCount = (await store.refreshLaneSnapshot()).completionCount
+        XCTAssertEqual(afterCount, completions + 1)
         let laneAfter = await store.refreshLaneSnapshot()
         XCTAssertFalse(laneAfter.isRefreshing)
         XCTAssertFalse(laneAfter.refreshPending)

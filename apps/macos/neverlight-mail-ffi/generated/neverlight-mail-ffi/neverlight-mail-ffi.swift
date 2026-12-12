@@ -3287,6 +3287,12 @@ extension FfiOutboxList: Vectorizable {
 
 
 
+public func ffi_refresh_gate() -> FfiRefreshGate {
+    FfiRefreshGate(ptr: __swift_bridge__$ffi_refresh_gate())
+}
+public func ffi_refresh_stuck_after_secs() -> Double {
+    __swift_bridge__$ffi_refresh_stuck_after_secs()
+}
 public func ffi_respond(_ recovery: FfiRecovery, _ doing: FfiDoing) -> FfiResponse {
     __swift_bridge__$ffi_respond(recovery.intoFfiRepr(), doing.intoFfiRepr()).intoSwiftRepr()
 }
@@ -3577,5 +3583,325 @@ extension FfiResponse: Vectorizable {
         __swift_bridge__$Vec_FfiResponse$len(vecPtr)
     }
 }
+public enum FfiUrgency {
+    case Routine
+    case Forced
+}
+extension FfiUrgency {
+    func intoFfiRepr() -> __swift_bridge__$FfiUrgency {
+        switch self {
+            case FfiUrgency.Routine:
+                return __swift_bridge__$FfiUrgency(tag: __swift_bridge__$FfiUrgency$Routine)
+            case FfiUrgency.Forced:
+                return __swift_bridge__$FfiUrgency(tag: __swift_bridge__$FfiUrgency$Forced)
+        }
+    }
+}
+extension __swift_bridge__$FfiUrgency {
+    func intoSwiftRepr() -> FfiUrgency {
+        switch self.tag {
+            case __swift_bridge__$FfiUrgency$Routine:
+                return FfiUrgency.Routine
+            case __swift_bridge__$FfiUrgency$Forced:
+                return FfiUrgency.Forced
+            default:
+                fatalError("Unreachable")
+        }
+    }
+}
+extension __swift_bridge__$Option$FfiUrgency {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiUrgency> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiUrgency>) -> __swift_bridge__$Option$FfiUrgency {
+        if let v = val {
+            return __swift_bridge__$Option$FfiUrgency(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiUrgency(is_some: false, val: __swift_bridge__$FfiUrgency())
+        }
+    }
+}
+extension FfiUrgency: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiUrgency$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiUrgency$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: Self) {
+        __swift_bridge__$Vec_FfiUrgency$push(vecPtr, value.intoFfiRepr())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiUrgency$pop(vecPtr)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiUrgency$get(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiUrgency$get_mut(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<Self> {
+        UnsafePointer<Self>(OpaquePointer(__swift_bridge__$Vec_FfiUrgency$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiUrgency$len(vecPtr)
+    }
+}
+public enum FfiRefreshDecision {
+    case Start(ticket: UInt64)
+    case Queued
+    case Throttled(since_last_ms: UInt64)
+    case Restart(abandoned: UInt64, ticket: UInt64)
+}
+extension FfiRefreshDecision {
+    func intoFfiRepr() -> __swift_bridge__$FfiRefreshDecision {
+        switch self {
+            case FfiRefreshDecision.Start(let ticket):
+                return __swift_bridge__$FfiRefreshDecision(tag: __swift_bridge__$FfiRefreshDecision$Start, payload: __swift_bridge__$FfiRefreshDecisionFields(Start: __swift_bridge__$FfiRefreshDecision$FieldOfStart(ticket: ticket)))
+            case FfiRefreshDecision.Queued:
+                return {var val = __swift_bridge__$FfiRefreshDecision(); val.tag = __swift_bridge__$FfiRefreshDecision$Queued; return val }()
+            case FfiRefreshDecision.Throttled(let since_last_ms):
+                return __swift_bridge__$FfiRefreshDecision(tag: __swift_bridge__$FfiRefreshDecision$Throttled, payload: __swift_bridge__$FfiRefreshDecisionFields(Throttled: __swift_bridge__$FfiRefreshDecision$FieldOfThrottled(since_last_ms: since_last_ms)))
+            case FfiRefreshDecision.Restart(let abandoned, let ticket):
+                return __swift_bridge__$FfiRefreshDecision(tag: __swift_bridge__$FfiRefreshDecision$Restart, payload: __swift_bridge__$FfiRefreshDecisionFields(Restart: __swift_bridge__$FfiRefreshDecision$FieldOfRestart(abandoned: abandoned, ticket: ticket)))
+        }
+    }
+}
+extension __swift_bridge__$FfiRefreshDecision {
+    func intoSwiftRepr() -> FfiRefreshDecision {
+        switch self.tag {
+            case __swift_bridge__$FfiRefreshDecision$Start:
+                return FfiRefreshDecision.Start(ticket: self.payload.Start.ticket)
+            case __swift_bridge__$FfiRefreshDecision$Queued:
+                return FfiRefreshDecision.Queued
+            case __swift_bridge__$FfiRefreshDecision$Throttled:
+                return FfiRefreshDecision.Throttled(since_last_ms: self.payload.Throttled.since_last_ms)
+            case __swift_bridge__$FfiRefreshDecision$Restart:
+                return FfiRefreshDecision.Restart(abandoned: self.payload.Restart.abandoned, ticket: self.payload.Restart.ticket)
+            default:
+                fatalError("Unreachable")
+        }
+    }
+}
+extension __swift_bridge__$Option$FfiRefreshDecision {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiRefreshDecision> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiRefreshDecision>) -> __swift_bridge__$Option$FfiRefreshDecision {
+        if let v = val {
+            return __swift_bridge__$Option$FfiRefreshDecision(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiRefreshDecision(is_some: false, val: __swift_bridge__$FfiRefreshDecision())
+        }
+    }
+}
+public enum FfiFinish {
+    case Done
+    case RunQueued
+    case Stale
+}
+extension FfiFinish {
+    func intoFfiRepr() -> __swift_bridge__$FfiFinish {
+        switch self {
+            case FfiFinish.Done:
+                return __swift_bridge__$FfiFinish(tag: __swift_bridge__$FfiFinish$Done)
+            case FfiFinish.RunQueued:
+                return __swift_bridge__$FfiFinish(tag: __swift_bridge__$FfiFinish$RunQueued)
+            case FfiFinish.Stale:
+                return __swift_bridge__$FfiFinish(tag: __swift_bridge__$FfiFinish$Stale)
+        }
+    }
+}
+extension __swift_bridge__$FfiFinish {
+    func intoSwiftRepr() -> FfiFinish {
+        switch self.tag {
+            case __swift_bridge__$FfiFinish$Done:
+                return FfiFinish.Done
+            case __swift_bridge__$FfiFinish$RunQueued:
+                return FfiFinish.RunQueued
+            case __swift_bridge__$FfiFinish$Stale:
+                return FfiFinish.Stale
+            default:
+                fatalError("Unreachable")
+        }
+    }
+}
+extension __swift_bridge__$Option$FfiFinish {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiFinish> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiFinish>) -> __swift_bridge__$Option$FfiFinish {
+        if let v = val {
+            return __swift_bridge__$Option$FfiFinish(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiFinish(is_some: false, val: __swift_bridge__$FfiFinish())
+        }
+    }
+}
+extension FfiFinish: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiFinish$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiFinish$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: Self) {
+        __swift_bridge__$Vec_FfiFinish$push(vecPtr, value.intoFfiRepr())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiFinish$pop(vecPtr)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiFinish$get(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiFinish$get_mut(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<Self> {
+        UnsafePointer<Self>(OpaquePointer(__swift_bridge__$Vec_FfiFinish$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiFinish$len(vecPtr)
+    }
+}
+
+public class FfiRefreshGate: FfiRefreshGateRefMut {
+    var isOwned: Bool = true
+
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+
+    deinit {
+        if isOwned {
+            __swift_bridge__$FfiRefreshGate$_free(ptr)
+        }
+    }
+}
+public class FfiRefreshGateRefMut: FfiRefreshGateRef {
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+}
+extension FfiRefreshGateRefMut {
+    public func request(_ urgency: FfiUrgency, _ now_secs: Double) -> FfiRefreshDecision {
+        __swift_bridge__$FfiRefreshGate$request(ptr, urgency.intoFfiRepr(), now_secs).intoSwiftRepr()
+    }
+
+    public func finish(_ ticket: UInt64) -> FfiFinish {
+        __swift_bridge__$FfiRefreshGate$finish(ptr, ticket).intoSwiftRepr()
+    }
+
+    public func reset() {
+        __swift_bridge__$FfiRefreshGate$reset(ptr)
+    }
+}
+public class FfiRefreshGateRef {
+    var ptr: UnsafeMutableRawPointer
+
+    public init(ptr: UnsafeMutableRawPointer) {
+        self.ptr = ptr
+    }
+}
+extension FfiRefreshGateRef {
+    public func running() -> Optional<UInt64> {
+        __swift_bridge__$FfiRefreshGate$running(ptr).intoSwiftRepr()
+    }
+
+    public func is_queued() -> Bool {
+        __swift_bridge__$FfiRefreshGate$is_queued(ptr)
+    }
+
+    public func is_stuck(_ now_secs: Double) -> Bool {
+        __swift_bridge__$FfiRefreshGate$is_stuck(ptr, now_secs)
+    }
+}
+extension FfiRefreshGate: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiRefreshGate$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiRefreshGate$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: FfiRefreshGate) {
+        __swift_bridge__$Vec_FfiRefreshGate$push(vecPtr, {value.isOwned = false; return value.ptr;}())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let pointer = __swift_bridge__$Vec_FfiRefreshGate$pop(vecPtr)
+        if pointer == nil {
+            return nil
+        } else {
+            return (FfiRefreshGate(ptr: pointer!) as! Self)
+        }
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiRefreshGateRef> {
+        let pointer = __swift_bridge__$Vec_FfiRefreshGate$get(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiRefreshGateRef(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiRefreshGateRefMut> {
+        let pointer = __swift_bridge__$Vec_FfiRefreshGate$get_mut(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiRefreshGateRefMut(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<FfiRefreshGateRef> {
+        UnsafePointer<FfiRefreshGateRef>(OpaquePointer(__swift_bridge__$Vec_FfiRefreshGate$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiRefreshGate$len(vecPtr)
+    }
+}
+
 
 

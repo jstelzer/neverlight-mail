@@ -34,7 +34,9 @@ impl App {
                 self.phase = Phase::Idle;
                 let acct = &mut self.accounts[account_idx];
                 acct.folders = folders;
-                if !acct.folders.is_empty() {
+                if acct.folders.is_empty() {
+                    self.end_refresh();
+                } else {
                     self.spawn_push_pending_drafts(account_idx);
                     self.spawn_drain(account_idx);
                     self.spawn_history_sync(account_idx);
@@ -48,6 +50,7 @@ impl App {
                     "Folder sync failed for '{}': {e}",
                     self.accounts[account_idx].config.label
                 );
+                self.end_refresh();
                 self.handle_failure(account_idx, &e, Doing::Sync);
             }
         }
@@ -109,6 +112,7 @@ impl App {
                 if !self.threads.is_empty() {
                     self.focus = Focus::Messages;
                 }
+                self.end_refresh();
             }
             (ThreadsSource::Synced, Err(e)) => {
                 self.phase = Phase::Error;
@@ -117,6 +121,7 @@ impl App {
                     "Thread sync failed for '{}': {e}",
                     self.accounts[account_idx].config.label
                 );
+                self.end_refresh();
                 self.handle_failure(account_idx, &e, Doing::Sync);
             }
         }
