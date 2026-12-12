@@ -132,9 +132,9 @@ final class MailState {
     /// When the watchdog checks: the gate's stuck time (tests shorten it;
     /// the gate still decides).
     var refreshWatchdogDelaySeconds: Double = ffi_refresh_stuck_after_secs()
-    let pollingFallbackIntervalSeconds: Double = 20.0
-    let pollingFallbackInboxIntervalSeconds: Double = 8.0
-    let pollingIdleReprobeTicks: Int = 12
+    /// Without push: core's poll interval and push re-probe (#17).
+    let pollingIntervalSeconds: Double = ffi_poll_interval_secs()
+    let pollingIdleReprobeTicks: Int = Int(ffi_push_reprobe_after_secs() / ffi_poll_interval_secs())
     var idleAvailable: Bool = true
 
     var showDiagnosticsPanel: Bool = false

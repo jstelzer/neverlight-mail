@@ -5,6 +5,7 @@ mod fixtures;
 mod oauth;
 mod outbox;
 mod policy;
+mod push;
 mod session;
 mod settings;
 mod types;

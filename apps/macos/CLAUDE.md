@@ -142,7 +142,7 @@ submit::resolve_sender(&identities, configured) -> Option<(&Identity, String)>  
 submit::sender_choices(&configured, &identities) -> Vec<String>                 // From menu
 
 // Push (JMAP EventSource SSE)
-push::listen(&client, &EventSourceConfig, on_change_callback) -> Result<()>
+push::watch(&client, &EventSourceConfig, on_change) -> PushStop   // listens again by itself; Reconnect or Poll
 
 // Config
 config::resolve_all_accounts() -> Result<Vec<AccountConfig>, ConfigNeedsInput>
@@ -195,6 +195,7 @@ Cache calls use the same string IDs: `save_messages(account_id, msgs)` (membersh
 - **iOS external-change convergence:** run targeted inbox reconcile on scene `.active` and after push change signals before/with broader refresh.
 - **Error surfacing on iOS:** delete/move failures are durable alerts with retry, not transient status-only messages.
 - **Intent lane rule:** SwiftUI dispatches mailbox/lifecycle/setup/compose actions via `request*` entrypoints on `MailState`; view code should not spawn ad-hoc async tasks for these operations.
+- **Push (#17):** each session runs core's `push::watch` in a task (`bridge/push.rs`); `wait_for_changes` returns changes, and when the watch stops it throws `Reconnect` (a refused stream: `handleFailure`, by account via `PushStopped`) or `Failed` (no push: poll every `ffi_poll_interval_secs` (1 min), a routine refresh; after `ffi_push_reprobe_after_secs` (15 min) the next wait watches again).
 - **Refresh lane (#17):** `MailStore.refreshGate` is core's `RefreshGate` over the FFI (`FfiRefreshGate`, monotonic seconds). `enqueueRefresh` asks it (start, queue, throttle 1.5 s unless forced, or restart a stuck one); `refresh()` ends with its ticket (`completeRefreshCycle`). The watchdog checks at the gate's stuck time (90 s) and asks the gate, never its own threshold.
 - **Mailbox lanes:** delete/move intents run on a mutation lane; read/star intents run on a flag lane so flag toggles are not serialized behind move/delete work.
 - **Stale-apply guard rule:** stale suppression for folder/message/search and operation-level paths is store-owned via typed tickets, not UI-owned raw generation math.

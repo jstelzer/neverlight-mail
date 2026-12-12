@@ -97,46 +97,9 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, F
     let folders = mailbox::fetch_all(&client).await.unwrap_or_default();
     let drafts_mailbox_id = mailbox::find_by_role(&folders, "drafts");
 
-    let (push_tx, push_rx) = tokio::sync::mpsc::channel::<String>(16);
-
-    // Spawn persistent SSE listener. It reconnects on error with backoff.
-    // If the server doesn't support push, the task exits and wait_for_changes
-    // returns an error, which makes Swift fall back to polling.
-    {
-        let push_client = client.clone();
-        tokio::spawn(async move {
-            use neverlight_mail_core::push;
-            // Persistent (no close_after), with core's default ping, which
-            // `listen` also uses to notice a dead stream (#100).
-            let config = push::EventSourceConfig::default();
-            let mut backoff_secs = 1u64;
-            loop {
-                let tx = push_tx.clone();
-                let result = push::listen(&push_client, &config, move |change| {
-                    let types: Vec<String> = change.changed.keys().cloned().collect();
-                    let _ = tx.try_send(types.join(","));
-                })
-                .await;
-
-                // If the receiver is dropped (session gone), stop.
-                if push_tx.is_closed() {
-                    break;
-                }
-
-                match result {
-                    Ok(()) => {
-                        // Stream ended cleanly (server closed). Reconnect immediately.
-                        backoff_secs = 1;
-                    }
-                    Err(e) => {
-                        eprintln!("SSE listener error, reconnecting in {backoff_secs}s: {e}");
-                        tokio::time::sleep(std::time::Duration::from_secs(backoff_secs)).await;
-                        backoff_secs = (backoff_secs * 2).min(60);
-                    }
-                }
-            }
-        });
-    }
+    // Watch push (core `push::watch`: it listens again by itself and stops
+    // only to reconnect or to poll; wait_for_changes reports the stop).
+    let push_rx = super::push::spawn_watch(client.clone());
 
     Ok(FfiJmapSession {
         client,
@@ -147,7 +110,7 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, F
         sender_choices,
         drafts_mailbox_id,
         history_sync,
-        push_rx: tokio::sync::Mutex::new(push_rx),
+        push_rx: tokio::sync::Mutex::new(Some(push_rx)),
     })
 }
 

@@ -24,6 +24,18 @@ pub struct AccountState {
     pub last_error: Option<String>,
     /// History sync pause flag: set during head sync to avoid contention.
     pub backfill_pause: Arc<AtomicBool>,
+    /// Push, or polling while the server has none (core policy, #17).
+    pub push: PushMode,
+}
+
+/// How an account learns of changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PushMode {
+    /// Its push stream is watched (`push::watch`).
+    Listening,
+    /// No push: refreshed every `POLL_INTERVAL`; push is tried again after
+    /// `PUSH_REPROBE_AFTER` from `since`.
+    Polling { since: std::time::Instant },
 }
 
 impl AccountState {
@@ -38,6 +50,7 @@ impl AccountState {
             reconnect_attempts: 0,
             last_error: None,
             backfill_pause: Arc::new(AtomicBool::new(false)),
+            push: PushMode::Listening,
         }
     }
 

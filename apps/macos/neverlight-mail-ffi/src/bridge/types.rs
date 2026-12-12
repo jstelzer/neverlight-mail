@@ -23,7 +23,10 @@ pub struct FfiJmapSession {
     pub(crate) history_sync: HistorySync,
     /// Receiver for SSE state-change events from the persistent listener.
     /// Each message is a comma-separated list of changed JMAP types (e.g. "Email,Mailbox").
-    pub(crate) push_rx: tokio::sync::Mutex<tokio::sync::mpsc::Receiver<String>>,
+    /// The push watch's events; `None` once it stopped, and the next
+    /// `wait_for_changes` starts it again (Swift's re-probe).
+    pub(crate) push_rx:
+        tokio::sync::Mutex<Option<tokio::sync::mpsc::Receiver<super::push::PushEvent>>>,
 }
 
 pub struct FfiFolderList {

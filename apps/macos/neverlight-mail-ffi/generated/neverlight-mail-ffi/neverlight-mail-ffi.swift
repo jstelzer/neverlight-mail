@@ -3299,6 +3299,12 @@ public func ffi_respond(_ recovery: FfiRecovery, _ doing: FfiDoing) -> FfiRespon
 public func ffi_reconnect_delay(_ failures: UInt32) -> UInt64 {
     __swift_bridge__$ffi_reconnect_delay(failures)
 }
+public func ffi_poll_interval_secs() -> Double {
+    __swift_bridge__$ffi_poll_interval_secs()
+}
+public func ffi_push_reprobe_after_secs() -> Double {
+    __swift_bridge__$ffi_push_reprobe_after_secs()
+}
 public func ffi_all_rights() -> UInt16 {
     __swift_bridge__$ffi_all_rights()
 }

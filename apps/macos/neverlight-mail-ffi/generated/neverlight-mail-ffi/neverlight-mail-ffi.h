@@ -521,6 +521,8 @@ bool __swift_bridge__$FfiRefreshGate$is_stuck(void* self, double now_secs);
 void __swift_bridge__$FfiRefreshGate$reset(void* self);
 struct __swift_bridge__$FfiResponse __swift_bridge__$ffi_respond(struct __swift_bridge__$FfiRecovery recovery, struct __swift_bridge__$FfiDoing doing);
 uint64_t __swift_bridge__$ffi_reconnect_delay(uint32_t failures);
+double __swift_bridge__$ffi_poll_interval_secs(void);
+double __swift_bridge__$ffi_push_reprobe_after_secs(void);
 uint16_t __swift_bridge__$ffi_all_rights(void);
 void* __swift_bridge__$ffi_flag_refusal(uint16_t rights, void* mailbox, void* flag);
 void* __swift_bridge__$ffi_move_refusal(uint16_t from_rights, void* from_mailbox, uint16_t to_rights, void* to_mailbox);

@@ -79,7 +79,9 @@ All JMAP and cache calls run via `tokio::spawn`, sending results through `BgResu
 - `Draft` — draft saves, queues, discards, resumes, pending pushes
 - `Outbox` — drains, the outbox list, Retry / Edit / Discard results
 - `PushStateChanged` — EventSource state change (triggers refresh)
-- `PushEnded` — EventSource stream ended
+- `PushStopped` — the push watcher stopped: reconnect, or poll
+- `PollTick` — while polling: a routine refresh
+- `PushRetry` — polling long enough: watch push again
 - `Reconnected` — reconnect attempt result
 
 ### Optimistic Updates
@@ -108,14 +110,14 @@ drafts::outbox::queue / drain / retry / unqueue / list   // Ctrl-S queues; drain
 submit::get_identities(&client) -> Result<Vec<Identity>>
 
 // Push (replaces IMAP IDLE)
-push::listen(&client, &EventSourceConfig, on_change_callback) -> Result<()>
+push::watch(&client, &EventSourceConfig, on_change) -> PushStop   // listens again by itself; Reconnect or Poll
 
 // Session
 session::JmapSession::connect(&config) -> Result<(JmapSession, JmapClient)>
 ```
 
 ### Connection Health & Reconnect
-EventSource (SSE) replaces IMAP IDLE. When the SSE stream ends or errors, `PushEnded` triggers reconnect. Every other failure (connect, folder and thread sync, load more, conversations, flag and move) carries a core `Failure` to `handle_failure` (`watch.rs`), which does what core's `policy::respond` says (#17): reconnect after `policy::reconnect_delay` (5s → 15s → 30s → 60s), stop and say so for a rejected credential, reload folders on `Resync`, or only show it.
+EventSource (SSE) replaces IMAP IDLE. Each account's watcher runs core's `push::watch`, which listens again by itself after a drop; it stops only to reconnect (a refused stream: `handle_failure`) or to poll (no push: `spawn_poll` refreshes every minute and watches again after 15 min). Every other failure (connect, folder and thread sync, load more, conversations, flag and move) carries a core `Failure` to `handle_failure` (`watch.rs`), which does what core's `policy::respond` says (#17): reconnect after `policy::reconnect_delay` (5s → 15s → 30s → 60s), stop and say so for a rejected credential, reload folders on `Resync`, or only show it.
 
 ## Known Limitations
 

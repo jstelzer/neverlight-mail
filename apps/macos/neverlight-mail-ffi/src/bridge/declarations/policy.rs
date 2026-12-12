@@ -83,6 +83,10 @@ mod ffi_policy {
         // Seconds to wait after `failures` consecutive failures, counting
         // the one just seen.
         fn ffi_reconnect_delay(failures: u32) -> u64;
+        // Without push: refresh this often (routine), and try push again
+        // after this long.
+        fn ffi_poll_interval_secs() -> f64;
+        fn ffi_push_reprobe_after_secs() -> f64;
     }
 
     extern "Rust" {

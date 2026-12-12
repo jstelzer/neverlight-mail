@@ -122,7 +122,9 @@ impl AppModel {
 
         // Per-account EventSource push streams
         for (i, acct) in self.accounts.iter().enumerate() {
-            if let Some(client) = &acct.client {
+            if let Some(client) = &acct.client
+                && acct.push == PushMode::Listening
+            {
                 let client = client.clone();
                 let account_id = acct.config.id.clone();
                 subs.push(Subscription::run_with(
@@ -169,6 +171,14 @@ impl AppModel {
         let has_any_client = self.accounts.iter().any(|a| a.client.is_some());
         if has_any_client {
             subs.push(Subscription::run(periodic_refresh_stream));
+        }
+        // Polling, for accounts whose server has no push (core policy, #17)
+        if self
+            .accounts
+            .iter()
+            .any(|a| a.client.is_some() && a.push != PushMode::Listening)
+        {
+            subs.push(Subscription::run(watch::poll_stream));
         }
 
         Subscription::batch(subs)
