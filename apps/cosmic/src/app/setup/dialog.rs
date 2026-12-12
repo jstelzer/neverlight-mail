@@ -6,7 +6,7 @@ use cosmic::Element;
 use cosmic::widget;
 
 use neverlight_mail_core::config::DEFAULT_JMAP_SESSION_URL;
-use neverlight_mail_core::setup::{SetupModel, SetupRequest, SetupStep};
+use neverlight_mail_core::setup::{FieldId, SetupModel, SetupRequest, SetupStep};
 
 use crate::app::{AppModel, Message, OAuthSetupPhase};
 
@@ -23,7 +23,7 @@ impl AppModel {
                 .spacing(12)
                 .push(self.token_input(model))
                 .into(),
-            (SetupRequest::Edit { account_id }, _) => self.edit_controls(model, account_id),
+            (SetupRequest::Edit { account_id, .. }, _) => self.edit_controls(model, account_id),
         };
 
         let mut dialog = widget::dialog().title(model.title()).control(controls);
@@ -128,29 +128,41 @@ impl AppModel {
         .into()
     }
 
+    /// Core decides what an edit can change (`editable_fields`): for an
+    /// account that signs in through the browser, not its server, username
+    /// or token (#154). Those show, disabled.
     fn edit_controls<'a>(
         &'a self,
         model: &'a SetupModel,
         account_id: &'a str,
     ) -> Element<'a, Message> {
-        widget::Column::new()
+        let editable = |field| !model.is_readonly(field);
+        let mut url =
+            widget::text_input(DEFAULT_JMAP_SESSION_URL, &model.jmap_url).label("JMAP Session URL");
+        if editable(FieldId::JmapUrl) {
+            url = url.on_input(Message::SetupJmapUrlChanged);
+        }
+        let mut username = widget::text_input("you@example.com", &model.username).label("Username");
+        if editable(FieldId::Username) {
+            username = username.on_input(Message::SetupUsernameChanged);
+        }
+        let mut column = widget::Column::new()
             .spacing(12)
             .push(
                 widget::text_input("Account name (e.g. Work)", &model.label)
                     .label("Label")
                     .on_input(Message::SetupLabelChanged),
             )
-            .push(
-                widget::text_input(DEFAULT_JMAP_SESSION_URL, &model.jmap_url)
-                    .label("JMAP Session URL")
-                    .on_input(Message::SetupJmapUrlChanged),
-            )
-            .push(
-                widget::text_input("you@example.com", &model.username)
-                    .label("Username")
-                    .on_input(Message::SetupUsernameChanged),
-            )
-            .push(self.token_input(model))
+            .push(url)
+            .push(username);
+        column = match editable(FieldId::Token) {
+            true => column.push(self.token_input(model)),
+            false => column.push(widget::text::caption(
+                "This account signs in through the browser, which decides its server and \
+                 username. To change them, remove the account and add it again.",
+            )),
+        };
+        column
             .push(addresses_input(model))
             .push(
                 widget::button::destructive("Delete Account")

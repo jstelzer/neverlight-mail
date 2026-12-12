@@ -113,7 +113,10 @@ crates/core/
 │   │                         confirms the label and From and saves (save.rs; also browser
 │   │                         re-auth). mod.rs re-exports; form.rs (fields, input/output events),
 │   │                         request.rs (what prompted setup), model.rs (the state machine and
-│   │                         its steps), submit.rs (Submit; token-only and edit saves),
+│   │                         its steps), submit.rs (Submit; token-only and edit saves; an edit
+│   │                         that moves a token account to a new server or username discards
+│   │                         the token under the old key, #154; a browser account edits only
+│   │                         its label and addresses, SignsIn),
 │   │                         validate.rs (field checks), credentials.rs (what a failed connect
 │   │                         asks of the user)
 │   └── store/

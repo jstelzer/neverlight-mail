@@ -3,7 +3,7 @@
 
 use neverlight_mail_core::config::{self, AuthBackend, FileAccountConfig, HistorySync};
 use neverlight_mail_core::setup::{
-    FieldId, SetupFields, SetupInput, SetupModel, SetupOutcome, SetupTransition,
+    FieldId, SetupFields, SetupInput, SetupModel, SetupOutcome, SetupTransition, SignsIn,
 };
 use neverlight_mail_core::store::CacheHandle;
 
@@ -76,6 +76,10 @@ pub fn ffi_save_account_settings(
             username: settings.username.clone(),
             email: settings.email_addresses.clone(),
             history_sync: history_sync(&settings),
+            signs_in: match settings.auth {
+                FfiAuthKind::OAuth => SignsIn::Browser,
+                FfiAuthKind::Token => SignsIn::Token,
+            },
         },
     );
     model.update(SetupInput::SetField(FieldId::Token, token));

@@ -29,6 +29,10 @@ impl FieldId {
     /// A new account's second step: what the server suggested, to confirm.
     pub const CONFIRM: &[FieldId] = &[Self::Label, Self::Email];
 
+    /// An account that signs in through the browser, edited: the sign-in
+    /// decides the server and who's signed in (#154).
+    pub const BROWSER_EDIT: &[FieldId] = &[Self::Label, Self::Email];
+
     /// Editable fields in token-only mode.
     pub const TOKEN_ONLY: &[FieldId] = &[Self::Token];
 
@@ -97,4 +101,17 @@ pub struct SetupFields {
     pub username: String,
     pub email: String,
     pub history_sync: HistorySync,
+    pub signs_in: SignsIn,
+}
+
+/// How an account being edited signs in, which decides what an edit can
+/// change (#154).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignsIn {
+    /// An app password or API token, with a username: all can change, a
+    /// new server or username with a new token.
+    Token,
+    /// Through the browser: the sign-in decides the server and who's signed
+    /// in, so only the label and addresses change.
+    Browser,
 }

@@ -49,6 +49,14 @@ impl SetupModel {
                             .into(),
                     );
                 }
+                // The sign-in decides who's signed in; the stored name is
+                // only what it said (#154).
+                if existing.username != username {
+                    return Some(
+                        "A browser sign-in decides who's signed in; the username can't be changed"
+                            .into(),
+                    );
+                }
             }
             PasswordBackend::Keyring | PasswordBackend::Plaintext { .. } => {
                 if username.is_empty() {

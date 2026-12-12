@@ -27,7 +27,7 @@ mod validate;
 mod verify;
 
 pub use credentials::needs_input_after_connect_error;
-pub use form::{FieldId, SetupFields, SetupInput, SetupOutcome, SetupTransition};
+pub use form::{FieldId, SetupFields, SetupInput, SetupOutcome, SetupTransition, SignsIn};
 pub use model::{SetupModel, SetupStep};
 pub use request::SetupRequest;
 pub use save::{AccountChoices, save_new_account, save_reauth};
