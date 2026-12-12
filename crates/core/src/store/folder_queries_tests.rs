@@ -416,3 +416,77 @@ fn a_folder_recreated_under_its_old_name_replaces_it() {
     assert_eq!(folders.len(), 1);
     assert_eq!(folders[0].mailbox_id, "mb10");
 }
+
+/// A server that lists no mailboxes empties the account's cache (#159: no
+/// test ran these statements): its folders, messages, memberships, bodies'
+/// attachments and coverage go; another account keeps all of its.
+#[test]
+fn saving_no_folders_empties_the_account_and_only_it() {
+    use crate::engine::models::{AttachmentData, Coverage};
+    use crate::engine::store::body_queries::{do_load_body, do_save_body};
+    use crate::engine::store::coverage_queries::do_get_coverage;
+    use crate::engine::store::message_queries::{do_load_messages, do_save_messages};
+    use crate::engine::store::test_support::sample_message;
+
+    let conn = setup_conn();
+    for account in ["a", "b"] {
+        do_save_folders(&conn, account, &[sample_folder("mb1")]).expect("folders");
+        do_save_messages(&conn, account, &[sample_message("e1", "mb1", "hi")]).expect("msg");
+        do_save_body(
+            &conn,
+            account,
+            "e1",
+            "# body",
+            "body",
+            &[AttachmentData {
+                filename: "file.txt".into(),
+                mime_type: "text/plain".into(),
+                data: b"data".to_vec(),
+            }],
+        )
+        .expect("body");
+        conn.execute(
+            "INSERT INTO mailbox_coverage (account_id, mailbox_id, oldest_email_id, oldest_received_at, reached_end)
+             VALUES (?1, 'mb1', NULL, NULL, 1)",
+            [account],
+        )
+        .expect("coverage");
+    }
+    let attachments = |account: &str| -> i64 {
+        conn.query_row(
+            "SELECT COUNT(*) FROM attachments WHERE account_id = ?1",
+            [account],
+            |row| row.get(0),
+        )
+        .expect("count")
+    };
+
+    do_save_folders(&conn, "a", &[]).expect("save none");
+
+    assert!(do_load_folders(&conn, "a").expect("folders").is_empty());
+    assert!(
+        do_load_messages(&conn, "a", "mb1", 50, 0)
+            .expect("msgs")
+            .is_empty()
+    );
+    assert!(do_load_body(&conn, "a", "e1").expect("body").is_none());
+    assert_eq!(attachments("a"), 0);
+    assert_eq!(
+        do_get_coverage(&conn, "a", "mb1").expect("cov"),
+        Coverage::Uncovered
+    );
+
+    assert_eq!(do_load_folders(&conn, "b").expect("folders").len(), 1);
+    assert_eq!(
+        do_load_messages(&conn, "b", "mb1", 50, 0)
+            .expect("msgs")
+            .len(),
+        1
+    );
+    assert!(do_load_body(&conn, "b", "e1").expect("body").is_some());
+    assert_eq!(attachments("b"), 1);
+    assert_ne!(
+        do_get_coverage(&conn, "b", "mb1").expect("cov"),
+        Coverage::Uncovered
+    );
+}
