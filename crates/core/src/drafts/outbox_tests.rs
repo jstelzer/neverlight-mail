@@ -5,6 +5,7 @@ use crate::engine::drafts::Draft;
 use crate::engine::models::Folder;
 use crate::engine::rights::MailboxRights;
 use crate::engine::session::JmapSession;
+use crate::fake_jmap::{FakeJmap, Fault};
 use crate::test_http::{self, Step};
 
 const ME: &str = "me@example.com";
@@ -252,4 +253,129 @@ async fn a_message_another_app_is_sending_is_left_alone() {
         unqueue(&cache, &id).await.expect("unqueue"),
         Unqueued::Sending
     );
+}
+
+// A submission whose reply is lost (#155), against the fake server.
+
+/// A fake that answers identities, creates the draft copy `M1` (and
+/// updates it), and accepts its submission as `S1`.
+fn sending_server(fake: &FakeJmap) {
+    fake.on(
+        "Identity/get",
+        |_| json!({ "list": [{ "id": "i1", "name": "Me", "email": ME, "mayDelete": false }] }),
+    )
+    .on("Email/set", |args| match args.get("create") {
+        Some(_) => json!({ "created": { "draft": { "id": "M1" } } }),
+        None => json!({ "updated": { "M1": null } }),
+    })
+    .on(
+        "EmailSubmission/set",
+        |_| json!({ "created": { "send": { "id": "S1" } } }),
+    );
+}
+
+/// Queue `d1` and drain once, losing the submission's reply: the message
+/// waits in the outbox, its copy `M1` on the server. Then retry it, so the
+/// next drain is due now.
+async fn lost_reply(fake: &FakeJmap) -> (CacheHandle, DraftId) {
+    let (cache, id) = cache_with_draft("you@example.com").await;
+    queue(&cache, &id).await.expect("queue");
+    fake.fail("EmailSubmission/set", Fault::Drop);
+    let drained = drain(&fake.client(), &cache, "a").await.expect("drain");
+    assert!(drained.sent.is_empty(), "{drained:?}");
+    assert!(matches!(
+        only_item(&cache).await.state,
+        SendState::Queued { attempts: 1, .. }
+    ));
+    retry(&cache, &id).await.expect("retry");
+    (cache, id)
+}
+
+/// The copy as the server keeps it when the submission's changes weren't
+/// applied: still a draft, in Drafts.
+fn copy_still_a_draft(fake: &FakeJmap) {
+    fake.on("Email/get", |_| {
+        json!({ "list": [{ "id": "M1", "keywords": { "$draft": true },
+                           "mailboxIds": { "drafts": true } }] })
+    });
+}
+
+#[tokio::test]
+async fn a_submission_whose_reply_was_lost_is_not_sent_again() {
+    let fake = FakeJmap::start().await;
+    sending_server(&fake);
+    let (cache, id) = lost_reply(&fake).await;
+    copy_still_a_draft(&fake);
+    fake.on("EmailSubmission/query", |_| json!({ "ids": ["S1"] }));
+
+    let drained = drain(&fake.client(), &cache, "a").await.expect("drain");
+
+    assert_eq!(drained.sent, vec![id.clone()]);
+    assert!(list(&cache, "a").await.expect("list").is_empty());
+    assert!(cache.load_draft(id).await.expect("load").is_none());
+    assert_eq!(
+        fake.args("EmailSubmission/set").len(),
+        1,
+        "submitted once, never again"
+    );
+    assert_eq!(
+        fake.args("EmailSubmission/query")[0]["filter"],
+        json!({ "emailIds": ["M1"] })
+    );
+    // The copy is moved to Sent, as the submission would have.
+    let repair = fake.args("Email/set").pop().expect("repair");
+    assert_eq!(
+        repair["update"]["M1"],
+        json!({ "mailboxIds/drafts": null, "mailboxIds/sent": true,
+                "keywords/$draft": null, "keywords/$seen": true })
+    );
+}
+
+#[tokio::test]
+async fn a_submission_that_never_arrived_is_sent() {
+    let fake = FakeJmap::start().await;
+    sending_server(&fake);
+    let (cache, id) = lost_reply(&fake).await;
+    copy_still_a_draft(&fake);
+    fake.on("EmailSubmission/query", |_| json!({ "ids": [] }));
+
+    let drained = drain(&fake.client(), &cache, "a").await.expect("drain");
+
+    assert_eq!(drained.sent, vec![id]);
+    assert_eq!(fake.args("EmailSubmission/set").len(), 2);
+    assert_eq!(cache.sent_from("a".into()).await.expect("sent from"), [ME]);
+}
+
+#[tokio::test]
+async fn a_server_that_cant_list_submissions_leaves_it_to_the_copy() {
+    // No EmailSubmission/query: the fake answers unknownMethod.
+    let fake = FakeJmap::start().await;
+    sending_server(&fake);
+    let (cache, id) = lost_reply(&fake).await;
+    copy_still_a_draft(&fake);
+
+    let drained = drain(&fake.client(), &cache, "a").await.expect("drain");
+
+    assert_eq!(drained.sent, vec![id]);
+    assert_eq!(fake.args("EmailSubmission/set").len(), 2);
+}
+
+#[tokio::test]
+async fn while_the_submissions_cant_be_read_nothing_is_sent() {
+    let fake = FakeJmap::start().await;
+    sending_server(&fake);
+    let (cache, id) = lost_reply(&fake).await;
+    copy_still_a_draft(&fake);
+    fake.on("EmailSubmission/query", |_| json!({ "ids": ["S1"] }))
+        .fail("EmailSubmission/query", Fault::Method("serverFail"));
+
+    let drained = drain(&fake.client(), &cache, "a").await.expect("drain");
+
+    assert!(drained.sent.is_empty() && drained.failed.is_empty());
+    assert_eq!(fake.args("EmailSubmission/set").len(), 1);
+    assert!(matches!(
+        only_item(&cache).await.state,
+        SendState::Queued { attempts: 1, .. }
+    ));
+    assert!(cache.load_draft(id).await.expect("load").is_some());
 }
