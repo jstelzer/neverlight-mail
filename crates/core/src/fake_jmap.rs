@@ -35,6 +35,8 @@ pub(crate) enum Fault {
     WrongShape,
     /// The method answers `["error", {"type": ...}]`, the request succeeds.
     Method(&'static str),
+    /// A redirect (`status`, e.g. 302 or 307) to `to`, a full URL.
+    Redirect { status: u16, to: String },
 }
 
 impl Fault {
@@ -55,6 +57,18 @@ struct Script {
     faults: HashMap<String, VecDeque<Option<Fault>>>,
     /// Every method call received, with its arguments, in order.
     calls: Vec<(String, Value)>,
+    /// Every HTTP request received, in order.
+    requests: Vec<Seen>,
+}
+
+/// An HTTP request as the fake saw it.
+#[derive(Debug, Clone)]
+pub(crate) struct Seen {
+    pub method: String,
+    pub path: String,
+    /// Whether it carried an `Authorization` header.
+    pub authorized: bool,
+    pub body: Vec<u8>,
 }
 
 pub(crate) struct FakeJmap {
@@ -66,6 +80,7 @@ pub(crate) struct FakeJmap {
 enum Reply {
     Json(u16, Option<u32>, Value),
     Raw(&'static str),
+    Redirect(u16, String),
     Close,
 }
 
@@ -80,12 +95,16 @@ impl FakeJmap {
                 let script = served.clone();
                 tokio::spawn(async move {
                     let mut stream = BufReader::new(stream);
-                    let Some(body) = read_request(&mut stream).await else {
+                    let Some(seen) = read_request(&mut stream).await else {
                         return;
                     };
-                    let reply = respond(&script, &body);
+                    let reply = respond(&script, seen);
                     let bytes = match reply {
                         Reply::Close => return,
+                        Reply::Redirect(status, to) => format!(
+                            "HTTP/1.1 {status} X\r\nLocation: {to}\r\n\
+                             Content-Length: 0\r\nConnection: close\r\n\r\n"
+                        ),
                         Reply::Raw(text) => http(200, None, "text/html", text),
                         Reply::Json(status, retry_after, value) => {
                             http(status, retry_after, "application/json", &value.to_string())
@@ -149,14 +168,30 @@ impl FakeJmap {
         crate::test_http::client(&self.base, JmapSession::for_test(&self.base))
     }
 
+    /// Every HTTP request received so far.
+    pub(crate) fn requests(&self) -> Vec<Seen> {
+        self.lock().requests.clone()
+    }
+
+    /// `http://127.0.0.1:<port>`: another fake is another origin.
+    pub(crate) fn base(&self) -> &str {
+        &self.base
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Script> {
         self.script.lock().expect("script")
     }
 }
 
 /// Read a request's head and `Content-Length` body; `None` if it's cut off.
-async fn read_request(stream: &mut BufReader<tokio::net::TcpStream>) -> Option<Vec<u8>> {
-    let mut length = 0;
+async fn read_request(stream: &mut BufReader<tokio::net::TcpStream>) -> Option<Seen> {
+    let mut first = String::new();
+    if stream.read_line(&mut first).await.ok()? == 0 {
+        return None;
+    }
+    let mut parts = first.split_whitespace();
+    let (method, path) = (parts.next()?.to_owned(), parts.next()?.to_owned());
+    let (mut length, mut authorized) = (0, false);
     loop {
         let mut line = String::new();
         if stream.read_line(&mut line).await.ok()? == 0 {
@@ -165,20 +200,28 @@ async fn read_request(stream: &mut BufReader<tokio::net::TcpStream>) -> Option<V
         if line.trim().is_empty() {
             break;
         }
-        if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+        let lower = line.to_ascii_lowercase();
+        if let Some(v) = lower.strip_prefix("content-length:") {
             length = v.trim().parse().ok()?;
         }
+        authorized |= lower.starts_with("authorization:");
     }
     let mut body = vec![0; length];
     stream.read_exact(&mut body).await.ok()?;
-    Some(body)
+    Some(Seen {
+        method,
+        path,
+        authorized,
+        body,
+    })
 }
 
 /// Answer one request: the first queued fault of any method it calls, else
 /// each call's answer.
-fn respond(script: &Mutex<Script>, body: &[u8]) -> Reply {
+fn respond(script: &Mutex<Script>, seen: Seen) -> Reply {
     let mut script = script.lock().expect("script");
-    let request: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    let request: Value = serde_json::from_slice(&seen.body).unwrap_or(Value::Null);
+    script.requests.push(seen);
     let calls: Vec<(String, Value, String)> = request["methodCalls"]
         .as_array()
         .into_iter()
@@ -207,6 +250,7 @@ fn respond(script: &Mutex<Script>, body: &[u8]) -> Reply {
             }) => return Reply::Json(status, retry_after, json!({})),
             Some(Fault::Drop) => return Reply::Close,
             Some(Fault::Garbled) => return Reply::Raw("<html>Bad Gateway</html>"),
+            Some(Fault::Redirect { status, to }) => return Reply::Redirect(status, to),
             Some(Fault::WrongShape) => return Reply::Json(200, None, json!({ "ok": true })),
             Some(Fault::Method(kind)) => {
                 responses.push(json!(["error", { "type": kind }, id]));

@@ -201,13 +201,20 @@ impl JmapSession {
         session_url: &str,
         auth: &str,
     ) -> Result<(Self, JmapClient), ConnectError> {
-        let http = neverlight_mail_oauth::http_client_builder().build()?;
+        let http = neverlight_mail_oauth::http_client_builder()
+            .redirect(crate::engine::client::redirect::same_origin())
+            .build()?;
         let resp = http
             .get(session_url)
             .header("Authorization", auth)
             .send()
             .await?;
 
+        if resp.status().is_redirection() {
+            return Err(ConnectError::Redirected {
+                to: crate::engine::client::redirect::target_origin(&resp),
+            });
+        }
         if !resp.status().is_success() {
             return Err(ConnectError::from_status(resp.status()));
         }
