@@ -7,7 +7,8 @@ use super::request::SetupRequest;
 use super::save::{AccountChoices, save_new_account};
 use super::validate::parse_email_list;
 use crate::engine::config::{FileAccountConfig, MultiAccountFileConfig, PasswordBackend};
-use crate::engine::secrets::store_app_password;
+use crate::engine::keyring::password_key;
+use crate::engine::secrets::{APP_PASSWORDS, SecretStore, store_app_password};
 
 impl SetupModel {
     pub(super) fn try_submit(&mut self) -> SetupTransition {
@@ -78,7 +79,7 @@ impl SetupModel {
                 }
             },
 
-            SetupRequest::Edit { account_id } => {
+            SetupRequest::Edit { account_id, .. } => {
                 let jmap_url = self.jmap_url.trim().to_string();
                 let username = self.username.trim().to_string();
                 let email_addresses = parse_email_list(&self.email);
@@ -116,6 +117,7 @@ impl SetupModel {
                     store_token(&username, &jmap_url, &self.token)
                 };
 
+                let before = existing.clone();
                 let fac = FileAccountConfig {
                     id: account_id.clone(),
                     label,
@@ -137,6 +139,7 @@ impl SetupModel {
                     self.error = Some(format!("Failed to save config: {e}"));
                     return SetupTransition::Continue;
                 }
+                retire_old_token(&*APP_PASSWORDS, &multi.accounts, &before);
                 SetupTransition::Finished(SetupOutcome::Configured {
                     account_id: account_id.clone(),
                 })
@@ -153,9 +156,39 @@ impl SetupModel {
     }
 }
 
+/// After an edit moved a token account to a new server or username (with
+/// a new token, stored under the new key), discard the token stored under
+/// the old one (#154), unless another account still signs in with it.
+/// `accounts` are as saved; `before` is the edited account as it was.
+pub(super) fn retire_old_token(
+    store: &dyn SecretStore,
+    accounts: &[FileAccountConfig],
+    before: &FileAccountConfig,
+) {
+    let key = |a: &FileAccountConfig| match a.auth {
+        PasswordBackend::Keyring | PasswordBackend::Plaintext { .. } => {
+            Some(password_key(&a.username, &a.jmap_url))
+        }
+        PasswordBackend::OAuth { .. } => None,
+    };
+    let Some(old) = key(before) else {
+        return;
+    };
+    if accounts.iter().any(|a| key(a).as_ref() == Some(&old)) {
+        return; // Unchanged, or another account's too.
+    }
+    if let Err(e) = store.discard(&old) {
+        log::warn!("Couldn't delete the token the account used before its edit: {e}");
+    }
+}
+
 /// Store a token: the keyring, else memory for this run, never the config
 /// file (`secrets`). The account's backend is `keyring` either way.
 pub fn store_token(username: &str, jmap_url: &str, token: &str) -> PasswordBackend {
     store_app_password(username, jmap_url, token);
     PasswordBackend::Keyring
 }
+
+#[cfg(test)]
+#[path = "submit_tests.rs"]
+mod tests;

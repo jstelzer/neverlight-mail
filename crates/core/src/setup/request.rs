@@ -1,6 +1,6 @@
 //! What prompted setup, and which fields that leaves editable.
 
-use super::form::FieldId;
+use super::form::{FieldId, SignsIn};
 use crate::engine::config::{AccountId, ConfigNeedsInput};
 
 /// What prompted the setup — drives which fields are editable.
@@ -16,7 +16,10 @@ pub enum SetupRequest {
         reason: Option<String>,
     },
     /// Editing an existing account (all fields, pre-filled).
-    Edit { account_id: AccountId },
+    Edit {
+        account_id: AccountId,
+        signs_in: SignsIn,
+    },
     /// OAuth refresh token is stale — need browser re-auth.
     /// No fields are editable; the UI should show account info (read-only)
     /// and an "Authorize with browser" button.
@@ -62,7 +65,15 @@ impl SetupRequest {
     /// Which fields the operator can edit.
     pub fn editable_fields(&self) -> &[FieldId] {
         match self {
-            Self::Full | Self::Edit { .. } => FieldId::FULL,
+            Self::Full
+            | Self::Edit {
+                signs_in: SignsIn::Token,
+                ..
+            } => FieldId::FULL,
+            Self::Edit {
+                signs_in: SignsIn::Browser,
+                ..
+            } => FieldId::BROWSER_EDIT,
             Self::TokenOnly { .. } => FieldId::TOKEN_ONLY,
             Self::Reauth { .. } => &[], // No editable fields — OAuth browser flow only
         }

@@ -153,7 +153,7 @@ config::resolve_all_accounts() -> Result<Vec<AccountConfig>, ConfigNeedsInput>
 // account that can't connect still shows. Save goes through SetupModel's Edit
 // flow (validation, empty token keeps the stored one); remove clears the config
 // entry, the stored credential and the cache, then Swift reconnects.
-setup::SetupModel::for_edit(account_id, SetupFields { .., history_sync })
+setup::SetupModel::for_edit(account_id, SetupFields { .., history_sync, signs_in })   // signs_in from FfiAuthKind: a browser account edits only its label and addresses (#154); Swift disables URL and username
 config::remove_account(&account_id) -> Result<FileAccountConfig, String>
 CacheHandle::remove_account(account_id)
 ```

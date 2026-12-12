@@ -168,16 +168,17 @@ private struct AccountSettingsForm: View {
                 .keyboardType(.URL)
                     #endif
                     .disabled(draft.auth == .oauth)
-                TextField(draft.auth == .oauth ? "Username (optional)" : "Username", text: $draft.username)
+                TextField("Username", text: $draft.username)
                     #if os(iOS)
                 .textInputAutocapitalization(.never)
                     #endif
+                    .disabled(draft.auth == .oauth)
             } header: {
                 Text("Account")
             } footer: {
                 if draft.auth == .oauth {
                     Text(
-                        "A browser sign-in is tied to its server. To use another server, remove this account and add it again."
+                        "The browser sign-in decides the server and who's signed in. To change them, remove this account and add it again."
                     )
                 }
             }

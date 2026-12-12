@@ -92,7 +92,10 @@ impl SetupModel {
     /// Token is intentionally left empty (must be re-entered).
     pub fn for_edit(account_id: AccountId, fields: SetupFields) -> Self {
         Self {
-            request: SetupRequest::Edit { account_id },
+            request: SetupRequest::Edit {
+                account_id,
+                signs_in: fields.signs_in,
+            },
             step: SetupStep::SignIn,
             label: fields.label,
             jmap_url: fields.jmap_url,
@@ -117,7 +120,7 @@ impl SetupModel {
         match &self.request {
             SetupRequest::Reauth { account_id, .. }
             | SetupRequest::TokenOnly { account_id, .. }
-            | SetupRequest::Edit { account_id } => Some(account_id),
+            | SetupRequest::Edit { account_id, .. } => Some(account_id),
             SetupRequest::Full => None,
         }
     }

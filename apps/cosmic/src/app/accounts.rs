@@ -308,7 +308,8 @@ impl AppModel {
             }
             Message::AccountEdit(ref id) => {
                 if let Some(acct) = self.accounts.iter().find(|a| &a.config.id == id) {
-                    use neverlight_mail_core::setup::SetupFields;
+                    use neverlight_mail_core::config::AuthMethod;
+                    use neverlight_mail_core::setup::{SetupFields, SignsIn};
                     self.setup_model = Some(SetupModel::for_edit(
                         id.clone(),
                         SetupFields {
@@ -317,6 +318,10 @@ impl AppModel {
                             username: acct.config.username.clone(),
                             email: acct.config.email_addresses.join(", "),
                             history_sync: acct.config.history_sync,
+                            signs_in: match acct.config.auth {
+                                AuthMethod::OAuth { .. } => SignsIn::Browser,
+                                AuthMethod::AppPassword { .. } => SignsIn::Token,
+                            },
                         },
                     ));
                     self.setup_password_visible = false;
