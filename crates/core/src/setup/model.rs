@@ -3,7 +3,7 @@
 
 use super::form::{FieldId, SetupFields, SetupInput, SetupOutcome, SetupTransition};
 use super::request::SetupRequest;
-use crate::config::{AccountId, ConfigNeedsInput, DEFAULT_JMAP_SESSION_URL, HistorySync};
+use crate::engine::config::{AccountId, ConfigNeedsInput, DEFAULT_JMAP_SESSION_URL, HistorySync};
 
 /// UI-agnostic setup state. Frontends read fields for rendering and call
 /// [`update()`] with mapped input events.

@@ -1,6 +1,6 @@
-use crate::models::AttachmentData;
-use crate::store::CacheHandle;
-use crate::store::test_support::{ACCOUNT, email, folder};
+use crate::engine::models::AttachmentData;
+use crate::engine::store::CacheHandle;
+use crate::engine::store::test_support::{ACCOUNT, email, folder};
 
 async fn cache() -> CacheHandle {
     let cache = CacheHandle::open_in_memory().expect("open cache");

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use tokio::sync::Semaphore;
 
-use crate::session::JmapSession;
+use crate::engine::session::JmapSession;
 
 /// What one request may hold and how many may run at once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

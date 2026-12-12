@@ -59,7 +59,7 @@ fn using_capabilities_includes_submission_when_supported() {
 
 mod session_state {
     use super::super::JmapClient;
-    use crate::session::JmapSession;
+    use crate::engine::session::JmapSession;
     use serde_json::{Value, json};
     use std::sync::{Arc, Mutex};
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -290,7 +290,7 @@ mod session_state {
 
 mod transfers {
     use super::super::API_TIMEOUT;
-    use crate::session::JmapSession;
+    use crate::engine::session::JmapSession;
     use crate::test_http::{self, Step};
     use std::time::Duration;
 

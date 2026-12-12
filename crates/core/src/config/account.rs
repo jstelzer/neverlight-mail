@@ -14,7 +14,7 @@ pub fn new_account_id() -> AccountId {
 }
 
 /// Synthetic ID for env-var-based accounts (stable across restarts).
-pub const ENV_ACCOUNT_ID: &str = "env-account";
+pub(crate) const ENV_ACCOUNT_ID: &str = "env-account";
 
 /// Runtime auth method — resolved from config + keyring at startup.
 #[derive(Debug, Clone)]

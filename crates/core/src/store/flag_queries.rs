@@ -103,13 +103,13 @@ mod tests {
     use rusqlite::Connection;
 
     use super::*;
-    use crate::store::flags::flags_to_u8;
-    use crate::store::folder_queries::do_save_folders;
-    use crate::store::message_queries::{do_load_messages, do_save_messages};
-    use crate::store::schema::migrated_in_memory;
-    use crate::store::test_support::sample_message;
+    use crate::engine::store::flags::flags_to_u8;
+    use crate::engine::store::folder_queries::do_save_folders;
+    use crate::engine::store::message_queries::{do_load_messages, do_save_messages};
+    use crate::engine::store::schema::migrated_in_memory;
+    use crate::engine::store::test_support::sample_message;
 
-    use crate::models::Folder;
+    use crate::engine::models::Folder;
 
     fn setup_conn() -> Connection {
         migrated_in_memory()
@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn flag_encoding_round_trips_all_combinations() {
-        use crate::store::flags::flags_from_u8;
+        use crate::engine::store::flags::flags_from_u8;
 
         assert_eq!(flags_to_u8(false, false), 0);
         assert_eq!(flags_to_u8(true, false), 1);

@@ -5,15 +5,15 @@
 //! (`sync::sync_email_changes`), so a frontend refresh is: sync changes, then
 //! `threads_page(after: None)`.
 
-use crate::client::{JmapClient, JmapError};
-use crate::email;
-use crate::models::{
+use crate::engine::client::{JmapClient, JmapError};
+use crate::engine::email;
+use crate::engine::models::{
     CachedPageEnd, Coverage, CoverageEnd, MessageSummary, PageEnd, ThreadCursor, ThreadEmail,
     ThreadPage, ThreadPageRequest, ThreadSummary,
 };
-use crate::rights;
-use crate::store::{self, CacheHandle};
-use crate::types::FlagOp;
+use crate::engine::rights;
+use crate::engine::store::{self, CacheHandle};
+use crate::engine::types::FlagOp;
 
 /// Threads per page of a mailbox's list. Frontends use this for the first
 /// page and for each "load more".
@@ -299,7 +299,7 @@ pub async fn move_thread(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::CoverageMark;
+    use crate::engine::models::CoverageMark;
 
     fn thread_of(emails: &[(&str, bool, bool)]) -> ThreadSummary {
         let mut latest = sample(emails[0].0);

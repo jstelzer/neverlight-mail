@@ -4,9 +4,9 @@
 
 use serde_json::Value;
 
-use crate::client::{JmapClient, JmapError};
-use crate::models::Folder;
-use crate::rights::MailboxRights;
+use crate::engine::client::{JmapClient, JmapError};
+use crate::engine::models::Folder;
+use crate::engine::rights::MailboxRights;
 
 /// Properties requested from Mailbox/get (RFC 8621 §2.1).
 pub(crate) const MAILBOX_PROPERTIES: &[&str] = &[
@@ -120,7 +120,7 @@ pub fn parse_mailboxes_from_list(list: &[Value]) -> Result<Vec<Folder>, JmapErro
 /// Siblings go by role (inbox, drafts, sent, archive, trash, junk, other
 /// roles, no role), then the server's sort order, then name. A folder whose
 /// parent isn't in the list is treated as top-level, so nothing is dropped.
-pub fn sort_folders(mut folders: Vec<Folder>) -> Vec<Folder> {
+pub(crate) fn sort_folders(mut folders: Vec<Folder>) -> Vec<Folder> {
     folders.sort_by(|a, b| {
         role_priority(a.role.as_deref())
             .cmp(&role_priority(b.role.as_deref()))
@@ -238,7 +238,10 @@ struct RawMailbox {
 ///
 /// Sends `Mailbox/get` with an explicit `ids` list. Used by delta sync to
 /// fetch only created/updated mailboxes instead of the full set.
-pub async fn fetch_by_ids(client: &JmapClient, ids: &[String]) -> Result<Vec<Folder>, JmapError> {
+pub(crate) async fn fetch_by_ids(
+    client: &JmapClient,
+    ids: &[String],
+) -> Result<Vec<Folder>, JmapError> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -294,7 +297,7 @@ pub async fn create(
         .ok_or_else(|| JmapError::Protocol("Missing Mailbox/set response".into()))?;
 
     // Check for creation errors
-    crate::error::check_set(&mc.1, "Mailbox/set")?;
+    crate::engine::error::check_set(&mc.1, "Mailbox/set")?;
 
     // Extract created ID
     let created_id =
@@ -330,7 +333,7 @@ pub async fn rename(
         .find(|mc| mc.2 == "mr0")
         .ok_or_else(|| JmapError::Protocol("Missing Mailbox/set response".into()))?;
 
-    crate::error::check_set(&mc.1, "Mailbox/set")?;
+    crate::engine::error::check_set(&mc.1, "Mailbox/set")?;
 
     Ok(())
 }
@@ -361,7 +364,7 @@ pub async fn destroy(
         .find(|mc| mc.2 == "md0")
         .ok_or_else(|| JmapError::Protocol("Missing Mailbox/set response".into()))?;
 
-    crate::error::check_set(&mc.1, "Mailbox/set")?;
+    crate::engine::error::check_set(&mc.1, "Mailbox/set")?;
 
     Ok(())
 }

@@ -2,7 +2,7 @@ use super::error::{CacheError, sqlite};
 use rusqlite::Connection;
 
 use super::flags::{flags_from_u8, flags_to_u8};
-use crate::models::MessageSummary;
+use crate::engine::models::MessageSummary;
 
 /// Shared row-to-struct mapping for both `do_load_messages` and `do_search`.
 ///

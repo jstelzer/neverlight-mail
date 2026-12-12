@@ -8,9 +8,9 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::client::JmapClient;
-use crate::error::JmapError;
-use crate::policy::{self, PushEnded, PushResponse};
+use crate::engine::client::JmapClient;
+use crate::engine::error::JmapError;
+use crate::engine::policy::{self, PushEnded, PushResponse};
 
 /// Why a push stream ended with an error.
 #[derive(Debug, thiserror::Error)]
@@ -153,7 +153,7 @@ pub fn build_event_source_url(template: &str, config: &EventSourceConfig) -> Str
 ///   }
 /// }
 /// ```
-pub fn parse_state_change(data: &str, account_id: &str) -> Option<StateChange> {
+pub(crate) fn parse_state_change(data: &str, account_id: &str) -> Option<StateChange> {
     let json: Value = serde_json::from_str(data).ok()?;
     let changed = json
         .get("changed")

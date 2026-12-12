@@ -3,8 +3,8 @@
 use super::error::{CacheError, sqlite};
 use rusqlite::Connection;
 
-use crate::models::Folder;
-use crate::rights::MailboxRights;
+use crate::engine::models::Folder;
+use crate::engine::rights::MailboxRights;
 
 /// Inner save-folders logic that operates on an existing transaction.
 fn save_folders_in_tx(
@@ -411,7 +411,7 @@ pub(super) fn do_load_folders(
     }
 
     // The same tree order as a live fetch.
-    Ok(crate::mailbox::sort_folders(folders))
+    Ok(crate::engine::mailbox::sort_folders(folders))
 }
 
 pub(super) fn do_remove_account(conn: &Connection, account_id: &str) -> Result<(), CacheError> {

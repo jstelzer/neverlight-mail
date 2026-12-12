@@ -1,7 +1,7 @@
 //! What a failed connect asks of the user, if anything.
 
-use crate::config::{AccountConfig, AuthMethod, ConfigNeedsInput};
-use crate::error::{Failure, Recovery};
+use crate::engine::config::{AccountConfig, AuthMethod, ConfigNeedsInput};
+use crate::engine::error::{Failure, Recovery};
 
 /// What a failed connect needs from the user when the server rejected the
 /// account's credential: browser sign-in again for an OAuth account, a new
@@ -38,8 +38,8 @@ pub fn needs_input_after_connect_error(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{AccountCapabilities, HistorySync};
-    use crate::error::ConnectError;
+    use crate::engine::config::{AccountCapabilities, HistorySync};
+    use crate::engine::error::ConnectError;
     use neverlight_mail_oauth::OAuthError;
 
     const URL: &str = "https://api.fastmail.com/jmap/session";

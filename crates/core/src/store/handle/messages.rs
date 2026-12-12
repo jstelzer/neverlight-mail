@@ -1,11 +1,11 @@
 //! Message contents (`message_queries`, `body_queries`, `search_queries`):
 //! save and remove messages, the delta batch, bodies, and search.
 
-use crate::store::CacheHandle;
-use crate::store::error::CacheError;
+use crate::engine::store::CacheHandle;
+use crate::engine::store::error::CacheError;
 
-use crate::models::{AttachmentData, MessageSummary};
-use crate::store::commands::CacheCmd;
+use crate::engine::models::{AttachmentData, MessageSummary};
+use crate::engine::store::commands::CacheCmd;
 
 impl CacheHandle {
     pub async fn save_messages(

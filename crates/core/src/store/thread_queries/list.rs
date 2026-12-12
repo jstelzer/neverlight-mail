@@ -11,14 +11,14 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::Connection;
 
 use super::members::{ThreadMember, counts_toward_conversation, excluded_mailboxes, load_members};
-use crate::models::{
+use crate::engine::models::{
     CachedPageEnd, CachedThreadPage, Coverage, CoverageEnd, MessageSummary, ThreadCursor,
     ThreadEmail, ThreadSummary,
 };
-use crate::store::coverage_queries::do_get_coverage;
-use crate::store::error::{CacheError, sqlite};
+use crate::engine::store::coverage_queries::do_get_coverage;
+use crate::engine::store::error::{CacheError, sqlite};
 
-pub(in crate::store) fn do_load_threads(
+pub(in crate::engine::store) fn do_load_threads(
     conn: &Connection,
     account_id: &str,
     mailbox_id: &str,
@@ -64,7 +64,7 @@ pub(in crate::store) fn do_load_threads(
 /// One thread's row in `mailbox_id`, keyed like a list row (thread_id, or
 /// email_id for a thread-less email). `None` if no cached email of the
 /// thread is in the mailbox.
-pub(in crate::store) fn do_load_thread_row(
+pub(in crate::engine::store) fn do_load_thread_row(
     conn: &Connection,
     account_id: &str,
     mailbox_id: &str,

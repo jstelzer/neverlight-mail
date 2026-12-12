@@ -12,10 +12,10 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use crate::client::{JmapClient, JmapError};
-use crate::models::{Coverage, CoverageEnd, Folder};
-use crate::store::CacheHandle;
-use crate::threads::{self, THREAD_PAGE_SIZE};
+use crate::engine::client::{JmapClient, JmapError};
+use crate::engine::models::{Coverage, CoverageEnd, Folder};
+use crate::engine::store::CacheHandle;
+use crate::engine::threads::{self, THREAD_PAGE_SIZE};
 
 /// What a batch left to do for its mailbox.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

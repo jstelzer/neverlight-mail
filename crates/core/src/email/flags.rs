@@ -2,9 +2,9 @@
 
 use serde_json::Value;
 
-use crate::client::{JmapClient, JmapError};
-use crate::models::MessageSummary;
-use crate::types::FlagOp;
+use crate::engine::client::{JmapClient, JmapError};
+use crate::engine::models::MessageSummary;
+use crate::engine::types::FlagOp;
 
 use super::junk::{JunkTraining, move_patch};
 use super::query::{QueryResult, SUMMARY_PROPERTIES, parse_email_list, parse_query_result};
@@ -250,12 +250,12 @@ pub async fn search(
 
 /// The `Email/set` response to `call_id`: an error for the first email
 /// it didn't update, create or destroy.
-pub fn check_set_errors(
-    resp: &crate::client::JmapResponse,
+pub(crate) fn check_set_errors(
+    resp: &crate::engine::client::JmapResponse,
     call_id: &str,
 ) -> Result<(), JmapError> {
-    let set_resp = crate::error::response(resp, call_id, "Email/set")?;
-    crate::error::check_set(set_resp, "Email/set")
+    let set_resp = crate::engine::error::response(resp, call_id, "Email/set")?;
+    crate::engine::error::check_set(set_resp, "Email/set")
 }
 
 #[cfg(test)]
@@ -288,8 +288,8 @@ mod tests {
 
     #[test]
     fn check_set_errors_passes_on_success() {
-        let resp = crate::client::JmapResponse {
-            method_responses: vec![crate::client::MethodCall(
+        let resp = crate::engine::client::JmapResponse {
+            method_responses: vec![crate::engine::client::MethodCall(
                 "Email/set".into(),
                 serde_json::json!({
                     "updated": { "M001": null },
@@ -304,8 +304,8 @@ mod tests {
 
     #[test]
     fn check_set_errors_returns_not_found() {
-        let resp = crate::client::JmapResponse {
-            method_responses: vec![crate::client::MethodCall(
+        let resp = crate::engine::client::JmapResponse {
+            method_responses: vec![crate::engine::client::MethodCall(
                 "Email/set".into(),
                 serde_json::json!({
                     "updated": {},
@@ -324,7 +324,7 @@ mod tests {
         assert!(
             matches!(
                 err,
-                JmapError::SetFailed { ref id, kind: crate::error::SetErrorKind::NotFound, .. }
+                JmapError::SetFailed { ref id, kind: crate::engine::error::SetErrorKind::NotFound, .. }
                     if id == "M001"
             ),
             "should return a NotFound set failure"
@@ -333,8 +333,8 @@ mod tests {
 
     #[test]
     fn check_set_errors_returns_the_set_error_kind() {
-        let resp = crate::client::JmapResponse {
-            method_responses: vec![crate::client::MethodCall(
+        let resp = crate::engine::client::JmapResponse {
+            method_responses: vec![crate::engine::client::MethodCall(
                 "Email/set".into(),
                 serde_json::json!({
                     "updated": {},
@@ -353,7 +353,7 @@ mod tests {
         assert!(matches!(
             err,
             JmapError::SetFailed {
-                kind: crate::error::SetErrorKind::Forbidden,
+                kind: crate::engine::error::SetErrorKind::Forbidden,
                 ..
             }
         ));

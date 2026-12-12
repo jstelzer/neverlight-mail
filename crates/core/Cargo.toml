@@ -101,3 +101,7 @@ required-features = ["server-tests"]
 [[test]]
 name = "oauth_signin"
 required-features = ["server-tests"]
+
+# The public API is what lib.rs re-exports (#17); anything else public is a mistake.
+[lints.rust]
+unreachable_pub = "warn"

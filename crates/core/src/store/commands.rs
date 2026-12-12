@@ -4,7 +4,7 @@ use super::error::CacheError;
 use super::outbox::OutboxCmd;
 use tokio::sync::oneshot;
 
-use crate::models::{
+use crate::engine::models::{
     AttachmentData, CachedThreadPage, Coverage, FetchedThreadPage, Folder, MessageSummary,
     ThreadCursor, ThreadPageRequest, ThreadSummary,
 };

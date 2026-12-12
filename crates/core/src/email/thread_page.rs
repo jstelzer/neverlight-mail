@@ -15,14 +15,14 @@
 use serde_json::Value;
 
 use super::query::{SUMMARY_PROPERTIES, parse_email_list, parse_rfc3339_timestamp};
-use crate::client::{JmapClient, JmapError, JmapResponse};
-use crate::models::{
+use crate::engine::client::{JmapClient, JmapError, JmapResponse};
+use crate::engine::models::{
     CoverageEnd, CoverageMark, FetchedThreadPage, MessageSummary, ThreadPageRequest,
 };
-use crate::types::State;
+use crate::engine::types::State;
 
 /// Fetch one page of threads in `mailbox_id`, newest first.
-pub async fn fetch_thread_page(
+pub(crate) async fn fetch_thread_page(
     client: &JmapClient,
     mailbox_id: &str,
     request: ThreadPageRequest,
@@ -134,7 +134,7 @@ fn parse_thread_page(resp: &JmapResponse, limit: u32) -> Result<FetchedThreadPag
 
 /// The email ids of each of `thread_ids` (`Thread/get`), all together,
 /// `maxObjectsInGet` threads per request. An unknown thread adds none.
-pub async fn thread_email_ids(
+pub(crate) async fn thread_email_ids(
     client: &JmapClient,
     thread_ids: &[String],
 ) -> Result<Vec<String>, JmapError> {
@@ -163,7 +163,7 @@ pub async fn thread_email_ids(
 /// Fetch every email of one thread, in any mailbox (`Thread/get` ->
 /// `Email/get`, one request). An unknown thread yields no emails.
 /// `account_id` is empty; the caller stamps it.
-pub async fn fetch_thread_emails(
+pub(crate) async fn fetch_thread_emails(
     client: &JmapClient,
     thread_id: &str,
 ) -> Result<Vec<MessageSummary>, JmapError> {
@@ -217,7 +217,7 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::client::MethodCall;
+    use crate::engine::client::MethodCall;
 
     fn email(id: &str, thread: &str, mailbox: &str, received: &str) -> Value {
         serde_json::json!({

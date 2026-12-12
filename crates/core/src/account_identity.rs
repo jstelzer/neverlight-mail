@@ -5,8 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::{FileAccountConfig, MultiAccountFileConfig};
-use crate::session::JmapSession;
+use crate::engine::config::{FileAccountConfig, MultiAccountFileConfig};
+use crate::engine::session::JmapSession;
 
 /// Who the server says an account is, from its JMAP session (RFC 8620 §2).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,7 +29,7 @@ impl ServerIdentity {
     pub async fn fetch_with_token(
         jmap_url: &str,
         access_token: &str,
-    ) -> Result<Self, crate::error::ConnectError> {
+    ) -> Result<Self, crate::engine::error::ConnectError> {
         let (session, _client) = JmapSession::connect_with_token(jmap_url, access_token).await?;
         Ok(Self::of(&session))
     }
@@ -101,7 +101,7 @@ fn same_server(a: &str, b: &str) -> bool {
 
 /// Save the identity a connect saw, if the config entry doesn't have it.
 /// Fills in entries added before identities were recorded.
-pub fn record(account_id: &str, identity: &ServerIdentity) {
+pub(crate) fn record(account_id: &str, identity: &ServerIdentity) {
     let Ok(Some(mut multi)) = MultiAccountFileConfig::load() else {
         return;
     };
@@ -120,7 +120,7 @@ pub fn record(account_id: &str, identity: &ServerIdentity) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{AccountCapabilities, AuthBackend, HistorySync};
+    use crate::engine::config::{AccountCapabilities, AuthBackend, HistorySync};
 
     const URL: &str = "https://api.fastmail.com/jmap/session";
 

@@ -5,8 +5,8 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::mailbox;
-use crate::models::Folder;
+use crate::engine::mailbox;
+use crate::engine::models::Folder;
 
 /// What a move tells the server's spam filter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

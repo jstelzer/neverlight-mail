@@ -82,10 +82,10 @@ fn sizes_read_as_megabytes() {
 
 #[test]
 fn limits_come_from_the_session() {
-    let session = crate::session::JmapSession {
+    let session = crate::engine::session::JmapSession {
         max_size_upload: Some(50 * MB),
         max_size_attachments_per_email: Some(20 * MB),
-        ..crate::session::JmapSession::for_test("http://x")
+        ..crate::engine::session::JmapSession::for_test("http://x")
     };
     assert_eq!(
         AttachmentLimits::from_session(&session),

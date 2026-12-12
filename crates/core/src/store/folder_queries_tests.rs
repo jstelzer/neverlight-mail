@@ -1,8 +1,8 @@
 //! Tests for `folder_queries`.
-use crate::rights::MailboxRights;
+use crate::engine::rights::MailboxRights;
 
 use super::*;
-use crate::store::schema::migrated_in_memory;
+use crate::engine::store::schema::migrated_in_memory;
 
 fn setup_conn() -> rusqlite::Connection {
     migrated_in_memory()
@@ -62,7 +62,7 @@ fn folders_are_isolated_per_account() {
 #[test]
 fn a_mailboxs_rights_load_back_and_the_next_save_replaces_them() {
     let conn = setup_conn();
-    let read_only = crate::rights::MailboxRights::from_json(Some(&serde_json::json!({
+    let read_only = crate::engine::rights::MailboxRights::from_json(Some(&serde_json::json!({
         "maySetSeen": false, "maySetKeywords": false, "mayAddItems": false,
         "mayRemoveItems": false,
     })));
@@ -259,10 +259,10 @@ fn save_folders_updates_existing_mailbox_when_path_changes() {
 #[test]
 fn remove_folders_by_id_cascades() {
     let conn = setup_conn();
-    use crate::models::AttachmentData;
-    use crate::store::body_queries::{do_load_body, do_save_body};
-    use crate::store::message_queries::{do_load_messages, do_save_messages};
-    use crate::store::test_support::sample_message;
+    use crate::engine::models::AttachmentData;
+    use crate::engine::store::body_queries::{do_load_body, do_save_body};
+    use crate::engine::store::message_queries::{do_load_messages, do_save_messages};
+    use crate::engine::store::test_support::sample_message;
 
     do_save_folders(
         &conn,
@@ -312,8 +312,8 @@ fn remove_folders_by_id_cascades() {
 #[test]
 fn removing_an_emails_first_mailbox_keeps_it_in_the_others() {
     let conn = setup_conn();
-    use crate::store::message_queries::{do_load_messages, do_save_messages};
-    use crate::store::test_support::sample_message;
+    use crate::engine::store::message_queries::{do_load_messages, do_save_messages};
+    use crate::engine::store::test_support::sample_message;
 
     do_save_folders(
         &conn,
@@ -337,8 +337,8 @@ fn removing_an_emails_first_mailbox_keeps_it_in_the_others() {
 
 #[test]
 fn coverage_goes_with_its_mailbox_or_account() {
-    use crate::models::Coverage;
-    use crate::store::coverage_queries::do_get_coverage;
+    use crate::engine::models::Coverage;
+    use crate::engine::store::coverage_queries::do_get_coverage;
 
     let conn = setup_conn();
     for (account, mailbox) in [("a", "mb1"), ("a", "mb2"), ("a", "mb3"), ("b", "mb1")] {

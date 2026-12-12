@@ -2,7 +2,7 @@
 //! account as stored.
 
 use super::model::SetupModel;
-use crate::config::{FileAccountConfig, HistorySync, PasswordBackend};
+use crate::engine::config::{FileAccountConfig, HistorySync, PasswordBackend};
 
 impl SetupModel {
     /// Validate the current fields. Returns `None` if valid, `Some(error)` if not.

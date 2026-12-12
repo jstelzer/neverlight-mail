@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 pub const REFRESH_STUCK_AFTER: Duration = Duration::from_secs(90);
 
 /// Routine refreshes closer together than this are dropped.
-pub const REFRESH_MIN_INTERVAL: Duration = Duration::from_millis(1500);
+pub(crate) const REFRESH_MIN_INTERVAL: Duration = Duration::from_millis(1500);
 
 /// Why a refresh is asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

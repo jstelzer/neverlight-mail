@@ -6,8 +6,8 @@
 //! [`AttachmentLimits::check`] before adding a file; [`super::push`] checks
 //! again before uploading, so nothing goes up that would be refused.
 
-use crate::models::AttachmentData;
-use crate::session::JmapSession;
+use crate::engine::models::AttachmentData;
+use crate::engine::session::JmapSession;
 
 use super::MAX_ATTACHMENT_BYTES;
 

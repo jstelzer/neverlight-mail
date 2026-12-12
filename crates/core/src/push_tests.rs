@@ -166,8 +166,8 @@ fn ignores_non_state_event_types() {
 #[test]
 fn push_errors_say_how_the_stream_ended() {
     use super::PushError;
-    use crate::error::JmapError;
-    use crate::policy::PushEnded;
+    use crate::engine::error::JmapError;
+    use crate::engine::policy::PushEnded;
     let status = |status| {
         PushError::Api(JmapError::Status {
             status,
@@ -194,8 +194,8 @@ fn push_errors_say_how_the_stream_ended() {
 
 mod stream {
     use super::super::{CloseAfter, EventSourceConfig, listen};
-    use crate::client::JmapClient;
-    use crate::session::JmapSession;
+    use crate::engine::client::JmapClient;
+    use crate::engine::session::JmapSession;
     use crate::test_http::{self, Step};
     use std::time::{Duration, Instant};
 
@@ -241,7 +241,7 @@ mod stream {
     async fn a_pinging_stream_outlives_the_api_timeout() {
         // Pings every second until past the API calls' total timeout, then
         // a change. Before #100 the stream died at that timeout.
-        let api = crate::client::API_TIMEOUT;
+        let api = crate::engine::client::API_TIMEOUT;
         let mut steps = Vec::new();
         for _ in 0..api.as_secs() + 2 {
             steps.push(Step::Wait(Duration::from_secs(1)));
@@ -265,7 +265,7 @@ mod stream {
             matches!(error, super::super::PushError::Silent(_)),
             "{error}"
         );
-        assert_eq!(error.ended(), crate::policy::PushEnded::Dropped);
+        assert_eq!(error.ended(), crate::engine::policy::PushEnded::Dropped);
         assert!(emails.is_empty());
         assert!(
             took >= Duration::from_secs(2) && took < Duration::from_secs(5),

@@ -5,11 +5,11 @@ use super::form::{SetupOutcome, SetupTransition};
 use super::model::SetupModel;
 use super::request::SetupRequest;
 use super::validate::parse_email_list;
-use crate::account_identity::{NewAccount, ensure_new};
-use crate::config::{
+use crate::engine::account_identity::{NewAccount, ensure_new};
+use crate::engine::config::{
     AccountCapabilities, FileAccountConfig, MultiAccountFileConfig, PasswordBackend, new_account_id,
 };
-use crate::keyring;
+use crate::engine::keyring;
 
 impl SetupModel {
     pub(super) fn try_submit(&mut self) -> SetupTransition {

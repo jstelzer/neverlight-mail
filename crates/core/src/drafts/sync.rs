@@ -4,11 +4,11 @@
 use serde_json::{Value, json};
 
 use super::{AttachmentRefusal, Draft, DraftId, DraftSync, ImportedDraft, Marked, SavedDraft};
-use crate::address::{format_address, parse_unfinished_address_list};
-use crate::client::JmapClient;
-use crate::error::{JmapError, SetErrorKind, check_set, response};
-use crate::models::AttachmentData;
-use crate::store::CacheHandle;
+use crate::engine::address::{format_address, parse_unfinished_address_list};
+use crate::engine::client::JmapClient;
+use crate::engine::error::{JmapError, SetErrorKind, check_set, response};
+use crate::engine::models::AttachmentData;
+use crate::engine::store::CacheHandle;
 
 /// Copy a draft to the Drafts mailbox `drafts_mailbox_id`, replacing its
 /// last server copy in the same request. Attachments are uploaded once; each
@@ -241,7 +241,7 @@ pub async fn import(
         let field = |key: &str, default: &str| part[key].as_str().unwrap_or(default).to_owned();
         attachments.push((
             AttachmentData {
-                filename: crate::attachment::safe_filename(&field("name", "attachment")),
+                filename: crate::engine::attachment::safe_filename(&field("name", "attachment")),
                 mime_type: field("type", "application/octet-stream"),
                 data,
             },

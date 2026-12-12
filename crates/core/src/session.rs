@@ -3,10 +3,10 @@
 //! Handles `.well-known/jmap` discovery, capability negotiation,
 //! and construction of `JmapClient` from session data.
 
-use crate::account_identity::ServerIdentity;
-use crate::client::JmapClient;
-use crate::config::AccountConfig;
-use crate::error::ConnectError;
+use crate::engine::account_identity::ServerIdentity;
+use crate::engine::client::JmapClient;
+use crate::engine::config::AccountConfig;
+use crate::engine::error::ConnectError;
 
 /// The OAuth scope for mail access (draft-ietf-mailmaint-oauth-public), used
 /// when signing in and when refreshing. `urn:ietf:params:jmap:*` strings are
@@ -57,7 +57,7 @@ impl JmapSession {
     /// Auto-heals stale capability flags in the on-disk config when the
     /// server's advertised capabilities differ from what was saved.
     pub async fn connect(config: &AccountConfig) -> Result<(Self, JmapClient), ConnectError> {
-        use crate::config::AuthMethod;
+        use crate::engine::config::AuthMethod;
         let result = match &config.auth {
             AuthMethod::AppPassword { token } => {
                 if token.starts_with("fmu1-") {
@@ -85,7 +85,7 @@ impl JmapSession {
                 }
 
                 // Read fresh refresh token from keyring (handles ratcheting across reconnects)
-                let fresh_refresh_token = crate::keyring::get_oauth_refresh(&config.id)
+                let fresh_refresh_token = crate::engine::keyring::get_oauth_refresh(&config.id)
                     .unwrap_or_else(|_| refresh_token.clone());
 
                 // Refresh to get a new access token
@@ -102,14 +102,16 @@ impl JmapSession {
 
                 // Persist new refresh token (servers use ratcheting — old token is invalidated)
                 if let Some(ref new_refresh) = token_set.refresh_token
-                    && let Err(e) = crate::keyring::set_oauth_refresh(&config.id, new_refresh)
+                    && let Err(e) =
+                        crate::engine::keyring::set_oauth_refresh(&config.id, new_refresh)
                 {
                     log::warn!("Failed to persist refreshed OAuth token to keyring: {e}");
                     // Also update plaintext fallback in config file
-                    if let Ok(Some(mut multi)) = crate::config::MultiAccountFileConfig::load()
+                    if let Ok(Some(mut multi)) =
+                        crate::engine::config::MultiAccountFileConfig::load()
                         && let Some(fac) = multi.accounts.iter_mut().find(|a| a.id == config.id)
                     {
-                        if let crate::config::AuthBackend::OAuth {
+                        if let crate::engine::config::AuthBackend::OAuth {
                             refresh_token_plaintext,
                             ..
                         } = &mut fac.auth
@@ -137,7 +139,7 @@ impl JmapSession {
         pair: (Self, JmapClient),
     ) -> Result<(Self, JmapClient), ConnectError> {
         let (ref session, _) = pair;
-        crate::account_identity::record(&config.id, &ServerIdentity::of(session));
+        crate::engine::account_identity::record(&config.id, &ServerIdentity::of(session));
         let stale_push = config.capabilities.supports_push != session.supports_push;
         let stale_submission =
             config.capabilities.supports_submission != session.supports_submission;
@@ -151,7 +153,7 @@ impl JmapSession {
                 config.capabilities.supports_submission,
                 session.supports_submission,
             );
-            if let Ok(Some(mut multi)) = crate::config::MultiAccountFileConfig::load()
+            if let Ok(Some(mut multi)) = crate::engine::config::MultiAccountFileConfig::load()
                 && let Some(fac) = multi.accounts.iter_mut().find(|a| a.id == config.id)
             {
                 fac.capabilities.supports_push = session.supports_push;
@@ -378,10 +380,7 @@ impl JmapSession {
 }
 
 /// Detect push and submission support from a JMAP session's capabilities object.
-///
-/// Shared by `session::JmapSession::parse` and `discovery::parse_session_object`
-/// so capability detection cannot drift between the two code paths.
-pub fn detect_capabilities(
+pub(crate) fn detect_capabilities(
     capabilities: &serde_json::Map<String, serde_json::Value>,
     session_json: &serde_json::Value,
 ) -> (bool, bool) {
@@ -395,7 +394,9 @@ pub fn detect_capabilities(
 }
 
 /// Check whether a capabilities object advertises JMAP Mail.
-pub fn has_mail_capability(capabilities: &serde_json::Map<String, serde_json::Value>) -> bool {
+pub(crate) fn has_mail_capability(
+    capabilities: &serde_json::Map<String, serde_json::Value>,
+) -> bool {
     capabilities.contains_key("urn:ietf:params:jmap:mail")
 }
 

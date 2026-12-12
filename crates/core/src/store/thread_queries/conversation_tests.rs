@@ -1,6 +1,6 @@
 use super::*;
-use crate::models::CoverageEnd;
-use crate::store::test_support::{ACCOUNT, email, save_head, setup_conn};
+use crate::engine::models::CoverageEnd;
+use crate::engine::store::test_support::{ACCOUNT, email, save_head, setup_conn};
 
 #[test]
 fn conversation_is_oldest_first_and_spans_mailboxes() {

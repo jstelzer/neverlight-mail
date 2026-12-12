@@ -2,12 +2,9 @@
 
 use serde_json::Value;
 
-use crate::client::{JmapClient, JmapError};
-use crate::models::MessageSummary;
-use crate::types::{Flags, State};
-
-/// Default page size for Email/query.
-pub const DEFAULT_PAGE_SIZE: u32 = 50;
+use crate::engine::client::{JmapClient, JmapError};
+use crate::engine::models::MessageSummary;
+use crate::engine::types::{Flags, State};
 
 /// Properties requested for list view (Email/get).
 pub(super) const SUMMARY_PROPERTIES: &[&str] = &[
@@ -41,38 +38,6 @@ pub struct QueryResult {
     /// treat that as zero.
     pub total: Option<u32>,
     pub can_calculate_changes: bool,
-}
-
-/// Query emails in a mailbox, sorted by receivedAt descending.
-///
-/// Uses result references to batch query+get in a single HTTP request.
-pub async fn query(
-    client: &JmapClient,
-    mailbox_id: &str,
-    limit: u32,
-    position: u32,
-) -> Result<QueryResult, JmapError> {
-    let call = client.method(
-        "Email/query",
-        serde_json::json!({
-            "filter": { "inMailbox": mailbox_id },
-            "sort": [{ "property": "receivedAt", "isAscending": false }],
-            "limit": limit,
-            "position": position,
-            "calculateTotal": true,
-        }),
-        "q0",
-    );
-
-    let resp = client.call(vec![call]).await?;
-
-    let result = resp
-        .method_responses
-        .iter()
-        .find(|mc| mc.2 == "q0")
-        .ok_or_else(|| JmapError::Protocol("Missing Email/query response".into()))?;
-
-    parse_query_result(&result.1)
 }
 
 /// Query + get in a single batched request using result references.
@@ -297,7 +262,7 @@ fn addresses<'a>(item: &'a Value, key: &str) -> impl Iterator<Item = String> + u
 fn format_address(addr: &Value) -> String {
     let name = addr.get("name").and_then(|v| v.as_str());
     let email = addr.get("email").and_then(|v| v.as_str()).unwrap_or("");
-    crate::address::format_address(name, email)
+    crate::engine::address::format_address(name, email)
 }
 
 /// Parse RFC 3339 timestamp to unix epoch seconds.
