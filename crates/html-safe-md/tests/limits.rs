@@ -10,6 +10,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use neverlight_mail_html_safe_md::{render_email, render_email_plain};
 
@@ -97,6 +98,36 @@ fn deep_nesting_renders_on_a_render_threads_stack() {
         // few letters to a line; what follows the nesting must still show.
         assert!(plain.contains("after"), "{open}: plain text lost the text");
         assert!(peak < MEMORY_BOUND, "{open}: peak {peak} bytes");
+    }
+}
+
+#[test]
+fn nesting_near_the_input_cap_parses_in_bounded_time() {
+    // The parser is quadratic in nesting depth: 100,000 nested <div> took
+    // about 10 s per render in a release build before the cap ahead of it
+    // (#131), minutes in this debug build. Now each case is well under a
+    // second here; the bound leaves room for slow CI runners.
+    for (open, close) in [
+        ("<div>", "</div>"),
+        ("<span>", "</span>"),
+        ("<b>", "</b>"),
+        // <object> is a scope boundary: <p> inside it doesn't close.
+        ("<object><p>", "</object>"),
+        // <rt> outside <ruby> nests.
+        ("<rt>", ""),
+        // <a> closes an open <a>, but not the <div> inside it.
+        ("<a href=\"https://click.example/\"><div>", ""),
+    ] {
+        let depth = 500 * 1024 / (open.len() + close.len());
+        let started = Instant::now();
+        let (md, plain, _) = render(nested(open, close, depth));
+        let took = started.elapsed();
+        eprintln!("{open} x{depth}: {took:?}");
+        assert!(took < Duration::from_secs(10), "{open} x{depth}: {took:?}");
+        assert!(
+            md.contains("deepest") && plain.contains("deepest"),
+            "{open}"
+        );
     }
 }
 

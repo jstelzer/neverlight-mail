@@ -42,6 +42,7 @@ A middle path: **sanitize HTML down to semantic content, then convert to markdow
 
 ```text
 untrusted HTML
+  → size and nesting caps (so parsing stays fast)
   → ammonia (allowlist-based sanitizer, strips everything dangerous)
   → htmd (structural conversion to markdown; text that looks like markdown is escaped)
   → safe markdown string
@@ -113,6 +114,13 @@ let md = neverlight_mail_html_safe_md::sanitize_html_with(html, &config);
   their text. The converters walk the document recursively; a message nesting
   a few thousand `<blockquote>` or `<b>` overflowed a render thread's stack,
   and a stack overflow aborts the process
+- **Nesting, before parsing:** the HTML parser is quadratic in nesting depth
+  (100,000 nested `<div>`, 500 KB, took about 10 s per render). A scanner
+  ahead of it drops start tags nested more than 256 deep, with their end
+  tags, keeping their text. It counts only elements the parser keeps open
+  (not `<p>`, `<li>`, `<td>` and other elements whose end is implied, nor
+  markup in comments, scripts or attributes), so mail under the cap is passed
+  on unchanged
 - **Plain-text width:** past about 40 levels of quotes or lists the text
   overflows 80 columns rather than coming out empty
 
@@ -127,7 +135,8 @@ output is parsed with pulldown-cmark (what the COSMIC client renders with) and
 must hold no image, no fetched URL outside plain text, and no `javascript:`,
 `vbscript:`, `data:` or `file:` link. `tests/limits.rs` runs deep nesting,
 oversized input and multibyte text at the limits on a 2 MiB render-thread
-stack, with peak memory measured.
+stack, with peak memory measured, and nesting near the input cap within a
+time bound.
 
 A message that gets past it belongs in the corpus: add a fixture.
 
