@@ -50,3 +50,21 @@ fn a_stuck_refresh_restarts_and_a_gate_never_used_is_not_stuck() {
     assert!(matches!(gate.finish(ticket), FfiFinish::Stale));
     assert!(matches!(gate.finish(next), FfiFinish::Done));
 }
+
+#[test]
+fn only_the_last_sync_retry_is_due_and_a_success_cancels_it() {
+    let mut retry = ffi_sync_retry();
+    assert!(!retry.due(0), "nothing scheduled");
+    let first = retry.failed();
+    assert_eq!(first.after_secs, 5.0);
+    assert!(retry.due(first.ticket));
+
+    let second = retry.failed();
+    assert_eq!(second.after_secs, 15.0);
+    assert!(!retry.due(first.ticket));
+    assert!(retry.due(second.ticket));
+
+    retry.succeeded();
+    assert!(!retry.due(second.ticket));
+    assert_eq!(retry.failed().after_secs, 5.0, "backoff starts over");
+}

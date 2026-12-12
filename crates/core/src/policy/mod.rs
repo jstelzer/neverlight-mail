@@ -12,6 +12,7 @@ mod backoff;
 mod failure;
 mod push;
 mod refresh;
+mod sync_retry;
 
 pub use backoff::reconnect_delay;
 pub use failure::{Doing, Response, respond};
@@ -20,3 +21,4 @@ pub(crate) use push::{PushResponse, RELISTEN_AFTER_CLOSE, push_ended};
 pub use refresh::{
     Finish, REFRESH_STUCK_AFTER, RefreshDecision, RefreshGate, RefreshTicket, Urgency,
 };
+pub use sync_retry::{Retry, RetryTicket, SyncRetry};

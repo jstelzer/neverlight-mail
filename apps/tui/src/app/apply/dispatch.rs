@@ -73,6 +73,10 @@ impl App {
                 watch_generation,
             } => self.apply_poll_tick(account_idx, watch_generation),
             BgResult::PushRetry { account_idx } => self.apply_push_retry(account_idx),
+            BgResult::SyncRetry {
+                account_idx,
+                ticket,
+            } => self.apply_sync_retry(account_idx, ticket),
             BgResult::Reconnected {
                 account_idx,
                 result,

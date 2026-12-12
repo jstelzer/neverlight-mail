@@ -245,8 +245,23 @@ impl AppModel {
                 Task::none()
             }
             Response::Resync => self.dispatch(Message::Refresh(Urgency::Forced)),
-            // Shown by the caller; the session stays.
-            Response::RetryLater | Response::Report => Task::none(),
+            // Shown by the caller; the session stays, and the sync is tried
+            // again after a wait, unless a refresh gets there first (#146).
+            Response::RetryLater => {
+                let retry = acct.sync_retry.failed();
+                log::info!(
+                    "Retrying the sync of '{}' in {}s: {failure}",
+                    acct.config.label,
+                    retry.after.as_secs()
+                );
+                let aid = acct.config.id.clone();
+                cosmic::task::future(async move {
+                    tokio::time::sleep(retry.after).await;
+                    Message::SyncRetry(aid, retry.ticket)
+                })
+            }
+            // Shown by the caller; retrying won't help.
+            Response::Report => Task::none(),
         }
     }
 

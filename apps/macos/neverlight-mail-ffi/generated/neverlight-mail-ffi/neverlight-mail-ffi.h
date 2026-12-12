@@ -506,6 +506,20 @@ void* __swift_bridge__$Vec_FfiRefreshGate$get_mut(void* vec_ptr, uintptr_t index
 uintptr_t __swift_bridge__$Vec_FfiRefreshGate$len(void* vec_ptr);
 void* __swift_bridge__$Vec_FfiRefreshGate$as_ptr(void* vec_ptr);
 
+typedef struct __swift_bridge__$FfiRetry { double after_secs; uint64_t ticket; } __swift_bridge__$FfiRetry;
+typedef struct __swift_bridge__$Option$FfiRetry { bool is_some; __swift_bridge__$FfiRetry val; } __swift_bridge__$Option$FfiRetry;
+typedef struct FfiSyncRetry FfiSyncRetry;
+void __swift_bridge__$FfiSyncRetry$_free(void* self);
+
+void* __swift_bridge__$Vec_FfiSyncRetry$new(void);
+void __swift_bridge__$Vec_FfiSyncRetry$drop(void* vec_ptr);
+void __swift_bridge__$Vec_FfiSyncRetry$push(void* vec_ptr, void* item_ptr);
+void* __swift_bridge__$Vec_FfiSyncRetry$pop(void* vec_ptr);
+void* __swift_bridge__$Vec_FfiSyncRetry$get(void* vec_ptr, uintptr_t index);
+void* __swift_bridge__$Vec_FfiSyncRetry$get_mut(void* vec_ptr, uintptr_t index);
+uintptr_t __swift_bridge__$Vec_FfiSyncRetry$len(void* vec_ptr);
+void* __swift_bridge__$Vec_FfiSyncRetry$as_ptr(void* vec_ptr);
+
 void* __swift_bridge__$ffi_refresh_gate(void);
 double __swift_bridge__$ffi_refresh_stuck_after_secs(void);
 struct __swift_bridge__$FfiRefreshDecision __swift_bridge__$FfiRefreshGate$request(void* self, struct __swift_bridge__$FfiUrgency urgency, double now_secs);
@@ -514,6 +528,10 @@ struct __private__OptionU64 __swift_bridge__$FfiRefreshGate$running(void* self);
 bool __swift_bridge__$FfiRefreshGate$is_queued(void* self);
 bool __swift_bridge__$FfiRefreshGate$is_stuck(void* self, double now_secs);
 void __swift_bridge__$FfiRefreshGate$reset(void* self);
+void* __swift_bridge__$ffi_sync_retry(void);
+struct __swift_bridge__$FfiRetry __swift_bridge__$FfiSyncRetry$failed(void* self);
+void __swift_bridge__$FfiSyncRetry$succeeded(void* self);
+bool __swift_bridge__$FfiSyncRetry$due(void* self, uint64_t ticket);
 struct __swift_bridge__$FfiResponse __swift_bridge__$ffi_respond(struct __swift_bridge__$FfiRecovery recovery, struct __swift_bridge__$FfiDoing doing);
 uint64_t __swift_bridge__$ffi_reconnect_delay(uint32_t failures);
 double __swift_bridge__$ffi_poll_interval_secs(void);

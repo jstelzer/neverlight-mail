@@ -68,6 +68,9 @@ impl AppModel {
             self.stale_apply_drop_count = self.stale_apply_drop_count.saturating_add(1);
             return Task::none();
         }
+        if let Some(idx) = self.account_index(&account_id) {
+            self.accounts[idx].sync_retry.succeeded();
+        }
         let mut refresh_completed = false;
         let mut had_pending = false;
         if self.refresh_gate.running().is_some()

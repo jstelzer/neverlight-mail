@@ -5,11 +5,12 @@ use std::time::{Duration, Instant};
 
 use neverlight_mail_core::error::Recovery;
 use neverlight_mail_core::policy::{
-    self, Doing, Finish, REFRESH_STUCK_AFTER, RefreshDecision, RefreshGate, Response, Urgency,
+    self, Doing, Finish, REFRESH_STUCK_AFTER, RefreshDecision, RefreshGate, Response, RetryTicket,
+    SyncRetry, Urgency,
 };
 
 use super::declarations::{
-    FfiDoing, FfiFinish, FfiRecovery, FfiRefreshDecision, FfiResponse, FfiUrgency,
+    FfiDoing, FfiFinish, FfiRecovery, FfiRefreshDecision, FfiResponse, FfiRetry, FfiUrgency,
 };
 
 /// What a failure of kind `recovery` while `doing` calls for.
@@ -131,6 +132,43 @@ impl FfiRefreshGate {
 
     pub fn reset(&mut self) {
         self.gate.reset();
+    }
+}
+
+/// Core's sync retries (#146) for one Swift account.
+pub struct FfiSyncRetry {
+    retry: SyncRetry,
+    /// The last retry scheduled: only it can still be due.
+    last: Option<RetryTicket>,
+}
+
+pub fn ffi_sync_retry() -> FfiSyncRetry {
+    FfiSyncRetry {
+        retry: SyncRetry::new(),
+        last: None,
+    }
+}
+
+impl FfiSyncRetry {
+    /// A sync failed with RetryLater: wait `after_secs`, then ask `due`.
+    pub fn failed(&mut self) -> FfiRetry {
+        let retry = self.retry.failed();
+        self.last = Some(retry.ticket);
+        FfiRetry {
+            after_secs: retry.after.as_secs_f64(),
+            ticket: retry.ticket.get(),
+        }
+    }
+
+    pub fn succeeded(&mut self) {
+        self.retry.succeeded();
+    }
+
+    /// Whether the retry `ticket` stands for should still run.
+    pub fn due(&self, ticket: u64) -> bool {
+        self.last
+            .filter(|t| t.get() == ticket)
+            .is_some_and(|t| self.retry.due(t))
     }
 }
 

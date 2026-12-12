@@ -10,7 +10,7 @@ use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::models::{
     AttachmentData, Folder, MessageSummary, PageEnd, ThreadEmail, ThreadSummary,
 };
-use neverlight_mail_core::policy::{RefreshTicket, Urgency};
+use neverlight_mail_core::policy::{RefreshTicket, RetryTicket, Urgency};
 use neverlight_mail_core::setup::{OAuthGrant, Verified, VerifyError};
 
 use crate::dnd_models::DraggedFiles;
@@ -149,6 +149,9 @@ pub enum Message {
     PushPoll(AccountId, String),
     /// While any account polls: refresh (routine), and try push again.
     PollTick,
+    /// A failed sync's wait is over: refresh (routine), unless the account
+    /// synced since (core `SyncRetry`, #146).
+    SyncRetry(AccountId, RetryTicket),
 
     // Search
     SearchActivate,

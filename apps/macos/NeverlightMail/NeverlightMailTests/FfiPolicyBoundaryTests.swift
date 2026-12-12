@@ -43,6 +43,22 @@ final class FfiPolicyBoundaryTests: XCTestCase {
         }
     }
 
+    /// Core's sync retries (#146) through the bridge: the wait backs off, only
+    /// the latest ticket is due, and a sync that worked cancels it.
+    func testSyncRetryCrossesBothWays() {
+        let retries = ffi_sync_retry()
+        let first = retries.failed()
+        XCTAssertEqual(first.after_secs, 5)
+        XCTAssertTrue(retries.due(first.ticket))
+        let second = retries.failed()
+        XCTAssertEqual(second.after_secs, 15)
+        XCTAssertFalse(retries.due(first.ticket))
+        XCTAssertTrue(retries.due(second.ticket))
+        retries.succeeded()
+        XCTAssertFalse(retries.due(second.ticket))
+        XCTAssertEqual(retries.failed().after_secs, 5)
+    }
+
     /// Core's refresh gate (#17) through the bridge: start, queue, finish with
     /// the ticket, throttle, stuck.
     func testRefreshGateCrossesBothWays() {

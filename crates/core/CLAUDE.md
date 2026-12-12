@@ -76,7 +76,9 @@ crates/core/
 │   │                         the thread actions and every frontend ask before changing mail
 │   ├── policy/             — Decisions every frontend shares (#17): synchronous, no I/O or clock.
 │   │                         failure.rs (respond: Recovery × Doing → Response), backoff.rs
-│   │                         (reconnect_delay), refresh.rs (RefreshGate: start, queue, throttle,
+│   │                         (reconnect_delay), sync_retry.rs (SyncRetry: a RetryLater sync is
+│   │                         retried after a backoff, a ticket made moot by any sync since, #146),
+│   │                         refresh.rs (RefreshGate: start, queue, throttle,
 │   │                         stuck), push.rs (push_ended; poll every minute without push). Frontends keep the tasks; Swift calls it via the FFI
 │   ├── datefmt.rs          — Display dates in local time (list and full forms)
 │   ├── push.rs             — EventSource SSE (RFC 8620 §7.3); pings every 30 s, a stream silent
@@ -198,7 +200,11 @@ What a failure calls for is decided once, in `policy`: `respond(recovery,
 doing)` maps the failure's `Recovery` and what was being done (`Connect`,
 `Sync`, `Action`) to a `Response` (`Reconnect`, `PromptCredentials`,
 `Resync`, `RetryLater`, `Report`); `reconnect_delay(failures)` gives the
-backoff. A rejected credential never retries; a busy server keeps a working
+backoff. A sync that failed with `RetryLater` is retried by the frontend
+through a per-account `SyncRetry` (#146): `failed()` gives the wait (the
+reconnect backoff) and a ticket, the frontend then sends a `Routine` refresh
+if `due(ticket)`, and any sync since (`succeeded()` or another failure)
+makes the ticket stale. `Report` is never retried. A rejected credential never retries; a busy server keeps a working
 session. Each frontend runs the response with its own tasks (tokio, iced
 tasks, Swift `Task`); none decides on its own.
 

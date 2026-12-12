@@ -3191,6 +3191,9 @@ public func ffi_refresh_gate() -> FfiRefreshGate {
 public func ffi_refresh_stuck_after_secs() -> Double {
     __swift_bridge__$ffi_refresh_stuck_after_secs()
 }
+public func ffi_sync_retry() -> FfiSyncRetry {
+    FfiSyncRetry(ptr: __swift_bridge__$ffi_sync_retry())
+}
 public func ffi_respond(_ recovery: FfiRecovery, _ doing: FfiDoing) -> FfiResponse {
     __swift_bridge__$ffi_respond(recovery.intoFfiRepr(), doing.intoFfiRepr()).intoSwiftRepr()
 }
@@ -3804,6 +3807,134 @@ extension FfiRefreshGate: Vectorizable {
 
     public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
         __swift_bridge__$Vec_FfiRefreshGate$len(vecPtr)
+    }
+}
+
+public struct FfiRetry {
+    public var after_secs: Double
+    public var ticket: UInt64
+
+    public init(after_secs: Double,ticket: UInt64) {
+        self.after_secs = after_secs
+        self.ticket = ticket
+    }
+
+    @inline(__always)
+    func intoFfiRepr() -> __swift_bridge__$FfiRetry {
+        { let val = self; return __swift_bridge__$FfiRetry(after_secs: val.after_secs, ticket: val.ticket); }()
+    }
+}
+extension __swift_bridge__$FfiRetry {
+    @inline(__always)
+    func intoSwiftRepr() -> FfiRetry {
+        { let val = self; return FfiRetry(after_secs: val.after_secs, ticket: val.ticket); }()
+    }
+}
+extension __swift_bridge__$Option$FfiRetry {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiRetry> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiRetry>) -> __swift_bridge__$Option$FfiRetry {
+        if let v = val {
+            return __swift_bridge__$Option$FfiRetry(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiRetry(is_some: false, val: __swift_bridge__$FfiRetry())
+        }
+    }
+}
+
+public class FfiSyncRetry: FfiSyncRetryRefMut {
+    var isOwned: Bool = true
+
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+
+    deinit {
+        if isOwned {
+            __swift_bridge__$FfiSyncRetry$_free(ptr)
+        }
+    }
+}
+public class FfiSyncRetryRefMut: FfiSyncRetryRef {
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+}
+extension FfiSyncRetryRefMut {
+    public func failed() -> FfiRetry {
+        __swift_bridge__$FfiSyncRetry$failed(ptr).intoSwiftRepr()
+    }
+
+    public func succeeded() {
+        __swift_bridge__$FfiSyncRetry$succeeded(ptr)
+    }
+}
+public class FfiSyncRetryRef {
+    var ptr: UnsafeMutableRawPointer
+
+    public init(ptr: UnsafeMutableRawPointer) {
+        self.ptr = ptr
+    }
+}
+extension FfiSyncRetryRef {
+    public func due(_ ticket: UInt64) -> Bool {
+        __swift_bridge__$FfiSyncRetry$due(ptr, ticket)
+    }
+}
+extension FfiSyncRetry: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiSyncRetry$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiSyncRetry$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: FfiSyncRetry) {
+        __swift_bridge__$Vec_FfiSyncRetry$push(vecPtr, {value.isOwned = false; return value.ptr;}())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let pointer = __swift_bridge__$Vec_FfiSyncRetry$pop(vecPtr)
+        if pointer == nil {
+            return nil
+        } else {
+            return (FfiSyncRetry(ptr: pointer!) as! Self)
+        }
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiSyncRetryRef> {
+        let pointer = __swift_bridge__$Vec_FfiSyncRetry$get(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiSyncRetryRef(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiSyncRetryRefMut> {
+        let pointer = __swift_bridge__$Vec_FfiSyncRetry$get_mut(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiSyncRetryRefMut(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<FfiSyncRetryRef> {
+        UnsafePointer<FfiSyncRetryRef>(OpaquePointer(__swift_bridge__$Vec_FfiSyncRetry$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiSyncRetry$len(vecPtr)
     }
 }
 
