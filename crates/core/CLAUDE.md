@@ -96,8 +96,11 @@ crates/core/
 │   ├── drafts.rs           — Drafts (#10): types
 │   ├── drafts/sync.rs      — push a draft to the server, import one, destroy a copy
 │   ├── drafts/outbox.rs    — the outbox (#11): every send is queued, then drained; claims, backoff,
-│   │                         failed sends kept with their error, no resend of a copy already sent
-│   ├── drafts/send.rs      — send a draft (SendError), discard one (Discarded); a sent reply or
+│   │                         failed sends kept with their error, no resend of a copy already sent:
+│   │                         before sending a pushed copy again, its state, then EmailSubmission/query
+│   │                         (#155: a lost reply's submission is found, the copy moved to Sent)
+│   ├── drafts/send.rs      — send a draft (SendError; the server's refusals named, SendRefusal,
+│   │                         #155), discard one (Discarded); a sent reply or
 │   │                         forward marks its original $answered / $forwarded (RespondsTo, #102)
 │   ├── keyring.rs          — OS keyring entries (find, set, delete by key); no fallback here
 │   ├── limits.rs           — The server's request limits (ServerLimits, #98): Email/get and Email/set
