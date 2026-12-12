@@ -35,6 +35,7 @@ const DRAFT_STEPS: &[Step] = &[
     ("draft.attachments_at", add_attachments_at),
     ("draft.responds_to", add_responds_to),
     ("draft.send_state", add_send_state),
+    ("sent_from", super::sent_from::create_table),
 ];
 
 /// Bring the cache to the current schema.

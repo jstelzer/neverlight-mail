@@ -10,6 +10,16 @@ final class FfiBoundaryTests: XCTestCase {
     /// The fixtures' non-ASCII sample: strings cross as UTF-8 bytes.
     private let unicode = "Grüße 📬 — ünïcode"
 
+    /// The From list (#152): core's order, the last sent from first, and
+    /// past the end is nil.
+    func testSendersCrossInOrder() {
+        let senders = ffi_fixture_senders()
+        XCTAssertEqual(senders.sender_count(), 2)
+        XCTAssertEqual(senders.sender_at(0)?.toString(), "grüße@example.com")
+        XCTAssertEqual(senders.sender_at(1)?.toString(), "me@example.com")
+        XCTAssertNil(senders.sender_at(2))
+    }
+
     func testFolderListCrossesEveryField() throws {
         let list = ffi_fixture_folders()
         XCTAssertEqual(list.folder_count(), 2)

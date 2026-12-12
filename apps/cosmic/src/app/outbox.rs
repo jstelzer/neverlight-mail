@@ -13,6 +13,7 @@ use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::drafts::outbox::{self, Drained};
 use neverlight_mail_core::drafts::{self, Discarded, DraftId, OutboxItem, SavedDraft};
 use neverlight_mail_core::store::{CacheHandle, Unqueued};
+use neverlight_mail_core::submit;
 
 use super::{AppModel, Message};
 
@@ -26,6 +27,8 @@ pub enum OutboxMsg {
     /// This account's next drain is due.
     Due(String),
     Drained(String, Result<DrainSummary, String>),
+    /// An account's From addresses, the last sent from first (#152).
+    Senders(String, Vec<String>),
     Listed(String, Result<Vec<OutboxItem>, String>),
     Retry(String, DraftId),
     Edit(String, DraftId),
@@ -101,6 +104,23 @@ impl AppModel {
             }
             OutboxMsg::Due(account_id) => return self.drain_outbox(&account_id),
             OutboxMsg::Drained(account_id, result) => return self.drained(account_id, result),
+            OutboxMsg::Senders(account_id, senders) => {
+                let Some(i) = self.account_index(&account_id) else {
+                    return Task::none();
+                };
+                self.accounts[i].senders = senders;
+                // A message open in compose keeps the From it has: the list
+                // reorders, so find it again.
+                let chosen = self.compose_cached_from.get(self.compose_from).cloned();
+                self.refresh_compose_cache();
+                if let Some(chosen) = chosen {
+                    self.compose_from = self
+                        .compose_cached_from
+                        .iter()
+                        .position(|a| *a == chosen)
+                        .unwrap_or(0);
+                }
+            }
             OutboxMsg::Listed(account_id, Ok(items)) => {
                 if items.is_empty() && self.outbox.open.as_ref() == Some(&account_id) {
                     self.outbox.open = None;
@@ -145,6 +165,29 @@ impl AppModel {
         })
     }
 
+    /// An account's From addresses, the last sent from first (core
+    /// `ordered_senders`, #152). A cache that can't be read only loses the
+    /// ordering.
+    fn load_senders(&self, account_id: &str) -> Task<Message> {
+        let Some(acct) = self.account_index(account_id).map(|i| &self.accounts[i]) else {
+            return Task::none();
+        };
+        let (Some(cache), Some(client)) = (self.cache.clone(), acct.client.clone()) else {
+            return Task::none();
+        };
+        let configured = acct.config.email_addresses.clone();
+        let account_id = account_id.to_owned();
+        cosmic::task::future(async move {
+            let sent_from = cache
+                .sent_from(account_id.clone())
+                .await
+                .unwrap_or_default();
+            let senders =
+                submit::ordered_senders(&sent_from, &configured, &[], &client.signed_in_as());
+            Message::Outbox(OutboxMsg::Senders(account_id, senders))
+        })
+    }
+
     /// Reload an account's outbox for the sidebar and the list.
     pub(super) fn list_outbox(&self, account_id: &str) -> Task<Message> {
         let Some(cache) = self.cache.clone() else {
@@ -186,7 +229,12 @@ impl AppModel {
                 Some(DRAIN_AGAIN)
             }
         };
-        let list = self.list_outbox(&account_id);
+        // A drain runs on connecting and after each send: reload the From
+        // list then.
+        let list = Task::batch([
+            self.list_outbox(&account_id),
+            self.load_senders(&account_id),
+        ]);
         let Some(wait) = wait else {
             return list;
         };

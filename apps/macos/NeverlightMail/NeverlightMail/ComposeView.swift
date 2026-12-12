@@ -35,6 +35,8 @@ struct ComposeView: View {
                             Image(systemName: "chevron.down")
                         }
                         .menuStyle(.borderlessButton)
+                        // The chevron is the indicator; the style's own made two.
+                        .menuIndicator(.hidden)
                         .fixedSize()
                         .help("Choose a sender address")
                     }

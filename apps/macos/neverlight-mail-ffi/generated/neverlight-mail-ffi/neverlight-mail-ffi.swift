@@ -148,6 +148,9 @@ public func ffi_attachment_refusal_local<GenericIntoRustString: IntoRustString>(
 public func ffi_fixture_folders() -> FfiFolderList {
     FfiFolderList(ptr: __swift_bridge__$ffi_fixture_folders())
 }
+public func ffi_fixture_senders() -> FfiSenders {
+    FfiSenders(ptr: __swift_bridge__$ffi_fixture_senders())
+}
 public func ffi_fixture_messages() -> FfiMessageList {
     FfiMessageList(ptr: __swift_bridge__$ffi_fixture_messages())
 }
@@ -1686,6 +1689,31 @@ extension FfiJmapSessionRef {
         RustVec(ptr: __swift_bridge__$FfiJmapSession$sender_choices(ptr))
     }
 
+    public func ordered_senders() async throws -> FfiSenders {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiSendersAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$ordered_senders>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiSendersAndFfiError$ResultOk: wrapper.cb(.success(FfiSenders(ptr: rustFnRetVal.payload.ok))) case __swift_bridge__$ResultFfiSendersAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiSenders, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$ordered_senders(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$ordered_senders(wrapperPtr, onComplete, ptr)
+        })
+    }
+    class CbWrapper$FfiJmapSession$ordered_senders {
+        var cb: (Result<FfiSenders, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiSenders, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+
     public func reply_sender<GenericIntoRustString: IntoRustString>(_ recipients: GenericIntoRustString) -> RustString {
         RustString(ptr: __swift_bridge__$FfiJmapSession$reply_sender(ptr, { let rustString = recipients.intoRustString(); rustString.isOwned = false; return rustString.ptr }()))
     }
@@ -2079,6 +2107,90 @@ extension FfiOutgoingAttachments: Vectorizable {
 
     public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
         __swift_bridge__$Vec_FfiOutgoingAttachments$len(vecPtr)
+    }
+}
+
+
+public class FfiSenders: FfiSendersRefMut {
+    var isOwned: Bool = true
+
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+
+    deinit {
+        if isOwned {
+            __swift_bridge__$FfiSenders$_free(ptr)
+        }
+    }
+}
+public class FfiSendersRefMut: FfiSendersRef {
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+}
+public class FfiSendersRef {
+    var ptr: UnsafeMutableRawPointer
+
+    public init(ptr: UnsafeMutableRawPointer) {
+        self.ptr = ptr
+    }
+}
+extension FfiSendersRef {
+    public func sender_count() -> UInt {
+        __swift_bridge__$FfiSenders$sender_count(ptr)
+    }
+
+    public func sender_at(_ index: UInt) -> Optional<RustString> {
+        { let val = __swift_bridge__$FfiSenders$sender_at(ptr, index); if val != nil { return RustString(ptr: val!) } else { return nil } }()
+    }
+}
+extension FfiSenders: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiSenders$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiSenders$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: FfiSenders) {
+        __swift_bridge__$Vec_FfiSenders$push(vecPtr, {value.isOwned = false; return value.ptr;}())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let pointer = __swift_bridge__$Vec_FfiSenders$pop(vecPtr)
+        if pointer == nil {
+            return nil
+        } else {
+            return (FfiSenders(ptr: pointer!) as! Self)
+        }
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiSendersRef> {
+        let pointer = __swift_bridge__$Vec_FfiSenders$get(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiSendersRef(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiSendersRefMut> {
+        let pointer = __swift_bridge__$Vec_FfiSenders$get_mut(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiSendersRefMut(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<FfiSendersRef> {
+        UnsafePointer<FfiSendersRef>(OpaquePointer(__swift_bridge__$Vec_FfiSenders$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiSenders$len(vecPtr)
     }
 }
 

@@ -273,10 +273,15 @@ impl AppModel {
             .iter()
             .map(|a| a.config.label.clone())
             .collect();
+        // The address last sent from first, so index 0 is a new message's
+        // From (#152); Send as until the first drain has loaded them.
         self.compose_cached_from = self
             .accounts
             .get(self.compose_account)
-            .map(|a| a.config.email_addresses.clone())
+            .map(|a| match a.senders.is_empty() {
+                true => a.config.email_addresses.clone(),
+                false => a.senders.clone(),
+            })
             .unwrap_or_default();
     }
 

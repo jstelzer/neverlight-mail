@@ -13,6 +13,7 @@ mod message_queries;
 mod outbox;
 mod schema;
 mod search_queries;
+mod sent_from;
 #[cfg(test)]
 mod test_support;
 mod thread_index;

@@ -13,6 +13,7 @@ use super::folder_queries;
 use super::message_queries;
 use super::outbox;
 use super::search_queries;
+use super::sent_from;
 use super::thread_queries;
 
 /// A command slower than this, queued plus run, is logged as a warning:
@@ -356,6 +357,7 @@ fn run(conn: &Connection, cmd: CacheCmd) {
         CacheCmd::Drafts(cmd) => drafts::run(conn, cmd),
         CacheCmd::DraftSync(cmd) => draft_sync::run(conn, cmd),
         CacheCmd::Outbox(cmd) => outbox::run(conn, cmd),
+        CacheCmd::SentFrom(cmd) => sent_from::run(conn, cmd),
     }
 }
 

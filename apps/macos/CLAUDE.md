@@ -118,8 +118,8 @@ backfill::backfill_batch(&client, &cache, &account_id, &mailbox_id, max_per_mail
 // discard_draft -> FfiDiscarded, resume_draft(email_id) -> FfiResumedDraft,
 // load_draft(draft_id) -> FfiResumedDraft for one taken out of the outbox).
 // Compose is always a draft; Send queues it in the outbox (below), which
-// sends it. sender_address() is the default From, sender_choices() feeds the
-// From menu.
+// sends it. ordered_senders() orders the From menu (its first is the default From);
+// sender_choices() lists the account's own addresses (replies).
 CacheHandle::save_draft / set_draft_attachments / load_draft / list_drafts
 // Attachment limits (#99): FfiJmapSession::attachment_refusal(attached, filename,
 // size) -> Option<String> (server limits + the local cap); ffi_attachment_refusal_local
@@ -139,7 +139,8 @@ drafts::discard(&client, &cache, &draft_id) -> Result<Discarded>
 drafts::import(&client, &cache, &account_id, &email_id) -> Result<DraftId>
 submit::get_identities(&client) -> Result<Vec<Identity>>
 submit::resolve_sender(&identities, configured, &client.signed_in_as()) -> Option<(&Identity, String)>   // default From
-submit::sender_choices(&configured, &identities, &client.signed_in_as()) -> Vec<String>                 // From menu
+submit::sender_choices(&configured, &identities, &client.signed_in_as()) -> Vec<String>                 // own addresses (replies)
+submit::ordered_senders(&cache.sent_from(..), &configured, &identities, &signed_in_as) -> Vec<String>  // From menu, last sent from first; [0] is a new message's From (#152). FFI ordered_senders(), read on connect and after a drain that sent
 
 // Push (JMAP EventSource SSE)
 push::watch(&client, &EventSourceConfig, on_change) -> PushStop   // listens again by itself; Reconnect or Poll

@@ -9,6 +9,7 @@ extension FfiThreadList: @unchecked Sendable {}
 extension FfiBodyResult: @unchecked Sendable {}
 extension FfiResumedDraft: @unchecked Sendable {}
 extension FfiOutboxList: @unchecked Sendable {}
+extension FfiSenders: @unchecked Sendable {}
 extension FfiVerifiedAccount: @unchecked Sendable {}
 
 // Transparent structs containing RustString (a class) need explicit Sendable

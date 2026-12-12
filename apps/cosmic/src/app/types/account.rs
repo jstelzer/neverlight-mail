@@ -25,6 +25,9 @@ pub struct AccountState {
     pub last_error: Option<String>,
     /// Retries of syncs that failed with `RetryLater` (core policy, #146).
     pub sync_retry: SyncRetry,
+    /// From addresses, the last sent from first (core `ordered_senders`,
+    /// #152); empty until the first drain, when Send as stands in.
+    pub senders: Vec<String>,
     /// History sync pause flag: set during head sync to avoid contention.
     pub backfill_pause: Arc<AtomicBool>,
     /// Push, or polling while the server has none (core policy, #17).
@@ -52,6 +55,7 @@ impl AccountState {
             collapsed: false,
             reconnect_attempts: 0,
             sync_retry: SyncRetry::new(),
+            senders: Vec::new(),
             last_error: None,
             backfill_pause: Arc::new(AtomicBool::new(false)),
             push: PushMode::Listening,

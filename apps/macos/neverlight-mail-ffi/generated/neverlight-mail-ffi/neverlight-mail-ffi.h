@@ -139,6 +139,18 @@ void* __swift_bridge__$Vec_FfiOutgoingAttachments$get_mut(void* vec_ptr, uintptr
 uintptr_t __swift_bridge__$Vec_FfiOutgoingAttachments$len(void* vec_ptr);
 void* __swift_bridge__$Vec_FfiOutgoingAttachments$as_ptr(void* vec_ptr);
 
+typedef struct FfiSenders FfiSenders;
+void __swift_bridge__$FfiSenders$_free(void* self);
+
+void* __swift_bridge__$Vec_FfiSenders$new(void);
+void __swift_bridge__$Vec_FfiSenders$drop(void* vec_ptr);
+void __swift_bridge__$Vec_FfiSenders$push(void* vec_ptr, void* item_ptr);
+void* __swift_bridge__$Vec_FfiSenders$pop(void* vec_ptr);
+void* __swift_bridge__$Vec_FfiSenders$get(void* vec_ptr, uintptr_t index);
+void* __swift_bridge__$Vec_FfiSenders$get_mut(void* vec_ptr, uintptr_t index);
+uintptr_t __swift_bridge__$Vec_FfiSenders$len(void* vec_ptr);
+void* __swift_bridge__$Vec_FfiSenders$as_ptr(void* vec_ptr);
+
 typedef struct FfiFolderList FfiFolderList;
 void __swift_bridge__$FfiFolderList$_free(void* self);
 
@@ -249,6 +261,7 @@ void __swift_bridge__$FfiJmapSession$set_thread_flag(void* callback_wrapper, voi
 void __swift_bridge__$FfiJmapSession$move_thread(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$move_thread$async(void* callback_wrapper, struct __swift_bridge__$ResultVoidAndFfiError ret), void* self, void* mailbox_id, void* thread_id, void* latest_email_id, void* dest_mailbox_id);
 void* __swift_bridge__$FfiJmapSession$sender_address(void* self);
 void* __swift_bridge__$FfiJmapSession$sender_choices(void* self);
+void __swift_bridge__$FfiJmapSession$ordered_senders(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$ordered_senders$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiSendersAndFfiError ret), void* self);
 void* __swift_bridge__$FfiJmapSession$reply_sender(void* self, void* recipients);
 struct __swift_bridge__$FfiReplyRecipients __swift_bridge__$FfiJmapSession$reply_recipients(void* self, void* from, void* to, void* cc, void* reply_to, struct __swift_bridge__$FfiReplyScope scope);
 void __swift_bridge__$FfiJmapSession$wait_for_changes(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$wait_for_changes$async(void* callback_wrapper, struct __swift_bridge__$ResultStringAndFfiError ret), void* self);
@@ -266,6 +279,8 @@ void* __swift_bridge__$ffi_new_attachments(void);
 void* __swift_bridge__$ffi_attachment_refusal_local(uint64_t attached_bytes, void* filename, uint64_t size);
 void __swift_bridge__$FfiOutgoingAttachments$add(void* self, void* filename, void* mime_type, void* data);
 uintptr_t __swift_bridge__$FfiOutgoingAttachments$count(void* self);
+uintptr_t __swift_bridge__$FfiSenders$sender_count(void* self);
+void* __swift_bridge__$FfiSenders$sender_at(void* self, uintptr_t index);
 uintptr_t __swift_bridge__$FfiFolderList$folder_count(void* self);
 struct __swift_bridge__$Option$FfiFolder __swift_bridge__$FfiFolderList$folder_at(void* self, uintptr_t index);
 uintptr_t __swift_bridge__$FfiMessageList$message_count(void* self);
@@ -283,6 +298,7 @@ uintptr_t __swift_bridge__$FfiResumedDraft$attachment_count(void* self);
 struct __swift_bridge__$Option$FfiAttachmentInfo __swift_bridge__$FfiResumedDraft$attachment_info_at(void* self, uintptr_t index);
 void* __swift_bridge__$FfiResumedDraft$attachment_bytes_at(void* self, uintptr_t index);
 void* __swift_bridge__$ffi_fixture_folders(void);
+void* __swift_bridge__$ffi_fixture_senders(void);
 void* __swift_bridge__$ffi_fixture_messages(void);
 void* __swift_bridge__$ffi_fixture_threads(void);
 void* __swift_bridge__$ffi_fixture_accounts(void);
@@ -335,6 +351,9 @@ typedef struct __swift_bridge__$ResultFfiMessageListAndFfiError{__swift_bridge__
 typedef enum __swift_bridge__$ResultFfiBodyResultAndFfiError$Tag {__swift_bridge__$ResultFfiBodyResultAndFfiError$ResultOk, __swift_bridge__$ResultFfiBodyResultAndFfiError$ResultErr} __swift_bridge__$ResultFfiBodyResultAndFfiError$Tag;
 union __swift_bridge__$ResultFfiBodyResultAndFfiError$Fields {void* ok; struct __swift_bridge__$FfiError err;};
 typedef struct __swift_bridge__$ResultFfiBodyResultAndFfiError{__swift_bridge__$ResultFfiBodyResultAndFfiError$Tag tag; union __swift_bridge__$ResultFfiBodyResultAndFfiError$Fields payload;} __swift_bridge__$ResultFfiBodyResultAndFfiError;
+typedef enum __swift_bridge__$ResultFfiSendersAndFfiError$Tag {__swift_bridge__$ResultFfiSendersAndFfiError$ResultOk, __swift_bridge__$ResultFfiSendersAndFfiError$ResultErr} __swift_bridge__$ResultFfiSendersAndFfiError$Tag;
+union __swift_bridge__$ResultFfiSendersAndFfiError$Fields {void* ok; struct __swift_bridge__$FfiError err;};
+typedef struct __swift_bridge__$ResultFfiSendersAndFfiError{__swift_bridge__$ResultFfiSendersAndFfiError$Tag tag; union __swift_bridge__$ResultFfiSendersAndFfiError$Fields payload;} __swift_bridge__$ResultFfiSendersAndFfiError;
 typedef enum __swift_bridge__$ResultStringAndFfiError$Tag {__swift_bridge__$ResultStringAndFfiError$ResultOk, __swift_bridge__$ResultStringAndFfiError$ResultErr} __swift_bridge__$ResultStringAndFfiError$Tag;
 union __swift_bridge__$ResultStringAndFfiError$Fields {void* ok; struct __swift_bridge__$FfiError err;};
 typedef struct __swift_bridge__$ResultStringAndFfiError{__swift_bridge__$ResultStringAndFfiError$Tag tag; union __swift_bridge__$ResultStringAndFfiError$Fields payload;} __swift_bridge__$ResultStringAndFfiError;

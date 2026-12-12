@@ -60,6 +60,23 @@ extension MailStore {
         )
     }
 
+    /// The account's From addresses again, after a send changed which was
+    /// used last (#152). `nil` without a session.
+    func refreshSenders(accountId: String) async -> [String]? {
+        guard let session = sessions[accountId],
+            let index = accounts.firstIndex(where: { $0.id == accountId })
+        else { return nil }
+        guard let list = try? await session.ordered_senders() else { return nil }
+        let senders = Self.senders(list)
+        accounts[index].senderAddresses = senders
+        return senders
+    }
+
+    /// The bridge's From list as Swift strings.
+    static func senders(_ list: FfiSenders) -> [String] {
+        (0..<list.sender_count()).compactMap { list.sender_at($0)?.toString() }
+    }
+
     /// Queue a failed or waiting message to go now.
     func retryOutbox(accountId: String, draftId: String) async throws {
         _ = try await outboxSession(accountId).retry_outbox(draftId)

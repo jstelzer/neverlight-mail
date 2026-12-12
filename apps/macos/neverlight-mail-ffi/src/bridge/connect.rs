@@ -81,6 +81,7 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, F
         email_address,
         identities,
         sender_choices,
+        configured_from: account.email_addresses.clone(),
         drafts_mailbox_id,
         history_sync,
         push_rx: tokio::sync::Mutex::new(Some(push_rx)),

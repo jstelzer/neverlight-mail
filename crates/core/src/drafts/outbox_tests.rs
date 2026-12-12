@@ -131,6 +131,8 @@ async fn a_queued_message_is_sent_and_leaves_the_outbox() {
         methods(&mut bodies),
         ["Identity/get", "Email/set", "EmailSubmission/set"]
     );
+    // The next new message starts on the From just sent from (#152).
+    assert_eq!(cache.sent_from("a".into()).await.expect("sent from"), [ME]);
 }
 
 #[tokio::test]
@@ -178,6 +180,14 @@ async fn a_refused_send_fails_until_retried() {
     };
     assert_eq!(attempts, 1);
     assert!(error.contains(ME), "{error}");
+    assert!(
+        cache
+            .sent_from("a".into())
+            .await
+            .expect("sent from")
+            .is_empty(),
+        "nothing was sent, so nothing to remember"
+    );
 
     retry(&cache, &id).await.expect("retry");
     assert!(matches!(

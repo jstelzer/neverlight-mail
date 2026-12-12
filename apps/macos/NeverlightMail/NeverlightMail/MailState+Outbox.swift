@@ -30,6 +30,14 @@ extension MailState {
         }
     }
 
+    /// After a send: the next new message starts on the From just used (#152).
+    func refreshSenders(_ accountId: String) async {
+        guard let senders = await store.refreshSenders(accountId: accountId),
+            let index = accounts.firstIndex(where: { $0.id == accountId })
+        else { return }
+        accounts[index].senderAddresses = senders
+    }
+
     /// Send what's due in an account's outbox, then wait for the next attempt.
     func drainOutbox(_ accountId: String) async {
         outboxDrainTasks[accountId]?.cancel()
@@ -41,6 +49,9 @@ extension MailState {
                 status = "\(drained.failed) message\(drained.failed == 1 ? "" : "s") not sent: see the Outbox"
             } else if drained.sent > 0 {
                 setTransientStatus(drained.sent == 1 ? "Message sent" : "\(drained.sent) messages sent")
+            }
+            if drained.sent > 0 {
+                await refreshSenders(accountId)
             }
             wait = drained.nextAttemptAt.map { .seconds(max(0, $0.timeIntervalSinceNow)) }
         } catch MailStoreError.noSession {

@@ -12,6 +12,7 @@ use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::drafts::outbox::{self, Drained};
 use neverlight_mail_core::drafts::{self, Discarded, DraftId, OutboxItem, SavedDraft};
 use neverlight_mail_core::store::{CacheHandle, Unqueued};
+use neverlight_mail_core::submit;
 use tokio::task::JoinHandle;
 
 use super::{App, AppEvent, BgResult, Focus};
@@ -26,6 +27,8 @@ pub enum OutboxResult {
     /// Account `.0`'s next drain is due.
     Due(usize),
     Drained(usize, Result<Drained, String>),
+    /// Account `.0`'s From addresses, the last sent from first (#152).
+    Senders(usize, Vec<String>),
     /// An account's outbox, for the list.
     Listed(String, Result<Vec<OutboxItem>, String>),
     /// An outbox action finished: what to say, and a draft to open.
@@ -69,6 +72,11 @@ impl App {
         match result {
             OutboxResult::Due(account) => self.spawn_drain(account),
             OutboxResult::Drained(account, result) => self.drained(account, result),
+            OutboxResult::Senders(account, senders) => {
+                if let Some(acct) = self.accounts.get_mut(account) {
+                    acct.senders = senders;
+                }
+            }
             OutboxResult::Listed(account_id, result) => self.listed(&account_id, result),
             OutboxResult::Done(Ok(done)) => {
                 self.status = match done {
@@ -108,12 +116,20 @@ impl App {
             return;
         };
         let account_id = acct.config.id.clone();
+        let configured = acct.config.email_addresses.clone();
         let (cache, tx) = (self.cache.clone(), self.bg_tx.clone());
         tokio::spawn(async move {
             let result = outbox::drain(&client, &cache, &account_id)
                 .await
                 .map_err(|e| e.to_string());
             let _ = tx.send(BgResult::Outbox(OutboxResult::Drained(account, result)));
+            // A drain runs on connecting and after each send: the From list
+            // then is up to date. A cache that can't be read only loses the
+            // ordering.
+            let sent_from = cache.sent_from(account_id).await.unwrap_or_default();
+            let senders =
+                submit::ordered_senders(&sent_from, &configured, &[], &client.signed_in_as());
+            let _ = tx.send(BgResult::Outbox(OutboxResult::Senders(account, senders)));
         });
     }
 

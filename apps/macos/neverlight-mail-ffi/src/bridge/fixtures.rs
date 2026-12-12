@@ -19,7 +19,9 @@ use super::ffi::{
     FfiAccountInfo, FfiAccountSettings, FfiDiscarded, FfiDraft, FfiError, FfiOAuthCallback,
     FfiReplyScope,
 };
-use super::types::{FfiAccountList, FfiBodyResult, FfiFolderList, FfiMessageList, FfiThreadList};
+use super::types::{
+    FfiAccountList, FfiBodyResult, FfiFolderList, FfiMessageList, FfiSenders, FfiThreadList,
+};
 
 /// Non-ASCII on purpose: strings cross as UTF-8 byte lengths, not characters.
 const UNICODE: &str = "Grüße 📬 — ünïcode";
@@ -67,6 +69,21 @@ fn attachment() -> AttachmentData {
         data: (0..=255).collect(),
     }
 }
+
+/// The From list's order through core: the address last sent from first,
+/// then Send as; the non-ASCII sample shows strings cross as UTF-8.
+pub fn ffi_fixture_senders() -> FfiSenders {
+    use neverlight_mail_core::submit::ordered_senders;
+    let configured = ["me@example.com".to_owned(), UNICODE_SENDER.to_owned()];
+    FfiSenders::new(ordered_senders(
+        &[UNICODE_SENDER.to_owned()],
+        &configured,
+        &[],
+        &[],
+    ))
+}
+
+const UNICODE_SENDER: &str = "grüße@example.com";
 
 /// Two folders: one with a role and no parent, one the other way round.
 pub fn ffi_fixture_folders() -> FfiFolderList {
