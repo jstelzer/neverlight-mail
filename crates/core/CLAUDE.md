@@ -37,6 +37,8 @@ crates/core/
 │   ├── client.rs           — JmapClient: HTTP transport, request batching, who signed in
 │   │                         (signed_in_as: the session's username, then the login); fetches
 │   │                         the session again when a response's sessionState changes
+│   │                         client/resend.rs: after a transport error, reads are sent again,
+│   │                         writes only if they never reached the server (no double send)
 │   ├── error.rs            — JmapError, ConnectError, Recovery, Failure; /set error parsing
 │   ├── session.rs          — Session discovery, capability negotiation; the mail account is the
 │   │                         session's primaryAccounts entry (#101), else a guess
