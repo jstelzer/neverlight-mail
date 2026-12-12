@@ -12,21 +12,22 @@ fn htmd_step() -> usize {
 }
 
 fn user_version(conn: &Connection) -> usize {
-    conn.pragma_query_value(None, "user_version", |row| row.get(0))
+    conn.pragma_query_value(None, "user_version", |row| row.get("user_version"))
         .expect("user_version")
 }
 
 fn has_column(conn: &Connection, table: &str, column: &str) -> bool {
     conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2) AS found",
         [table, column],
-        |row| row.get(0),
+        |row| row.get("found"),
     )
     .expect("table_info")
 }
 
+/// The value a query selects as `n`: a count, or a pragma's value.
 fn count(conn: &Connection, sql: &str) -> i64 {
-    conn.query_row(sql, [], |row| row.get(0)).expect(sql)
+    conn.query_row(sql, [], |row| row.get("n")).expect(sql)
 }
 
 /// A cache as the unversioned code left it: every one-shot migration done,
@@ -65,7 +66,7 @@ fn a_fresh_cache_gets_every_step() {
     assert_eq!(
         count(
             &conn,
-            "SELECT COUNT(*) FROM sqlite_master WHERE name = 'message_mailboxes'"
+            "SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'message_mailboxes'"
         ),
         1
     );
@@ -86,7 +87,7 @@ fn an_unversioned_cache_keeps_its_data_and_loses_its_markers() {
     assert_eq!(
         count(
             &conn,
-            "SELECT COUNT(*) FROM messages WHERE body_markdown = 'body'"
+            "SELECT COUNT(*) AS n FROM messages WHERE body_markdown = 'body'"
         ),
         1,
         "bodies rendered at the current version are kept"
@@ -94,20 +95,20 @@ fn an_unversioned_cache_keeps_its_data_and_loses_its_markers() {
     assert_eq!(
         count(
             &conn,
-            "SELECT COUNT(*) FROM message_mailboxes WHERE mailbox_id = 'mb1'"
+            "SELECT COUNT(*) AS n FROM message_mailboxes WHERE mailbox_id = 'mb1'"
         ),
         0,
         "memberships aren't backfilled again from messages.mailbox_id"
     );
     assert_eq!(
-        count(&conn, "SELECT COUNT(*) FROM sync_state"),
+        count(&conn, "SELECT COUNT(*) AS n FROM sync_state"),
         1,
         "per-mailbox Email state is dropped; Mailbox state stays"
     );
     assert_eq!(
         count(
             &conn,
-            "SELECT COUNT(*) FROM sqlite_master WHERE name LIKE '\\_%' ESCAPE '\\'"
+            "SELECT COUNT(*) AS n FROM sqlite_master WHERE name LIKE '\\_%' ESCAPE '\\'"
         ),
         0,
         "marker tables are gone"
@@ -115,7 +116,7 @@ fn an_unversioned_cache_keeps_its_data_and_loses_its_markers() {
     assert_eq!(
         count(
             &conn,
-            "SELECT COUNT(*) FROM message_fts WHERE message_fts MATCH 'kept'"
+            "SELECT COUNT(*) AS n FROM message_fts WHERE message_fts MATCH 'kept'"
         ),
         1
     );
@@ -128,7 +129,7 @@ fn bodies_from_an_older_render_are_dropped() {
     assert_eq!(
         count(
             &conn,
-            "SELECT COUNT(*) FROM messages WHERE body_markdown IS NOT NULL"
+            "SELECT COUNT(*) AS n FROM messages WHERE body_markdown IS NOT NULL"
         ),
         0
     );
@@ -149,12 +150,12 @@ fn bodies_cached_before_htmd_are_rendered_again() {
 
     migrate(&mut conn).expect("migrate");
     assert_eq!(user_version(&conn), STEPS.len());
-    let rendered = "SELECT COUNT(*) FROM messages WHERE body_rendered IS NOT NULL OR body_markdown IS NOT NULL";
+    let rendered = "SELECT COUNT(*) AS n FROM messages WHERE body_rendered IS NOT NULL OR body_markdown IS NOT NULL";
     assert_eq!(count(&conn, rendered), 0);
     assert_eq!(
         count(
             &conn,
-            "SELECT COUNT(*) FROM messages WHERE subject = 'kept'"
+            "SELECT COUNT(*) AS n FROM messages WHERE subject = 'kept'"
         ),
         1
     );
@@ -176,7 +177,7 @@ fn a_failing_step_leaves_the_cache_at_the_step_before() {
     assert_eq!(
         count(
             &conn,
-            "SELECT COUNT(*) FROM sqlite_master WHERE name = 'half_done'"
+            "SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'half_done'"
         ),
         0,
         "the failed step's changes are rolled back"
@@ -209,7 +210,7 @@ fn fts_triggers_work() {
     assert_eq!(
         count(
             &conn,
-            "SELECT COUNT(*) FROM message_fts WHERE message_fts MATCH 'searchneedle'"
+            "SELECT COUNT(*) AS n FROM message_fts WHERE message_fts MATCH 'searchneedle'"
         ),
         1
     );
@@ -241,18 +242,21 @@ fn dropping_messages_mailbox_id_keeps_the_mail() {
 
     assert_eq!(user_version(&conn), STEPS.len());
     assert!(!has_column(&conn, "messages", "mailbox_id"));
-    assert_eq!(count(&conn, "SELECT COUNT(*) FROM messages"), 2);
-    assert_eq!(count(&conn, "SELECT COUNT(*) FROM message_mailboxes"), 3);
-    assert_eq!(count(&conn, "SELECT COUNT(*) FROM attachments"), 1);
+    assert_eq!(count(&conn, "SELECT COUNT(*) AS n FROM messages"), 2);
+    assert_eq!(
+        count(&conn, "SELECT COUNT(*) AS n FROM message_mailboxes"),
+        3
+    );
+    assert_eq!(count(&conn, "SELECT COUNT(*) AS n FROM attachments"), 1);
     assert_eq!(
         conn.query_row("SELECT cc FROM messages WHERE email_id = 'e1'", [], |r| {
-            r.get::<_, String>(0)
+            r.get::<_, String>("cc")
         })
         .expect("cc"),
         "c@example.com"
     );
     // Search still matches the kept rowids, and the triggers are back.
-    let found = "SELECT COUNT(*) FROM message_fts WHERE message_fts MATCH 'rebuiltneedle'";
+    let found = "SELECT COUNT(*) AS n FROM message_fts WHERE message_fts MATCH 'rebuiltneedle'";
     assert_eq!(count(&conn, found), 1);
     conn.execute(
         "UPDATE messages SET subject = 'renamed' WHERE email_id = 'e1'",
@@ -262,9 +266,15 @@ fn dropping_messages_mailbox_id_keeps_the_mail() {
     assert_eq!(count(&conn, found), 0);
     // Foreign keys are enforced again: deleting an email takes its
     // attachments and membership with it.
-    assert_eq!(count(&conn, "PRAGMA foreign_keys"), 1);
+    assert_eq!(
+        count(&conn, "SELECT foreign_keys AS n FROM pragma_foreign_keys"),
+        1
+    );
     conn.execute("DELETE FROM messages WHERE email_id = 'e1'", [])
         .expect("delete");
-    assert_eq!(count(&conn, "SELECT COUNT(*) FROM attachments"), 0);
-    assert_eq!(count(&conn, "SELECT COUNT(*) FROM message_mailboxes"), 1);
+    assert_eq!(count(&conn, "SELECT COUNT(*) AS n FROM attachments"), 0);
+    assert_eq!(
+        count(&conn, "SELECT COUNT(*) AS n FROM message_mailboxes"),
+        1
+    );
 }

@@ -121,13 +121,13 @@ fn do_plan(conn: &Connection, id: &DraftId) -> Result<Option<PushPlan>, CacheErr
         .query_row(
             "SELECT attachments_at FROM drafts.draft WHERE draft_id = ?1",
             [id.as_str()],
-            |row| row.get(0),
+            |row| row.get("attachments_at"),
         )
         .map_err(sqlite("Draft plan error"))?;
     let blob_ids = conn
         .prepare("SELECT blob_id FROM drafts.draft_attachment WHERE draft_id = ?1 ORDER BY idx")
         .and_then(|mut stmt| {
-            stmt.query_map([id.as_str()], |row| row.get(0))?
+            stmt.query_map([id.as_str()], |row| row.get("blob_id"))?
                 .collect::<rusqlite::Result<Vec<_>>>()
         })
         .map_err(sqlite("Draft plan error"))?;
@@ -172,7 +172,13 @@ fn do_mark_synced(
         .query_row(
             "SELECT server_email_id, synced_at, updated_at FROM drafts.draft WHERE draft_id = ?1",
             [id.as_str()],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| {
+                Ok((
+                    row.get("server_email_id")?,
+                    row.get("synced_at")?,
+                    row.get("updated_at")?,
+                ))
+            },
         )
         .optional()
         .map_err(sqlite("Draft sync record error"))?;
@@ -206,7 +212,7 @@ fn do_find_by_server_email(
     conn.query_row(
         "SELECT draft_id FROM drafts.draft WHERE account_id = ?1 AND server_email_id = ?2",
         [account_id, email_id],
-        |row| Ok(DraftId(row.get(0)?)),
+        |row| Ok(DraftId(row.get("draft_id")?)),
     )
     .optional()
     .map_err(sqlite("Draft lookup error"))

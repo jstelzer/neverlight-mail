@@ -55,7 +55,7 @@ pub(in crate::engine::store) fn do_save_conversation(
             .map_err(sqlite("save_conversation prepare error"))?;
         let rows = stmt
             .query_map(rusqlite::params![account_id, thread_id], |row| {
-                row.get::<_, String>(0)
+                row.get::<_, String>("email_id")
             })
             .map_err(sqlite("save_conversation query error"))?;
         rows.collect::<Result<Vec<_>, _>>()

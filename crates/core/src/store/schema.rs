@@ -62,7 +62,7 @@ pub(super) fn attach_drafts(conn: &mut Connection, path: &str) -> Result<(), Cac
 /// before it commits.
 pub(super) fn run(conn: &mut Connection, db: &str, steps: &[Step]) -> Result<(), CacheError> {
     let enforced: bool = conn
-        .pragma_query_value(None, "foreign_keys", |row| row.get(0))
+        .pragma_query_value(None, "foreign_keys", |row| row.get("foreign_keys"))
         .map_err(sqlite("Failed to read foreign_keys"))?;
     conn.pragma_update(None, "foreign_keys", false)
         .map_err(sqlite("Failed to turn foreign keys off for migrating"))?;
@@ -74,7 +74,7 @@ pub(super) fn run(conn: &mut Connection, db: &str, steps: &[Step]) -> Result<(),
 
 fn run_steps(conn: &mut Connection, db: &str, steps: &[Step]) -> Result<(), CacheError> {
     let done: usize = conn
-        .pragma_query_value(Some(db), "user_version", |row| row.get(0))
+        .pragma_query_value(Some(db), "user_version", |row| row.get("user_version"))
         .map_err(sqlite("Failed to read cache schema version"))?;
     if done > steps.len() {
         return Err(CacheError::NewerSchema {
@@ -270,7 +270,7 @@ fn baseline(tx: &Transaction) -> rusqlite::Result<()> {
                  OR name IN ('_fts_rebuild_v1', '_email_state_v2',
                              '_pending_op_at_v1', '_folder_parent_id_v1'))",
         )?
-        .query_map([], |row| row.get(0))?
+        .query_map([], |row| row.get("name"))?
         .collect::<rusqlite::Result<_>>()?;
     for marker in markers {
         tx.execute_batch(&format!("DROP TABLE \"{marker}\""))?;
@@ -434,17 +434,17 @@ fn invalidate_bodies(tx: &Transaction) -> rusqlite::Result<()> {
 
 fn has_table(tx: &Transaction, name: &str) -> rusqlite::Result<bool> {
     tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1) AS found",
         [name],
-        |row| row.get(0),
+        |row| row.get("found"),
     )
 }
 
 fn has_column(tx: &Transaction, table: &str, column: &str) -> rusqlite::Result<bool> {
     tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2) AS found",
         [table, column],
-        |row| row.get(0),
+        |row| row.get("found"),
     )
 }
 
