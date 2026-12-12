@@ -2,6 +2,8 @@ use super::draft_sync::DraftSyncCmd;
 use super::drafts::DraftCmd;
 use super::error::CacheError;
 use super::outbox::OutboxCmd;
+use std::time::Instant;
+
 use tokio::sync::oneshot;
 
 use crate::engine::models::{
@@ -177,4 +179,50 @@ pub(super) enum CacheCmd {
     Drafts(DraftCmd),
     DraftSync(DraftSyncCmd),
     Outbox(OutboxCmd),
+}
+
+impl CacheCmd {
+    /// The command's name, for the latency log.
+    pub(super) fn name(&self) -> &'static str {
+        match self {
+            CacheCmd::SaveFolders { .. } => "SaveFolders",
+            CacheCmd::LoadFolders { .. } => "LoadFolders",
+            CacheCmd::SaveMessages { .. } => "SaveMessages",
+            CacheCmd::LoadBody { .. } => "LoadBody",
+            CacheCmd::SaveBody { .. } => "SaveBody",
+            CacheCmd::UpdateFlags { .. } => "UpdateFlags",
+            CacheCmd::ClearPendingOp { .. } => "ClearPendingOp",
+            CacheCmd::RevertPendingOp { .. } => "RevertPendingOp",
+            CacheCmd::RemoveMessage { .. } => "RemoveMessage",
+            CacheCmd::CachedEmailIds { .. } => "CachedEmailIds",
+            CacheCmd::Search { .. } => "Search",
+            CacheCmd::LoadThreads { .. } => "LoadThreads",
+            CacheCmd::GetCoverage { .. } => "GetCoverage",
+            CacheCmd::SaveThreadPage { .. } => "SaveThreadPage",
+            CacheCmd::ResetCoverage { .. } => "ResetCoverage",
+            CacheCmd::LoadConversation { .. } => "LoadConversation",
+            CacheCmd::SaveConversation { .. } => "SaveConversation",
+            CacheCmd::LoadThreadRow { .. } => "LoadThreadRow",
+            CacheCmd::UpsertFolders { .. } => "UpsertFolders",
+            CacheCmd::RemoveFolders { .. } => "RemoveFolders",
+            CacheCmd::RemoveAccount { .. } => "RemoveAccount",
+            CacheCmd::GetState { .. } => "GetState",
+            CacheCmd::SetState { .. } => "SetState",
+            CacheCmd::CountMailboxEmails { .. } => "CountMailboxEmails",
+            CacheCmd::SaveFoldersAndSetState { .. } => "SaveFoldersAndSetState",
+            CacheCmd::DeltaFoldersAndSetState { .. } => "DeltaFoldersAndSetState",
+            CacheCmd::DeltaEmailBatch { .. } => "DeltaEmailBatch",
+            CacheCmd::ExpirePendingOps { .. } => "ExpirePendingOps",
+            CacheCmd::Drafts(_) => "Drafts",
+            CacheCmd::DraftSync(_) => "DraftSync",
+            CacheCmd::Outbox(_) => "Outbox",
+        }
+    }
+}
+
+/// A command and when it was sent, so the cache thread can tell how long it
+/// waited behind others (#18).
+pub(super) struct Queued {
+    pub(super) cmd: CacheCmd,
+    pub(super) sent: Instant,
 }

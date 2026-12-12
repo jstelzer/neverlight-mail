@@ -4,17 +4,18 @@
 
 use crate::engine::store::error::{CacheError, sqlite};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use rusqlite::Connection;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::engine::store::commands::CacheCmd;
+use crate::engine::store::commands::{CacheCmd, Queued};
 use crate::engine::store::dispatch;
 use crate::engine::store::schema::{attach_drafts, migrate, move_aside};
 
 #[derive(Clone)]
 pub struct CacheHandle {
-    tx: mpsc::UnboundedSender<CacheCmd>,
+    tx: mpsc::UnboundedSender<Queued>,
 }
 
 impl CacheHandle {
@@ -94,7 +95,10 @@ impl CacheHandle {
     ) -> Result<T, CacheError> {
         let (reply, rx) = oneshot::channel();
         self.tx
-            .send(command(reply))
+            .send(Queued {
+                cmd: command(reply),
+                sent: Instant::now(),
+            })
             .map_err(|_| CacheError::Closed)?;
         rx.await.map_err(|_| CacheError::Closed)?
     }
