@@ -15,6 +15,9 @@ use neverlight_mail_core::account_identity::ServerIdentity;
 use neverlight_mail_core::error::{ConnectError, Recovery};
 use neverlight_mail_core::mailbox;
 use neverlight_mail_core::session::{JmapSession, OAUTH_SCOPE};
+use neverlight_mail_core::setup::{
+    Credential, GrantReceiver, OAuthGrant, key_fingerprint, seal_grant,
+};
 use neverlight_mail_oauth::{
     AppInfo, LocalServerRedirect, OAuthError, OAuthFlow, OAuthRedirectHandler, Redirect,
     discover_oauth_metadata, http_client_builder, refresh_access_token,
@@ -128,6 +131,61 @@ async fn signs_in_then_refreshes() {
         ConnectError::Refresh(refused).recovery(),
         Recovery::NeedsCredentials
     );
+}
+
+/// #151: a desktop signs in for a host with no browser and seals the grant
+/// to the host's one-time key; the host opens it, renews it, and is signed
+/// in with tokens of its own.
+#[tokio::test]
+#[ignore = "drives Stalwart's own sign-in page: just test-stalwart runs it"]
+async fn a_grant_sealed_for_another_host_signs_in_there() {
+    let sign_in = StalwartSignIn::from_env(Consent::Allow).await;
+    let url = session_url();
+    let flow = OAuthFlow::discover_and_register(&url, &app_info(&sign_in), OAUTH_SCOPE)
+        .await
+        .expect("discover and register");
+    let tokens = flow.authorize(&sign_in).await.expect("authorize");
+    let travelled = tokens.refresh_token.clone().expect("a refresh token");
+    let grant = OAuthGrant {
+        issuer: flow.issuer().to_string(),
+        client_id: flow.client_id().to_string(),
+        resource: flow.resource().to_string(),
+        token_endpoint: flow.token_endpoint().to_string(),
+        access_token: tokens.access_token.clone(),
+        refresh_token: travelled.clone(),
+    };
+
+    let host = GrantReceiver::new();
+    assert_eq!(key_fingerprint(&host.key()).unwrap(), host.fingerprint());
+    let blob = seal_grant(&url, &grant, &host.key()).expect("seal");
+    assert!(!blob.contains(&travelled), "the refresh token is sealed");
+
+    let renewed = host
+        .open(&blob)
+        .expect("open")
+        .renew()
+        .await
+        .expect("renew");
+    let Credential::OAuth(renewed_grant) = &renewed.credential else {
+        panic!("a browser sign-in");
+    };
+    assert_ne!(
+        renewed_grant.access_token, tokens.access_token,
+        "fresh tokens"
+    );
+    let (_session, client) = JmapSession::connect_with_token(&url, &renewed_grant.access_token)
+        .await
+        .expect("JMAP session on the host");
+    assert!(
+        !mailbox::fetch_all(&client)
+            .await
+            .expect("mailboxes")
+            .is_empty()
+    );
+
+    // Stalwart issues a new refresh token here but still accepts the one
+    // that travelled, so the renewal doesn't retire it: the blob's
+    // encryption to a key that dies with the import is what protects it.
 }
 
 #[tokio::test]

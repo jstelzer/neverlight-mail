@@ -123,7 +123,10 @@ crates/core/
 │   │                         the token under the old key, #154; a browser account edits only
 │   │                         its label and addresses, SignsIn),
 │   │                         validate.rs (field checks), credentials.rs (what a failed connect
-│   │                         asks of the user)
+│   │                         asks of the user), transfer.rs (#151: a desktop signs in for a host
+│   │                         with no browser and seals the grant to the host's one-time age::pq
+│   │                         key, GrantReceiver / seal_grant; the host renews it on import; an
+│   │                         80-bit SHA-256 fingerprint of the key, checked on both sides)
 │   └── store/
 │       ├── mod.rs               — Re-exports (CacheHandle, flags_to_u8)
 │       ├── schema.rs            — DDL, versioned migrations (user_version), FTS5

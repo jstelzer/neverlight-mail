@@ -1,6 +1,7 @@
 mod app;
 mod compose;
 mod setup;
+mod transfer;
 mod ui;
 mod vault;
 
@@ -55,12 +56,16 @@ async fn main() -> anyhow::Result<()> {
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         [] => {}
         ["vault", "create"] => return vault::create(),
+        ["grant-for", url] => return transfer::grant_for(url),
+        ["import-grant"] => return transfer::import_grant().await,
         _ => {
-            eprintln!("usage: neverlight-mail-tui [vault create]");
+            eprintln!(
+                "usage: neverlight-mail-tui [vault create | grant-for <session-url> | import-grant]"
+            );
             std::process::exit(2);
         }
     }
-    vault::open_at_start()?;
+    vault::open_at_start(vault::Without::GoOn)?;
 
     let accounts = match config::resolve_all_accounts() {
         Ok(accounts) if !accounts.is_empty() => accounts,

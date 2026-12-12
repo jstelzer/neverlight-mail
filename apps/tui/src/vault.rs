@@ -3,7 +3,7 @@
 
 use std::io::{self, Write};
 
-use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crossterm::terminal;
 
 use neverlight_mail_core::secrets::{self, Storage, VaultError};
@@ -11,15 +11,31 @@ use neverlight_mail_core::secrets::{self, Storage, VaultError};
 /// How many passphrases to try before going on without the vault.
 const TRIES: usize = 3;
 
-/// Before anything reads a credential: open the vault if there's one.
-/// Without it (no passphrase given), credentials kept there can't be read
-/// this run, and new ones stay in memory.
-pub fn open_at_start() -> anyhow::Result<()> {
+/// What an empty passphrase means.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Without {
+    /// Go on without the vault (the TUI: its sign-ins can't be read this
+    /// run, and new ones stay in memory).
+    GoOn,
+    /// Stop: what this run stores must last (import-grant).
+    Stop,
+}
+
+/// Before anything reads or stores a credential: open the vault if there's
+/// one.
+pub fn open_at_start(without: Without) -> anyhow::Result<()> {
     if secrets::storage() != Storage::Vault {
         return Ok(());
     }
+    let prompt = match without {
+        Without::GoOn => "Vault passphrase (Enter to go on without it): ",
+        Without::Stop => "Vault passphrase: ",
+    };
     for _ in 0..TRIES {
-        let Some(passphrase) = ask("Vault passphrase (Enter to go on without it): ")? else {
+        let Some(passphrase) = ask(prompt)? else {
+            if without == Without::Stop {
+                anyhow::bail!("The vault is needed to keep the sign-in");
+            }
             eprintln!("Going on without the vault: its sign-ins can't be used this run.");
             return Ok(());
         };
@@ -66,7 +82,7 @@ pub fn create() -> anyhow::Result<()> {
 }
 
 /// A line typed without echo; `None` for an empty one. Ctrl-C cancels.
-fn ask(prompt: &str) -> anyhow::Result<Option<String>> {
+pub fn ask(prompt: &str) -> anyhow::Result<Option<String>> {
     eprint!("{prompt}");
     io::stderr().flush()?;
     terminal::enable_raw_mode()?;
@@ -86,16 +102,40 @@ fn read_hidden() -> anyhow::Result<String> {
         if key.kind != KeyEventKind::Press {
             continue;
         }
-        match key.code {
-            KeyCode::Enter => return Ok(typed),
-            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                anyhow::bail!("Cancelled")
-            }
-            KeyCode::Backspace => {
+        match key_typed(key) {
+            Typed::Enter => return Ok(typed),
+            Typed::Cancel => anyhow::bail!("Cancelled"),
+            Typed::Backspace => {
                 typed.pop();
             }
-            KeyCode::Char(c) => typed.push(c),
-            _ => {}
+            Typed::Char(c) => typed.push(c),
+            Typed::Other => {}
         }
+    }
+}
+
+/// A key pressed at a prompt read in raw mode.
+pub enum Typed {
+    Enter,
+    Cancel,
+    Backspace,
+    Char(char),
+    /// Anything else, a control key included: never part of what's typed.
+    Other,
+}
+
+/// In raw mode a line feed arrives as Ctrl-J, not Enter (a terminal sends
+/// a carriage return for Enter, but some paste a line break as a line
+/// feed), so both end the line.
+pub fn key_typed(key: KeyEvent) -> Typed {
+    let control = key.modifiers.contains(KeyModifiers::CONTROL);
+    match key.code {
+        KeyCode::Enter => Typed::Enter,
+        KeyCode::Char('j') if control => Typed::Enter,
+        KeyCode::Char('c') if control => Typed::Cancel,
+        KeyCode::Backspace => Typed::Backspace,
+        KeyCode::Char(_) if control => Typed::Other,
+        KeyCode::Char(c) => Typed::Char(c),
+        _ => Typed::Other,
     }
 }

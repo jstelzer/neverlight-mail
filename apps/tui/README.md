@@ -58,6 +58,26 @@ which a server may answer by signing both out. A forgotten passphrase can't
 be recovered; delete `vault.key` and `vault.age` from
 `~/.config/neverlight-mail/` and sign in again.
 
+### Signing in a host with no browser
+
+A browser sign-in needs a browser on the machine running the TUI. For a
+host you reach over ssh, sign in on your desktop on the host's behalf:
+
+1. On the host (with a working keyring, or a vault): `neverlight-mail-tui
+   import-grant`. It shows a one-time key and its fingerprint, and waits.
+2. On the desktop: `neverlight-mail-tui grant-for <session-url>`. Paste the
+   key, check the fingerprint matches the host's, and sign in in the
+   browser. It prints the sign-in, encrypted to the host's key.
+3. Paste that into the waiting `import-grant`. The host renews it, checks it
+   with the server and saves the account.
+
+The host gets a sign-in of its own (the server sees two devices, and
+signing one out leaves the other), and the desktop keeps nothing. The key
+exists only in the waiting `import-grant`: what you pasted can't be opened
+once it ends. The encryption keeps the sign-in secret, but only the
+fingerprint says the key is your host's, so copy the key over a connection
+you trust (your ssh session) and check the fingerprint.
+
 ## Keybindings
 
 ### Navigation

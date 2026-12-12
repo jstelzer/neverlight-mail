@@ -47,6 +47,10 @@ keyring = { version = "3", features = ["sync-secret-service", "apple-native"] }
 # terminal.
 age = { version = "0.13.0", features = ["armor"] }
 
+# The fingerprint of a host's key in a grant transfer (#151); already in
+# the tree through the OAuth crate (PKCE).
+sha2 = "0.10"
+
 # XDG directory resolution
 dirs = "6"
 

@@ -155,10 +155,11 @@ pub mod session {
 
 pub mod setup {
     pub use crate::engine::setup::{
-        AccountChoices, Credential, FieldId, OAuthGrant, SetupFields, SetupInput, SetupModel,
-        SetupOutcome, SetupRequest, SetupStep, SetupTransition, SignIn, SignsIn, Verified,
-        VerifyError, needs_input_after_connect_error, parse_email_list, save_new_account,
-        save_reauth, store_token, verify,
+        AccountChoices, Credential, FieldId, GrantReceiver, OAuthGrant, Received, SetupFields,
+        SetupInput, SetupModel, SetupOutcome, SetupRequest, SetupStep, SetupTransition, SignIn,
+        SignsIn, TransferError, Verified, VerifyError, key_fingerprint,
+        needs_input_after_connect_error, parse_email_list, save_new_account, save_reauth,
+        seal_grant, store_token, verify,
     };
 }
 

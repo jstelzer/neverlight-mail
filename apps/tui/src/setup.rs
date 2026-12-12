@@ -145,7 +145,7 @@ fn sign_in_with_browser(
 }
 
 /// The OAuth flow: discover, register, open the browser, exchange the code.
-fn browser_grant(jmap_url: &str) -> anyhow::Result<OAuthGrant> {
+pub(crate) fn browser_grant(jmap_url: &str) -> anyhow::Result<OAuthGrant> {
     eprintln!("Starting browser sign-in for {jmap_url}...");
     let handle = tokio::runtime::Handle::current();
     tokio::task::block_in_place(|| {
