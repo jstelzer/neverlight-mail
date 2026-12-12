@@ -1,16 +1,21 @@
-//! Where credentials are kept: the OS keyring, else this process's memory.
-//! **Never a file, in clear text or otherwise**, whatever fails: a lost
-//! credential costs the user a sign-in or a pasted token, which beats a
-//! long-lived secret on disk, where other programs and backups can read
-//! it. That's stricter than draft-ietf-mailmaint-oauth-public-08 §9, which
-//! allows a file where the platform has no protected storage.
+//! Where credentials are kept: the OS keyring; else the vault, a file
+//! encrypted under a passphrase, if this run opened one (`vault.rs`, #151:
+//! a host with no keyring); else this process's memory. **Never a file in
+//! clear text**, whatever fails: a lost credential costs the user a
+//! sign-in or a pasted token, which beats a long-lived secret on disk,
+//! where other programs and backups can read it. That's stricter than
+//! draft-ietf-mailmaint-oauth-public-08 §9, which allows a file where the
+//! platform has no protected storage.
+//!
+//! A secret is kept in one place at a time: one the keyring takes is
+//! deleted from the vault, and one the vault takes from memory.
 //!
 //! Two stores, one policy (`Stored`):
 //! - `REFRESH_TOKENS`: OAuth refresh tokens, by account id;
 //! - `APP_PASSWORDS`: app passwords and API tokens, by `username@server`.
 //!
-//! Memory is read first: a secret kept there is newer than whatever a
-//! keyring that failed and came back still holds (for a refresh token,
+//! Memory is read first, then the vault: a secret kept there is newer than
+//! whatever a keyring that failed and came back still holds (for a refresh token,
 //! a superseded one, which a server may answer by revoking the sign-in).
 //! Configs from older versions may hold a secret in clear text
 //! (`refresh_token_plaintext`, the `plaintext` backend); the first read
@@ -21,6 +26,7 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 
 use crate::engine::config::{AuthBackend, FileAccountConfig, MultiAccountFileConfig};
 use crate::engine::keyring;
+use crate::engine::vault::{VAULT, VaultError};
 
 /// A place secrets are kept, by key.
 pub(crate) trait SecretStore: Sync {
@@ -45,18 +51,57 @@ pub fn store_app_password(username: &str, server: &str, secret: &str) {
     let _ = APP_PASSWORDS.set(&keyring::password_key(username, server), secret);
 }
 
+/// Where this host can keep credentials, which decides what a frontend
+/// that can ask for a passphrase (the TUI) asks at start (#151).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Storage {
+    /// The keyring works and there's no vault: nothing to ask.
+    Keyring,
+    /// There's a vault: ask for its passphrase (`open_vault`), else what it
+    /// holds can't be read this run.
+    Vault,
+    /// No keyring and no vault: offer to make one (`create_vault`), else
+    /// credentials are kept in memory and asked for again next run.
+    Memory,
+}
+
+/// Where this host can keep credentials.
+pub fn storage() -> Storage {
+    match (VAULT.exists(), keyring::works()) {
+        (true, _) => Storage::Vault,
+        (false, true) => Storage::Keyring,
+        (false, false) => Storage::Memory,
+    }
+}
+
+/// Open the vault for this run. Slow on purpose (scrypt, about a second).
+pub fn open_vault(passphrase: String) -> Result<(), VaultError> {
+    VAULT.open(passphrase.into())
+}
+
+/// Make a vault under `passphrase` and open it. What memory holds moves
+/// in only as it's stored again; a frontend asks before signing in.
+pub fn create_vault(passphrase: String) -> Result<(), VaultError> {
+    VAULT.create(passphrase.into())
+}
+
 /// The policy above, over a keyring and a config file (`Backing`).
 pub(crate) struct Stored<B: Backing> {
     backing: B,
     memory: Mutex<HashMap<String, String>>,
 }
 
-/// The OS keyring and the config file, behind a trait so the policy can
-/// be tested without either.
+/// The OS keyring, the vault and the config file, behind a trait so the
+/// policy can be tested without them.
 pub(crate) trait Backing: Sync {
     fn keyring_get(&self, key: &str) -> Result<Option<String>, String>;
     fn keyring_set(&self, key: &str, secret: &str) -> Result<(), String>;
     fn keyring_delete(&self, key: &str) -> Result<(), String>;
+    /// `Err(VaultError::Shut)` when this run hasn't opened the vault.
+    fn vault_get(&self, key: &str) -> Result<Option<String>, VaultError>;
+    fn vault_set(&self, key: &str, secret: &str) -> Result<(), VaultError>;
+    /// A shut vault is no error: nothing in it is reachable this run.
+    fn vault_delete(&self, key: &str) -> Result<(), VaultError>;
     /// A clear-text copy an older version left in the config file, if any.
     fn legacy_get(&self, key: &str) -> Result<Option<String>, String>;
     /// Delete that copy from the config file.
@@ -81,6 +126,9 @@ impl<B: Backing> SecretStore for Stored<B> {
         if let Some(token) = self.memory().get(key) {
             return Ok(Some(token.clone()));
         }
+        if let Ok(Some(token)) = self.backing.vault_get(key) {
+            return Ok(Some(token));
+        }
         let keyring = self.backing.keyring_get(key);
         if let Ok(Some(token)) = keyring {
             return Ok(Some(token));
@@ -95,20 +143,30 @@ impl<B: Backing> SecretStore for Stored<B> {
         }
     }
 
-    /// Always succeeds: the keyring, else memory. A clear-text copy left in
-    /// the config file is deleted either way.
+    /// Always succeeds: the keyring, else the vault if it's open, else
+    /// memory. A clear-text copy left in the config file is deleted either
+    /// way.
     fn set(&self, key: &str, secret: &str) -> Result<(), String> {
         match self.backing.keyring_set(key, secret) {
             Ok(()) => {
                 self.memory().remove(key);
+                if let Err(e) = self.backing.vault_delete(key) {
+                    log::warn!("Couldn't delete the vault's older copy of {key}: {e}");
+                }
             }
-            Err(e) => {
-                log::warn!(
-                    "Keyring unavailable ({e}); the credential for {key} is kept in memory \
-                     only, and will be asked for again after a restart"
-                );
-                self.memory().insert(key.into(), secret.into());
-            }
+            Err(keyring) => match self.backing.vault_set(key, secret) {
+                Ok(()) => {
+                    self.memory().remove(key);
+                }
+                Err(vault) => {
+                    log::warn!(
+                        "Keyring unavailable ({keyring}), and {vault}; the credential for \
+                         {key} is kept in memory only, and will be asked for again after \
+                         a restart"
+                    );
+                    self.memory().insert(key.into(), secret.into());
+                }
+            },
         }
         if let Err(e) = self.backing.legacy_clear(key) {
             log::warn!("Couldn't delete a clear-text credential from the config file: {e}");
@@ -118,12 +176,17 @@ impl<B: Backing> SecretStore for Stored<B> {
 
     fn discard(&self, key: &str) -> Result<(), String> {
         self.memory().remove(key);
-        let keyring = self.backing.keyring_delete(key);
-        let file = self.backing.legacy_clear(key);
-        match (keyring, file) {
-            (Ok(()), Ok(())) => Ok(()),
-            (Err(e), Ok(())) | (Ok(()), Err(e)) => Err(e),
-            (Err(k), Err(f)) => Err(format!("{k}; {f}")),
+        let failed: Vec<String> = [
+            self.backing.keyring_delete(key),
+            self.backing.vault_delete(key).map_err(|e| e.to_string()),
+            self.backing.legacy_clear(key),
+        ]
+        .into_iter()
+        .filter_map(Result::err)
+        .collect();
+        match failed.is_empty() {
+            true => Ok(()),
+            false => Err(failed.join("; ")),
         }
     }
 }
@@ -141,6 +204,15 @@ impl Backing for RefreshTokens {
     }
     fn keyring_delete(&self, account_id: &str) -> Result<(), String> {
         keyring::delete(&keyring::refresh_key(account_id))
+    }
+    fn vault_get(&self, account_id: &str) -> Result<Option<String>, VaultError> {
+        VAULT.get(&keyring::refresh_key(account_id))
+    }
+    fn vault_set(&self, account_id: &str, token: &str) -> Result<(), VaultError> {
+        VAULT.set(&keyring::refresh_key(account_id), token)
+    }
+    fn vault_delete(&self, account_id: &str) -> Result<(), VaultError> {
+        VAULT.delete(&keyring::refresh_key(account_id))
     }
     fn legacy_get(&self, account_id: &str) -> Result<Option<String>, String> {
         Ok(load()?.and_then(|m| {
@@ -192,6 +264,15 @@ impl Backing for AppPasswords {
     }
     fn keyring_delete(&self, key: &str) -> Result<(), String> {
         keyring::delete(key)
+    }
+    fn vault_get(&self, key: &str) -> Result<Option<String>, VaultError> {
+        VAULT.get(key)
+    }
+    fn vault_set(&self, key: &str, secret: &str) -> Result<(), VaultError> {
+        VAULT.set(key, secret)
+    }
+    fn vault_delete(&self, key: &str) -> Result<(), VaultError> {
+        VAULT.delete(key)
     }
     fn legacy_get(&self, key: &str) -> Result<Option<String>, String> {
         Ok(load()?.and_then(|m| m.accounts.iter().find_map(|a| clear_app_password(a, key))))

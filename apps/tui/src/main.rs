@@ -2,6 +2,7 @@ mod app;
 mod compose;
 mod setup;
 mod ui;
+mod vault;
 
 use std::env;
 use std::io;
@@ -49,6 +50,17 @@ fn detect_picker() -> Picker {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     env_logger::init();
+
+    let args: Vec<String> = env::args().skip(1).collect();
+    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] => {}
+        ["vault", "create"] => return vault::create(),
+        _ => {
+            eprintln!("usage: neverlight-mail-tui [vault create]");
+            std::process::exit(2);
+        }
+    }
+    vault::open_at_start()?;
 
     let accounts = match config::resolve_all_accounts() {
         Ok(accounts) if !accounts.is_empty() => accounts,

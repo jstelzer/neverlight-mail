@@ -40,6 +40,24 @@ Or use a `~/.config/neverlight-mail/config.json` file — see [neverlight-mail-c
 
 Multiple accounts are supported. All accounts from config resolution are connected on startup. Press `1`-`9` to switch between them.
 
+### A host with no keyring
+
+Sign-ins are kept in the OS keyring. Where there's none (a server reached
+over ssh, no Secret Service), they're kept in memory and asked for again at
+the next start, unless you make a vault: a file encrypted under a
+passphrase.
+
+```bash
+neverlight-mail-tui vault create   # once; asks for the passphrase twice
+neverlight-mail-tui                # asks for it at each start
+```
+
+Nothing is written in clear text. One `neverlight-mail-tui` at a time has
+the vault open: two would share its refresh tokens and race to renew them,
+which a server may answer by signing both out. A forgotten passphrase can't
+be recovered; delete `vault.key` and `vault.age` from
+`~/.config/neverlight-mail/` and sign in again.
+
 ## Keybindings
 
 ### Navigation

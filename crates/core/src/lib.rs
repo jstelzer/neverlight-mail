@@ -38,6 +38,7 @@ mod engine {
     pub(crate) mod sync;
     pub(crate) mod threads;
     pub(crate) mod types;
+    pub(crate) mod vault;
 }
 
 #[cfg(test)]
@@ -102,6 +103,11 @@ pub mod error {
 
 pub mod keyring {
     pub use crate::engine::secrets::store_app_password;
+}
+
+pub mod secrets {
+    pub use crate::engine::secrets::{Storage, create_vault, open_vault, storage};
+    pub use crate::engine::vault::VaultError;
 }
 
 pub mod mailbox {

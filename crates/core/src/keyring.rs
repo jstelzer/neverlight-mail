@@ -1,6 +1,6 @@
 //! The OS keyring (macOS Keychain, Secret Service, Windows Credential
 //! Manager), one entry per secret. What to do when it fails is `secrets.rs`'s
-//! business: never a file.
+//! business: never a file in clear text.
 
 const SERVICE: &str = "neverlight-mail";
 
@@ -12,6 +12,12 @@ pub(crate) fn password_key(username: &str, server: &str) -> String {
 /// The entry for an OAuth account's refresh token.
 pub(crate) fn refresh_key(account_id: &str) -> String {
     format!("oauth-refresh:{account_id}")
+}
+
+/// Whether the keyring can be read: a lookup of an entry nobody makes
+/// answers "none" if it can, an error if it can't (no Secret Service).
+pub(crate) fn works() -> bool {
+    find("keyring-check").is_ok()
 }
 
 fn entry(key: &str) -> Result<keyring::Entry, String> {

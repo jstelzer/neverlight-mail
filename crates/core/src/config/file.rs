@@ -190,7 +190,7 @@ pub fn remove_account(account_id: &str) -> Result<FileAccountConfig, String> {
     Ok(removed)
 }
 
-pub(super) fn config_dir() -> PathBuf {
+pub(crate) fn config_dir() -> PathBuf {
     dirs::config_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join("neverlight-mail")
@@ -203,12 +203,12 @@ fn config_path() -> PathBuf {
 /// Write data to a temp file then atomically rename into place.
 /// Prevents truncation/corruption on crash or concurrent access.
 ///
-/// The config file can hold a credential (the plaintext fallback when the
-/// keyring is unavailable), so on Unix the file is the owner's alone (0600)
+/// The config directory holds credentials (an older version's clear-text
+/// copy, the vault), so on Unix the file is the owner's alone (0600)
 /// and so is its directory (0700), whatever the umask. The temp file is
 /// created fresh with that mode, so the rename also tightens a file an older
 /// version left readable.
-pub(super) fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
+pub(crate) fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         private_dir(parent).map_err(|e| format!("create config dir: {e}"))?;
     }
