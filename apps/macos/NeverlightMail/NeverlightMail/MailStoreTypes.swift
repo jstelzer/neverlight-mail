@@ -107,6 +107,7 @@ enum MailStoreLifecycleIntent: Sendable {
     case reconnect
     case submitSetup
     case oauthSetup
+    case saveSetup
     case oauthReauth
     case submitToken
     case saveAccountSettings
@@ -148,4 +149,19 @@ struct MailStoreOptimisticDeleteContext: Sendable {
     let sourceMailboxId: String
     let message: MessageInfo
     let unreadAdjusted: Bool
+}
+
+/// Where adding an account stands: signing in, waiting for the server, or
+/// confirming the label and From addresses it suggested (core `setup`).
+enum SetupStep {
+    case signIn
+    case signingIn
+    case confirm(FfiVerifiedAccount)
+}
+
+/// How a new account signs in: the browser (OAuth) first, a token if the
+/// server has no browser sign-in.
+enum SignInMethod: Hashable {
+    case browser
+    case token
 }

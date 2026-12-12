@@ -1,5 +1,4 @@
-//! The message enum every update goes through, and the OAuth tokens a sign-in
-//! returns.
+//! The message enum every update goes through.
 
 use super::*;
 
@@ -12,6 +11,7 @@ use neverlight_mail_core::models::{
     AttachmentData, Folder, MessageSummary, PageEnd, ThreadEmail, ThreadSummary,
 };
 use neverlight_mail_core::policy::{RefreshTicket, Urgency};
+use neverlight_mail_core::setup::{OAuthGrant, Verified, VerifyError};
 
 use crate::dnd_models::DraggedFiles;
 
@@ -199,20 +199,13 @@ pub enum Message {
     SetupEmailAddressesChanged(String),
     SetupPasswordVisibilityToggled,
     SetupSubmit,
+    /// From a new account's confirm step back to signing in.
+    SetupBack,
     SetupCancel,
+    /// What core's `setup::verify` said about a new account.
+    SetupVerified(Result<Verified, VerifyError>),
 
-    // OAuth flow messages
+    // Browser sign-in (OAuth): discover, register, browser, exchange
     SetupOAuthStart,
-    SetupOAuthTokensReceived(Result<OAuthTokenResult, String>),
-}
-
-/// OAuth tokens received from the full browser-based flow.
-#[derive(Debug, Clone)]
-pub struct OAuthTokenResult {
-    pub issuer: String,
-    pub client_id: String,
-    pub token_endpoint: String,
-    pub resource: String,
-    pub access_token: String,
-    pub refresh_token: String,
+    SetupOAuthSignedIn(Result<OAuthGrant, String>),
 }

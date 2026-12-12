@@ -133,7 +133,6 @@ impl AppModel {
             setup_password_visible: false,
             confirm_delete_account_id: None,
             oauth_phase: OAuthSetupPhase::Inactive,
-            oauth_error: None,
 
             folder_drag_target: None,
             auto_read_suppressed: false,

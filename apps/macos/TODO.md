@@ -52,7 +52,7 @@
 - [x] project.yml iOS target (NeverlightMail-iOS, no `-lresolv`)
 - [x] Justfile iOS recipes (`build-ios`, `build-ios-sim`)
 - [x] Universal app icon (iOS 17+ single 1024x1024)
-- [x] Account setup flow via `ffi_setup_submit` (drives core SetupModel)
+- [x] Account setup flow: sign in (`ffi_setup_verify`), confirm, save (`ffi_setup_save`), core `setup` (#128)
 - [x] Token prompt via `ffi_store_token`
 - [x] SetupView.swift — full account setup form (works on both platforms)
 - [x] RustString error rendering fix (`errorMessage()` helper)

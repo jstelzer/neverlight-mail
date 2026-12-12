@@ -7,6 +7,7 @@ fn main() {
         "src/bridge/declarations/mod.rs",
         "src/bridge/declarations/outbox.rs",
         "src/bridge/declarations/policy.rs",
+        "src/bridge/declarations/setup.rs",
     ];
     for path in &bridges {
         println!("cargo:rerun-if-changed={}", path);

@@ -1,14 +1,10 @@
-//! The setup form: applying its messages, submitting it (writing the
-//! account), and finishing setup by connecting the account.
+//! The setup form: its messages go to core's setup model, and what it asks
+//! for (sign in, finish) is done here; a saved account connects.
 
 use cosmic::app::Task;
 
-use neverlight_mail_core::account_identity::{NewAccount, ensure_new};
-use neverlight_mail_core::config::{
-    AccountCapabilities, AccountConfig, AuthMethod, FileAccountConfig, MultiAccountFileConfig,
-    new_account_id,
-};
-use neverlight_mail_core::setup::{self, FieldId, SetupInput, SetupRequest};
+use neverlight_mail_core::config::{self, AccountConfig};
+use neverlight_mail_core::setup::{self, FieldId, SetupInput, SetupOutcome, SetupTransition};
 
 use crate::app::{AccountState, AppModel, ConnectionState, Message, OAuthSetupPhase};
 
@@ -23,149 +19,77 @@ impl AppModel {
     }
 
     pub(in crate::app) fn handle_setup(&mut self, message: Message) -> Task<Message> {
-        match message {
-            Message::SetupLabelChanged(v) => {
-                self.setup_mut()
-                    .update(SetupInput::SetField(FieldId::Label, v));
-            }
-            Message::SetupJmapUrlChanged(v) => {
-                self.setup_mut()
-                    .update(SetupInput::SetField(FieldId::JmapUrl, v));
-            }
-            Message::SetupUsernameChanged(v) => {
-                self.setup_mut()
-                    .update(SetupInput::SetField(FieldId::Username, v));
-            }
-            Message::SetupTokenChanged(v) => {
-                self.setup_mut()
-                    .update(SetupInput::SetField(FieldId::Token, v));
-            }
+        let input = match message {
+            Message::SetupLabelChanged(v) => SetupInput::SetField(FieldId::Label, v),
+            Message::SetupJmapUrlChanged(v) => SetupInput::SetField(FieldId::JmapUrl, v),
+            Message::SetupUsernameChanged(v) => SetupInput::SetField(FieldId::Username, v),
+            Message::SetupTokenChanged(v) => SetupInput::SetField(FieldId::Token, v),
+            Message::SetupEmailAddressesChanged(v) => SetupInput::SetField(FieldId::Email, v),
             Message::SetupPasswordVisibilityToggled => {
                 self.setup_password_visible = !self.setup_password_visible;
+                return Task::none();
             }
-            Message::SetupEmailAddressesChanged(v) => {
-                self.setup_mut()
-                    .update(SetupInput::SetField(FieldId::Email, v));
+            Message::SetupSubmit => SetupInput::Submit,
+            Message::SetupBack => SetupInput::Back,
+            Message::SetupVerified(result) => SetupInput::Verified(result),
+            Message::SetupCancel => SetupInput::Cancel,
+            Message::SetupOAuthStart => return self.handle_oauth_start(),
+            Message::SetupOAuthSignedIn(result) => {
+                self.oauth_phase = OAuthSetupPhase::Inactive;
+                match result {
+                    Ok(grant) => SetupInput::OAuthSignedIn(grant),
+                    Err(e) => {
+                        log::error!("Browser sign-in failed: {e}");
+                        self.setup_mut().error = Some(format!("Browser sign-in failed: {e}"));
+                        return Task::none();
+                    }
+                }
             }
+            _ => return Task::none(),
+        };
+        let Some(model) = self.setup_model.as_mut() else {
+            return Task::none();
+        };
+        let transition = model.update(input);
+        self.follow_setup(transition)
+    }
 
-            Message::SetupSubmit => {
-                return self.handle_setup_submit();
+    /// Do what the setup model asked: sign in (core `setup::verify`, its
+    /// answer comes back as `SetupVerified`), or finish.
+    fn follow_setup(&mut self, transition: SetupTransition) -> Task<Message> {
+        match transition {
+            SetupTransition::Continue => Task::none(),
+            SetupTransition::Verify(sign_in) => {
+                cosmic::task::future(
+                    async move { Message::SetupVerified(setup::verify(sign_in).await) },
+                )
             }
-
-            Message::SetupCancel => {
+            SetupTransition::Finished(SetupOutcome::Cancelled) => {
                 self.setup_model = None;
                 self.oauth_phase = OAuthSetupPhase::Inactive;
-                self.oauth_error = None;
                 if self.accounts.is_empty() {
                     self.status_message = "Not connected — no cached data".into();
                 } else {
                     let total_folders: usize = self.accounts.iter().map(|a| a.folders.len()).sum();
                     self.status_message = format!("{} folders (offline)", total_folders);
                 }
+                Task::none()
             }
-
-            // OAuth: single-shot flow (discover → register → browser → exchange)
-            Message::SetupOAuthStart => {
-                return self.handle_oauth_start();
-            }
-            Message::SetupOAuthTokensReceived(result) => {
-                return self.handle_oauth_tokens_received(result);
-            }
-
-            _ => {}
-        }
-        Task::none()
-    }
-
-    pub(super) fn handle_setup_submit(&mut self) -> Task<Message> {
-        let is_token_only = matches!(self.setup().request, SetupRequest::TokenOnly { .. });
-
-        if is_token_only {
-            if self.setup().token.is_empty() {
-                self.setup_mut().error = Some("API token is required".into());
-                return Task::none();
-            }
-        } else if let Some(err) = self.setup().validate() {
-            self.setup_mut().error = Some(err);
-            return Task::none();
-        }
-
-        let jmap_url = self.setup().jmap_url.trim().to_string();
-        let username = self.setup().username.trim().to_string();
-        let token = self.setup().token.clone();
-        let label = if self.setup().label.trim().is_empty() {
-            username.clone()
-        } else {
-            self.setup().label.trim().to_string()
-        };
-
-        let email_addresses = setup::parse_email_list(&self.setup().email);
-        let mut multi = MultiAccountFileConfig::load()
-            .ok()
-            .flatten()
-            .unwrap_or_default();
-
-        let account_id = match &self.setup().request {
-            SetupRequest::Edit { account_id }
-            | SetupRequest::TokenOnly { account_id, .. }
-            | SetupRequest::Reauth { account_id, .. } => account_id.clone(),
-            SetupRequest::Full => {
-                // Before the token is stored: a refused duplicate stores nothing.
-                let new = NewAccount {
-                    jmap_url: &jmap_url,
-                    username: &username,
-                    identity: None,
-                };
-                if let Err(e) = ensure_new(&multi.accounts, &new) {
-                    self.setup_mut().error = Some(e);
+            SetupTransition::Finished(SetupOutcome::Configured { account_id }) => {
+                // The saved account, as every app reads it.
+                let account = config::resolve_all_accounts()
+                    .ok()
+                    .and_then(|all| all.into_iter().find(|a| a.id == account_id));
+                let Some(account) = account else {
+                    self.setup_mut().error =
+                        Some("The account was saved but couldn't be read back".into());
                     return Task::none();
-                }
-                new_account_id()
+                };
+                self.oauth_phase = OAuthSetupPhase::Inactive;
+                let label = account.label.clone();
+                self.finalize_setup(account_id, label, account)
             }
-        };
-
-        // An edited account keeps its credential, history sync and identity.
-        let existing = multi.accounts.iter().find(|a| a.id == account_id);
-        let history_sync = existing.map(|a| a.history_sync).unwrap_or_default();
-        let token_backend = match existing {
-            Some(a) if !is_token_only && token.is_empty() => a.auth.clone(),
-            _ => setup::store_token(&username, &jmap_url, &token),
-        };
-        let fac = FileAccountConfig {
-            id: account_id.clone(),
-            label: label.clone(),
-            jmap_url: jmap_url.clone(),
-            username: username.clone(),
-            auth: token_backend,
-            email_addresses: email_addresses.clone(),
-            capabilities: AccountCapabilities::default(),
-            history_sync,
-            server_identity: existing.and_then(|a| a.server_identity.clone()),
-        };
-
-        if let Some(pos) = multi.accounts.iter().position(|a| a.id == account_id) {
-            multi.accounts[pos] = fac;
-        } else {
-            multi.accounts.push(fac);
         }
-        if let Err(e) = multi.save() {
-            log::error!("Failed to save config: {}", e);
-            self.setup_mut().error = Some(format!("Failed to save config: {e}"));
-            return Task::none();
-        }
-
-        let account_config = AccountConfig {
-            id: account_id.clone(),
-            label: label.clone(),
-            jmap_url,
-            username,
-            auth: AuthMethod::AppPassword { token },
-            email_addresses,
-            capabilities: AccountCapabilities::default(),
-            history_sync,
-        };
-
-        self.finalize_setup(account_id, label, account_config)
     }
 
     /// Shared setup finalization: update AccountState, close dialog, start connecting.

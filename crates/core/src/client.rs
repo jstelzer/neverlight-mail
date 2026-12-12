@@ -1,6 +1,6 @@
 //! JMAP HTTP transport layer.
 //!
-//! Handles batched method calls, error classification, blob upload/download.
+//! Handles batched method calls and error classification; blobs are `blob.rs`.
 //! All JMAP operations go through `JmapClient`.
 
 use std::sync::{Arc, PoisonError};
@@ -66,25 +66,31 @@ pub struct JmapClient {
     /// Held while fetching a changed session, so calls that see the same
     /// change together fetch it once.
     refreshing: Arc<Mutex<()>>,
+    /// The name the account signed in with (a token's username; none for
+    /// OAuth). Cyrus reports `alice` as the session's username for a login
+    /// of `alice@domain`, so this can be the address the session's isn't.
+    login: Option<Arc<str>>,
     pub account_id: String,
 }
 
 /// What the client uses from the Session object (RFC 8620 §2).
 #[derive(Debug, Clone)]
-struct Endpoints {
+pub(crate) struct Endpoints {
     /// The last `sessionState` acted on. It starts as the session's `state`;
     /// after a refetch it is the value the responses reported, so a server
     /// whose Session object and responses disagree costs one fetch per
     /// change, not one per call.
     state: String,
     api_url: String,
-    upload_url: String,
-    download_url: String,
+    pub(crate) upload_url: String,
+    pub(crate) download_url: String,
+    /// Who the server says is signed in (RFC 8620 §2 `username`).
+    username: String,
     event_source_url: Option<String>,
     using: Vec<String>,
     attachment_limits: AttachmentLimits,
     limits: ServerLimits,
-    gates: Gates,
+    pub(crate) gates: Gates,
 }
 
 impl Endpoints {
@@ -97,6 +103,7 @@ impl Endpoints {
             api_url: session.api_url.clone(),
             upload_url: session.upload_url.clone(),
             download_url: session.download_url.clone(),
+            username: session.username.clone(),
             event_source_url: session.event_source_url.clone(),
             using: using_capabilities(session.supports_submission),
             attachment_limits: AttachmentLimits::from_session(session),
@@ -161,6 +168,7 @@ impl JmapClient {
                 session.state.clone(),
             ))),
             refreshing: Arc::new(Mutex::new(())),
+            login: None,
             account_id: session.account_id.clone(),
         })
     }
@@ -168,6 +176,21 @@ impl JmapClient {
     /// The session's EventSource URL template, if the server offers push.
     pub fn event_source_url(&self) -> Option<String> {
         self.endpoints().event_source_url
+    }
+
+    /// Who is signed in: the session's `username`, then the name the
+    /// account signed in with. Either may be the account's address, the
+    /// sender of last resort (`submit::resolve_sender`, #128).
+    pub fn signed_in_as(&self) -> Vec<String> {
+        let mut names = vec![self.endpoints().username];
+        names.extend(self.login.as_deref().map(str::to_string));
+        names
+    }
+
+    /// Record the name the account signed in with.
+    pub(crate) fn with_login(mut self, login: &str) -> Self {
+        self.login = Some(login.into());
+        self
     }
 
     /// The server's attachment limits, as of the session the client last
@@ -182,7 +205,7 @@ impl JmapClient {
         self.endpoints().limits
     }
 
-    fn endpoints(&self) -> Endpoints {
+    pub(crate) fn endpoints(&self) -> Endpoints {
         self.endpoints
             .read()
             .unwrap_or_else(PoisonError::into_inner)
@@ -392,65 +415,6 @@ impl JmapClient {
         JmapSession::parse(&body).map_err(JmapError::Protocol)
     }
 
-    /// Upload a blob (RFC 8620 §6.1). Returns the blob ID.
-    pub async fn upload_blob(&self, data: &[u8], content_type: &str) -> Result<String, JmapError> {
-        let endpoints = self.endpoints();
-        let url = endpoints
-            .upload_url
-            .replace("{accountId}", &self.account_id);
-        let _in_flight = endpoints
-            .gates
-            .uploads
-            .acquire()
-            .await
-            .map_err(|_| JmapError::Protocol("upload gate closed".into()))?;
-
-        let auth = self.auth_header().await;
-        let resp = self
-            .stream_http
-            .post(&url)
-            .header(reqwest::header::AUTHORIZATION, &auth)
-            .header("Content-Type", content_type)
-            .body(data.to_vec())
-            .send()
-            .await?;
-
-        if !resp.status().is_success() {
-            return Err(JmapError::from_status(resp.status(), retry_after(&resp)));
-        }
-
-        let body: Value = resp.json().await?;
-        body.get("blobId")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string())
-            .ok_or_else(|| JmapError::Protocol("Missing blobId in upload response".into()))
-    }
-
-    /// Download a blob (RFC 8620 §6.2). Returns raw bytes.
-    pub async fn download_blob(&self, blob_id: &str) -> Result<Vec<u8>, JmapError> {
-        let url = self
-            .endpoints()
-            .download_url
-            .replace("{accountId}", &self.account_id)
-            .replace("{blobId}", blob_id)
-            .replace("{name}", "download")
-            .replace("{type}", "application/octet-stream");
-
-        let auth = self.auth_header().await;
-        let resp = self
-            .stream_http
-            .get(&url)
-            .header(reqwest::header::AUTHORIZATION, &auth)
-            .send()
-            .await?;
-
-        if !resp.status().is_success() {
-            return Err(JmapError::from_status(resp.status(), retry_after(&resp)));
-        }
-
-        Ok(resp.bytes().await?.to_vec())
-    }
-
     /// Build a method call with the client's account ID pre-filled.
     pub fn method(&self, name: &str, mut args: Value, call_id: &str) -> MethodCall {
         if let Some(obj) = args.as_object_mut() {
@@ -474,7 +438,7 @@ impl JmapClient {
 
 /// `Retry-After` in seconds (RFC 9110 §10.2.3), capped at a minute. The
 /// HTTP-date form is ignored: the caller's own backoff applies.
-fn retry_after(resp: &reqwest::Response) -> Option<Duration> {
+pub(crate) fn retry_after(resp: &reqwest::Response) -> Option<Duration> {
     let secs: u64 = resp
         .headers()
         .get(reqwest::header::RETRY_AFTER)?

@@ -138,8 +138,8 @@ drafts::send(&client, &cache, &draft_id, &identities, SendMailboxes) -> Result<S
 drafts::discard(&client, &cache, &draft_id) -> Result<Discarded>
 drafts::import(&client, &cache, &account_id, &email_id) -> Result<DraftId>
 submit::get_identities(&client) -> Result<Vec<Identity>>
-submit::resolve_sender(&identities, configured) -> Option<(&Identity, String)>   // default From
-submit::sender_choices(&configured, &identities) -> Vec<String>                 // From menu
+submit::resolve_sender(&identities, configured, &client.signed_in_as()) -> Option<(&Identity, String)>   // default From
+submit::sender_choices(&configured, &identities, &client.signed_in_as()) -> Vec<String>                 // From menu
 
 // Push (JMAP EventSource SSE)
 push::watch(&client, &EventSourceConfig, on_change) -> PushStop   // listens again by itself; Reconnect or Poll
@@ -178,7 +178,7 @@ Cache calls use the same string IDs: `save_messages(account_id, msgs)` (membersh
 - **Development signing** — Team ID `38HTR6NG9Q`, auto-provisioned certificate
 - **No bundled config** — first launch shows setup form, config written to Application Support
 - **Settings** — macOS `Settings` scene (Cmd+,) and an iOS sheet (sidebar gear) share `AccountSettingsView`; `MailState` is owned by the App so both scenes see it. Adding an account opens the existing setup sheet (on iOS after the settings sheet closes)
-- **Setup flow via core** — `ffi_setup_submit` drives `SetupModel` state machine, validates + persists
+- **Setup flow via core (#128)** — adding an account takes two steps (`SetupView`, `MailState+Setup`): sign in with a token (`ffi_setup_verify`) or the browser (`ffi_setup_verify_oauth` with the grant), which runs core's `setup::verify` (connect, who the server says it is, its addresses, refuse a duplicate) and returns an opaque `FfiVerifiedAccount` holding the credential; then confirm the label and From addresses it suggested and `ffi_setup_save`. Nothing is stored until the save; a wrong URL or token stays on sign-in (`SetupStep`)
 - **Drafts (#10)** — compose saves on the device 1.5 s after an edit to To, Subject, Body or the From menu (prefilled reply/forward text isn't an edit) and pushes to Drafts at most every 30 s. Closing compose any way (Close, Escape, iOS swipe) goes through the sheet's `onDismiss` → `composeDismissed()`, which saves and pushes; Send and Discard clear `composeDraftId` first so nothing is kept. In the Drafts folder, Edit Draft (preview toolbar, context menu) resumes a message. Each account pushes its pending drafts after connecting
 - **Outbox (#11)** — Send saves the draft and queues it (`queue_draft`), then drains. Each account drains after connecting, at the end of every refresh, and at the drain's `next_attempt_at` (`outboxDrainTasks`). While an account's outbox has anything, an Outbox row sits under its folders (`OutboxSidebarRow`); it isn't a `FolderInfo`, so opening it sets `outboxAccount` and clears `selectedFolder`, and the list column shows `OutboxListView` (Retry, Edit, Discard). Edit and Discard unqueue first; a message being sent can't be changed. On iPhone, `compactColumn` brings the list forward. Saving and queueing need the account's session, so an account that never connected can't queue
 - **Typed bridge errors** — every bridge call throws `FfiError` (#14): `NeedsSetup`, `TokenNeeded`, `OAuthReauth` (prompt from the case), and `Reconnect` / `RetryLater` / `Resync` / `Failed` / `NeedsCredentials` with a message. Decide from the case, never the text; `FfiError: LocalizedError`, so `errorMessage()` shows it

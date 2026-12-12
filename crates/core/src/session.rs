@@ -60,11 +60,7 @@ impl JmapSession {
         use crate::engine::config::AuthMethod;
         let result = match &config.auth {
             AuthMethod::AppPassword { token } => {
-                if token.starts_with("fmu1-") {
-                    Self::connect_with_token(&config.jmap_url, token).await
-                } else {
-                    Self::connect_with_basic(&config.jmap_url, &config.username, token).await
-                }
+                Self::connect_with_app_password(&config.jmap_url, &config.username, token).await
             }
             AuthMethod::OAuth {
                 access_token,
@@ -165,6 +161,21 @@ impl JmapSession {
         }
 
         Ok(pair)
+    }
+
+    /// Connect with an API token or app password: a Fastmail API token
+    /// (`fmu1-`) as Bearer, anything else as Basic with the username.
+    pub async fn connect_with_app_password(
+        session_url: &str,
+        username: &str,
+        token: &str,
+    ) -> Result<(Self, JmapClient), ConnectError> {
+        let (session, client) = if token.starts_with("fmu1-") {
+            Self::connect_with_token(session_url, token).await?
+        } else {
+            Self::connect_with_basic(session_url, username, token).await?
+        };
+        Ok((session, client.with_login(username)))
     }
 
     /// Connect using a bearer token (e.g. Fastmail API token with `fmu1-` prefix).

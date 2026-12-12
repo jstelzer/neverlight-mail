@@ -33,7 +33,9 @@ crates/core/
 │   ├── lib.rs              — The public API (#17): private `engine` holds every module;
 │   │                         public facade modules re-export what the apps, FFI and tests use
 │   ├── types.rs            — Owned types: EmailId, MailboxId, Flags, SyncEvent, etc.
-│   ├── client.rs           — JmapClient: HTTP transport, request batching, blob ops; fetches
+│   ├── blob.rs             — Blob upload/download (RFC 8620 §6) on the stream connection
+│   ├── client.rs           — JmapClient: HTTP transport, request batching, who signed in
+│   │                         (signed_in_as: the session's username, then the login); fetches
 │   │                         the session again when a response's sessionState changes
 │   ├── error.rs            — JmapError, ConnectError, Recovery, Failure; /set error parsing
 │   ├── session.rs          — Session discovery, capability negotiation; the mail account is the
@@ -41,7 +43,9 @@ crates/core/
 │   ├── email/              — Email/query, Email/get, Email/set, Email/changes; junk.rs: moves into
 │   │                         Junk set $junk, out of it (not to Trash) $notjunk (JunkTraining, #104)
 │   ├── mailbox.rs          — Mailbox/get, Mailbox/changes, Mailbox/set
-│   ├── submit.rs           — Sending identities: fetch, choose From (sending is drafts/send.rs)
+│   ├── submit.rs           — Sending identities: fetch, choose From (sending is drafts/send.rs);
+│   │                         with none configured: an identity's address, else who the account
+│   │                         signed in as (#128: Cyrus's identity has no address)
 │   ├── sync.rs             — Delta sync loop: Email/changes + Mailbox/changes; a new email's
 │   │                         thread comes with it, the uncached emails only (#13)
 │   ├── threads.rs          — Thread-list paging, conversations, thread row actions
@@ -78,10 +82,14 @@ crates/core/
 │   │                         maxCallsInRequest and maxSizeRequest checked before sending, in-flight
 │   │                         calls and uploads capped (Gates); request-level errors in error.rs
 │   ├── models.rs           — Folder, MessageSummary, AttachmentData
-│   ├── setup/              — UI-agnostic setup state machine. mod.rs re-exports; form.rs (fields,
-│   │                         input/output events), request.rs (what prompted setup), model.rs
-│   │                         (the state machine), submit.rs (save the account), validate.rs
-│   │                         (field checks), credentials.rs (what a failed connect asks of the user)
+│   ├── setup/              — UI-agnostic setup state machine. A new account signs in first
+│   │                         (verify.rs: connect, who it is, its addresses, no duplicate), then
+│   │                         confirms the label and From and saves (save.rs; also browser
+│   │                         re-auth). mod.rs re-exports; form.rs (fields, input/output events),
+│   │                         request.rs (what prompted setup), model.rs (the state machine and
+│   │                         its steps), submit.rs (Submit; token-only and edit saves),
+│   │                         validate.rs (field checks), credentials.rs (what a failed connect
+│   │                         asks of the user)
 │   └── store/
 │       ├── mod.rs               — Re-exports (CacheHandle, flags_to_u8)
 │       ├── schema.rs            — DDL, versioned migrations (user_version), FTS5

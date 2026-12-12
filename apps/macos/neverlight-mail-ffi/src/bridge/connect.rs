@@ -1,9 +1,7 @@
-use neverlight_mail_core::config::{self, ConfigNeedsInput};
+use neverlight_mail_core::config;
 use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::session::JmapSession;
-use neverlight_mail_core::setup::{
-    SetupInput, SetupModel, SetupOutcome, SetupTransition, needs_input_after_connect_error,
-};
+use neverlight_mail_core::setup::needs_input_after_connect_error;
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::{keyring, mailbox, submit};
 
@@ -31,38 +29,6 @@ pub fn ffi_store_token(username: String, jmap_url: String, token: String) -> Res
     Ok(keyring::set_password(&username, &jmap_url, &token)?)
 }
 
-pub fn ffi_setup_submit(
-    jmap_url: String,
-    username: String,
-    token: String,
-    email: String,
-    label: String,
-) -> Result<(), FfiError> {
-    use neverlight_mail_core::setup::FieldId;
-
-    let needs = ConfigNeedsInput::FullSetup;
-    let mut model = SetupModel::from_config_needs(&needs);
-
-    model.update(SetupInput::SetField(FieldId::JmapUrl, jmap_url));
-    model.update(SetupInput::SetField(FieldId::Username, username));
-    model.update(SetupInput::SetField(FieldId::Token, token));
-    model.update(SetupInput::SetField(FieldId::Email, email));
-    model.update(SetupInput::SetField(FieldId::Label, label));
-
-    if let Some(err) = model.validate() {
-        return Err(err.into());
-    }
-
-    match model.update(SetupInput::Submit) {
-        SetupTransition::Finished(SetupOutcome::Configured) => Ok(()),
-        SetupTransition::Finished(SetupOutcome::Cancelled) => Err("Setup cancelled".into()),
-        SetupTransition::Continue => Err(model
-            .error
-            .unwrap_or_else(|| "Setup failed".to_string())
-            .into()),
-    }
-}
-
 pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, FfiError> {
     let accounts = config::resolve_all_accounts()?;
 
@@ -85,14 +51,18 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, F
         }
     };
 
-    // The configured address, else the server's first concrete identity.
+    // The configured address, else the server's first concrete identity,
+    // else who the account signed in as (#128).
     let identities = submit::get_identities(&client).await.unwrap_or_default();
+    let signed_in_as = client.signed_in_as();
     let sender = submit::resolve_sender(
         &identities,
         account.email_addresses.first().map(String::as_str),
+        &signed_in_as,
     );
     let email_address = sender.map(|(_, from)| from).unwrap_or_default();
-    let sender_choices = submit::sender_choices(&account.email_addresses, &identities);
+    let sender_choices =
+        submit::sender_choices(&account.email_addresses, &identities, &signed_in_as);
 
     let folders = mailbox::fetch_all(&client).await.unwrap_or_default();
     let drafts_mailbox_id = mailbox::find_by_role(&folders, "drafts");

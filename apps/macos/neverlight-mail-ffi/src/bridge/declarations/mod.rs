@@ -1,15 +1,18 @@
 //! The swift-bridge declarations, alone so the lint expectation in `bridge/mod.rs`
 //! covers only bridges and their glue. One bridge per file: this one, `outbox.rs`
-//! (#11) and `policy.rs` (#17), which reuse its types (`already_declared`).
+//! (#11), `policy.rs` (#17) and `setup.rs` (#128), which reuse its types
+//! (`already_declared`).
 
 use super::*;
 
 mod outbox;
 mod policy;
+mod setup;
 pub(super) use outbox::{FfiDrained, FfiOutboxItem, FfiSendState, FfiUnqueued};
 pub(super) use policy::{
     FfiDoing, FfiFinish, FfiRecovery, FfiRefreshDecision, FfiResponse, FfiUrgency,
 };
+pub(super) use setup::{FfiOAuthGrant, FfiSavedAccount};
 
 #[swift_bridge::bridge]
 pub(super) mod ffi {
@@ -209,21 +212,6 @@ pub(super) mod ffi {
         refresh_token: String,
     }
 
-    // A newly authorized OAuth account, as entered in setup plus what
-    // discovery/registration returned. The refresh token is passed
-    // separately, as in ffi_oauth_reauth_account.
-    #[swift_bridge(swift_repr = "struct")]
-    struct FfiNewOAuthAccount {
-        jmap_url: String,
-        username: String,
-        email: String,
-        label: String,
-        issuer: String,
-        client_id: String,
-        resource: String,
-        token_endpoint: String,
-    }
-
     // Every bridge call's failure. Swift decides from the case, never from
     // the text: a rejected credential prompts for sign-in or a token, the
     // rest carry a message to show and say what to do about it (#14).
@@ -271,13 +259,6 @@ pub(super) mod ffi {
             jmap_url: String,
             token: String,
         ) -> Result<(), FfiError>;
-        fn ffi_setup_submit(
-            jmap_url: String,
-            username: String,
-            token: String,
-            email: String,
-            label: String,
-        ) -> Result<(), FfiError>;
         async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, FfiError>;
 
         fn ffi_account_settings() -> Result<FfiAccountSettingsList, FfiError>;
@@ -297,12 +278,6 @@ pub(super) mod ffi {
 
         async fn ffi_oauth_complete(response: FfiOAuthCallback)
         -> Result<FfiTokenResult, FfiError>;
-
-        async fn ffi_oauth_save_account(
-            account: FfiNewOAuthAccount,
-            access_token: String,
-            refresh_token: String,
-        ) -> Result<(), FfiError>;
 
         async fn ffi_oauth_reauth_start(
             jmap_url: String,

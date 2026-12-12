@@ -131,7 +131,7 @@ The bridge exposes these operations to Swift:
 
 | Category    | Functions                                                             |
 |-------------|-----------------------------------------------------------------------|
-| **Setup**   | `ffi_setup_submit`, `ffi_store_token`                                 |
+| **Setup**   | `ffi_setup_verify`, `ffi_setup_verify_oauth`, `ffi_setup_save`, `ffi_store_token` |
 | **Connect** | `ffi_resolve_accounts`, `ffi_connect_account`                         |
 | **Read**    | `fetch_folders`, `fetch_messages`, `fetch_body`, `search`             |
 | **Cache**   | `load_cached_folders`, `load_cached_messages`                         |

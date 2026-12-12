@@ -56,7 +56,7 @@ async fn main() -> anyhow::Result<()> {
         Err(needs_input) => {
             match setup::run_setup(needs_input)? {
                 setup::SetupResult::Cancelled => return Ok(()),
-                setup::SetupResult::Configured => {}
+                setup::SetupResult::Configured { .. } => {}
             }
             config::resolve_all_accounts()
                 .map_err(|e| anyhow::anyhow!("Config error after setup: {e:?}"))?

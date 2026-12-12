@@ -52,8 +52,8 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   ├── navigation.rs          — Keyboard nav, triage keys on the selection (not while a dialog is open),
 │   │   │                            the `?` key list; load more at the last row
 │   │   ├── search.rs              — FTS search handlers
-│   │   ├── setup/                 — Setup: form.rs (form messages, submit, finish), oauth.rs (browser
-│   │   │                            sign-in), dialog.rs (the dialog view)
+│   │   ├── setup/                 — Setup: form.rs (messages to core's model; sign in, finish), oauth.rs
+│   │   │                            (browser sign-in → grant), dialog.rs (the dialog view, by step)
 │   │   ├── types/                 — The app's types by domain: model.rs (AppModel), message.rs (Message),
 │   │   │                            phases.rs, account.rs (AccountState), list.rs, actions.rs
 │   │   ├── sync.rs                — Connection/sync/folder handlers
@@ -181,8 +181,7 @@ App state tracks domain phase explicitly via `Phase`:
 Handlers update phase during mailbox loads, refresh, search, and failure paths so snapshot consumers can render from state instead of inferring from ad hoc flags.
 
 ### Setup Dialog
-JMAP-only, 5 fields: Label, JMAP Session URL, Username, Token (app password), Email addresses.
-The core's `SetupModel` (in `setup.rs`) owns validation and persistence. The GUI maps COSMIC widget events to `SetupInput::SetField(FieldId::JmapUrl, value)` etc. Three modes: `Full` (new account), `TokenOnly` (re-enter token), `Edit` (modify existing).
+Core's `SetupModel` (`crates/core/src/setup/`) owns validation, signing in and saving; the dialog maps widget events to `SetupInput`s and does what each `SetupTransition` asks. A new account (`Full`) takes two steps (#128): sign in (JMAP Session URL, then a browser sign-in or username and token; `Verify` runs core's `setup::verify` and its answer comes back as `SetupVerified`), then confirm the label and From addresses the server suggested and Save. A wrong URL or token stays on sign-in; nothing is saved until Save. `TokenOnly` (re-enter a token) and `Edit` save in one step; `Reauth` is the browser button, its grant saved by core (`save_reauth`). A finished setup reads the saved account back (`resolve_all_accounts`) and connects it.
 
 ## Sharp Edges: Wayland / COSMIC DnD
 

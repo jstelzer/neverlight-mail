@@ -1,122 +1,185 @@
-//! The setup dialog's view.
+//! The setup dialog's view. A new account signs in, then confirms the name
+//! and addresses the server suggested (core `setup`); editing an account
+//! and entering a new token are one step.
 
 use cosmic::Element;
 use cosmic::widget;
 
 use neverlight_mail_core::config::DEFAULT_JMAP_SESSION_URL;
-use neverlight_mail_core::setup::SetupRequest;
+use neverlight_mail_core::setup::{SetupModel, SetupRequest, SetupStep};
 
 use crate::app::{AppModel, Message, OAuthSetupPhase};
 
 impl AppModel {
     pub(in crate::app) fn setup_dialog(&self) -> Element<'_, Message> {
         let model = self.setup();
-        let mut controls = widget::Column::new().spacing(12);
-
-        let title = model.title();
-        let is_token_only = matches!(model.request, SetupRequest::TokenOnly { .. });
-        let is_reauth = model.is_reauth();
-
-        if is_reauth {
-            // Reauth: show read-only account info + prominent OAuth button
-            controls = controls.push(widget::text::body(format!("Account: {}", model.label)));
-            controls = controls.push(widget::text::body(format!("Server: {}", model.jmap_url)));
-            controls = controls.push(widget::text::body(format!("Username: {}", model.username)));
-            controls = controls.push(widget::text::caption(
-                "Your authorization has expired. Sign in again to reconnect.",
-            ));
-
-            let oauth_label = match self.oauth_phase {
-                OAuthSetupPhase::Inactive => "Re-authorize with browser",
-                OAuthSetupPhase::Discovering => "Signing in...",
-            };
-            let oauth_enabled = self.oauth_phase == OAuthSetupPhase::Inactive;
-            let mut oauth_btn = widget::button::suggested(oauth_label);
-            if oauth_enabled {
-                oauth_btn = oauth_btn.on_press(Message::SetupOAuthStart);
+        let controls = match (&model.request, &model.step) {
+            (SetupRequest::Reauth { .. }, _) => self.reauth_controls(model),
+            (SetupRequest::Full, SetupStep::Confirm(verified)) => {
+                confirm_controls(model, &verified.username)
             }
-            controls = controls.push(oauth_btn);
-        } else if !is_token_only {
-            controls = controls.push(
+            (SetupRequest::Full, _) => self.sign_in_controls(model),
+            (SetupRequest::TokenOnly { .. }, _) => widget::Column::new()
+                .spacing(12)
+                .push(self.token_input(model))
+                .into(),
+            (SetupRequest::Edit { account_id }, _) => self.edit_controls(model, account_id),
+        };
+
+        let mut dialog = widget::dialog().title(model.title()).control(controls);
+        dialog = match (&model.request, &model.step) {
+            (SetupRequest::Reauth { .. }, _) => dialog,
+            // The browser is the easy path; a token signs in from its own button.
+            (SetupRequest::Full, SetupStep::SignIn) => match self.oauth_phase {
+                OAuthSetupPhase::Inactive => dialog.primary_action(
+                    widget::button::suggested("Sign in with browser")
+                        .on_press(Message::SetupOAuthStart),
+                ),
+                OAuthSetupPhase::Discovering => {
+                    dialog.primary_action(widget::button::suggested("Signing in…"))
+                }
+            },
+            (SetupRequest::Full, SetupStep::Verifying) => {
+                dialog.primary_action(widget::button::suggested("Signing in…"))
+            }
+            (SetupRequest::Full, SetupStep::Confirm(_)) => dialog
+                .primary_action(widget::button::suggested("Save").on_press(Message::SetupSubmit))
+                .tertiary_action(widget::button::text("Back").on_press(Message::SetupBack)),
+            (SetupRequest::TokenOnly { .. } | SetupRequest::Edit { .. }, _) => dialog
+                .primary_action(widget::button::suggested("Save").on_press(Message::SetupSubmit)),
+        };
+        dialog = dialog
+            .secondary_action(widget::button::standard("Cancel").on_press(Message::SetupCancel));
+        if let Some(err) = model.error.as_deref() {
+            dialog = dialog.body(err);
+        }
+        dialog.into()
+    }
+
+    /// The browser sign-in button: re-authorizing, or a new account's first step.
+    fn browser_button(&self, label: &'static str) -> Element<'_, Message> {
+        match self.oauth_phase {
+            OAuthSetupPhase::Inactive => widget::button::standard(label)
+                .on_press(Message::SetupOAuthStart)
+                .into(),
+            OAuthSetupPhase::Discovering => widget::button::standard("Signing in…").into(),
+        }
+    }
+
+    fn reauth_controls<'a>(&'a self, model: &'a SetupModel) -> Element<'a, Message> {
+        widget::Column::new()
+            .spacing(12)
+            .push(widget::text::body(format!("Account: {}", model.label)))
+            .push(widget::text::body(format!("Server: {}", model.jmap_url)))
+            .push(widget::text::body(format!("Username: {}", model.username)))
+            .push(widget::text::caption(
+                "Your authorization has expired. Sign in again to reconnect.",
+            ))
+            .push(self.browser_button("Sign in with browser"))
+            .into()
+    }
+
+    /// Step one: the server and how to sign in.
+    fn sign_in_controls<'a>(&'a self, model: &'a SetupModel) -> Element<'a, Message> {
+        let signing_in = matches!(model.step, SetupStep::Verifying);
+        let input = |placeholder, value, label, on_input: fn(String) -> Message| {
+            let field = widget::text_input(placeholder, value).label(label);
+            match signing_in {
+                true => field,
+                false => field.on_input(on_input),
+            }
+        };
+        widget::Column::new()
+            .spacing(12)
+            .push(input(
+                DEFAULT_JMAP_SESSION_URL,
+                &model.jmap_url,
+                "JMAP Session URL",
+                Message::SetupJmapUrlChanged,
+            ))
+            .push(widget::text::caption(
+                "Sign in with your browser, or with an API token or app password:",
+            ))
+            .push(input(
+                "you@example.com",
+                &model.username,
+                "Username",
+                Message::SetupUsernameChanged,
+            ))
+            .push(self.token_input(model))
+            .push(match signing_in {
+                true => widget::button::standard("Sign in with token"),
+                false => {
+                    widget::button::standard("Sign in with token").on_press(Message::SetupSubmit)
+                }
+            })
+            .into()
+    }
+
+    fn token_input<'a>(&'a self, model: &'a SetupModel) -> Element<'a, Message> {
+        widget::text_input::secure_input(
+            "API token / app password",
+            &model.token,
+            Some(Message::SetupPasswordVisibilityToggled),
+            !self.setup_password_visible,
+        )
+        .label("Token")
+        .on_input(Message::SetupTokenChanged)
+        .into()
+    }
+
+    fn edit_controls<'a>(
+        &'a self,
+        model: &'a SetupModel,
+        account_id: &'a str,
+    ) -> Element<'a, Message> {
+        widget::Column::new()
+            .spacing(12)
+            .push(
                 widget::text_input("Account name (e.g. Work)", &model.label)
                     .label("Label")
                     .on_input(Message::SetupLabelChanged),
-            );
-
-            controls = controls
-                .push(
-                    widget::text_input(DEFAULT_JMAP_SESSION_URL, &model.jmap_url)
-                        .label("JMAP Session URL")
-                        .on_input(Message::SetupJmapUrlChanged),
-                )
-                .push(
-                    widget::text_input("you@example.com", &model.username)
-                        .label("Username")
-                        .on_input(Message::SetupUsernameChanged),
-                );
-
-            // OAuth sign-in button
-            let oauth_label = match self.oauth_phase {
-                OAuthSetupPhase::Inactive => "Sign in with browser",
-                OAuthSetupPhase::Discovering => "Signing in...",
-            };
-            let oauth_enabled = self.oauth_phase == OAuthSetupPhase::Inactive;
-            let mut oauth_btn = widget::button::standard(oauth_label);
-            if oauth_enabled {
-                oauth_btn = oauth_btn.on_press(Message::SetupOAuthStart);
-            }
-            controls = controls.push(oauth_btn);
-
-            // Divider text
-            controls = controls.push(widget::text::caption(
-                "— or enter an app password manually —",
-            ));
-        }
-
-        if !is_reauth {
-            controls = controls.push(
-                widget::text_input::secure_input(
-                    "API token / app password",
-                    &model.token,
-                    Some(Message::SetupPasswordVisibilityToggled),
-                    !self.setup_password_visible,
-                )
-                .label("Token")
-                .on_input(Message::SetupTokenChanged),
-            );
-        }
-
-        if !is_token_only && !is_reauth {
-            controls = controls.push(
-                widget::text_input("you@example.com, alias@example.com", &model.email)
-                    .label("Email addresses (comma-separated)")
-                    .on_input(Message::SetupEmailAddressesChanged),
-            );
-
-            if let SetupRequest::Edit { account_id } = &model.request {
-                controls = controls.push(
-                    widget::button::destructive("Delete Account")
-                        .on_press(Message::RequestDeleteAccount(account_id.clone())),
-                );
-            }
-        }
-
-        let error_text = self.oauth_error.as_deref().or(model.error.as_deref());
-
-        let mut dialog = widget::dialog().title(title).control(controls);
-
-        if !is_reauth {
-            dialog = dialog.primary_action(
-                widget::button::suggested("Connect").on_press(Message::SetupSubmit),
-            );
-        }
-        dialog = dialog
-            .secondary_action(widget::button::standard("Cancel").on_press(Message::SetupCancel));
-
-        if let Some(err) = error_text {
-            dialog = dialog.body(err);
-        }
-
-        dialog.into()
+            )
+            .push(
+                widget::text_input(DEFAULT_JMAP_SESSION_URL, &model.jmap_url)
+                    .label("JMAP Session URL")
+                    .on_input(Message::SetupJmapUrlChanged),
+            )
+            .push(
+                widget::text_input("you@example.com", &model.username)
+                    .label("Username")
+                    .on_input(Message::SetupUsernameChanged),
+            )
+            .push(self.token_input(model))
+            .push(addresses_input(model))
+            .push(
+                widget::button::destructive("Delete Account")
+                    .on_press(Message::RequestDeleteAccount(account_id.to_string())),
+            )
+            .into()
     }
+}
+
+/// Step two: what the server said, to confirm.
+fn confirm_controls<'a>(model: &'a SetupModel, signed_in_as: &str) -> Element<'a, Message> {
+    widget::Column::new()
+        .spacing(12)
+        .push(widget::text::body(format!("Signed in as {signed_in_as}")))
+        .push(
+            widget::text_input("Account name (e.g. Work)", &model.label)
+                .label("Label")
+                .on_input(Message::SetupLabelChanged),
+        )
+        .push(addresses_input(model))
+        .push(widget::text::caption(
+            "The addresses you send as; the first is the default From.",
+        ))
+        .into()
+}
+
+fn addresses_input(model: &SetupModel) -> Element<'_, Message> {
+    widget::text_input("you@example.com, alias@example.com", &model.email)
+        .label("Email addresses (comma-separated)")
+        .on_input(Message::SetupEmailAddressesChanged)
+        .into()
 }

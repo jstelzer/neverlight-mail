@@ -1,7 +1,8 @@
 //! The setup form's vocabulary: its fields, the input events frontends map
 //! theirs to, and what the model tells them back.
 
-use crate::engine::config::HistorySync;
+use super::verify::{OAuthGrant, SignIn, Verified, VerifyError};
+use crate::engine::config::{AccountId, HistorySync};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FieldId {
@@ -21,6 +22,12 @@ impl FieldId {
         Self::Token,
         Self::Email,
     ];
+
+    /// A new account's first step: signing in.
+    pub const SIGN_IN: &[FieldId] = &[Self::JmapUrl, Self::Username, Self::Token];
+
+    /// A new account's second step: what the server suggested, to confirm.
+    pub const CONFIRM: &[FieldId] = &[Self::Label, Self::Email];
 
     /// Editable fields in token-only mode.
     pub const TOKEN_ONLY: &[FieldId] = &[Self::Token];
@@ -49,17 +56,27 @@ pub enum SetupInput {
     InsertChar(char),
     /// Delete last character from active text field.
     Backspace,
-    /// Attempt to save and exit.
+    /// The step's action: sign in (a new account's first step), or save.
     Submit,
+    /// Back from a new account's confirm step to signing in.
+    Back,
+    /// A browser sign-in finished (the app ran the OAuth flow): sign the
+    /// new account in with it, or save a re-authorization.
+    OAuthSignedIn(OAuthGrant),
+    /// What `setup::verify` returned for the `Verify` transition.
+    Verified(Result<Verified, VerifyError>),
     /// Abort setup.
     Cancel,
 }
 
 /// What the UI should do after processing input.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum SetupTransition {
     /// Keep showing the form.
     Continue,
+    /// Run `setup::verify` with this and send back `SetupInput::Verified`.
+    /// The form shows the new account signing in meanwhile.
+    Verify(SignIn),
     /// Setup is done — UI should exit the form.
     Finished(SetupOutcome),
 }
@@ -68,7 +85,7 @@ pub enum SetupTransition {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SetupOutcome {
     /// Config was written. Re-resolve accounts and proceed.
-    Configured,
+    Configured { account_id: AccountId },
     /// Operator cancelled. Exit gracefully.
     Cancelled,
 }
