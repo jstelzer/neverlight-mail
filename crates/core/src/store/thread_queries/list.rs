@@ -106,7 +106,7 @@ fn load_page_keys(
     after: Option<&ThreadCursor>,
     limit: u32,
 ) -> Result<Vec<String>, CacheError> {
-    let key = |row: &rusqlite::Row<'_>| row.get::<_, String>(0);
+    let key = |row: &rusqlite::Row<'_>| row.get::<_, String>("thread_key");
     let rows = match after {
         None => conn.prepare_cached(FIRST_PAGE).and_then(|mut stmt| {
             stmt.query_map(rusqlite::params![account_id, mailbox_id, floor, limit], key)?

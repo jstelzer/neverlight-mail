@@ -19,7 +19,8 @@ fn index(conn: &Connection) -> Vec<(String, String, String, i64)> {
 fn expected(conn: &Connection) -> Vec<(String, String, String, i64)> {
     rows(
         conn,
-        "SELECT mm.account_id, mm.mailbox_id, COALESCE(m.thread_id, m.email_id), MAX(m.timestamp)
+        "SELECT mm.account_id, mm.mailbox_id, COALESCE(m.thread_id, m.email_id) AS thread_key,
+                MAX(m.timestamp) AS latest_ts
          FROM message_mailboxes mm
          JOIN messages m ON m.account_id = mm.account_id AND m.email_id = mm.email_id
          GROUP BY mm.account_id, mm.mailbox_id, COALESCE(m.thread_id, m.email_id)",
@@ -30,7 +31,14 @@ fn rows(conn: &Connection, sql: &str) -> Vec<(String, String, String, i64)> {
     let mut rows: Vec<_> = conn
         .prepare(sql)
         .expect("prepare")
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .query_map([], |r| {
+            Ok((
+                r.get("account_id")?,
+                r.get("mailbox_id")?,
+                r.get("thread_key")?,
+                r.get("latest_ts")?,
+            ))
+        })
         .expect("query")
         .collect::<Result<_, _>>()
         .expect("rows");
@@ -141,7 +149,7 @@ fn a_page_is_an_index_range_scan() {
         let plan: Vec<String> = conn
             .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
             .expect("prepare")
-            .query_map(rusqlite::params_from_iter(params), |r| r.get(3))
+            .query_map(rusqlite::params_from_iter(params), |r| r.get("detail"))
             .expect("query")
             .collect::<Result<_, _>>()
             .expect("rows");

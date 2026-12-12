@@ -454,9 +454,9 @@ fn saving_no_folders_empties_the_account_and_only_it() {
     }
     let attachments = |account: &str| -> i64 {
         conn.query_row(
-            "SELECT COUNT(*) FROM attachments WHERE account_id = ?1",
+            "SELECT COUNT(*) AS attachments FROM attachments WHERE account_id = ?1",
             [account],
-            |row| row.get(0),
+            |row| row.get("attachments"),
         )
         .expect("count")
     };

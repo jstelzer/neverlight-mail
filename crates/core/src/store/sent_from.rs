@@ -94,7 +94,7 @@ pub(super) fn do_list(conn: &Connection, account_id: &str) -> Result<Vec<String>
         )
         .map_err(sqlite("Failed to read From addresses"))?;
     let rows = stmt
-        .query_map([account_id], |row| row.get(0))
+        .query_map([account_id], |row| row.get("address"))
         .map_err(sqlite("Failed to read From addresses"))?;
     rows.collect::<Result<_, _>>()
         .map_err(sqlite("Failed to read From addresses"))

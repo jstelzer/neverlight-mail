@@ -274,7 +274,7 @@ mod tests {
             .query_row(
                 "SELECT pending_op_at FROM messages WHERE account_id = 'a' AND email_id = 'e1'",
                 [],
-                |row| row.get(0),
+                |row| row.get("pending_op_at"),
             )
             .expect("query pending_op_at");
         assert!(
@@ -298,7 +298,7 @@ mod tests {
             .query_row(
                 "SELECT pending_op_at FROM messages WHERE account_id = 'a' AND email_id = 'e1'",
                 [],
-                |row| row.get(0),
+                |row| row.get("pending_op_at"),
             )
             .expect("query pending_op_at");
         assert!(

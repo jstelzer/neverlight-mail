@@ -188,9 +188,11 @@ fn discard_deletes_the_draft_and_names_its_server_copy() {
     );
     assert!(do_load_draft(&conn, &id).expect("load").is_none());
     let left: i64 = conn
-        .query_row("SELECT COUNT(*) FROM drafts.draft_attachment", [], |r| {
-            r.get(0)
-        })
+        .query_row(
+            "SELECT COUNT(*) AS attachments FROM drafts.draft_attachment",
+            [],
+            |r| r.get("attachments"),
+        )
         .expect("count");
     assert_eq!(left, 0, "attachments go with the draft");
     assert_eq!(do_discard_draft(&conn, &id).expect("discard again"), None);
