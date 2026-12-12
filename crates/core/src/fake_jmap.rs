@@ -31,6 +31,8 @@ pub(crate) enum Fault {
     Drop,
     /// `200 OK` with a body that isn't JSON (a proxy's error page).
     Garbled,
+    /// `200 OK` with JSON that isn't a JMAP response.
+    WrongShape,
     /// The method answers `["error", {"type": ...}]`, the request succeeds.
     Method(&'static str),
 }
@@ -205,6 +207,7 @@ fn respond(script: &Mutex<Script>, body: &[u8]) -> Reply {
             }) => return Reply::Json(status, retry_after, json!({})),
             Some(Fault::Drop) => return Reply::Close,
             Some(Fault::Garbled) => return Reply::Raw("<html>Bad Gateway</html>"),
+            Some(Fault::WrongShape) => return Reply::Json(200, None, json!({ "ok": true })),
             Some(Fault::Method(kind)) => {
                 responses.push(json!(["error", { "type": kind }, id]));
             }

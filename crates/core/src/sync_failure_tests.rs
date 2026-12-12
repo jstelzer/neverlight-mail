@@ -281,19 +281,26 @@ async fn a_dropped_connection_is_tried_again() {
     assert_eq!(fake.args("Email/get").len(), 2);
 }
 
+/// A body that isn't JSON (a proxy's page, a cut-off response) is worth
+/// trying again; JSON the client can't read isn't.
 #[tokio::test]
-async fn a_garbled_response_is_not_applied() {
-    let fake = FakeJmap::start().await;
-    changes(&fake, &[("e1", "e2", &["M1"], false)]);
-    emails(&fake);
-    fake.fail("Email/changes", Fault::Garbled);
-    let (client, cache) = (fake.client(), cache().await);
+async fn a_response_that_isnt_json_is_tried_again_later() {
+    for (fault, recovery) in [
+        (Fault::Garbled, Recovery::RetryLater),
+        (Fault::WrongShape, Recovery::Permanent),
+    ] {
+        let fake = FakeJmap::start().await;
+        changes(&fake, &[("e1", "e2", &["M1"], false)]);
+        emails(&fake);
+        fake.fail("Email/changes", fault.clone());
+        let (client, cache) = (fake.client(), cache().await);
 
-    let err = sync_email_changes(&client, &cache, ACCOUNT)
-        .await
-        .expect_err("garbled");
-    assert_eq!(err.recovery(), Recovery::Permanent, "{err}");
-    assert_eq!(email_state(&cache).await.as_deref(), Some("e1"));
+        let err = sync_email_changes(&client, &cache, ACCOUNT)
+            .await
+            .expect_err("unreadable");
+        assert_eq!(err.recovery(), recovery, "{fault:?}: {err}");
+        assert_eq!(email_state(&cache).await.as_deref(), Some("e1"));
+    }
 }
 
 #[tokio::test]

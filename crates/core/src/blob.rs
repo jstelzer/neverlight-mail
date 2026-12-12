@@ -35,7 +35,7 @@ impl JmapClient {
             return Err(JmapError::from_status(resp.status(), retry_after(&resp)));
         }
 
-        let body: Value = resp.json().await?;
+        let body: Value = crate::engine::client::read_json(resp).await?;
         body.get("blobId")
             .and_then(|v| v.as_str())
             .map(|s| s.to_string())
