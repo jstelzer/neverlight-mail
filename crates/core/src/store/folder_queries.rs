@@ -392,15 +392,15 @@ pub(super) fn do_load_folders(
     let rows = stmt
         .query_map([account_id], |row| {
             Ok(Folder {
-                path: row.get(0)?,
-                name: row.get(1)?,
-                mailbox_id: row.get(2)?,
-                role: row.get(3)?,
-                sort_order: row.get(4)?,
-                unread_count: row.get(5)?,
-                total_count: row.get(6)?,
-                parent_id: row.get(7)?,
-                rights: MailboxRights::from_bits(row.get(8)?),
+                path: row.get("path")?,
+                name: row.get("name")?,
+                mailbox_id: row.get("mailbox_id")?,
+                role: row.get("role")?,
+                sort_order: row.get("sort_order")?,
+                unread_count: row.get("unread_count")?,
+                total_count: row.get("total_count")?,
+                parent_id: row.get("parent_id")?,
+                rights: MailboxRights::from_bits(row.get("rights")?),
             })
         })
         .map_err(sqlite("Cache query error"))?;
@@ -448,7 +448,7 @@ pub(super) fn do_get_state(
     match conn.query_row(
         "SELECT state FROM sync_state WHERE account_id = ?1 AND resource = ?2",
         rusqlite::params![account_id, resource],
-        |row| row.get(0),
+        |row| row.get("state"),
     ) {
         Ok(state) => Ok(Some(state)),
         Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
