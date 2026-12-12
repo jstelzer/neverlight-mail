@@ -80,9 +80,10 @@ pub fn ffi_save_account_settings(
     );
     model.update(SetupInput::SetField(FieldId::Token, token));
     match model.update(SetupInput::Submit) {
-        SetupTransition::Finished(SetupOutcome::Configured) => Ok(()),
+        SetupTransition::Finished(SetupOutcome::Configured { .. }) => Ok(()),
         SetupTransition::Finished(SetupOutcome::Cancelled) => Err("Edit cancelled".into()),
-        SetupTransition::Continue => {
+        // An edit saves in one step; it never signs in (only a new account does).
+        SetupTransition::Continue | SetupTransition::Verify(_) => {
             Err(model.error.unwrap_or_else(|| "Save failed".into()).into())
         }
     }

@@ -242,6 +242,19 @@ final class FfiBoundaryTests: XCTestCase {
         }
     }
 
+    func testOAuthGrantRoundTrips() {
+        let back = ffi_fixture_echo_oauth_grant(
+            FfiOAuthGrant(
+                issuer: "https://auth.example.test".intoRustString(),
+                client_id: unicode.intoRustString(),
+                resource: "https://jmap.example.test".intoRustString(),
+                token_endpoint: "https://auth.example.test/token".intoRustString()))
+        XCTAssertEqual(back.issuer.toString(), "https://auth.example.test")
+        XCTAssertEqual(back.client_id.toString(), unicode)
+        XCTAssertEqual(back.resource.toString(), "https://jmap.example.test")
+        XCTAssertEqual(back.token_endpoint.toString(), "https://auth.example.test/token")
+    }
+
     func testEnumsRoundTrip() {
         guard case .Everywhere = ffi_fixture_echo_discarded(.Everywhere) else {
             return XCTFail("Everywhere didn't come back")

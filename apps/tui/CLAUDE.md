@@ -21,7 +21,7 @@ Shares the same JMAP email engine as [neverlight-mail](../cosmic) (COSMIC deskto
 src/
 ├── main.rs          — Terminal setup/restore, picker init, async event loop (tokio::select!)
 ├── compose.rs       — ComposeState, quote/forward helpers
-├── setup.rs         — JMAP account setup TUI (label, URL, username, token, email)
+├── setup.rs         — Account setup on core's `SetupModel`: sign in (token, or Ctrl+O for the browser), confirm label and From, save
 ├── ui.rs            — Three-pane ratatui layout (thread rows, conversation), compose overlay, inline images
 └── app/
     ├── mod.rs       — App state, BgResult enum, AccountState, apply() dispatcher

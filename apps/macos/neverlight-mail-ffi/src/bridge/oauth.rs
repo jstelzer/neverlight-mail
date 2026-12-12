@@ -1,11 +1,5 @@
-use neverlight_mail_core::account_identity::{NewAccount, ServerIdentity, ensure_new};
-use neverlight_mail_core::config::{
-    AccountCapabilities, AuthBackend, FileAccountConfig, HistorySync, MultiAccountFileConfig,
-    new_account_id,
-};
 use neverlight_mail_core::keyring;
 use neverlight_mail_core::session::OAUTH_SCOPE;
-use neverlight_mail_core::setup::parse_email_list;
 use neverlight_mail_oauth::{
     AppInfo, ExpectedRedirect, IssuerParameter, OAuthFlow, Redirect, TokenSet, accept_redirect,
     discover_oauth_metadata, exchange_code, generate_code_verifier, pkce_challenge_s256,
@@ -126,61 +120,6 @@ fn token_result(token_set: TokenSet) -> Result<ffi::FfiTokenResult, FfiError> {
         access_token: token_set.access_token,
         refresh_token,
     })
-}
-
-/// Save a newly authorized account. The access token is used once, to ask
-/// the server who the account is: a duplicate of a configured account is
-/// refused (#26) before anything is stored.
-pub async fn ffi_oauth_save_account(
-    account: ffi::FfiNewOAuthAccount,
-    access_token: String,
-    refresh_token: String,
-) -> Result<(), FfiError> {
-    let ffi::FfiNewOAuthAccount {
-        jmap_url,
-        username,
-        email,
-        label,
-        issuer,
-        client_id,
-        resource,
-        token_endpoint,
-    } = account;
-    let (jmap_url, username) = (jmap_url.trim().to_string(), username.trim().to_string());
-    let identity = ServerIdentity::fetch_with_token(&jmap_url, &access_token).await?;
-
-    let mut multi = MultiAccountFileConfig::load()?.unwrap_or_default();
-    let new = NewAccount {
-        jmap_url: &jmap_url,
-        username: &username,
-        identity: Some(&identity),
-    };
-    ensure_new(&multi.accounts, &new)?;
-
-    let label = match label.trim() {
-        "" => username.clone(),
-        label => label.to_string(),
-    };
-    let fac = FileAccountConfig {
-        id: new_account_id(),
-        label,
-        jmap_url,
-        username,
-        auth: AuthBackend::OAuth {
-            issuer,
-            client_id,
-            resource,
-            token_endpoint,
-            refresh_token_plaintext: None,
-        },
-        email_addresses: parse_email_list(&email),
-        capabilities: AccountCapabilities::default(),
-        history_sync: HistorySync::Off,
-        server_identity: Some(identity),
-    };
-    keyring::set_oauth_refresh(&fac.id, &refresh_token)?;
-    multi.accounts.push(fac);
-    Ok(multi.save()?)
 }
 
 pub async fn ffi_oauth_reauth_start(

@@ -78,7 +78,7 @@ fn validate_history_sync(history_sync: HistorySync) -> Option<String> {
 }
 
 /// Lightweight JMAP URL sanity check.
-fn validate_jmap_url(url: &str) -> Option<String> {
+pub(super) fn validate_jmap_url(url: &str) -> Option<String> {
     let url = url.trim();
     if url.is_empty() {
         return Some("JMAP session URL is required".into());

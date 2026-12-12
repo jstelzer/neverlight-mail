@@ -131,6 +131,14 @@ extension MailState {
         }
     }
 
+    func requestSaveSetup() {
+        Task {
+            await store.scheduleLatestLifecycleIntent(.saveSetup) {
+                await self.saveSetup()
+            }
+        }
+    }
+
     func requestOAuthSetup() {
         Task {
             await store.scheduleLatestLifecycleIntent(.oauthSetup) {

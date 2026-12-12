@@ -38,15 +38,10 @@ pub async fn connect_as(
 ) -> (JmapSession, neverlight_mail_core::client::JmapClient) {
     let url = session_url();
 
-    if token.starts_with("fmu1-") {
-        JmapSession::connect_with_token(&url, token)
-            .await
-            .expect("Bearer auth failed")
-    } else {
-        JmapSession::connect_with_basic(&url, user, token)
-            .await
-            .expect("Basic auth failed")
-    }
+    // An API token (`fmu1-`) as Bearer, else Basic: as the apps connect.
+    JmapSession::connect_with_app_password(&url, user, token)
+        .await
+        .expect("sign-in failed")
 }
 
 /// An empty cache for one test. In memory: a file would carry sync state

@@ -130,7 +130,6 @@ pub struct AppModel {
     pub(in crate::app) setup_password_visible: bool,
     pub(in crate::app) confirm_delete_account_id: Option<AccountId>,
     pub(in crate::app) oauth_phase: OAuthSetupPhase,
-    pub(in crate::app) oauth_error: Option<String>,
 
     // DnD state
     pub(in crate::app) folder_drag_target: Option<usize>,

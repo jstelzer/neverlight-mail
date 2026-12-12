@@ -49,21 +49,45 @@ pub async fn get_identities(client: &JmapClient) -> Result<Vec<Identity>, JmapEr
 /// The identity to send with and the From address to put on the message.
 ///
 /// A configured address picks its identity (`find_identity_for_address`) and
-/// is the From address. With no address configured, the server's first
-/// identity with a concrete address (not `*@domain`) supplies both.
-/// `None` when neither gives an address.
+/// is the From address. With no address configured, the account's own
+/// addresses (`own_addresses`: its identities', else who it signed in as)
+/// supply the first, sent through the identity that allows it
+/// (#128: Cyrus's empty-address identity for the username). `None` when
+/// nothing gives an address.
 pub fn resolve_sender<'a>(
     identities: &'a [Identity],
     configured: Option<&str>,
+    signed_in_as: &[String],
 ) -> Option<(&'a Identity, String)> {
     match configured.filter(|a| !a.is_empty()) {
         Some(address) => {
             find_identity_for_address(identities, address).map(|id| (id, address.to_string()))
         }
-        None => identities
-            .iter()
-            .find(|id| !id.email.starts_with("*@") && id.email.contains('@'))
-            .map(|id| (id, id.email.clone())),
+        None => own_addresses(identities, signed_in_as)
+            .into_iter()
+            .find_map(|address| identity_for_sending(identities, &address).map(|id| (id, address))),
+    }
+}
+
+/// The addresses the account sends as: its identities with a concrete
+/// address (not `*@domain`), else the first name it signed in as
+/// (`JmapClient::signed_in_as`) that is an address. Setup offers them as
+/// From; a send with no From takes the first.
+pub(crate) fn own_addresses(identities: &[Identity], signed_in_as: &[String]) -> Vec<String> {
+    sender_choices(&[], identities, signed_in_as)
+}
+
+/// `local@domain`, nothing more: no spaces, no wildcard, one `@`.
+fn is_address(s: &str) -> bool {
+    match s.split_once('@') {
+        Some((local, domain)) => {
+            !local.is_empty()
+                && local != "*"
+                && domain.contains('.')
+                && !domain.contains('@')
+                && !s.contains(char::is_whitespace)
+        }
+        None => false,
     }
 }
 
@@ -117,9 +141,14 @@ pub(crate) fn find_identity_for_address<'a>(
 
 /// Addresses to offer as From, in order: the configured ones, then the
 /// server's identities with a concrete address (not `*@domain`) that aren't
-/// already listed. A `*@domain` identity also allows any typed address in
-/// its domain (`identity_permitting`).
-pub fn sender_choices(configured: &[String], identities: &[Identity]) -> Vec<String> {
+/// already listed, then, if nothing else gave one, the first name the
+/// account signed in as that is an address. A `*@domain` identity also allows any typed
+/// address in its domain (`identity_permitting`).
+pub fn sender_choices(
+    configured: &[String],
+    identities: &[Identity],
+    signed_in_as: &[String],
+) -> Vec<String> {
     let mut choices: Vec<String> = Vec::new();
     let concrete = identities
         .iter()
@@ -131,6 +160,14 @@ pub fn sender_choices(configured: &[String], identities: &[Identity]) -> Vec<Str
             continue;
         }
         choices.push(address.to_string());
+    }
+    if choices.is_empty()
+        && let Some(name) = signed_in_as
+            .iter()
+            .map(|n| n.trim())
+            .find(|n| is_address(n))
+    {
+        choices.push(name.to_string());
     }
     choices
 }
@@ -224,6 +261,10 @@ mod tests {
     }
 
     // -- Identity matching --
+
+    fn as_(name: &str) -> Vec<String> {
+        vec![name.to_string()]
+    }
 
     fn test_identities() -> Vec<Identity> {
         vec![
@@ -336,7 +377,7 @@ mod tests {
             " ".to_string(),
         ];
         assert_eq!(
-            sender_choices(&configured, &ids),
+            sender_choices(&configured, &ids, &as_("alice@cyrus.test")),
             [
                 "mental@neverlight.com",
                 "JStelzer@fastmail.com",
@@ -344,7 +385,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            sender_choices(&[], &ids),
+            sender_choices(&[], &ids, &as_("alice@cyrus.test")),
             ["jstelzer@fastmail.com", "cynic@elitistbastard.com"]
         );
     }
@@ -367,7 +408,7 @@ mod tests {
     #[test]
     fn sender_is_the_configured_address_with_its_identity() {
         let ids = test_identities();
-        let (identity, from) = resolve_sender(&ids, Some("mental@neverlight.com")).unwrap();
+        let (identity, from) = resolve_sender(&ids, Some("mental@neverlight.com"), &[]).unwrap();
         assert_eq!(identity.id, "id-nl");
         assert_eq!(from, "mental@neverlight.com");
     }
@@ -377,7 +418,8 @@ mod tests {
         let mut ids = test_identities();
         ids.rotate_left(1); // wildcard first
         for configured in [None, Some("")] {
-            let (identity, from) = resolve_sender(&ids, configured).unwrap();
+            let (identity, from) =
+                resolve_sender(&ids, configured, &as_("me@other.example")).unwrap();
             assert_eq!(identity.id, "id-eb");
             assert_eq!(from, "cynic@elitistbastard.com");
         }
@@ -386,7 +428,45 @@ mod tests {
     #[test]
     fn no_sender_without_configuration_or_concrete_identity() {
         let wildcard_only = vec![test_identities().remove(1)];
-        assert!(resolve_sender(&wildcard_only, None).is_none());
-        assert!(resolve_sender(&[], None).is_none());
+        assert!(resolve_sender(&wildcard_only, None, &[]).is_none());
+        assert!(resolve_sender(&[], None, &as_("alice")).is_none());
+    }
+
+    #[test]
+    fn sender_falls_back_to_the_signed_in_address() {
+        // Cyrus (#128): one identity, no address; the session's username is one.
+        let empty = Identity {
+            id: "id-empty".into(),
+            name: String::new(),
+            email: String::new(),
+            may_delete: false,
+        };
+        let ids = vec![empty];
+        // Cyrus's session says `alice`; the login is the address.
+        let cyrus = vec!["alice".to_string(), "alice@cyrus.test".to_string()];
+        let (identity, from) = resolve_sender(&ids, None, &cyrus).unwrap();
+        assert_eq!(
+            (identity.id.as_str(), from.as_str()),
+            ("id-empty", "alice@cyrus.test")
+        );
+        // The order: configured, then identities, then who it signed in as.
+        let mut both = test_identities();
+        both.push(ids[0].clone());
+        let (_, from) = resolve_sender(&both, None, &cyrus).unwrap();
+        assert_eq!(from, "jstelzer@fastmail.com");
+        let (_, from) = resolve_sender(&both, Some("x@neverlight.com"), &cyrus).unwrap();
+        assert_eq!(from, "x@neverlight.com");
+        // A username that isn't an address gives nothing.
+        assert!(resolve_sender(&ids, None, &as_("alice")).is_none());
+        assert_eq!(
+            sender_choices(&[], &ids, &as_("alice@cyrus.test")),
+            ["alice@cyrus.test"]
+        );
+        assert_eq!(own_addresses(&ids, &as_("alice")), Vec::<String>::new());
+        assert_eq!(
+            own_addresses(&ids, &as_("*@cyrus.test")),
+            Vec::<String>::new()
+        );
+        assert_eq!(own_addresses(&ids, &cyrus), ["alice@cyrus.test"]);
     }
 }

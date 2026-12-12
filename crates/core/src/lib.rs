@@ -12,6 +12,7 @@ mod engine {
     pub(crate) mod address;
     pub(crate) mod attachment;
     pub(crate) mod backfill;
+    pub(crate) mod blob;
     pub(crate) mod client;
     pub(crate) mod config;
     pub(crate) mod datefmt;
@@ -140,8 +141,10 @@ pub mod session {
 
 pub mod setup {
     pub use crate::engine::setup::{
-        FieldId, SetupFields, SetupInput, SetupModel, SetupOutcome, SetupRequest, SetupTransition,
-        needs_input_after_connect_error, parse_email_list, store_token,
+        AccountChoices, Credential, FieldId, OAuthGrant, SetupFields, SetupInput, SetupModel,
+        SetupOutcome, SetupRequest, SetupStep, SetupTransition, SignIn, Verified, VerifyError,
+        needs_input_after_connect_error, parse_email_list, save_new_account, save_reauth,
+        store_token, verify,
     };
 }
 

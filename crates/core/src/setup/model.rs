@@ -3,12 +3,24 @@
 
 use super::form::{FieldId, SetupFields, SetupInput, SetupOutcome, SetupTransition};
 use super::request::SetupRequest;
+use super::save::save_reauth;
+use super::verify::{Credential, OAuthGrant, SignIn, Verified, VerifyError};
 use crate::engine::config::{AccountId, ConfigNeedsInput, DEFAULT_JMAP_SESSION_URL, HistorySync};
+
+/// Where a new account's setup is: signing in, waiting for the server, or
+/// confirming what it said. Other requests stay at `SignIn`.
+#[derive(Debug, Clone)]
+pub enum SetupStep {
+    SignIn,
+    Verifying,
+    Confirm(Box<Verified>),
+}
 
 /// UI-agnostic setup state. Frontends read fields for rendering and call
 /// [`update()`] with mapped input events.
 pub struct SetupModel {
     pub request: SetupRequest,
+    pub step: SetupStep,
     pub label: String,
     pub jmap_url: String,
     pub username: String,
@@ -28,6 +40,7 @@ impl SetupModel {
         match needs {
             ConfigNeedsInput::FullSetup => Self {
                 request,
+                step: SetupStep::SignIn,
                 label: String::new(),
                 jmap_url: DEFAULT_JMAP_SESSION_URL.into(),
                 username: String::new(),
@@ -44,6 +57,7 @@ impl SetupModel {
                 ..
             } => Self {
                 request,
+                step: SetupStep::SignIn,
                 label: String::new(),
                 jmap_url: jmap_url.clone(),
                 username: username.clone(),
@@ -61,6 +75,7 @@ impl SetupModel {
                 ..
             } => Self {
                 request,
+                step: SetupStep::SignIn,
                 label: label.clone(),
                 jmap_url: jmap_url.clone(),
                 username: username.clone(),
@@ -78,6 +93,7 @@ impl SetupModel {
     pub fn for_edit(account_id: AccountId, fields: SetupFields) -> Self {
         Self {
             request: SetupRequest::Edit { account_id },
+            step: SetupStep::SignIn,
             label: fields.label,
             jmap_url: fields.jmap_url,
             username: fields.username,
@@ -108,17 +124,40 @@ impl SetupModel {
 
     /// Title string for the setup dialog/form.
     pub fn title(&self) -> &str {
-        match &self.request {
-            SetupRequest::Full => "Account Setup",
-            SetupRequest::TokenOnly { .. } => "Enter API Token",
-            SetupRequest::Edit { .. } => "Edit Account",
-            SetupRequest::Reauth { .. } => "Re-authorize Account",
+        match (&self.request, &self.step) {
+            (SetupRequest::Full, SetupStep::SignIn) => "Add Account",
+            (SetupRequest::Full, SetupStep::Verifying) => "Signing In…",
+            (SetupRequest::Full, SetupStep::Confirm(_)) => "Confirm Account",
+            (request, _) => request.title(),
         }
     }
 
+    /// The fields that can be edited now: a new account's depend on its step.
+    pub fn editable_fields(&self) -> &[FieldId] {
+        match (&self.request, &self.step) {
+            (SetupRequest::Full, SetupStep::SignIn) => FieldId::SIGN_IN,
+            (SetupRequest::Full, SetupStep::Verifying) => &[],
+            (SetupRequest::Full, SetupStep::Confirm(_)) => FieldId::CONFIRM,
+            (request, _) => request.editable_fields(),
+        }
+    }
+
+    /// The sign-in typed into the form (token and username).
+    pub(super) fn typed_sign_in(&self) -> SignIn {
+        SignIn {
+            jmap_url: self.jmap_url.trim().to_string(),
+            credential: Credential::Token {
+                username: self.username.trim().to_string(),
+                token: self.token.clone(),
+            },
+        }
+    }
+}
+
+impl SetupModel {
     /// Whether a specific field is read-only.
     pub fn is_readonly(&self, field: FieldId) -> bool {
-        self.request.is_readonly(field)
+        !self.editable_fields().contains(&field)
     }
 
     /// Get the current value of a text field.
@@ -180,12 +219,71 @@ impl SetupModel {
             SetupInput::Cancel => {
                 return SetupTransition::Finished(SetupOutcome::Cancelled);
             }
+            SetupInput::Back => {
+                if let SetupStep::Confirm(_) = self.step {
+                    self.step = SetupStep::SignIn;
+                    self.active_field = FieldId::JmapUrl;
+                    self.error = None;
+                }
+            }
+            SetupInput::OAuthSignedIn(grant) => return self.oauth_signed_in(grant),
+            SetupInput::Verified(result) => self.verified(result),
         }
         SetupTransition::Continue
     }
 
+    fn oauth_signed_in(&mut self, grant: OAuthGrant) -> SetupTransition {
+        match &self.request {
+            SetupRequest::Full => {
+                self.step = SetupStep::Verifying;
+                self.error = None;
+                SetupTransition::Verify(SignIn {
+                    jmap_url: self.jmap_url.trim().to_string(),
+                    credential: Credential::OAuth(grant),
+                })
+            }
+            SetupRequest::Reauth { account_id, .. } => {
+                let account_id = account_id.clone();
+                match save_reauth(&account_id, grant) {
+                    Ok(()) => SetupTransition::Finished(SetupOutcome::Configured { account_id }),
+                    Err(e) => {
+                        self.error = Some(e);
+                        SetupTransition::Continue
+                    }
+                }
+            }
+            SetupRequest::TokenOnly { .. } | SetupRequest::Edit { .. } => SetupTransition::Continue,
+        }
+    }
+
+    /// The server's answer: go on to confirm, prefilling what it suggests
+    /// where nothing was typed, or back to signing in with its error. A late
+    /// answer (after Back or Cancel) is dropped.
+    fn verified(&mut self, result: Result<Verified, VerifyError>) {
+        let SetupStep::Verifying = self.step else {
+            return;
+        };
+        match result {
+            Ok(verified) => {
+                if self.label.trim().is_empty() {
+                    self.label = verified.username.clone();
+                }
+                if self.email.trim().is_empty() {
+                    self.email = verified.addresses.join(", ");
+                }
+                self.active_field = FieldId::Label;
+                self.error = None;
+                self.step = SetupStep::Confirm(Box::new(verified));
+            }
+            Err(e) => {
+                self.step = SetupStep::SignIn;
+                self.error = Some(e.to_string());
+            }
+        }
+    }
+
     fn cycle_field(&mut self, direction: i32) {
-        let fields = self.request.editable_fields();
+        let fields = self.editable_fields();
         if fields.len() <= 1 {
             return;
         }
@@ -196,3 +294,18 @@ impl SetupModel {
         }
     }
 }
+
+impl SetupRequest {
+    fn title(&self) -> &'static str {
+        match self {
+            SetupRequest::Full => "Add Account",
+            SetupRequest::TokenOnly { .. } => "Enter API Token",
+            SetupRequest::Edit { .. } => "Edit Account",
+            SetupRequest::Reauth { .. } => "Re-authorize Account",
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "model_tests.rs"]
+mod tests;

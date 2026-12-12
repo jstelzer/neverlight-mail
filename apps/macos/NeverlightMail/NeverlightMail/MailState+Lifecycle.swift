@@ -137,20 +137,6 @@ extension MailState {
         }
     }
 
-    func submitSetup() async {
-        do {
-            try ffi_setup_submit(
-                setupJmapUrl, setupUsername, setupToken,
-                setupEmail, setupLabel
-            )
-        } catch {
-            status = "Setup failed: \(errorMessage(error))"
-            return
-        }
-        needsSetup = false
-        await connect()
-    }
-
     func submitToken() async {
         guard !tokenInput.isEmpty else { return }
         do {
@@ -212,24 +198,17 @@ extension MailState {
             status = "Exchanging authorization code..."
             let tokens = try await completeOAuth(oauthStart, callbackURL: callbackURL, redirectUri: redirectUri)
 
-            status = "Saving account..."
-            try await ffi_oauth_save_account(
-                FfiNewOAuthAccount(
-                    jmap_url: setupJmapUrl.intoRustString(),
-                    username: setupUsername.intoRustString(),
-                    email: setupEmail.intoRustString(),
-                    label: setupLabel.intoRustString(),
-                    issuer: oauthStart.issuer,
-                    client_id: oauthStart.client_id,
-                    resource: oauthStart.resource,
-                    token_endpoint: oauthStart.token_endpoint
-                ),
-                tokens.access_token.toString(),
-                tokens.refresh_token.toString()
+            let grant = FfiOAuthGrant(
+                issuer: oauthStart.issuer,
+                client_id: oauthStart.client_id,
+                resource: oauthStart.resource,
+                token_endpoint: oauthStart.token_endpoint
             )
-
-            needsSetup = false
-            await connect()
+            let url = setupJmapUrl
+            let (access, refresh) = (tokens.access_token.toString(), tokens.refresh_token.toString())
+            await signInSetup {
+                try await ffi_setup_verify_oauth(url, grant, access, refresh)
+            }
         } catch let error as ASWebAuthenticationSessionError
             where error.code == .canceledLogin
         {

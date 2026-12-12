@@ -185,8 +185,10 @@ async fn send_one(
         return Ok(());
     }
     if saved.draft.from.trim().is_empty() {
-        // No address chosen: the server's identity supplies one.
-        let Some((_, from)) = submit::resolve_sender(identities, None) else {
+        // No address chosen: the server's identity, else the signed-in
+        // address, supplies one (#128).
+        let Some((_, from)) = submit::resolve_sender(identities, None, &client.signed_in_as())
+        else {
             return Err(SendError::NoSender);
         };
         let mut draft = saved.draft;

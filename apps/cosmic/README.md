@@ -61,7 +61,7 @@ crates/core/                        Headless JMAP engine (zero COSMIC deps)
 │   ├── mime.rs                     render_body, render_body_markdown, open_link
 │   ├── keyring.rs                  OS keyring credential backend
 │   ├── models.rs                   Folder, MessageSummary, AttachmentData
-│   ├── setup.rs                    UI-agnostic setup state machine
+│   ├── setup/                      UI-agnostic setup: sign in, confirm, save
 │   └── store/                      SQLite cache (schema, flags, queries, handle)
 
 neverlight-mail/                    COSMIC desktop GUI
@@ -74,7 +74,7 @@ neverlight-mail/                    COSMIC desktop GUI
 │   │   ├── compose.rs              Compose handlers + quote/forward helpers
 │   │   ├── navigation.rs           Keyboard nav, visibility filtering
 │   │   ├── search.rs               Full-text search handlers
-│   │   ├── setup.rs                Setup dialog handlers + view
+│   │   ├── setup/                  Setup dialog: messages, browser sign-in, view
 │   │   ├── sync.rs                 Connection, sync, folder handlers
 │   │   └── watch.rs                JMAP EventSource watch stream + event handlers
 │   └── ui/

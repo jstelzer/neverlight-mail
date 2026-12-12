@@ -2,13 +2,11 @@
 //! the config file, for each kind of request.
 
 use super::form::{SetupOutcome, SetupTransition};
-use super::model::SetupModel;
+use super::model::{SetupModel, SetupStep};
 use super::request::SetupRequest;
+use super::save::{AccountChoices, save_new_account};
 use super::validate::parse_email_list;
-use crate::engine::account_identity::{NewAccount, ensure_new};
-use crate::engine::config::{
-    AccountCapabilities, FileAccountConfig, MultiAccountFileConfig, PasswordBackend, new_account_id,
-};
+use crate::engine::config::{FileAccountConfig, MultiAccountFileConfig, PasswordBackend};
 use crate::engine::keyring;
 
 impl SetupModel {
@@ -45,55 +43,40 @@ impl SetupModel {
                     self.error = Some(format!("Failed to save config: {e}"));
                     return SetupTransition::Continue;
                 }
-                SetupTransition::Finished(SetupOutcome::Configured)
+                SetupTransition::Finished(SetupOutcome::Configured {
+                    account_id: account_id.clone(),
+                })
             }
 
-            SetupRequest::Full => {
-                if let Some(err) = self.validate() {
-                    self.error = Some(err);
-                    return SetupTransition::Continue;
+            SetupRequest::Full => match &self.step {
+                SetupStep::SignIn => {
+                    let sign_in = self.typed_sign_in();
+                    if let Err(e) = sign_in.validate() {
+                        self.error = Some(e.to_string());
+                        return SetupTransition::Continue;
+                    }
+                    self.step = SetupStep::Verifying;
+                    self.error = None;
+                    SetupTransition::Verify(sign_in)
                 }
-
-                let jmap_url = self.jmap_url.trim().to_string();
-                let username = self.username.trim().to_string();
-                let email_addresses = parse_email_list(&self.email);
-                let label = if self.label.trim().is_empty() {
-                    username.clone()
-                } else {
-                    self.label.trim().to_string()
-                };
-                let mut multi = MultiAccountFileConfig::load()
-                    .ok()
-                    .flatten()
-                    .unwrap_or_default();
-                // Before the token is stored: a refused duplicate stores nothing.
-                let new = NewAccount {
-                    jmap_url: &jmap_url,
-                    username: &username,
-                    identity: None,
-                };
-                if let Err(e) = ensure_new(&multi.accounts, &new) {
-                    self.error = Some(e);
-                    return SetupTransition::Continue;
+                SetupStep::Verifying => SetupTransition::Continue,
+                SetupStep::Confirm(verified) => {
+                    let choices = AccountChoices {
+                        label: self.label.clone(),
+                        addresses: parse_email_list(&self.email),
+                        history_sync: self.history_sync,
+                    };
+                    match save_new_account((**verified).clone(), choices) {
+                        Ok(account_id) => {
+                            SetupTransition::Finished(SetupOutcome::Configured { account_id })
+                        }
+                        Err(e) => {
+                            self.error = Some(e);
+                            SetupTransition::Continue
+                        }
+                    }
                 }
-                let fac = FileAccountConfig {
-                    id: new_account_id(),
-                    label,
-                    auth: store_token(&username, &jmap_url, &self.token),
-                    jmap_url,
-                    username,
-                    email_addresses,
-                    capabilities: AccountCapabilities::default(),
-                    history_sync: self.history_sync,
-                    server_identity: None,
-                };
-                multi.accounts.push(fac);
-                if let Err(e) = multi.save() {
-                    self.error = Some(format!("Failed to save config: {e}"));
-                    return SetupTransition::Continue;
-                }
-                SetupTransition::Finished(SetupOutcome::Configured)
-            }
+            },
 
             SetupRequest::Edit { account_id } => {
                 let jmap_url = self.jmap_url.trim().to_string();
@@ -154,7 +137,9 @@ impl SetupModel {
                     self.error = Some(format!("Failed to save config: {e}"));
                     return SetupTransition::Continue;
                 }
-                SetupTransition::Finished(SetupOutcome::Configured)
+                SetupTransition::Finished(SetupOutcome::Configured {
+                    account_id: account_id.clone(),
+                })
             }
 
             SetupRequest::Reauth { .. } => {

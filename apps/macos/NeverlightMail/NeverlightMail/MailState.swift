@@ -76,6 +76,8 @@ final class MailState {
     var setupEmail: String = ""
     var setupLabel: String = ""
     var setupUseOAuth: Bool = false
+    /// Adding an account: sign in, then confirm what the server suggested (#128).
+    var setupStep: SetupStep = .signIn
     var isOAuthInProgress: Bool = false
     var oauthSessionRef: AnyObject?
     var oauthContextRef: AnyObject?

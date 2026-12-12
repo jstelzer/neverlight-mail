@@ -95,9 +95,11 @@ impl cosmic::Application for AppModel {
             | Message::SetupPasswordVisibilityToggled
             | Message::SetupEmailAddressesChanged(_)
             | Message::SetupSubmit
+            | Message::SetupBack
             | Message::SetupCancel
+            | Message::SetupVerified(_)
             | Message::SetupOAuthStart
-            | Message::SetupOAuthTokensReceived(_) => self.handle_setup(message),
+            | Message::SetupOAuthSignedIn(_) => self.handle_setup(message),
 
             // Account management
             Message::AccountAdd
