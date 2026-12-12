@@ -552,6 +552,7 @@ dist-linux version:
     arch="$(uname -m)"
     name="neverlight-mail-{{version}}-linux-${arch}"
     dist="target/dist"
+    cargo_target="${CARGO_TARGET_DIR:-target}"
     stage="${dist}/${name}"
     res="apps/cosmic/resources"
     app_id="com.neverlight.email"
@@ -559,8 +560,8 @@ dist-linux version:
     RUSTFLAGS="{{release_rustflags}}" cargo build --locked --release -p neverlight-mail -p neverlight-mail-tui
 
     rm -rf "${stage}" "${dist}/${name}.tar.gz" "${dist}/${name}.tar.gz.sha256"
-    install -Dm755 target/release/neverlight-mail "${stage}/bin/neverlight-mail"
-    install -Dm755 target/release/neverlight-mail-tui "${stage}/bin/neverlight-mail-tui"
+    install -Dm755 "${cargo_target}/release/neverlight-mail" "${stage}/bin/neverlight-mail"
+    install -Dm755 "${cargo_target}/release/neverlight-mail-tui" "${stage}/bin/neverlight-mail-tui"
     install -Dm644 "${res}/${app_id}.desktop" "${stage}/share/applications/${app_id}.desktop"
     install -Dm644 "${res}/${app_id}.metainfo.xml" "${stage}/share/metainfo/${app_id}.metainfo.xml"
     for size in 16 32 48 64 128 256 512; do
@@ -676,6 +677,31 @@ apple-preflight:
         command -v "$tool" >/dev/null || { echo "Missing tool: $tool (run: mise install)" >&2; exit 1; }
     done
     echo "Xcode: $(xcodebuild -version | head -1)"
+
+# Linux build container (#129): Ubuntu 24.04 with the pinned toolchain and
+# tools (ci/linux/), the checkout mounted, the cargo cache and target dir in
+# named volumes. The command runs with no network (only `cargo fetch` gets
+# one), unprivileged, on a read-only root. This machine's architecture by
+# default; LINUX_PLATFORM=linux/amd64 for what the release ships (emulated on
+# Apple silicon). For iterating, not releasing: published artifacts come from
+# release.yml on GitHub's runners, which attests them.
+#   just linux just check           # the Linux checks, COSMIC included
+#   just linux just dist-linux v0.0.0
+# Run a command in the Linux build container
+[positional-arguments]
+linux *cmd:
+    ci/linux/run.sh "$@"
+
+# A shell in the Linux build container
+linux-shell:
+    ci/linux/run.sh bash
+
+# Delete the Linux container's images and volumes (cargo cache, target dirs)
+linux-clean:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    docker image ls --format '{{{{.Repository}}:{{{{.Tag}}' neverlight-linux | xargs -r docker image rm
+    docker volume ls --format '{{{{.Name}}' --filter name=neverlight-linux- | xargs -r docker volume rm
 
 # Self-hosted CI runner: one throwaway Tart VM per Apple job, on this Mac
 # (#49; scripts and setup in ci/tart/).
