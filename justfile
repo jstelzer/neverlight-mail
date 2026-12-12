@@ -621,6 +621,12 @@ sbom version platform dir="target/dist":
 verify-artifacts version dir="target/dist":
     bash dist/verify-artifacts.sh {{version}} {{dir}}
 
+# Whether REF (a tag, branch or commit) is on main with every check main's
+# ruleset requires passed on it (#59): release.yml's gate, which stands in for
+# running the checks again. Needs gh, signed in.
+release-gate ref:
+    dist/release-gate.sh {{ref}}
+
 cosmic *args:
     just -f apps/cosmic/justfile {{args}}
 
