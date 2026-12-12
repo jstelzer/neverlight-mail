@@ -152,6 +152,11 @@ to a PR cancels its running checks.
   `just check-security`, and on PRs GitHub's dependency review. `deny.toml`
   is the policy: every exception in it carries its reason. The apps ship as
   MIT OR Apache-2.0, so GPL/LGPL dependencies fail the license check.
+- `.github/workflows/release.yml` (v* tags; a manual dry run from main):
+  builds, verifies, attests and publishes the release. It doesn't run the
+  checks again: its first job (`dist/release-gate.sh`, `just release-gate
+  REF`) requires the tagged commit to be on main with every required check
+  passed on it (#59). So tag only a commit whose main run went green.
 - `.github/workflows/apple.yml` (`xcode-27` runner, or the self-hosted Tart
   runner when the repo variable `APPLE_RUNNER` is set; Xcode pinned through
   `DEVELOPER_DIR`): the Rust workspace built on macOS, plus FFI tests, the

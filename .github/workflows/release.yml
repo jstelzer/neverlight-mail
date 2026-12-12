@@ -9,6 +9,11 @@ name: Release
 # platform inspects the artifacts on a fresh runner that didn't build them
 # (dist/verify-artifacts.sh, #29); if either fails, nothing is published.
 #
+# Gate (#59): nothing builds until the tagged commit is on main and every
+# check main's ruleset requires passed on it (dist/release-gate.sh). That's
+# the same test suite a release would otherwise run again, already run on
+# this exact commit. A dry run reports the gate but goes on either way.
+#
 # Dry run (#55): start it by hand (Actions → Release → Run workflow, from
 # main). It builds the Linux tarball and the signed, notarized DMG and keeps
 # them as run artifacts for 7 days; it skips TestFlight (uploads use up build
@@ -51,8 +56,30 @@ permissions:
   contents: read
 
 jobs:
+  gate:
+    name: Tested on main
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # A dry run may test the workflow from a branch: report, don't stop it.
+    continue-on-error: ${{ github.event_name != 'push' }}
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: dist/release-gate.sh
+          sparse-checkout-cone-mode: false
+
+      - name: On main, with main's required checks passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: dist/release-gate.sh "$GITHUB_SHA"
+
   linux:
     name: Linux tarball
+    needs: gate
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -87,10 +114,8 @@ jobs:
         with:
           version: 2026.12.6
 
-      # No cache: release builds start clean.
-
-      # Don't ship what doesn't pass.
-      - run: just check
+      # No cache: release builds start clean. No `just check`: the gate job
+      # found main's checks passed on this commit.
 
       - name: Build tarball
         run: just dist-linux "$VERSION"
@@ -110,6 +135,7 @@ jobs:
 
   macos:
     name: macOS DMG (signed, notarized)
+    needs: gate
     runs-on: ${{ vars.APPLE_RUNNER || 'xcode-27' }}
     timeout-minutes: 90
     # The signing secrets: v* tags and main only.
@@ -205,6 +231,7 @@ jobs:
 
   ios:
     name: iOS build to TestFlight
+    needs: gate
     if: github.event_name == 'push'
     runs-on: ${{ vars.APPLE_RUNNER || 'xcode-27' }}
     timeout-minutes: 90
