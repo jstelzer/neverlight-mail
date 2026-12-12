@@ -552,6 +552,7 @@ dist-linux version:
     arch="$(uname -m)"
     name="neverlight-mail-{{version}}-linux-${arch}"
     dist="target/dist"
+    cargo_target="${CARGO_TARGET_DIR:-target}"
     stage="${dist}/${name}"
     res="apps/cosmic/resources"
     app_id="com.neverlight.email"
@@ -559,8 +560,8 @@ dist-linux version:
     RUSTFLAGS="{{release_rustflags}}" cargo build --locked --release -p neverlight-mail -p neverlight-mail-tui
 
     rm -rf "${stage}" "${dist}/${name}.tar.gz" "${dist}/${name}.tar.gz.sha256"
-    install -Dm755 target/release/neverlight-mail "${stage}/bin/neverlight-mail"
-    install -Dm755 target/release/neverlight-mail-tui "${stage}/bin/neverlight-mail-tui"
+    install -Dm755 "${cargo_target}/release/neverlight-mail" "${stage}/bin/neverlight-mail"
+    install -Dm755 "${cargo_target}/release/neverlight-mail-tui" "${stage}/bin/neverlight-mail-tui"
     install -Dm644 "${res}/${app_id}.desktop" "${stage}/share/applications/${app_id}.desktop"
     install -Dm644 "${res}/${app_id}.metainfo.xml" "${stage}/share/metainfo/${app_id}.metainfo.xml"
     for size in 16 32 48 64 128 256 512; do
