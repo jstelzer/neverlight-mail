@@ -15,10 +15,16 @@ use std::time::{Duration, Instant};
 
 use super::super::test_support::{ACCOUNT, email};
 use crate::engine::drafts::DraftId;
-use crate::engine::models::{CoverageEnd, CoverageMark, FetchedThreadPage, ThreadPageRequest};
+use crate::engine::models::{
+    CoverageEnd, CoverageMark, FetchedThreadPage, ThreadCursor, ThreadPageRequest,
+};
 use crate::engine::store::CacheHandle;
 
-const MESSAGES: usize = 50_000;
+/// The mailbox sizes measured: filled to the first, measured, then to the
+/// next (#142: a thread-list page should cost the same at each).
+const SIZES: [usize; 2] = [50_000, 200_000];
+/// Where history sync's pages start, below every seeded message.
+const SYNCED_FROM: usize = 10_000_000;
 const WITH_BODY: usize = 10_000;
 /// Messages per thread.
 const PER_THREAD: usize = 2;
@@ -85,13 +91,18 @@ async fn save_page(cache: &CacheHandle, from: usize, to: usize, words: &mut Word
         .expect("save page");
 }
 
-async fn seed(cache: &CacheHandle) {
-    let mut words = Words { seed: 1 };
+/// Fill the mailbox from `have` messages to `size`; the first fill also
+/// caches bodies.
+async fn seed(cache: &CacheHandle, have: usize, size: usize) {
+    let mut words = Words {
+        seed: 1 + have as u64,
+    };
     let started = Instant::now();
-    for from in (0..MESSAGES).step_by(1_000) {
+    for from in (have..size).step_by(1_000) {
         save_page(cache, from, from + 1_000, &mut words).await;
     }
-    for i in 0..WITH_BODY {
+    let bodies = if have == 0 { WITH_BODY } else { 0 };
+    for i in 0..bodies {
         let body = words.text(600);
         cache
             .save_body(
@@ -105,7 +116,7 @@ async fn seed(cache: &CacheHandle) {
             .expect("save body");
     }
     eprintln!(
-        "seeded {MESSAGES} messages, {WITH_BODY} bodies in {:?}",
+        "{size} messages ({bodies} bodies added) in {:?}",
         started.elapsed()
     );
 }
@@ -136,17 +147,23 @@ enum Load {
     Both,
 }
 
-async fn scenario(cache: Rc<CacheHandle>, load: Load, name: &str) {
+async fn scenario(
+    cache: Rc<CacheHandle>,
+    load: Load,
+    name: &str,
+    size: usize,
+    synced: Rc<std::cell::Cell<usize>>,
+) {
     let stop = Rc::new(std::cell::Cell::new(false));
     let mut background = Vec::new();
     if matches!(load, Load::HistorySync | Load::Both) {
         let (cache, stop) = (cache.clone(), stop.clone());
         background.push(tokio::task::spawn_local(async move {
             let mut words = Words { seed: 7 };
-            let mut from = MESSAGES;
             while !stop.get() {
+                let from = synced.get();
                 save_page(&cache, from, from + PAGE, &mut words).await;
-                from += PAGE;
+                synced.set(from + PAGE);
             }
         }));
     }
@@ -165,7 +182,13 @@ async fn scenario(cache: Rc<CacheHandle>, load: Load, name: &str) {
     tokio::task::yield_now().await;
 
     let mut words = Words { seed: 3 };
-    let (mut folder, mut flag, mut conversation, mut body) = Default::default();
+    let (mut folder, mut more, mut flag, mut conversation, mut body) = Default::default();
+    // Halfway down the list: the newest email of the middle thread.
+    let middle = size / PER_THREAD / 2;
+    let deep = ThreadCursor {
+        latest_ts: 2_000_000_000 - (middle * PER_THREAD) as i64 * 60,
+        thread_id: format!("t{middle}"),
+    };
     for _ in 0..100 {
         let i = words.next() % WITH_BODY;
         let t = Instant::now();
@@ -174,6 +197,13 @@ async fn scenario(cache: Rc<CacheHandle>, load: Load, name: &str) {
             .await
             .expect("load threads");
         Samples::push(&mut folder, t);
+        let t = Instant::now();
+        let page = cache
+            .load_threads(ACCOUNT.into(), INBOX.into(), Some(deep.clone()), 50)
+            .await
+            .expect("load more");
+        assert_eq!(page.threads.len(), 50, "a full page past the middle");
+        Samples::push(&mut more, t);
         let t = Instant::now();
         cache
             .update_flags(ACCOUNT.into(), format!("e{i}"), 1, "seen".into())
@@ -198,6 +228,7 @@ async fn scenario(cache: Rc<CacheHandle>, load: Load, name: &str) {
         task.await.expect("background task");
     }
     folder.report(name, "open folder");
+    more.report(name, "load more (deep)");
     flag.report(name, "toggle flag");
     conversation.report(name, "open conversation");
     body.report(name, "open body");
@@ -210,10 +241,12 @@ impl Samples {
 }
 
 /// One background command alone, timed from the caller.
-async fn alone(cache: &CacheHandle) {
+async fn alone(cache: &CacheHandle, size: usize) {
     let mut words = Words { seed: 11 };
+    // New messages each time, below the seeded ones.
+    let from = 5_000_000 + size;
     let t = Instant::now();
-    save_page(cache, 900_000, 900_000 + PAGE, &mut words).await;
+    save_page(cache, from, from + PAGE, &mut words).await;
     eprintln!(
         "  history sync page ({PAGE} messages) alone: {:?}",
         t.elapsed()
@@ -244,15 +277,20 @@ fn cache_latency() {
     let local = tokio::task::LocalSet::new();
     local.block_on(&runtime, async {
         let cache = Rc::new(CacheHandle::open_in(&dir, "latency").expect("open"));
-        seed(&cache).await;
-        alone(&cache).await;
-        for (load, name) in [
-            (Load::Idle, "idle"),
-            (Load::HistorySync, "history sync"),
-            (Load::Search, "search"),
-            (Load::Both, "history sync + search"),
-        ] {
-            scenario(cache.clone(), load, name).await;
+        let synced = Rc::new(std::cell::Cell::new(SYNCED_FROM));
+        let mut have = 0;
+        for size in SIZES {
+            seed(&cache, have, size).await;
+            have = size;
+            alone(&cache, size).await;
+            for (load, name) in [
+                (Load::Idle, "idle"),
+                (Load::HistorySync, "history sync"),
+                (Load::Search, "search"),
+                (Load::Both, "history sync + search"),
+            ] {
+                scenario(cache.clone(), load, name, size, synced.clone()).await;
+            }
         }
     });
     let _ = std::fs::remove_dir_all(&dir);

@@ -15,6 +15,7 @@ mod schema;
 mod search_queries;
 #[cfg(test)]
 mod test_support;
+mod thread_index;
 mod thread_queries;
 
 pub use error::CacheError;

@@ -79,6 +79,23 @@ pub(in crate::engine::store) fn do_load_thread_row(
     Ok(summarize(account_id, mailbox_id, &keys, members, &excluded).pop())
 }
 
+/// A mailbox's first page of thread keys, newest first: an index range scan
+/// over `mailbox_threads` (#142, `thread_index.rs`), from the top.
+/// ?1 account, ?2 mailbox, ?3 the coverage floor, ?4 the page size.
+pub(in crate::engine::store) const FIRST_PAGE: &str = "SELECT thread_key FROM mailbox_threads
+     WHERE account_id = ?1 AND mailbox_id = ?2 AND latest_ts >= ?3
+     ORDER BY latest_ts DESC, thread_key ASC
+     LIMIT ?4";
+
+/// The page after a cursor: the scan starts at the cursor's time (?4), not
+/// at the top, so a deep page costs what a first one does. Ties at that time
+/// continue after the cursor's thread key (?5). ?6 the page size.
+pub(in crate::engine::store) const PAGE_AFTER: &str = "SELECT thread_key FROM mailbox_threads
+     WHERE account_id = ?1 AND mailbox_id = ?2 AND latest_ts >= ?3
+       AND latest_ts <= ?4 AND (latest_ts < ?4 OR thread_key > ?5)
+     ORDER BY latest_ts DESC, thread_key ASC
+     LIMIT ?6";
+
 /// Thread keys (thread_id, or email_id for a thread-less email) on the page,
 /// in list order.
 fn load_page_keys(
@@ -89,38 +106,28 @@ fn load_page_keys(
     after: Option<&ThreadCursor>,
     limit: u32,
 ) -> Result<Vec<String>, CacheError> {
-    let mut stmt = conn
-        .prepare(
-            "SELECT tid FROM (
-                 SELECT COALESCE(m.thread_id, m.email_id) AS tid, MAX(m.timestamp) AS latest_ts
-                 FROM message_mailboxes mm
-                 JOIN messages m ON m.account_id = mm.account_id AND m.email_id = mm.email_id
-                 WHERE mm.account_id = ?1 AND mm.mailbox_id = ?2
-                 GROUP BY tid
-             )
-             WHERE latest_ts >= ?3
-               AND (?4 IS NULL OR latest_ts < ?4 OR (latest_ts = ?4 AND tid > ?5))
-             ORDER BY latest_ts DESC, tid ASC
-             LIMIT ?6",
-        )
-        .map_err(sqlite("load_threads prepare error"))?;
-
-    let rows = stmt
-        .query_map(
-            rusqlite::params![
-                account_id,
-                mailbox_id,
-                floor,
-                after.map(|c| c.latest_ts),
-                after.map(|c| c.thread_id.as_str()),
-                limit,
-            ],
-            |row| row.get::<_, String>(0),
-        )
-        .map_err(sqlite("load_threads query error"))?;
-
-    rows.collect::<Result<Vec<_>, _>>()
-        .map_err(sqlite("load_threads row error"))
+    let key = |row: &rusqlite::Row<'_>| row.get::<_, String>(0);
+    let rows = match after {
+        None => conn.prepare_cached(FIRST_PAGE).and_then(|mut stmt| {
+            stmt.query_map(rusqlite::params![account_id, mailbox_id, floor, limit], key)?
+                .collect::<Result<Vec<_>, _>>()
+        }),
+        Some(cursor) => conn.prepare_cached(PAGE_AFTER).and_then(|mut stmt| {
+            stmt.query_map(
+                rusqlite::params![
+                    account_id,
+                    mailbox_id,
+                    floor,
+                    cursor.latest_ts,
+                    cursor.thread_id,
+                    limit
+                ],
+                key,
+            )?
+            .collect::<Result<Vec<_>, _>>()
+        }),
+    };
+    rows.map_err(sqlite("load_threads page error"))
 }
 
 fn summarize(

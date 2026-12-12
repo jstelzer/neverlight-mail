@@ -32,6 +32,8 @@ pub(super) fn load_members(
         .collect();
     let in_clause = placeholders.join(", ");
 
+    // Two indexed lookups (thread keys; thread-less emails by id), not one
+    // OR, which SQLite answers by scanning the account's emails (#142).
     // Columns 0..=18 follow `row_to_summary`; 19..=20 are thread-specific.
     let sql = format!(
         "SELECT m.email_id, m.subject, m.sender, m.date, m.timestamp,
@@ -46,9 +48,11 @@ pub(super) fn load_members(
          FROM messages m
          LEFT JOIN message_mailboxes v
              ON v.account_id = m.account_id AND v.email_id = m.email_id AND v.mailbox_id = ?2
-         WHERE m.account_id = ?1
-           AND (m.thread_id IN ({in_clause})
-                OR (m.thread_id IS NULL AND m.email_id IN ({in_clause})))
+         WHERE m.rowid IN (
+             SELECT rowid FROM messages WHERE account_id = ?1 AND thread_id IN ({in_clause})
+             UNION ALL
+             SELECT rowid FROM messages
+             WHERE account_id = ?1 AND thread_id IS NULL AND email_id IN ({in_clause}))
          ORDER BY m.timestamp DESC, m.email_id ASC"
     );
 
