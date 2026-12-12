@@ -376,6 +376,14 @@ pub enum ConnectError {
     Redirected { to: String },
     #[error("OAuth token refresh failed: {0}")]
     Refresh(#[from] OAuthError),
+    /// No refresh token is stored: the server refused the last one and it
+    /// was discarded (-08 §6.5), or it was never saved.
+    #[error("The account is signed out; sign in again")]
+    SignedOut,
+    /// The refresh token couldn't be read, or a new one couldn't be stored,
+    /// so the access token that came with it isn't used (-08 §6.4).
+    #[error("Couldn't read or store the OAuth refresh token: {0}")]
+    TokenStore(String),
 }
 
 impl ConnectError {
@@ -406,6 +414,9 @@ impl ConnectError {
                 },
                 _ => Recovery::Permanent,
             },
+            Self::SignedOut => Recovery::NeedsCredentials,
+            // A locked keychain, a full disk: worth trying again.
+            Self::TokenStore(_) => Recovery::RetryLater,
         }
     }
 }

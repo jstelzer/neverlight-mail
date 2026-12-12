@@ -25,8 +25,11 @@ pub fn ffi_resolve_accounts() -> Result<FfiAccountList, FfiError> {
     ))
 }
 
+/// Store a re-entered token: the keyring, else memory for this run, never
+/// a file (core's `secrets`). Can't fail.
 pub fn ffi_store_token(username: String, jmap_url: String, token: String) -> Result<(), FfiError> {
-    Ok(keyring::set_password(&username, &jmap_url, &token)?)
+    keyring::store_app_password(&username, &jmap_url, &token);
+    Ok(())
 }
 
 pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, FfiError> {

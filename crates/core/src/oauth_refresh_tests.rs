@@ -1,0 +1,132 @@
+//! -08 §6.4 and §6.5 against a recording token endpoint and a store in
+//! memory: what's sent, what's stored, and in which order.
+
+use super::*;
+use crate::engine::error::Recovery;
+use crate::test_http::serve_each;
+use crate::test_secrets::{Memory, Writes, answer, tokens};
+
+fn grant<'a>(account_id: &'a str, endpoint: &'a str) -> Grant<'a> {
+    Grant {
+        account_id,
+        token_endpoint: endpoint,
+        client_id: "client",
+        resource: "https://mail.example.com",
+    }
+}
+
+/// The `refresh_token` a token request carried.
+fn sent(body: &[u8]) -> String {
+    let body = String::from_utf8_lossy(body);
+    body.split('&')
+        .find_map(|p| p.strip_prefix("refresh_token="))
+        .unwrap_or("")
+        .to_string()
+}
+
+#[tokio::test]
+async fn a_new_refresh_token_is_stored_before_the_access_token_is_used() {
+    let (base, mut bodies) = serve_each(vec![tokens("a2", "r2")]).await;
+    let endpoint = format!("{base}/token");
+    let store = Memory::holding("rotates", "r1");
+
+    let access = refresh(&grant("rotates", &endpoint), &store)
+        .await
+        .expect("refreshed")
+        .access_token;
+    assert_eq!(access, "a2");
+    assert_eq!(store.stored("rotates").as_deref(), Some("r2"));
+    assert_eq!(sent(&bodies.recv().await.unwrap()), "r1");
+}
+
+#[tokio::test]
+async fn an_access_token_whose_refresh_token_cant_be_stored_isnt_used() {
+    let (base, _) = serve_each(vec![tokens("a2", "r2")]).await;
+    let endpoint = format!("{base}/token");
+    let store = Memory {
+        writes: Writes::Fail,
+        ..Memory::holding("cant-store", "r1")
+    };
+
+    let err = refresh(&grant("cant-store", &endpoint), &store)
+        .await
+        .expect_err("not used");
+    assert!(matches!(err, ConnectError::TokenStore(_)), "{err}");
+    assert_eq!(err.recovery(), Recovery::RetryLater);
+    assert_eq!(store.stored("cant-store").as_deref(), Some("r1"));
+}
+
+/// Two connects at once: the second waits, then presents the token the
+/// first got, never the one the first just superseded.
+#[tokio::test]
+async fn refreshes_of_one_account_run_one_at_a_time() {
+    let (base, mut bodies) = serve_each(vec![tokens("a2", "r2"), tokens("a3", "r3")]).await;
+    let endpoint = format!("{base}/token");
+    let store = Memory::holding("concurrent", "r1");
+    let grant = grant("concurrent", &endpoint);
+
+    let (first, second) = tokio::join!(refresh(&grant, &store), refresh(&grant, &store));
+    first.expect("first");
+    second.expect("second");
+
+    let presented = [
+        sent(&bodies.recv().await.unwrap()),
+        sent(&bodies.recv().await.unwrap()),
+    ];
+    assert_eq!(presented, ["r1", "r2"]);
+    assert_eq!(store.stored("concurrent").as_deref(), Some("r3"));
+}
+
+#[tokio::test]
+async fn a_refused_refresh_token_is_discarded_and_not_tried_again() {
+    for code in ["invalid_grant", "invalid_client"] {
+        let account = format!("refused-{code}");
+        let (base, mut bodies) = serve_each(vec![answer(
+            "400 Bad Request",
+            &format!(r#"{{"error":"{code}"}}"#),
+        )])
+        .await;
+        let endpoint = format!("{base}/token");
+        let store = Memory::holding(&account, "r1");
+
+        let err = refresh(&grant(&account, &endpoint), &store)
+            .await
+            .expect_err(code);
+        assert_eq!(err.recovery(), Recovery::NeedsCredentials, "{code}");
+        assert_eq!(store.stored(&account), None, "{code}: discarded");
+
+        let again = refresh(&grant(&account, &endpoint), &store)
+            .await
+            .expect_err("signed out");
+        assert!(matches!(again, ConnectError::SignedOut), "{code}: {again}");
+        assert_eq!(again.recovery(), Recovery::NeedsCredentials);
+        bodies.recv().await.expect("the first request");
+        assert!(bodies.try_recv().is_err(), "{code}: no second request");
+    }
+}
+
+#[tokio::test]
+async fn a_server_error_keeps_the_refresh_token() {
+    let (base, _) = serve_each(vec![answer("503 Service Unavailable", "{}")]).await;
+    let endpoint = format!("{base}/token");
+    let store = Memory::holding("busy", "r1");
+
+    let err = refresh(&grant("busy", &endpoint), &store)
+        .await
+        .expect_err("503");
+    assert_eq!(err.recovery(), Recovery::RetryLater);
+    assert_eq!(store.stored("busy").as_deref(), Some("r1"));
+}
+
+#[tokio::test]
+async fn an_unreadable_store_sends_nothing() {
+    let store = Memory {
+        reads_fail: true,
+        ..Memory::holding("locked", "r1")
+    };
+    // Nothing listens here: a request would fail as Transport instead.
+    let err = refresh(&grant("locked", "http://127.0.0.1:9/token"), &store)
+        .await
+        .expect_err("unreadable");
+    assert!(matches!(err, ConnectError::TokenStore(_)), "{err}");
+}

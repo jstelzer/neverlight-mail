@@ -32,10 +32,10 @@ async fn discovers_the_authorization_server_for_the_session_url() {
         found.resource, md.issuer, md.scopes_supported
     );
 
-    assert_eq!(
-        found.resource.trim_end_matches('/'),
-        url.trim_end_matches('/'),
-        "the metadata should name the session URL as the resource"
+    assert!(
+        url.starts_with(&found.resource),
+        "the resource indicator should cover the session URL: {}",
+        found.resource
     );
     for endpoint in [
         &md.issuer,
@@ -61,14 +61,20 @@ async fn signs_in_then_refreshes() {
     let flow = OAuthFlow::discover_and_register(&url, &app_info(&sign_in), OAUTH_SCOPE)
         .await
         .expect("discover and register");
-    assert_eq!(
-        flow.resource(),
-        url,
-        "the resource sent should be the session URL"
+    // The protected_resources entry for the session URL (-08 §5.2):
+    // Stalwart lists its origin.
+    assert!(
+        url.starts_with(flow.resource()),
+        "the resource sent should cover the session URL: {}",
+        flow.resource()
     );
 
     let tokens = flow.authorize(&sign_in).await.expect("authorize");
-    assert_eq!(tokens.scope, OAUTH_SCOPE, "granted scope");
+    assert!(
+        tokens.scope.split_whitespace().any(|s| s == OAUTH_SCOPE),
+        "granted scope: {}",
+        tokens.scope
+    );
     let refresh_token = tokens.refresh_token.clone().expect("a refresh token");
 
     let (session, client) = JmapSession::connect_with_token(&url, &tokens.access_token)

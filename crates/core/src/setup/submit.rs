@@ -7,7 +7,7 @@ use super::request::SetupRequest;
 use super::save::{AccountChoices, save_new_account};
 use super::validate::parse_email_list;
 use crate::engine::config::{FileAccountConfig, MultiAccountFileConfig, PasswordBackend};
-use crate::engine::keyring;
+use crate::engine::secrets::store_app_password;
 
 impl SetupModel {
     pub(super) fn try_submit(&mut self) -> SetupTransition {
@@ -153,18 +153,9 @@ impl SetupModel {
     }
 }
 
-/// Store a token in keyring, fall back to plaintext.
+/// Store a token: the keyring, else memory for this run, never the config
+/// file (`secrets`). The account's backend is `keyring` either way.
 pub fn store_token(username: &str, jmap_url: &str, token: &str) -> PasswordBackend {
-    match keyring::set_password(username, jmap_url, token) {
-        Ok(()) => {
-            log::info!("Token stored in keyring for {}@{}", username, jmap_url);
-            PasswordBackend::Keyring
-        }
-        Err(e) => {
-            log::warn!("Keyring unavailable ({}), using plaintext", e);
-            PasswordBackend::Plaintext {
-                value: token.to_string(),
-            }
-        }
-    }
+    store_app_password(username, jmap_url, token);
+    PasswordBackend::Keyring
 }

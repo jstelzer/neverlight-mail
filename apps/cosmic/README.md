@@ -150,7 +150,7 @@ cargo build --release  # release (~44M)
 
 ## Configuration
 
-On first run, a setup dialog prompts for JMAP session URL, username, and token (app password). Credentials are stored in the OS keyring (gnome-keyring/libsecret) with a config file at `~/.config/neverlight-mail/config.json`.
+On first run, a setup dialog prompts for JMAP session URL, username, and token (app password). Credentials are stored in the OS keyring (gnome-keyring/libsecret), never in a file: without a working keyring they last until the app quits. The rest of the account is in `~/.config/neverlight-mail/config.json`.
 
 For providers that support OAuth 2.0, authentication is handled by [neverlight-mail-oauth](../../crates/oauth), which implements the draft-ietf-mailmaint-oauth-public spec for native public clients.
 

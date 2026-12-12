@@ -37,13 +37,25 @@ crates/core/
 │   ├── client.rs           — JmapClient: HTTP transport, request batching, who signed in
 │   │                         (signed_in_as: the session's username, then the login); fetches
 │   │                         the session again when a response's sessionState changes
+│   │                         client/renewal.rs: an OAuth access token is renewed before it expires
+│   │                         (-08 §6.3), by the request that finds it in its last tenth of life;
+│   │                         a failed renewal keeps the current token and retries a minute later
 │   │                         client/resend.rs: after a transport error, reads are sent again,
 │   │                         writes only if they never reached the server (no double send)
 │   │                         redirects: http_client_builder follows them within the origin only
 │   │                         (#16); one leaving it is JmapError/ConnectError::Redirected
 │   ├── error.rs            — JmapError, ConnectError, Recovery, Failure; /set error parsing
 │   ├── session.rs          — Session discovery, capability negotiation; the mail account is the
-│   │                         session's primaryAccounts entry (#101), else a guess
+│   │                         session's primaryAccounts entry (#101), else a guess; apiUrl and the
+│   │                         other endpoints must be https when the session is (check_endpoints)
+│   ├── oauth_refresh.rs    — Refreshing an OAuth access token (draft -08 §6.4, §6.5): one at a time
+│   │                         per account, the stored refresh token, the new one stored before the
+│   │                         access token is used, a refused one discarded (SignedOut after);
+│   │                         kept by secrets.rs
+│   ├── secrets.rs          — Where credentials live (#149): the keyring, else memory, NEVER a file in
+│   │                         clear text. REFRESH_TOKENS (OAuth), APP_PASSWORDS (tokens); memory read
+│   │                         first; an older config's clear-text copy is moved out on first read;
+│   │                         MultiAccountFileConfig::save refuses to write one
 │   ├── email/              — Email/query, Email/get, Email/set, Email/changes; junk.rs: moves into
 │   │                         Junk set $junk, out of it (not to Trash) $notjunk (JunkTraining, #104)
 │   ├── mailbox.rs          — Mailbox/get, Mailbox/changes, Mailbox/set
@@ -83,7 +95,7 @@ crates/core/
 │   │                         failed sends kept with their error, no resend of a copy already sent
 │   ├── drafts/send.rs      — send a draft (SendError), discard one (Discarded); a sent reply or
 │   │                         forward marks its original $answered / $forwarded (RespondsTo, #102)
-│   ├── keyring.rs          — OS keyring credential backend
+│   ├── keyring.rs          — OS keyring entries (find, set, delete by key); no fallback here
 │   ├── limits.rs           — The server's request limits (ServerLimits, #98): Email/get and Email/set
 │   │                         split to maxObjectsInGet/Set, Email/changes capped with maxChanges,
 │   │                         maxCallsInRequest and maxSizeRequest checked before sending, in-flight

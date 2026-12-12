@@ -4,6 +4,7 @@ use crate::callback::{ExpectedRedirect, IssuerParameter, accept_redirect};
 use crate::discovery::discover_oauth_metadata;
 use crate::exchange::exchange_code;
 use crate::pkce::{generate_code_verifier, pkce_challenge_s256};
+use crate::profile::Scopes;
 use crate::redirect::OAuthRedirectHandler;
 use crate::registration::register_client;
 use crate::types::{AppInfo, OAuthError, OAuthMetadata, TokenSet};
@@ -16,7 +17,10 @@ pub struct OAuthFlow {
     state: String,
     redirect_uri: String,
     resource: String,
+    /// The consumer's scope: what the tokens must grant.
     scope: String,
+    /// What this sign-in asks for (the scope, maybe `offline_access`).
+    scopes: Scopes,
 }
 
 impl OAuthFlow {
@@ -38,8 +42,10 @@ impl OAuthFlow {
             discovered.resource
         );
 
-        let registration = register_client(&metadata, app_info, scope).await?;
+        let scopes = Scopes::for_server(&metadata, scope);
+        let registration = register_client(&metadata, app_info, &scopes.requested()).await?;
         log::info!("Registered client: {}", registration.client_id);
+        let scopes = scopes.registered(registration.scope.as_deref())?;
 
         let pkce_verifier = generate_code_verifier();
         let state = generate_code_verifier(); // reuse verifier generation for state param
@@ -52,20 +58,28 @@ impl OAuthFlow {
             state,
             metadata,
             scope: scope.to_string(),
+            scopes,
         })
     }
 
-    /// Build the authorization URL to open in the user's browser.
+    /// Build the authorization URL to open in the user's browser
+    /// (-08 §5.1). The redirect URI carries the loopback listener's port,
+    /// which the registered one doesn't (§4.2).
     pub fn authorization_url(&self) -> String {
         let challenge = pkce_challenge_s256(&self.pkce_verifier);
+        let prompt = if self.scopes.wants_consent() {
+            "&prompt=consent"
+        } else {
+            ""
+        };
         format!(
-            "{}?response_type=code&client_id={}&redirect_uri={}&state={}&code_challenge={}&code_challenge_method=S256&scope={}&resource={}",
+            "{}?response_type=code&client_id={}&redirect_uri={}&state={}&code_challenge={}&code_challenge_method=S256&scope={}&resource={}{prompt}",
             self.metadata.authorization_endpoint,
             urlencod(&self.client_id),
             urlencod(&self.redirect_uri),
             urlencod(&self.state),
             urlencod(&challenge),
-            urlencod(&self.scope),
+            urlencod(&self.scopes.requested()),
             urlencod(&self.resource),
         )
     }
@@ -90,6 +104,7 @@ impl OAuthFlow {
             &self.redirect_uri,
             &self.pkce_verifier,
             &self.resource,
+            &self.scope,
         )
         .await?;
 
@@ -160,3 +175,7 @@ fn urlencod(s: &str) -> String {
 }
 
 const HEX: [u8; 16] = *b"0123456789ABCDEF";
+
+#[cfg(test)]
+#[path = "flow_tests.rs"]
+mod tests;

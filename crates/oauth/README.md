@@ -1,6 +1,6 @@
 # neverlight-mail-oauth
 
-Provider-agnostic OAuth 2.0 library for public mail clients, implementing the [OAuth Profile for Open Public Clients](https://www.ietf.org/archive/id/draft-ietf-mailmaint-oauth-public-02.html) (draft-ietf-mailmaint-oauth-public).
+Provider-agnostic OAuth 2.0 library for public mail clients, implementing the [OAuth Profile for Open Public Clients](https://www.ietf.org/archive/id/draft-ietf-mailmaint-oauth-public-08.html) (draft-ietf-mailmaint-oauth-public-08, a mailmaint working group draft, not yet an RFC). What it implements of each requirement, and what it doesn't and why, is the conformance table in `CLAUDE.md`.
 
 Zero GUI dependencies. Built on [reqwest](https://crates.io/crates/reqwest) for HTTP transport.
 
@@ -11,6 +11,10 @@ Zero GUI dependencies. Built on [reqwest](https://crates.io/crates/reqwest) for 
 - RFC 7591 — Dynamic client registration
 - RFC 7636 — PKCE S256
 - RFC 6749 — Authorization code exchange + token refresh
+- RFC 8707 — Resource indicators, chosen from the server's `protected_resources`
+- RFC 9207 — The `iss` on the authorization response
+
+A server that doesn't follow the profile stops the sign-in before anything secret is sent: an issuer identifier, metadata, or a resource the server doesn't protect fails discovery (`OAuthError::Discovery`), and a registration or token response without what the profile requires fails there.
 
 ## HTTP redirects
 
@@ -73,6 +77,8 @@ let refreshed = neverlight_mail_oauth::refresh_access_token(
 ).await?;
 let next_refresh = refreshed.refresh_token.as_deref()
     .unwrap_or(current_refresh);
+// Store next_refresh before using refreshed.access_token (-08 §6.4), and
+// run one refresh at a time per refresh token.
 
 ```
 
@@ -81,6 +87,7 @@ let next_refresh = refreshed.refresh_token.as_deref()
 | Module         | Purpose                                                    |
 |----------------|------------------------------------------------------------|
 | `discovery`    | RFC 9728 + RFC 8414 metadata discovery chain               |
+| `profile`      | The -08 checks: issuer, metadata, resource indicator, scopes |
 | `registration` | RFC 7591 dynamic client registration                       |
 | `pkce`         | RFC 7636 S256 code challenge generation                    |
 | `exchange`     | RFC 6749 authorization code exchange + token refresh       |

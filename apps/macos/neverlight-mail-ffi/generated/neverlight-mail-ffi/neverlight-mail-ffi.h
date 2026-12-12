@@ -234,8 +234,7 @@ void __swift_bridge__$ffi_load_cached_folders(void* callback_wrapper, void __swi
 uint32_t __swift_bridge__$ffi_thread_page_size(void);
 void __swift_bridge__$ffi_oauth_start(void* callback_wrapper, void __swift_bridge__$ffi_oauth_start$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiOAuthStartResultAndFfiError ret), void* jmap_url, void* redirect_uri);
 void __swift_bridge__$ffi_oauth_complete(void* callback_wrapper, void __swift_bridge__$ffi_oauth_complete$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiTokenResultAndFfiError ret), struct __swift_bridge__$FfiOAuthCallback response);
-void __swift_bridge__$ffi_oauth_reauth_start(void* callback_wrapper, void __swift_bridge__$ffi_oauth_reauth_start$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiOAuthStartResultAndFfiError ret), void* jmap_url, void* client_id, void* resource, void* redirect_uri);
-struct __swift_bridge__$ResultVoidAndFfiError __swift_bridge__$ffi_oauth_reauth_account(void* account_id, void* refresh_token);
+struct __swift_bridge__$ResultVoidAndFfiError __swift_bridge__$ffi_oauth_reauth_account(void* account_id, struct __swift_bridge__$FfiOAuthStartResult start, struct __swift_bridge__$FfiTokenResult tokens);
 void __swift_bridge__$FfiJmapSession$fetch_folders(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$fetch_folders$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiFolderListAndFfiError ret), void* self);
 void __swift_bridge__$FfiJmapSession$sync_email_changes(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$sync_email_changes$async(void* callback_wrapper, struct __swift_bridge__$ResultVoidAndFfiError ret), void* self);
 void __swift_bridge__$FfiJmapSession$threads_first_page(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$threads_first_page$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiThreadListAndFfiError ret), void* self, void* mailbox_id, uint32_t limit);

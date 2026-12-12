@@ -31,7 +31,9 @@ What the clients promise, and what holds them to it:
   avatars, no favicons, no link previews, no analytics.
 - **Senders learn nothing from your reading.** No read receipts, no remote
   content, nothing loaded when a message opens.
-- **Secrets stay local.** Saved tokens live in the system keychain; the
+- **Secrets never touch the disk in clear text.** Tokens and passwords live
+  in the system keychain. If it can't take one, it's kept in memory until
+  the app quits, never in a file, and you sign in again next time. The
   config file and its directory are readable by you alone.
 - **Releases are verifiable.** Every artifact carries build provenance and an
   SBOM; see [Verifying a release](#verifying-a-release).

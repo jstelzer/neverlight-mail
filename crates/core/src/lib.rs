@@ -24,11 +24,13 @@ mod engine {
     pub(crate) mod mailbox;
     pub(crate) mod mime;
     pub(crate) mod models;
+    pub(crate) mod oauth_refresh;
     pub(crate) mod parse;
     pub(crate) mod policy;
     pub(crate) mod push;
     pub(crate) mod reply;
     pub(crate) mod rights;
+    pub(crate) mod secrets;
     pub(crate) mod session;
     pub(crate) mod setup;
     pub(crate) mod store;
@@ -42,6 +44,8 @@ mod engine {
 mod fake_jmap;
 #[cfg(test)]
 mod test_http;
+#[cfg(test)]
+mod test_secrets;
 
 pub mod account_identity {
     pub use crate::engine::account_identity::{NewAccount, ServerIdentity, ensure_new};
@@ -96,7 +100,7 @@ pub mod error {
 }
 
 pub mod keyring {
-    pub use crate::engine::keyring::{set_oauth_refresh, set_password};
+    pub use crate::engine::secrets::store_app_password;
 }
 
 pub mod mailbox {

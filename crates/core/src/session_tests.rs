@@ -139,3 +139,57 @@ fn a_primary_account_the_session_doesnt_list_falls_back_to_the_guess() {
     let session = session_with(&[("shared", false), ("mine", true)], Some("gone"));
     assert_eq!(chosen(&session), "mine");
 }
+
+// -08 §7.2: where the session says to send the credential
+
+fn endpoints(api: &str, download: &str) -> JmapSession {
+    JmapSession {
+        api_url: api.into(),
+        download_url: download.into(),
+        ..JmapSession::for_test("https://mail.example.com")
+    }
+}
+
+#[test]
+fn an_https_session_may_name_https_endpoints_elsewhere() {
+    let session = endpoints(
+        "https://api.example.net/jmap/api/",
+        "https://dl.example.net/{accountId}/{blobId}/{name}?type={type}",
+    );
+    assert_eq!(
+        session.check_endpoints("https://mail.example.com/jmap/session"),
+        Ok(())
+    );
+}
+
+#[test]
+fn an_https_session_naming_a_plain_http_endpoint_is_refused() {
+    let session = endpoints("http://api.example.com/jmap/api/", "https://x/{blobId}");
+    let err = session
+        .check_endpoints("https://mail.example.com/jmap/session")
+        .expect_err("http apiUrl");
+    assert!(err.contains("apiUrl"), "{err}");
+}
+
+#[test]
+fn a_template_in_an_endpoints_host_is_refused() {
+    for download in [
+        "https://{accountId}.example.com/{blobId}",
+        "{scheme}://example.com/{blobId}",
+    ] {
+        let session = endpoints("https://api.example.com/", download);
+        let err = session
+            .check_endpoints("https://mail.example.com/jmap/session")
+            .expect_err(download);
+        assert!(err.contains("downloadUrl"), "{download}: {err}");
+    }
+}
+
+#[test]
+fn a_plain_http_test_server_may_name_http_endpoints() {
+    let session = JmapSession::for_test("http://127.0.0.1:18090");
+    assert_eq!(
+        session.check_endpoints("http://127.0.0.1:18090/jmap/session"),
+        Ok(())
+    );
+}

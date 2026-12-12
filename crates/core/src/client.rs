@@ -70,6 +70,8 @@ pub struct JmapClient {
     /// OAuth). Cyrus reports `alice` as the session's username for a login
     /// of `alice@domain`, so this can be the address the session's isn't.
     login: Option<Arc<str>>,
+    /// For OAuth: how the access token is renewed before it expires.
+    renewal: Option<Arc<Renewal>>,
     pub account_id: String,
 }
 
@@ -127,7 +129,9 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// (sleep and wake, a network change) on a transfer with nothing to read.
 const TCP_KEEPALIVE: Duration = Duration::from_secs(30);
 
+mod renewal;
 mod resend;
+pub(crate) use renewal::Renewal;
 use resend::Resend;
 
 impl JmapClient {
@@ -167,6 +171,7 @@ impl JmapClient {
             ))),
             refreshing: Arc::new(Mutex::new(())),
             login: None,
+            renewal: None,
             account_id: session.account_id.clone(),
         })
     }
@@ -208,16 +213,6 @@ impl JmapClient {
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
-    }
-
-    /// Atomically swap the auth header value (e.g. after token refresh).
-    pub async fn set_auth(&self, new_auth: String) {
-        *self.auth.write().await = new_auth;
-    }
-
-    /// Read the current auth header value.
-    pub async fn auth_header(&self) -> String {
-        self.auth.read().await.clone()
     }
 
     /// Execute a batch of JMAP method calls in a single HTTP POST.
@@ -413,7 +408,11 @@ impl JmapClient {
             return Err(JmapError::from_status(resp.status(), retry_after(&resp)));
         }
         let body: Value = read_json(resp).await?;
-        JmapSession::parse(&body).map_err(JmapError::Protocol)
+        let session = JmapSession::parse(&body).map_err(JmapError::Protocol)?;
+        session
+            .check_endpoints(&self.session_url)
+            .map_err(JmapError::Protocol)?;
+        Ok(session)
     }
 
     /// Build a method call with the client's account ID pre-filled.

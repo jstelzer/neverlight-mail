@@ -110,8 +110,10 @@ impl OAuthRedirectHandler for LocalServerRedirect {
                 }
 
                 let request = String::from_utf8_lossy(&buf[..n]);
+                // The path only: the query is the authorization code.
                 let first_line = request.lines().next().unwrap_or("");
-                log::debug!("OAuth redirect: {first_line}");
+                let path = first_line.split(['?', ' ']).nth(1).unwrap_or("");
+                log::debug!("OAuth redirect: request for {path}");
 
                 // Skip non-callback requests (favicon.ico, preflight, etc.)
                 // and callbacks for another sign-in.
