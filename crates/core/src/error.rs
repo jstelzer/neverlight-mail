@@ -145,7 +145,7 @@ pub enum JmapError {
     Transport(#[from] reqwest::Error),
     #[error("The server refused the request (HTTP {status})")]
     Unauthorized { status: u16 },
-    /// A redirect to another origin, not followed (`client/redirect.rs`).
+    /// A redirect to another origin, not followed (`http_client_builder`, #16).
     #[error("The server redirected the request to another site (HTTP {status}); not followed")]
     Redirected { status: u16 },
     #[error("HTTP {status} from the JMAP server")]
@@ -367,7 +367,7 @@ pub enum ConnectError {
     #[error("{0}")]
     InvalidSession(String),
     /// The session URL redirected to another origin, not followed
-    /// (`client/redirect.rs`): the token would be dropped there, and the
+    /// (`http_client_builder`, #16): the token would be dropped there, and the
     /// session it answered with couldn't be trusted.
     #[error(
         "The server sent the sign-in to another site ({to}) and it wasn't followed; \

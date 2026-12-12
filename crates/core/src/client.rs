@@ -130,8 +130,6 @@ const TCP_KEEPALIVE: Duration = Duration::from_secs(30);
 mod resend;
 use resend::Resend;
 
-pub(crate) mod redirect;
-
 impl JmapClient {
     /// A client for `session`, fetched from `session_url` with `auth_header`.
     pub fn new(
@@ -150,12 +148,10 @@ impl JmapClient {
         );
 
         let http = neverlight_mail_oauth::http_client_builder()
-            .redirect(redirect::same_origin())
             .default_headers(headers)
             .timeout(API_TIMEOUT)
             .build()?;
         let stream_http = neverlight_mail_oauth::http_client_builder()
-            .redirect(redirect::same_origin())
             .connect_timeout(CONNECT_TIMEOUT)
             .tcp_keepalive(TCP_KEEPALIVE)
             .build()?;

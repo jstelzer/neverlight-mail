@@ -201,9 +201,11 @@ impl JmapSession {
         session_url: &str,
         auth: &str,
     ) -> Result<(Self, JmapClient), ConnectError> {
-        let http = neverlight_mail_oauth::http_client_builder()
-            .redirect(crate::engine::client::redirect::same_origin())
-            .build()?;
+        // Redirects are followed within the origin only (#16,
+        // http_client_builder): one that leaves it would drop the token, and
+        // the session that site answered with would name where the token
+        // goes next. It comes back as the 3xx.
+        let http = neverlight_mail_oauth::http_client_builder().build()?;
         let resp = http
             .get(session_url)
             .header("Authorization", auth)
@@ -212,7 +214,7 @@ impl JmapSession {
 
         if resp.status().is_redirection() {
             return Err(ConnectError::Redirected {
-                to: crate::engine::client::redirect::target_origin(&resp),
+                to: neverlight_mail_oauth::redirect_target(&resp),
             });
         }
         if !resp.status().is_success() {
