@@ -158,3 +158,10 @@ enum SetupStep {
     case signingIn
     case confirm(FfiVerifiedAccount)
 }
+
+/// How a new account signs in: the browser (OAuth) first, a token if the
+/// server has no browser sign-in.
+enum SignInMethod: Hashable {
+    case browser
+    case token
+}

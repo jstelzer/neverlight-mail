@@ -58,7 +58,12 @@ fn run_form(
         };
         let ctrl_o =
             key.code == KeyCode::Char('o') && key.modifiers.contains(KeyModifiers::CONTROL);
-        if ctrl_o || (key.code == KeyCode::Enter && model.is_reauth()) {
+        // Enter signs in with the browser unless a token was typed.
+        let no_token = matches!(model.request, SetupRequest::Full)
+            && matches!(model.step, SetupStep::SignIn)
+            && model.username.is_empty()
+            && model.token.is_empty();
+        if ctrl_o || (key.code == KeyCode::Enter && (model.is_reauth() || no_token)) {
             if let Some(outcome) = sign_in_with_browser(terminal, model)? {
                 return Ok(outcome);
             }
@@ -244,7 +249,7 @@ fn render(frame: &mut Frame, model: &SetupModel) {
             }
             (step, true) => {
                 lines.push(Line::styled(
-                    "  Sign in with an API token, or Ctrl+O for the browser.",
+                    "  Enter signs in with your browser; or type a username and token.",
                     dim,
                 ));
                 lines.push(Line::from(""));

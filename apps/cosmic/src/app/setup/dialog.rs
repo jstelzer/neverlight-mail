@@ -29,9 +29,16 @@ impl AppModel {
         let mut dialog = widget::dialog().title(model.title()).control(controls);
         dialog = match (&model.request, &model.step) {
             (SetupRequest::Reauth { .. }, _) => dialog,
-            (SetupRequest::Full, SetupStep::SignIn) => dialog.primary_action(
-                widget::button::suggested("Sign in").on_press(Message::SetupSubmit),
-            ),
+            // The browser is the easy path; a token signs in from its own button.
+            (SetupRequest::Full, SetupStep::SignIn) => match self.oauth_phase {
+                OAuthSetupPhase::Inactive => dialog.primary_action(
+                    widget::button::suggested("Sign in with browser")
+                        .on_press(Message::SetupOAuthStart),
+                ),
+                OAuthSetupPhase::Discovering => {
+                    dialog.primary_action(widget::button::suggested("Signing in…"))
+                }
+            },
             (SetupRequest::Full, SetupStep::Verifying) => {
                 dialog.primary_action(widget::button::suggested("Signing in…"))
             }
@@ -90,9 +97,8 @@ impl AppModel {
                 "JMAP Session URL",
                 Message::SetupJmapUrlChanged,
             ))
-            .push(self.browser_button("Sign in with browser"))
             .push(widget::text::caption(
-                "— or sign in with an API token or app password —",
+                "Sign in with your browser, or with an API token or app password:",
             ))
             .push(input(
                 "you@example.com",
@@ -101,6 +107,12 @@ impl AppModel {
                 Message::SetupUsernameChanged,
             ))
             .push(self.token_input(model))
+            .push(match signing_in {
+                true => widget::button::standard("Sign in with token"),
+                false => {
+                    widget::button::standard("Sign in with token").on_press(Message::SetupSubmit)
+                }
+            })
             .into()
     }
 

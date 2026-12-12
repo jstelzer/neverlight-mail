@@ -58,7 +58,13 @@ struct SetupView: View {
     @ViewBuilder private var confirmationButton: some View {
         switch state.setupStep {
         case .signIn:
-            if !state.setupUseOAuth {
+            switch state.setupSignIn {
+            case .browser:
+                Button("Sign In") {
+                    state.requestOAuthSetup()
+                }
+                .disabled(state.isOAuthInProgress || state.setupJmapUrl.isEmpty)
+            case .token:
                 Button("Sign In") {
                     state.requestSubmitSetup()
                 }
@@ -90,13 +96,14 @@ struct SetupView: View {
         }
 
         Section("Sign In") {
-            Picker("Method", selection: $state.setupUseOAuth) {
-                Text("API Token").tag(false)
-                Text("Browser").tag(true)
+            Picker("Method", selection: $state.setupSignIn) {
+                Text("Browser").tag(SignInMethod.browser)
+                Text("API Token").tag(SignInMethod.token)
             }
             .pickerStyle(.segmented)
 
-            if state.setupUseOAuth {
+            switch state.setupSignIn {
+            case .browser:
                 Button {
                     state.requestOAuthSetup()
                 } label: {
@@ -110,7 +117,7 @@ struct SetupView: View {
                     .frame(maxWidth: .infinity)
                 }
                 .disabled(state.isOAuthInProgress || signingIn || state.setupJmapUrl.isEmpty)
-            } else {
+            case .token:
                 TextField("Username", text: $state.setupUsername)
                     #if os(iOS)
                 .textInputAutocapitalization(.never)
