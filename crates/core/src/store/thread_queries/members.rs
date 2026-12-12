@@ -34,7 +34,8 @@ pub(super) fn load_members(
 
     // Two indexed lookups (thread keys; thread-less emails by id), not one
     // OR, which SQLite answers by scanning the account's emails (#142).
-    // Columns 0..=18 follow `row_to_summary`; 19..=20 are thread-specific.
+    // `row_to_summary`'s columns, then thread_key and in_view (#159: read
+    // by name).
     let sql = format!(
         "SELECT m.email_id, m.subject, m.sender, m.date, m.timestamp,
                 m.is_read, m.is_starred, m.has_attachments, m.thread_id,
@@ -42,9 +43,9 @@ pub(super) fn load_members(
                 m.message_id, m.in_reply_to, m.reply_to, m.recipient,
                 m.account_id, m.cc,
                 (SELECT GROUP_CONCAT(mm.mailbox_id) FROM message_mailboxes mm
-                 WHERE mm.account_id = m.account_id AND mm.email_id = m.email_id),
-                COALESCE(m.thread_id, m.email_id),
-                v.email_id IS NOT NULL
+                 WHERE mm.account_id = m.account_id AND mm.email_id = m.email_id) AS mailbox_ids,
+                COALESCE(m.thread_id, m.email_id) AS thread_key,
+                v.email_id IS NOT NULL AS in_view
          FROM messages m
          LEFT JOIN message_mailboxes v
              ON v.account_id = m.account_id AND v.email_id = m.email_id AND v.mailbox_id = ?2
@@ -69,8 +70,8 @@ pub(super) fn load_members(
         .query_map(&*params, |row| {
             Ok(ThreadMember {
                 summary: row_to_summary(row)?,
-                thread_key: row.get(19)?,
-                in_view: row.get(20)?,
+                thread_key: row.get("thread_key")?,
+                in_view: row.get("in_view")?,
             })
         })
         .map_err(sqlite("load_threads members query error"))?;
@@ -93,7 +94,7 @@ pub(super) fn excluded_mailboxes(
         )
         .map_err(sqlite("excluded_mailboxes prepare error"))?;
     let ids = stmt
-        .query_map([account_id], |row| row.get::<_, String>(0))
+        .query_map([account_id], |row| row.get::<_, String>("mailbox_id"))
         .map_err(sqlite("excluded_mailboxes query error"))?
         .collect::<Result<HashSet<_>, _>>()
         .map_err(sqlite("excluded_mailboxes row error"))?;

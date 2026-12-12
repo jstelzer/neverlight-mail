@@ -4,21 +4,20 @@ use rusqlite::Connection;
 use super::flags::{flags_from_u8, flags_to_u8};
 use crate::engine::models::MessageSummary;
 
-/// Shared row-to-struct mapping for both `do_load_messages` and `do_search`.
+/// Shared row-to-struct mapping for `do_load_messages`, `do_search` and
+/// the thread members query.
 ///
-/// Expects columns in this order:
-///   0: email_id, 1: subject, 2: sender, 3: date, 4: timestamp,
-///   5: is_read, 6: is_starred, 7: has_attachments, 8: thread_id,
-///   9: flags_server, 10: flags_local, 11: pending_op,
-///   12: message_id, 13: in_reply_to, 14: reply_to, 15: recipient,
-///   16: account_id, 17: cc, 18: mailbox_ids (GROUP_CONCAT)
+/// Reads columns by name (#159), in any order: email_id, subject, sender,
+/// date, timestamp, has_attachments, thread_id, flags_server, flags_local,
+/// pending_op, message_id, in_reply_to, reply_to, recipient, account_id,
+/// cc, and mailbox_ids (a GROUP_CONCAT, aliased).
 ///
 /// `mailbox_ids` is sorted, and empty when the email's membership is
 /// unknown (cleared by a coverage reset or a removed folder).
 pub(super) fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<MessageSummary> {
-    let flags_server: i32 = row.get::<_, Option<i32>>(9)?.unwrap_or(0);
-    let flags_local: i32 = row.get::<_, Option<i32>>(10)?.unwrap_or(0);
-    let pending_op: Option<String> = row.get(11)?;
+    let flags_server: i32 = row.get::<_, Option<i32>>("flags_server")?.unwrap_or(0);
+    let flags_local: i32 = row.get::<_, Option<i32>>("flags_local")?.unwrap_or(0);
+    let pending_op: Option<String> = row.get("pending_op")?;
 
     // Dual-truth: if pending_op is set, use flags_local; otherwise flags_server
     let effective_flags = if pending_op.is_some() {
@@ -28,29 +27,33 @@ pub(super) fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Messag
     };
     let (is_read, is_starred) = flags_from_u8(effective_flags);
 
-    let mailbox_ids_csv: Option<String> = row.get(18)?;
+    let mailbox_ids_csv: Option<String> = row.get("mailbox_ids")?;
     let mut mailbox_ids: Vec<String> = mailbox_ids_csv
         .map(|csv| csv.split(',').map(|s| s.to_string()).collect())
         .unwrap_or_default();
     mailbox_ids.sort();
 
     Ok(MessageSummary {
-        account_id: row.get(16)?,
-        email_id: row.get(0)?,
-        subject: row.get(1)?,
-        from: row.get(2)?,
-        to: row.get::<_, Option<String>>(15)?.unwrap_or_default(),
-        cc: row.get::<_, Option<String>>(17)?.unwrap_or_default(),
-        date: row.get(3)?,
-        timestamp: row.get(4)?,
+        account_id: row.get("account_id")?,
+        email_id: row.get("email_id")?,
+        subject: row.get("subject")?,
+        from: row.get("sender")?,
+        to: row
+            .get::<_, Option<String>>("recipient")?
+            .unwrap_or_default(),
+        cc: row.get::<_, Option<String>>("cc")?.unwrap_or_default(),
+        date: row.get("date")?,
+        timestamp: row.get("timestamp")?,
         is_read,
         is_starred,
-        has_attachments: row.get::<_, i32>(7)? != 0,
-        thread_id: row.get(8)?,
+        has_attachments: row.get::<_, i32>("has_attachments")? != 0,
+        thread_id: row.get("thread_id")?,
         mailbox_ids,
-        message_id: row.get::<_, Option<String>>(12)?.unwrap_or_default(),
-        in_reply_to: row.get(13)?,
-        reply_to: row.get(14)?,
+        message_id: row
+            .get::<_, Option<String>>("message_id")?
+            .unwrap_or_default(),
+        in_reply_to: row.get("in_reply_to")?,
+        reply_to: row.get("reply_to")?,
     })
 }
 
