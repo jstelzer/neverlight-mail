@@ -1,0 +1,20 @@
+<!-- Broken markup a lenient parser might still read as an image. -->
+<p>Your password was changed.</p>
+<img src="https://leak.invalid/unterminated.png
+<p>If this wasn't you, contact support.</p>
+<img/src="https://leak.invalid/slash.png">
+<img
+src="https://leak.invalid/newline.png"
+>
+<img src=`https://leak.invalid/backtick.png`>
+<img src="x"onerror="fetch('https://leak.invalid/nospace')">
+<<img src="https://leak.invalid/double-lt.png">
+<img src="https://leak.invalid/selfclose.png"/>
+<!--><img src="https://leak.invalid/comment-1.png">-->
+<!-- --!><img src="https://leak.invalid/comment-2.png"> -->
+<![CDATA[><img src="https://leak.invalid/cdata.png">]]>
+<scr<script>ipt>new Image().src='https://leak.invalid/split'</scr</script>ipt>
+<a href="https://click.example/support"<img src="https://leak.invalid/in-anchor.png">Contact support</a>
+<img src="https://leak.invalid/null&#0;byte.png">
+<p><a href="https://click.example/account">Your account</a></p>
+<p>End of message.</p>

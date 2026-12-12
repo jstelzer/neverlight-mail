@@ -26,6 +26,7 @@
 //! assert!(md.contains("following up"));
 //! ```
 
+mod depth;
 mod pipeline;
 mod reflow;
 mod urls;
@@ -35,9 +36,12 @@ use std::collections::HashSet;
 use reflow::unwrap_hard_wrapped;
 use urls::shorten_bare_urls;
 
-use pipeline::{clean_html, post_process_md, post_process_plain, prep_block_breaks};
+use pipeline::{
+    clean_html, floor_char_boundary, post_process_md, post_process_plain, prep_block_breaks,
+};
 
-/// Max HTML input size before truncation (512 KB).
+/// Max HTML input size before truncation (512 KB), cut at the last whole
+/// character at or below it.
 const DEFAULT_MAX_HTML_BYTES: usize = 512 * 1024;
 
 /// Max markdown output length in chars.
@@ -86,7 +90,7 @@ const ALLOWED_TAGS: &[&str] = &[
 /// Configuration for the sanitizer.
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// Max HTML input size in bytes before truncation.
+    /// Max HTML input size in bytes before truncation (at a char boundary).
     pub max_html_bytes: usize,
     /// Max markdown output length in chars.
     pub max_md_chars: usize,
@@ -122,13 +126,22 @@ pub fn sanitize_html(html: &str) -> String {
 
 /// Sanitize untrusted HTML and convert to markdown with a custom config.
 pub fn sanitize_html_with(html: &str, config: &Config) -> String {
-    let html = &html[..html.len().min(config.max_html_bytes)];
+    // Cut on a char boundary: a byte limit inside a multibyte character
+    // would panic, and the input is the sender's (#31).
+    let html = &html[..floor_char_boundary(html, config.max_html_bytes)];
     let prepped = prep_block_breaks(html);
     let clean = clean_html(&prepped, config);
     let md = to_markdown(&clean);
     let mut md = shorten_bare_urls(&post_process_md(&md));
-    md.truncate(config.max_md_chars);
+    truncate_chars(&mut md, config.max_md_chars);
     md
+}
+
+/// Keep the first `max` chars of `s`.
+fn truncate_chars(s: &mut String, max: usize) {
+    if let Some((cut, _)) = s.char_indices().nth(max) {
+        s.truncate(cut);
+    }
 }
 
 /// Sanitized HTML to markdown with htmd, list markers spaced `* item` like
@@ -137,6 +150,9 @@ fn to_markdown(clean: &str) -> String {
     let options = htmd::options::Options {
         ul_bullet_spacing: 1,
         ol_number_spacing: 1,
+        // A bare <pre> is a code block. Off, its text came out as raw
+        // markdown: `<pre>![x](https://…)</pre>` became an image (#31).
+        bare_pre_as_code_block: true,
         ..Default::default()
     };
     let converter = htmd::HtmlToMarkdown::builder().options(options).build();
@@ -207,9 +223,17 @@ pub fn render_email_plain(text_plain: Option<&str>, text_html: Option<&str>) -> 
     }
 
     if let Some(html) = text_html {
+        // The same input cap as the markdown path (#31).
+        let config = Config::default();
+        let html = &html[..floor_char_boundary(html, config.max_html_bytes)];
         let prepped = prep_block_breaks(html);
-        let clean = clean_html(&prepped, &Config::default());
-        let text = html2text::from_read(clean.as_bytes(), 80).unwrap_or_default();
+        let clean = clean_html(&prepped, &config);
+        // Past about 40 levels of quotes or lists the indent alone fills 80
+        // columns; overflow then, rather than fail and show nothing.
+        let text = html2text::config::plain()
+            .allow_width_overflow()
+            .string_from_read(clean.as_bytes(), 80)
+            .unwrap_or_default();
         return post_process_plain(&text);
     }
 

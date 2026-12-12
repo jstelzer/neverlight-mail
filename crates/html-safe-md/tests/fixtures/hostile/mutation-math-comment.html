@@ -1,0 +1,6 @@
+<!-- Inside <math>, <style> isn't raw text: "<!--" opens a comment that never
+     closes, and it swallows the rest of the document, as in a browser. -->
+<p>Security alert for your account.</p>
+<p><a href="https://click.example/security">Review activity</a></p>
+<math><mtext><table><mglyph><style><!--</style><img title="--&gt;&lt;img src=https://leak.invalid/mx2.png&gt;">
+<p>Nothing after the comment is shown.</p>

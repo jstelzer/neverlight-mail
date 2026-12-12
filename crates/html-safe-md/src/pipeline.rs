@@ -6,6 +6,7 @@
 
 use std::collections::HashSet;
 
+use crate::depth::{MAX_DEPTH, limit_depth};
 use crate::{ALLOWED_TAGS, Config, MAX_URL_LEN};
 
 /// Block tags ammonia strips whose end should still end the line.
@@ -140,7 +141,7 @@ fn is_data_cell(cell: &str) -> bool {
 }
 
 /// The largest index at or below `index` that falls on a char boundary.
-fn floor_char_boundary(s: &str, index: usize) -> usize {
+pub(crate) fn floor_char_boundary(s: &str, index: usize) -> usize {
     if index >= s.len() {
         return s.len();
     }
@@ -184,12 +185,14 @@ fn has_text(fragment: &str) -> bool {
         .any(|c| !c.is_whitespace() && c != '\u{a0}')
 }
 
-/// Strip HTML down to semantic content using an allowlist.
+/// Strip HTML down to semantic content using an allowlist, nested no deeper
+/// than the converters can walk (`depth`).
 pub(crate) fn clean_html(html: &str, config: &Config) -> String {
     let mut tags: HashSet<&str> = ALLOWED_TAGS.iter().copied().collect();
     let extras: Vec<&str> = config.extra_tags.iter().map(|s| s.as_str()).collect();
     tags.extend(extras);
-    ammonia::Builder::new().tags(tags).clean(html).to_string()
+    let clean = ammonia::Builder::new().tags(tags).clean(html).to_string();
+    limit_depth(&clean, MAX_DEPTH)
 }
 
 /// Post-process markdown output from htmd.

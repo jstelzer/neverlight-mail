@@ -53,7 +53,7 @@ The output is a plain string. What you render it with — iced, ratatui, egui, a
 
 Only semantic tags that produce meaningful markdown:
 
-- **Block:** `p`, `br`, `hr`, `blockquote`, `pre`
+- **Block:** `p`, `br`, `hr`, `blockquote`, `pre` (always a fenced code block, so its text can't turn into markdown)
 - **Headings:** `h1`–`h6`
 - **Inline:** `b`, `strong`, `i`, `em`, `code`, `s`, `del`, `u`, `small`, `sub`, `sup`
 - **Lists:** `ul`, `ol`, `li`
@@ -106,8 +106,30 @@ let md = neverlight_mail_html_safe_md::sanitize_html_with(html, &config);
 
 ## Safety Limits
 
-- **Input truncation:** HTML larger than 512 KB is truncated before processing
+- **Input truncation:** HTML larger than 512 KB is truncated before processing,
+  at the last whole character, in both the markdown and the plain-text path
 - **Output cap:** Markdown output capped at 200K characters
+- **Nesting:** elements nested more than 100 deep lose their tags and keep
+  their text. The converters walk the document recursively; a message nesting
+  a few thousand `<blockquote>` or `<b>` overflowed a render thread's stack,
+  and a stack overflow aborts the process
+- **Plain-text width:** past about 40 levels of quotes or lists the text
+  overflows 80 columns rather than coming out empty
+
+## Hostile Mail
+
+`tests/hostile.rs` renders a corpus of hostile mail
+([`tests/fixtures/hostile/`](tests/fixtures/hostile)): remote images in every
+attribute, CSS, frames, resource hints, SVG and MathML, markup that mutates
+when reparsed, encoded URLs, unsafe link schemes, and text that turns into
+markdown syntax. Each URL a client would fetch is on `leak.invalid`. The
+output is parsed with pulldown-cmark (what the COSMIC client renders with) and
+must hold no image, no fetched URL outside plain text, and no `javascript:`,
+`vbscript:`, `data:` or `file:` link. `tests/limits.rs` runs deep nesting,
+oversized input and multibyte text at the limits on a 2 MiB render-thread
+stack, with peak memory measured.
+
+A message that gets past it belongs in the corpus: add a fixture.
 
 ## Email Junk Detection
 

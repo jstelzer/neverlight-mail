@@ -23,7 +23,10 @@ In scope:
 - **The OAuth flow** (`crates/oauth`): discovery, dynamic client
   registration, PKCE, token handling.
 - **HTML rendering** (`crates/html-safe-md`): anything that gets a message to
-  load a remote resource, run script, or leak that it was opened.
+  load a remote resource, run script, or leak that it was opened, or that
+  crashes or stalls rendering. The hostile-mail corpus
+  (`crates/html-safe-md/tests/fixtures/hostile/`) is where a reproduction
+  ends up once it's fixed.
 - **Release artifacts:** the Linux tarball, the macOS DMG and the iOS build,
   and how they're signed, attested and published (`.github/workflows/release.yml`).
 
