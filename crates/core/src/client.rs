@@ -413,7 +413,11 @@ impl JmapClient {
             return Err(JmapError::from_status(resp.status(), retry_after(&resp)));
         }
         let body: Value = read_json(resp).await?;
-        JmapSession::parse(&body).map_err(JmapError::Protocol)
+        let session = JmapSession::parse(&body).map_err(JmapError::Protocol)?;
+        session
+            .check_endpoints(&self.session_url)
+            .map_err(JmapError::Protocol)?;
+        Ok(session)
     }
 
     /// Build a method call with the client's account ID pre-filled.

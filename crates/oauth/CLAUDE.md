@@ -88,8 +88,8 @@ A redirect that isn't followed comes back to the caller as the 3xx; `redirect_ta
 draft-ietf-mailmaint-oauth-public-08 (2026-11-19) is a mailmaint working
 group draft, not an RFC; it replaced -02, which this crate was first written
 against. Every requirement it puts on a native client, and where it's met.
-"Core" means `neverlight-mail-core` (`session.rs`, `keyring.rs`), which
-stores and refreshes the tokens. Checked 2026-12-12 (#149).
+"Core" means `neverlight-mail-core` (`oauth_refresh.rs`, `session.rs`),
+which stores and refreshes the tokens. Checked 2026-12-12 (#149).
 
 | § | Requirement | Status |
 |---|---|---|
@@ -115,11 +115,11 @@ stores and refreshes the tokens. Checked 2026-12-12 (#149).
 | 6.2 | `token_type` Bearer, case-insensitive; granted scope sufficient; refresh token in the code exchange | Done (`exchange.rs`). A DPoP token is refused |
 | 6.3 | Be ready for a 401 at any time and get a new token | Core: a 401 means reconnect, and connecting refreshes. Proactive refresh before `expires_in` (SHOULD) isn't done |
 | 6.4 | Replace the stored refresh token when a new one comes; retry with the same one after a network error or 5xx; discard only on `invalid_grant`/`invalid_client` | Core: done |
-| 6.4 | Persist the new refresh token before using the access token | Core: not yet. It uses the token even if storing it failed |
-| 6.4 | One token request in flight per refresh token | Core: not yet. Two connects of one account can refresh at once |
-| 6.5 | On `invalid_grant`/`invalid_client`, discard the tokens and sign in again | Core: asks for a new sign-in (`NeedsCredentials`), but the dead refresh token stays stored until then |
+| 6.4 | Persist the new refresh token before using the access token | Core: done. If it can't be stored (keyring, then config file), the access token isn't used: `ConnectError::TokenStore`, `RetryLater` |
+| 6.4 | One token request in flight per refresh token | Core: done within a process (a lock per account), reading the stored token under it. Two apps signed in to the same account at once (COSMIC and TUI share the config) aren't serialized |
+| 6.5 | On `invalid_grant`/`invalid_client`, discard the tokens and sign in again | Core: done. The refresh token is deleted; the account asks for a new sign-in (`NeedsCredentials`, then `SignedOut` without asking the server again) |
 | 7.1 | Decide per request URL, redirects included | The session URL passed discovery. Deviation: redirects are followed within the origin of a permitted URL (#16) without a fresh check against `protected_resources` |
-| 7.2 | Service-supplied endpoints (`apiUrl`, `downloadUrl`, `uploadUrl`, `eventSourceUrl`) only if https and no template in scheme or authority | Core: not yet checked |
+| 7.2 | Service-supplied endpoints (`apiUrl`, `downloadUrl`, `uploadUrl`, `eventSourceUrl`) only if https and no template in scheme or authority | Core: done (`JmapSession::check_endpoints`, on connect and on every session refetch). A session fetched over plain http (the local test servers) may name http endpoints |
 | 7.3 | Bearer in `Authorization` | Done (core) |
 | 4.1, 6.1, 7.4 | DPoP | Not implemented: optional for the client. Every token is a bearer token; `dpop_bound_access_tokens` is never set |
 | 7.3, 7.4 | SASL / OAUTHBEARER | Not applicable: JMAP only |

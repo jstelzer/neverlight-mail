@@ -66,7 +66,6 @@ impl JmapSession {
                 access_token,
                 token_endpoint,
                 client_id,
-                refresh_token,
                 resource,
                 ..
             } => {
@@ -80,45 +79,21 @@ impl JmapSession {
                     }
                 }
 
-                // Read fresh refresh token from keyring (handles ratcheting across reconnects)
-                let fresh_refresh_token = crate::engine::keyring::get_oauth_refresh(&config.id)
-                    .unwrap_or_else(|_| refresh_token.clone());
-
-                // Refresh to get a new access token
-                log::info!("Refreshing OAuth token for account {}", config.id);
-                let token_set = neverlight_mail_oauth::refresh_access_token(
+                // -08 §6.4, §6.5: one at a time, the stored token, the new
+                // one stored before the access token is used.
+                let grant = crate::engine::oauth_refresh::Grant {
+                    account_id: &config.id,
                     token_endpoint,
                     client_id,
-                    &fresh_refresh_token,
-                    OAUTH_SCOPE,
                     resource,
+                };
+                let access_token = crate::engine::oauth_refresh::refresh(
+                    &grant,
+                    &crate::engine::oauth_refresh::Stored,
                 )
-                .await
-                .map_err(ConnectError::Refresh)?;
+                .await?;
 
-                // Persist new refresh token (servers use ratcheting — old token is invalidated)
-                if let Some(ref new_refresh) = token_set.refresh_token
-                    && let Err(e) =
-                        crate::engine::keyring::set_oauth_refresh(&config.id, new_refresh)
-                {
-                    log::warn!("Failed to persist refreshed OAuth token to keyring: {e}");
-                    // Also update plaintext fallback in config file
-                    if let Ok(Some(mut multi)) =
-                        crate::engine::config::MultiAccountFileConfig::load()
-                        && let Some(fac) = multi.accounts.iter_mut().find(|a| a.id == config.id)
-                    {
-                        if let crate::engine::config::AuthBackend::OAuth {
-                            refresh_token_plaintext,
-                            ..
-                        } = &mut fac.auth
-                        {
-                            *refresh_token_plaintext = Some(new_refresh.clone());
-                        }
-                        let _ = multi.save();
-                    }
-                }
-
-                Self::connect_with_token(&config.jmap_url, &token_set.access_token).await
+                Self::connect_with_token(&config.jmap_url, &access_token).await
             }
         };
 
@@ -227,12 +202,49 @@ impl JmapSession {
             .map_err(|e| ConnectError::InvalidSession(format!("JMAP session parse error: {e}")))?;
 
         let session = Self::parse(&body).map_err(ConnectError::InvalidSession)?;
+        session
+            .check_endpoints(session_url)
+            .map_err(ConnectError::InvalidSession)?;
         let client =
             JmapClient::new(session_url.to_owned(), &session, auth.to_owned()).map_err(|e| {
                 ConnectError::InvalidSession(format!("Failed to build JMAP client: {e}"))
             })?;
 
         Ok((session, client))
+    }
+
+    /// The session names where the credential goes next (`apiUrl` and the
+    /// rest): -08 §7.2 trusts those only if they're https and no template
+    /// expression sits in their scheme or authority. A session fetched over
+    /// https may not send the credential anywhere over plain http; one
+    /// fetched over http (the local test servers) is held to the second
+    /// rule only.
+    pub(crate) fn check_endpoints(&self, session_url: &str) -> Result<(), String> {
+        let https = session_url.starts_with("https://");
+        let endpoints = [
+            ("apiUrl", Some(&self.api_url)),
+            ("uploadUrl", Some(&self.upload_url)),
+            ("downloadUrl", Some(&self.download_url)),
+            ("eventSourceUrl", self.event_source_url.as_ref()),
+        ];
+        for (name, url) in endpoints {
+            let Some(url) = url.filter(|u| !u.is_empty()) else {
+                continue;
+            };
+            let (scheme, rest) = url.split_once("://").unwrap_or(("", url));
+            let authority = rest.split('/').next().unwrap_or("");
+            if scheme.contains('{') || authority.contains('{') {
+                return Err(format!(
+                    "The session's {name} ({url}) has a template in its scheme or host"
+                ));
+            }
+            if https && scheme != "https" {
+                return Err(format!(
+                    "The session's {name} ({url}) isn't https; the credential won't be sent there"
+                ));
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn parse(json: &serde_json::Value) -> Result<Self, String> {

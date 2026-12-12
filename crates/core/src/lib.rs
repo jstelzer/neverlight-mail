@@ -24,6 +24,7 @@ mod engine {
     pub(crate) mod mailbox;
     pub(crate) mod mime;
     pub(crate) mod models;
+    pub(crate) mod oauth_refresh;
     pub(crate) mod parse;
     pub(crate) mod policy;
     pub(crate) mod push;
