@@ -161,6 +161,35 @@ fn ignores_non_state_event_types() {
     assert_eq!(parsed.event_type.as_deref(), Some("ping"));
 }
 
+// -- what kind of end an error is (policy::push_ended) ------------------------
+
+#[test]
+fn push_errors_say_how_the_stream_ended() {
+    use super::PushError;
+    use crate::error::JmapError;
+    use crate::policy::PushEnded;
+    let status = |status| {
+        PushError::Api(JmapError::Status {
+            status,
+            retry_after: None,
+        })
+        .ended()
+    };
+    assert_eq!(PushError::Unsupported.ended(), PushEnded::Unavailable);
+    assert_eq!(
+        PushError::Silent(std::time::Duration::from_secs(60)).ended(),
+        PushEnded::Dropped
+    );
+    assert_eq!(
+        PushError::Api(JmapError::Unauthorized { status: 401 }).ended(),
+        PushEnded::Rejected
+    );
+    assert_eq!(status(503), PushEnded::Dropped);
+    assert_eq!(status(429), PushEnded::Dropped);
+    assert_eq!(status(404), PushEnded::Unavailable);
+    assert_eq!(status(400), PushEnded::Unavailable);
+}
+
 // -- listen against a local EventSource server -------------------------------
 
 mod stream {
@@ -193,7 +222,7 @@ mod stream {
     async fn listen_for(
         client: &JmapClient,
         ping: u32,
-    ) -> (Result<(), String>, Vec<String>, Duration) {
+    ) -> (Result<(), super::super::PushError>, Vec<String>, Duration) {
         let config = EventSourceConfig {
             close_after: CloseAfter::FirstState,
             ping,
@@ -222,7 +251,7 @@ mod stream {
         let client = serve(steps).await;
 
         let (result, emails, took) = listen_for(&client, 1).await;
-        assert_eq!(result, Ok(()));
+        assert!(result.is_ok(), "{result:?}");
         assert_eq!(emails, ["s2"]);
         assert!(took > api, "{took:?}");
     }
@@ -232,7 +261,11 @@ mod stream {
         let client = serve(vec![Step::Wait(Duration::from_secs(30))]).await;
         let (result, emails, took) = listen_for(&client, 1).await;
         let error = result.expect_err("a dead stream");
-        assert!(error.contains("not even a ping"), "{error}");
+        assert!(
+            matches!(error, super::super::PushError::Silent(_)),
+            "{error}"
+        );
+        assert_eq!(error.ended(), crate::policy::PushEnded::Dropped);
         assert!(emails.is_empty());
         assert!(
             took >= Duration::from_secs(2) && took < Duration::from_secs(5),
@@ -251,7 +284,36 @@ mod stream {
         ])
         .await;
         let (result, emails, _) = listen_for(&client, 30).await;
-        assert_eq!(result, Ok(()));
+        assert!(result.is_ok(), "{result:?}");
         assert_eq!(emails, ["s\u{e9}3"]);
+    }
+
+    #[tokio::test]
+    async fn watch_stops_to_poll_when_the_server_has_no_push() {
+        let mut session = JmapSession::for_test("http://127.0.0.1:9");
+        session.event_source_url = None;
+        let client = test_http::client("http://127.0.0.1:9", session);
+        let stop = super::super::watch(&client, &EventSourceConfig::default(), |_| {}).await;
+        assert!(
+            matches!(
+                stop,
+                super::super::PushStop::Poll(super::super::PushError::Unsupported)
+            ),
+            "{stop:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn watch_stops_to_reconnect_when_the_stream_is_refused() {
+        let base = test_http::serve_once(vec![Step::text(
+            "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        )])
+        .await;
+        let client = test_http::client(&base, JmapSession::for_test(&base));
+        let stop = super::super::watch(&client, &EventSourceConfig::default(), |_| {}).await;
+        assert!(
+            matches!(stop, super::super::PushStop::Reconnect(_)),
+            "{stop:?}"
+        );
     }
 }

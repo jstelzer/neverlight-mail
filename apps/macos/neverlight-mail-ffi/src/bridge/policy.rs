@@ -35,6 +35,16 @@ pub fn ffi_respond(recovery: FfiRecovery, doing: FfiDoing) -> FfiResponse {
     }
 }
 
+/// Without push, refresh this often.
+pub fn ffi_poll_interval_secs() -> f64 {
+    policy::POLL_INTERVAL.as_secs_f64()
+}
+
+/// While polling, try push again after this long.
+pub fn ffi_push_reprobe_after_secs() -> f64 {
+    policy::PUSH_REPROBE_AFTER.as_secs_f64()
+}
+
 /// Seconds to wait before reconnecting after `failures` consecutive failures.
 pub fn ffi_reconnect_delay(failures: u32) -> u64 {
     policy::reconnect_delay(failures).as_secs()

@@ -28,6 +28,8 @@ impl AppModel {
         }
         self.accounts[idx].reconnect_attempts = 0;
         self.accounts[idx].last_error = None;
+        // A new session tries push again.
+        self.accounts[idx].push = crate::app::PushMode::Listening;
         self.clear_error_surface();
 
         let had_cached_folders = !self.accounts[idx].folders.is_empty();

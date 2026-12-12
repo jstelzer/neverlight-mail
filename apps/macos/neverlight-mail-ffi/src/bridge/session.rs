@@ -271,11 +271,23 @@ impl FfiJmapSession {
         ffi::FfiReplyRecipients { to: r.to, cc: r.cc }
     }
 
+    /// The next push change's types, or "" after five quiet minutes. Fails
+    /// when push stops: Reconnect (the stream was refused) or Failed (no
+    /// push: poll). The next call watches again.
     pub async fn wait_for_changes(&self) -> Result<String, FfiError> {
-        let mut rx = self.push_rx.lock().await;
+        use super::push::{PushEvent, spawn_watch, stop_error};
+        let mut slot = self.push_rx.lock().await;
+        let rx = slot.get_or_insert_with(|| spawn_watch(self.client.clone()));
         match tokio::time::timeout(std::time::Duration::from_secs(300), rx.recv()).await {
-            Ok(Some(types)) => Ok(types),
-            Ok(None) => Err("Push listener stopped".into()),
+            Ok(Some(PushEvent::Changed(types))) => Ok(types),
+            Ok(Some(PushEvent::Stopped(stop))) => {
+                *slot = None;
+                Err(stop_error(stop))
+            }
+            Ok(None) => {
+                *slot = None;
+                Err("Push listener stopped".into())
+            }
             Err(_timeout) => Ok(String::new()),
         }
     }

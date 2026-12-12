@@ -59,6 +59,13 @@ struct MailStoreUnreadDelta: Sendable {
     let totalInboxUnread: Int
 }
 
+/// An account's push watch stopped (core `push::watch`, #17): `error`
+/// says whether to reconnect or poll.
+struct PushStopped: Error {
+    let accountId: String
+    let error: any Error
+}
+
 struct MailStoreRefreshLaneSnapshot: Sendable {
     /// The running refresh's ticket, if one is running.
     let runningTicket: UInt64?

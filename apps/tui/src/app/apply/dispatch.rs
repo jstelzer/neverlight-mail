@@ -63,11 +63,15 @@ impl App {
                 account_idx,
                 watch_generation,
             } => self.apply_push_state_changed(account_idx, watch_generation),
-            BgResult::PushEnded {
+            BgResult::PushStopped {
                 account_idx,
                 watch_generation,
-                error,
-            } => self.apply_push_ended(account_idx, watch_generation, error),
+                stop,
+            } => self.apply_push_stopped(account_idx, watch_generation, stop),
+            BgResult::PollTick {
+                account_idx,
+                watch_generation,
+            } => self.apply_poll_tick(account_idx, watch_generation),
             BgResult::PushRetry { account_idx } => self.apply_push_retry(account_idx),
             BgResult::Reconnected {
                 account_idx,

@@ -142,9 +142,13 @@ pub enum Message {
 
     /// EventSource push: server state changed, trigger delta sync.
     PushStateChanged(AccountId),
-    /// EventSource stream ended or errored — schedule reconnect.
-    PushError(AccountId, String),
-    PushEnded(AccountId),
+    /// The push watcher stopped (core `push::watch`): the stream was
+    /// refused, so reconnect the account.
+    PushReconnect(AccountId, String),
+    /// The push watcher stopped: no push on this server, so poll.
+    PushPoll(AccountId, String),
+    /// While any account polls: refresh (routine), and try push again.
+    PollTick,
 
     // Search
     SearchActivate,

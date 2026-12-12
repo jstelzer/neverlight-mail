@@ -9,6 +9,53 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::client::JmapClient;
+use crate::error::JmapError;
+use crate::policy::{self, PushEnded, PushResponse};
+
+/// Why a push stream ended with an error.
+#[derive(Debug, thiserror::Error)]
+pub enum PushError {
+    #[error("The server doesn't offer EventSource push")]
+    Unsupported,
+    #[error("EventSource: nothing for {0:?}, not even a ping")]
+    Silent(Duration),
+    #[error("EventSource: {0}")]
+    Api(#[from] JmapError),
+}
+
+impl PushError {
+    /// What kind of end this is, for `policy::push_ended`.
+    pub fn ended(&self) -> PushEnded {
+        match self {
+            Self::Unsupported => PushEnded::Unavailable,
+            Self::Silent(_) => PushEnded::Dropped,
+            Self::Api(JmapError::Unauthorized { .. }) => PushEnded::Rejected,
+            Self::Api(JmapError::Transport(e)) if !e.is_decode() => PushEnded::Dropped,
+            Self::Api(JmapError::Status { status, .. }) if *status == 429 || *status >= 500 => {
+                PushEnded::Dropped
+            }
+            Self::Api(_) => PushEnded::Unavailable,
+        }
+    }
+}
+
+/// Why `watch` returned: the frontend acts on it.
+#[derive(Debug)]
+pub enum PushStop {
+    /// Reconnect the account; its new session watches again.
+    Reconnect(PushError),
+    /// No push here: poll (`policy::POLL_INTERVAL`), and watch again after
+    /// `policy::PUSH_REPROBE_AFTER`.
+    Poll(PushError),
+}
+
+impl PushStop {
+    pub fn error(&self) -> &PushError {
+        match self {
+            Self::Reconnect(e) | Self::Poll(e) => e,
+        }
+    }
+}
 
 /// A state change event from the EventSource stream.
 #[derive(Debug, Clone)]
@@ -188,9 +235,9 @@ pub async fn listen(
     client: &JmapClient,
     config: &EventSourceConfig,
     mut on_change: impl FnMut(StateChange),
-) -> Result<(), String> {
+) -> Result<(), PushError> {
     let Some(template) = client.event_source_url() else {
-        return Err("Server does not support EventSource push".into());
+        return Err(PushError::Unsupported);
     };
 
     let url = build_event_source_url(&template, config);
@@ -204,10 +251,10 @@ pub async fn listen(
         .header("Authorization", &auth)
         .send()
         .await
-        .map_err(|e| format!("EventSource connect failed: {e}"))?;
+        .map_err(JmapError::from)?;
 
     if !resp.status().is_success() {
-        return Err(format!("EventSource HTTP {}", resp.status()));
+        return Err(JmapError::from_status(resp.status(), None).into());
     }
 
     log::debug!("EventSource connected, streaming events");
@@ -222,10 +269,10 @@ pub async fn listen(
         let next = match idle_limit {
             Some(limit) => tokio::time::timeout(limit, resp.chunk())
                 .await
-                .map_err(|_| format!("EventSource: nothing for {limit:?}, not even a ping"))?,
+                .map_err(|_| PushError::Silent(limit))?,
             None => resp.chunk().await,
         };
-        let Some(chunk) = next.map_err(|e| format!("EventSource read error: {e}"))? else {
+        let Some(chunk) = next.map_err(JmapError::from)? else {
             break;
         };
         buffer.extend_from_slice(&chunk);
@@ -256,6 +303,53 @@ pub async fn listen(
 
     log::debug!("EventSource stream ended");
     Ok(())
+}
+
+/// Listen for as long as push works: open the stream again whenever it
+/// ends (`policy::push_ended`: at once after a clean close, with backoff
+/// after a drop), and return only when the frontend must act. All three
+/// frontends run this, so they all treat a dropped stream the same way.
+pub async fn watch(
+    client: &JmapClient,
+    config: &EventSourceConfig,
+    mut on_change: impl FnMut(StateChange),
+) -> PushStop {
+    let mut failures: u32 = 0;
+    loop {
+        let mut delivered = false;
+        let result = listen(client, config, |change| {
+            delivered = true;
+            on_change(change);
+        })
+        .await;
+        // A stream that delivered a change was working: start counting again.
+        if delivered {
+            failures = 0;
+        }
+        let (ended, error) = match result {
+            Ok(()) => (PushEnded::Closed, None),
+            Err(e) => (e.ended(), Some(e)),
+        };
+        if ended == PushEnded::Closed {
+            failures = 0;
+        } else {
+            failures = failures.saturating_add(1);
+        }
+        match (policy::push_ended(ended, failures), error) {
+            (PushResponse::Relisten { after }, error) => {
+                if let Some(e) = error {
+                    log::warn!("Push dropped ({e}); listening again in {after:?}");
+                }
+                tokio::time::sleep(after).await;
+            }
+            (PushResponse::Reconnect, Some(e)) => return PushStop::Reconnect(e),
+            (PushResponse::Poll, Some(e)) => return PushStop::Poll(e),
+            // Only an error reconnects or polls; a clean close relistens.
+            (PushResponse::Reconnect | PushResponse::Poll, None) => {
+                tokio::time::sleep(policy::RELISTEN_AFTER_CLOSE).await;
+            }
+        }
+    }
 }
 
 #[cfg(test)]

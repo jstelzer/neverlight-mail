@@ -1,13 +1,17 @@
 use cosmic::app::Task;
 use futures::SinkExt;
 use neverlight_mail_core::client::JmapClient;
-use neverlight_mail_core::policy::Urgency;
-use neverlight_mail_core::push::{self, EventSourceConfig};
+use std::time::Instant;
 
-use super::{AppModel, ConnectionState, Message};
+use neverlight_mail_core::error::{Failure, Recovery};
+use neverlight_mail_core::policy::{Doing, POLL_INTERVAL, PUSH_REPROBE_AFTER, Urgency};
+use neverlight_mail_core::push::{self, EventSourceConfig, PushStop};
 
-/// Returns a stream that listens for JMAP EventSource (SSE) push notifications
-/// and maps state changes into app messages.
+use super::{AppModel, Message, PushMode};
+
+/// Watches an account's EventSource push stream (core `push::watch`, which
+/// listens again by itself) and maps state changes into app messages. Ends
+/// only to reconnect or to poll.
 pub(super) fn push_watch_stream(
     client: JmapClient,
     account_id: String,
@@ -15,7 +19,7 @@ pub(super) fn push_watch_stream(
     cosmic::iced::stream::channel(50, async move |mut output| {
         let aid = account_id.clone();
         let mut sender = output.clone();
-        let result = push::listen(
+        let stop = push::watch(
             &client,
             &EventSourceConfig::default(),
             move |_state_change| {
@@ -24,14 +28,23 @@ pub(super) fn push_watch_stream(
             },
         )
         .await;
+        let error = stop.error().to_string();
+        let message = match stop {
+            PushStop::Reconnect(_) => Message::PushReconnect(account_id, error),
+            PushStop::Poll(_) => Message::PushPoll(account_id, error),
+        };
+        let _ = output.send(message).await;
+    })
+}
 
-        match result {
-            Ok(()) => {
-                let _ = output.send(Message::PushEnded(account_id.clone())).await;
-            }
-            Err(e) => {
-                let _ = output.send(Message::PushError(account_id.clone(), e)).await;
-            }
+/// Emits `PollTick` every `POLL_INTERVAL` while an account polls.
+pub(super) fn poll_stream() -> impl futures::Stream<Item = Message> {
+    cosmic::iced::stream::channel(1, async move |mut output| {
+        let mut interval = tokio::time::interval(POLL_INTERVAL);
+        interval.tick().await; // skip immediate first tick
+        loop {
+            interval.tick().await;
+            let _ = output.send(Message::PollTick).await;
         }
     })
 }
@@ -44,30 +57,38 @@ impl AppModel {
                 return self.dispatch(Message::Refresh(Urgency::Forced));
             }
 
-            Message::PushError(ref account_id, ref error) => {
-                log::warn!("Push error for account {}: {}", account_id, error);
+            Message::PushReconnect(ref account_id, ref error) => {
+                log::warn!("Push refused for account {account_id}: {error}");
                 if let Some(idx) = self.account_index(account_id) {
-                    self.accounts[idx].last_error = Some(error.clone());
-                    let aid = account_id.clone();
-                    return cosmic::task::future(async move {
-                        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-                        Message::ForceReconnect(aid)
-                    });
+                    let failure = Failure {
+                        recovery: Recovery::Reconnect,
+                        message: error.clone(),
+                    };
+                    return self.handle_failure(idx, &failure, Doing::Sync);
                 }
             }
 
-            Message::PushEnded(ref account_id) => {
-                log::info!("Push stream ended for account {}", account_id);
+            Message::PushPoll(ref account_id, ref error) => {
+                log::info!("No push for account {account_id} ({error}); polling");
                 if let Some(idx) = self.account_index(account_id) {
-                    self.accounts[idx].conn_state =
-                        ConnectionState::Error("Push stream ended".into());
-                    self.accounts[idx].last_error = Some("Push stream ended".into());
-                    let aid = account_id.clone();
-                    return cosmic::task::future(async move {
-                        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-                        Message::ForceReconnect(aid)
-                    });
+                    self.accounts[idx].last_error = Some(error.clone());
+                    self.accounts[idx].push = PushMode::Polling {
+                        since: Instant::now(),
+                    };
                 }
+            }
+
+            Message::PollTick => {
+                // Polling long enough: dropping Polling brings the push
+                // subscription back, which tries push again.
+                for acct in &mut self.accounts {
+                    if let PushMode::Polling { since } = acct.push
+                        && since.elapsed() >= PUSH_REPROBE_AFTER
+                    {
+                        acct.push = PushMode::Listening;
+                    }
+                }
+                return self.dispatch(Message::Refresh(Urgency::Routine));
             }
 
             _ => {}

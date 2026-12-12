@@ -200,13 +200,6 @@ extension MailState {
         scheduleReconnect(accountId: accountId)
     }
 
-    func pollingFallbackInterval() -> Double {
-        if selectedFolder?.name.uppercased() == "INBOX" {
-            return pollingFallbackInboxIntervalSeconds
-        }
-        return pollingFallbackIntervalSeconds
-    }
-
     func startIdleWatch() {
         refreshTimer?.cancel()
         diagnosticsIdleWatcherRunning = true
@@ -215,7 +208,7 @@ extension MailState {
             while !Task.isCancelled {
                 guard idleAvailable else {
                     // Fallback polling when EventSource push is not supported.
-                    try? await Task.sleep(for: .seconds(pollingFallbackInterval()))
+                    try? await Task.sleep(for: .seconds(pollingIntervalSeconds))
                     guard !Task.isCancelled else { break }
                     fallbackPollTicks += 1
                     if fallbackPollTicks >= pollingIdleReprobeTicks {
@@ -225,7 +218,8 @@ extension MailState {
                         let reprobeOp = beginOperation("idle-reprobe")
                         trace(reprobeOp, "scheduled")
                     }
-                    await enqueueRefresh(force: true)
+                    // Routine: polling is throttled like any timer.
+                    await enqueueRefresh(force: false)
                     continue
                 }
                 fallbackPollTicks = 0
@@ -247,8 +241,17 @@ extension MailState {
                     } else {
                         trace(idleOp, "timeout-no-change")
                     }
+                } catch let stopped as PushStopped {
+                    // Core's push::watch stops only to reconnect (the stream
+                    // was refused) or to poll (no push here), #17.
+                    if case .Reconnect = failureRecovery(stopped.error) {
+                        await handleFailure(
+                            stopped.error, accountId: stopped.accountId, doing: .Sync, reason: "push-refused")
+                    } else {
+                        idleAvailable = false
+                        diagnosticsIdleAvailable = false
+                    }
                 } catch {
-                    // EventSource push not supported or connection error — fall back to polling
                     idleAvailable = false
                     diagnosticsIdleAvailable = false
                 }

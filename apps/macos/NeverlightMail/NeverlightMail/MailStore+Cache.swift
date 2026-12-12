@@ -119,7 +119,12 @@ extension MailStore {
         return try await withThrowingTaskGroup(of: (String, String)?.self) { group in
             for (accountId, session) in snapshot {
                 group.addTask {
-                    let changedTypes = try await session.wait_for_changes().toString()
+                    let changedTypes: String
+                    do {
+                        changedTypes = try await session.wait_for_changes().toString()
+                    } catch {
+                        throw PushStopped(accountId: accountId, error: error)
+                    }
                     if changedTypes.isEmpty { return nil }
                     return (accountId, changedTypes)
                 }

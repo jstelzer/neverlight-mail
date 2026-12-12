@@ -1,10 +1,11 @@
 //! Push and connection results: push state changes, a push stream that ended,
 //! its retry, and a reconnect.
 
-use neverlight_mail_core::error::Failure;
+use neverlight_mail_core::error::{Failure, Recovery};
 use neverlight_mail_core::policy::{Doing, Urgency};
+use neverlight_mail_core::push::PushStop;
 
-use crate::app::{App, BgResult};
+use crate::app::App;
 
 impl App {
     pub(super) fn apply_push_state_changed(&mut self, account_idx: usize, watch_generation: u64) {
@@ -27,11 +28,11 @@ impl App {
         }
     }
 
-    pub(super) fn apply_push_ended(
+    pub(super) fn apply_push_stopped(
         &mut self,
         account_idx: usize,
         watch_generation: u64,
-        error: Option<String>,
+        stop: PushStop,
     ) {
         let Some(acct) = self.accounts.get_mut(account_idx) else {
             return;
@@ -39,28 +40,39 @@ impl App {
         // Stale watcher — a newer watcher has been spawned since this one started.
         if watch_generation != acct.watch_generation {
             log::debug!(
-                "Ignoring stale PushEnded for '{}' (gen {} != current {})",
+                "Ignoring stale PushStopped for '{}' (gen {} != current {})",
                 acct.config.label,
                 watch_generation,
                 acct.watch_generation,
             );
             return;
         }
-        match &error {
-            Some(e) => log::warn!("Push ended for '{}': {e}", acct.config.label),
-            None => log::info!("Push stream ended for '{}'", acct.config.label),
+        let message = stop.error().to_string();
+        acct.last_error = Some(message.clone());
+        match stop {
+            PushStop::Reconnect(_) => {
+                log::warn!("Push refused for '{}': {message}", acct.config.label);
+                let failure = Failure {
+                    recovery: Recovery::Reconnect,
+                    message,
+                };
+                self.handle_failure(account_idx, &failure, Doing::Sync);
+            }
+            PushStop::Poll(_) => {
+                log::info!("No push for '{}' ({message}); polling", acct.config.label);
+                self.spawn_poll(account_idx);
+            }
         }
-        acct.last_error = error.or_else(|| Some("Push stream ended".into()));
-        // Don't null the API client — push failures don't mean the
-        // API is dead. Just re-spawn the watcher after a delay.
-        let account_idx_copy = account_idx;
-        let tx = self.bg_tx.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-            let _ = tx.send(BgResult::PushRetry {
-                account_idx: account_idx_copy,
-            });
-        });
+    }
+
+    pub(super) fn apply_poll_tick(&mut self, account_idx: usize, watch_generation: u64) {
+        let current = self
+            .accounts
+            .get(account_idx)
+            .is_some_and(|a| a.watch_generation == watch_generation);
+        if current && account_idx == self.active_account {
+            self.request_refresh(Urgency::Routine);
+        }
     }
 
     pub(super) fn apply_push_retry(&mut self, account_idx: usize) {

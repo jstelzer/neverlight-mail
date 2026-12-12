@@ -166,9 +166,10 @@ impl cosmic::Application for AppModel {
             | Message::SearchClear => self.handle_search(message),
 
             // EventSource push events
-            Message::PushStateChanged(_) | Message::PushError(_, _) | Message::PushEnded(_) => {
-                self.handle_watch(message)
-            }
+            Message::PushStateChanged(_)
+            | Message::PushReconnect(..)
+            | Message::PushPoll(..)
+            | Message::PollTick => self.handle_watch(message),
 
             // Pane layout
             Message::PaneResized(pane_grid::ResizeEvent { split, ratio }) => {

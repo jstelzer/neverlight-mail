@@ -53,11 +53,13 @@ crates/core/
 │   ├── policy/             — Decisions every frontend shares (#17): synchronous, no I/O or clock.
 │   │                         failure.rs (respond: Recovery × Doing → Response), backoff.rs
 │   │                         (reconnect_delay), refresh.rs (RefreshGate: start, queue, throttle,
-│   │                         stuck). Frontends keep the tasks; Swift calls it via the FFI
+│   │                         stuck), push.rs (push_ended; poll every minute without push). Frontends keep the tasks; Swift calls it via the FFI
 │   ├── datefmt.rs          — Display dates in local time (list and full forms)
 │   ├── push.rs             — EventSource SSE (RFC 8620 §7.3); pings every 30 s, a stream silent
 │   │                         for two intervals is dead; no total timeout (#100); closeafter is
-│   │                         `state` or `no` (CloseAfter), as Stalwart and James require (#110)
+│   │                         `state` or `no` (CloseAfter), as Stalwart and James require (#110).
+│   │                         `listen` fails with PushError; `watch` listens again by itself and
+│   │                         returns only to reconnect or poll (PushStop): every frontend runs it
 │   ├── parse.rs            — RFC 5322 body extraction via mail-parser
 │   ├── mime.rs             — render_body, render_body_markdown, open_link
 │   ├── config/             — mod.rs re-exports; file.rs (config.json: accounts, credential storage),
@@ -166,6 +168,13 @@ request within 1.5 s of the last start, or restarts one running past
 `REFRESH_STUCK_AFTER` (90 s, longer than any API request can take before it
 fails by itself). `finish(ticket)` ends it; an abandoned refresh's ticket is
 `Stale`. A watchdog is a forced request at `stuck_at`. Time is passed in.
+
+When a push stream ends, `push_ended` decides: listen again (1 s after a
+clean close; the reconnect backoff after a drop, a silent stream or a busy
+server), reconnect (401/403), or poll (no push, or a stream that can't
+work): a routine refresh every `POLL_INTERVAL` (1 min), push tried again
+after `PUSH_REPROBE_AFTER` (15 min). `push::watch` runs that loop, so a
+frontend only handles `PushStop::Reconnect` and `PushStop::Poll`.
 
 ### Config resolution order
 

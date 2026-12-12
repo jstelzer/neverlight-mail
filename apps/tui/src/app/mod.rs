@@ -15,6 +15,7 @@ mod watch;
 
 use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::policy::{RefreshGate, RefreshTicket};
+use neverlight_mail_core::push::PushStop;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -106,13 +107,18 @@ pub enum BgResult {
         account_idx: usize,
         watch_generation: u64,
     },
-    /// Push stream ended or errored
-    PushEnded {
+    /// The push watcher stopped: reconnect or poll (core `push::watch`).
+    PushStopped {
         account_idx: usize,
         watch_generation: u64,
-        error: Option<String>,
+        stop: PushStop,
     },
-    /// Re-spawn push watcher after a delay
+    /// While polling: refresh (routine).
+    PollTick {
+        account_idx: usize,
+        watch_generation: u64,
+    },
+    /// Polling long enough: try push again.
     PushRetry { account_idx: usize },
     /// Reconnect attempt completed
     Reconnected {
@@ -170,6 +176,8 @@ pub struct AccountState {
     pub last_error: Option<String>,
     /// Monotonic generation counter for watcher identity.
     pub watch_generation: u64,
+    /// Polls while the server has no push; aborted when a watcher starts.
+    pub poll_task: Option<JoinHandle<()>>,
     /// History sync pause flag: set during head sync to avoid contention.
     pub backfill_pause: Arc<AtomicBool>,
 }
@@ -409,6 +417,7 @@ impl App {
                 reconnect_attempts: 0,
                 last_error: None,
                 watch_generation: 0,
+                poll_task: None,
                 backfill_pause: Arc::new(AtomicBool::new(false)),
             };
             account_states.push(state);

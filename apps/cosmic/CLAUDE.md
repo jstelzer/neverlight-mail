@@ -135,7 +135,7 @@ drafts::outbox::queue / drain / retry / unqueue / list   // Send queues; drains 
 submit::get_identities(&client) -> Result<Vec<Identity>>
 
 // Push (replaces IMAP IDLE)
-push::listen(&client, &EventSourceConfig, on_change_callback) -> Result<()>
+push::watch(&client, &EventSourceConfig, on_change) -> PushStop   // listens again by itself; Reconnect or Poll
 
 // Session
 session::JmapSession::connect(&config) -> Result<(JmapSession, JmapClient)>
@@ -203,14 +203,13 @@ These are hard-won lessons. Do not re-learn them.
 
 ## Connection Health & Reconnect
 
-**Push stream lifecycle:** JMAP EventSource (SSE) replaces IMAP IDLE. Each connected account gets a `push_watch_stream` subscription that calls `push::listen()`. When the SSE response ends or errors, the GUI schedules a 5s-delayed `ForceReconnect`.
+**Push stream lifecycle:** JMAP EventSource (SSE) replaces IMAP IDLE. Each connected account whose `push` is `Listening` gets a `push_watch_stream` subscription running core's `push::watch`, which listens again by itself after a drop (#17). It ends only with `PushReconnect` (the stream was refused: `handle_failure` reconnects) or `PushPoll` (no push: the account is `Polling`, a `poll_stream` subscription sends `PollTick` every minute, a routine refresh, and after 15 min the account goes back to `Listening`, which tries push again). A new session always starts `Listening`.
 
 **History sync:** opt-in per account (`history_sync` in its config). An account that opts in, once connected with folders, gets a `history-sync-{account_id}` subscription that runs `backfill::sync_history` once; it runs again after a reconnect. It pauses while a refresh is in flight and emits no messages.
 
 **Defenses (sync.rs, watch.rs):**
 - Every failure (connect, folder and message sync, load more, conversations and their bodies, flag and move) goes through `handle_failure` (`accounts.rs`), which does what core's `policy::respond` says (#17): reconnect with `policy::reconnect_delay` (5s → 15s → 30s → 60s; the counter resets on success), open the setup dialog for a rejected credential and stop retrying, refresh on `Resync`, or only show it
 - Stuck refresh: the gate's watchdog (above) restarts it
-- `PushError` / `PushEnded` set `last_error` for diagnostics and trigger 5s-delayed reconnect
 
 **neverlight-mail-core boundary:** Connection health *decisions* (what a failure calls for, the backoff) are core's `policy` (#17), shared by all three apps; the tasks that carry them out (timers, subscriptions, stuck detection) stay here.
 

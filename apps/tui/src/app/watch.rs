@@ -1,6 +1,7 @@
 use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::policy::{self, Doing, Response, Urgency};
-use neverlight_mail_core::push::EventSourceConfig;
+use neverlight_mail_core::policy::{POLL_INTERVAL, PUSH_REPROBE_AFTER};
+use neverlight_mail_core::push::{self, EventSourceConfig};
 use neverlight_mail_core::session::JmapSession;
 
 use super::{App, BgResult};
@@ -12,34 +13,56 @@ impl App {
         }
     }
 
+    /// Watch the account's push stream. `push::watch` listens again by
+    /// itself; it returns only to reconnect or to poll (core policy, #17).
     pub(super) fn spawn_watcher_for(&mut self, idx: usize) {
-        let client = match &self.accounts[idx].client {
-            Some(c) => c.clone(),
-            None => return,
+        let acct = &mut self.accounts[idx];
+        let Some(client) = acct.client.clone() else {
+            return;
         };
-        self.accounts[idx].watch_generation = self.accounts[idx].watch_generation.saturating_add(1);
-        let generation = self.accounts[idx].watch_generation;
+        if let Some(poll) = acct.poll_task.take() {
+            poll.abort();
+        }
+        acct.watch_generation = acct.watch_generation.saturating_add(1);
+        let generation = acct.watch_generation;
         let tx = self.bg_tx.clone();
         tokio::spawn(async move {
-            let result = neverlight_mail_core::push::listen(
-                &client,
-                &EventSourceConfig::default(),
-                |_state_change| {
-                    let _ = tx.send(BgResult::PushStateChanged {
-                        account_idx: idx,
-                        watch_generation: generation,
-                    });
-                },
-            )
+            let stop = push::watch(&client, &EventSourceConfig::default(), |_state_change| {
+                let _ = tx.send(BgResult::PushStateChanged {
+                    account_idx: idx,
+                    watch_generation: generation,
+                });
+            })
             .await;
-
-            let error = result.err();
-            let _ = tx.send(BgResult::PushEnded {
+            let _ = tx.send(BgResult::PushStopped {
                 account_idx: idx,
                 watch_generation: generation,
-                error,
+                stop,
             });
         });
+    }
+
+    /// No push: refresh every `POLL_INTERVAL`, and watch again after
+    /// `PUSH_REPROBE_AFTER`.
+    pub(super) fn spawn_poll(&mut self, idx: usize) {
+        let acct = &mut self.accounts[idx];
+        if let Some(poll) = acct.poll_task.take() {
+            poll.abort();
+        }
+        let generation = acct.watch_generation;
+        let tx = self.bg_tx.clone();
+        acct.poll_task = Some(tokio::spawn(async move {
+            let mut polled = std::time::Duration::ZERO;
+            while polled < PUSH_REPROBE_AFTER {
+                tokio::time::sleep(POLL_INTERVAL).await;
+                polled += POLL_INTERVAL;
+                let _ = tx.send(BgResult::PollTick {
+                    account_idx: idx,
+                    watch_generation: generation,
+                });
+            }
+            let _ = tx.send(BgResult::PushRetry { account_idx: idx });
+        }));
     }
 
     /// Do what a failure calls for (core policy, #17). The caller has

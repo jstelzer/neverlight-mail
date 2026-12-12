@@ -29,6 +29,8 @@ final class FfiPolicyBoundaryTests: XCTestCase {
             }
         }
         XCTAssertEqual((1...5).map { ffi_reconnect_delay($0) }, [5, 15, 30, 60, 60])
+        XCTAssertEqual(ffi_poll_interval_secs(), 60)
+        XCTAssertEqual(ffi_push_reprobe_after_secs(), 15 * 60)
     }
 
     private func responseName(_ response: FfiResponse) -> String {
