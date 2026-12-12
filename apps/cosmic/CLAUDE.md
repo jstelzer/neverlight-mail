@@ -207,7 +207,7 @@ These are hard-won lessons. Do not re-learn them.
 **History sync:** opt-in per account (`history_sync` in its config). An account that opts in, once connected with folders, gets a `history-sync-{account_id}` subscription that runs `backfill::sync_history` once; it runs again after a reconnect. It pauses while a refresh is in flight and emits no messages.
 
 **Defenses (sync.rs, watch.rs):**
-- Every failure (connect, folder and message sync, load more, conversations, flag and move) goes through `handle_failure` (`accounts.rs`), which does what core's `policy::respond` says (#17): reconnect with `policy::reconnect_delay` (5s → 15s → 30s → 60s; the counter resets on success), open the setup dialog for a rejected credential and stop retrying, refresh on `Resync`, or only show it
+- Every failure (connect, folder and message sync, load more, conversations and their bodies, flag and move) goes through `handle_failure` (`accounts.rs`), which does what core's `policy::respond` says (#17): reconnect with `policy::reconnect_delay` (5s → 15s → 30s → 60s; the counter resets on success), open the setup dialog for a rejected credential and stop retrying, refresh on `Resync`, or only show it
 - Stuck refresh (45s timeout) force-clears `refresh_in_flight` + bumps epoch so stale completions are dropped, then starts a new refresh immediately
 - `PushError` / `PushEnded` set `last_error` for diagnostics and trigger 5s-delayed reconnect
 
