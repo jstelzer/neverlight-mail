@@ -121,6 +121,11 @@ check-architecture:
     hits=$(git ls-files 'crates/html-safe-md/*.rs' | xargs grep -nE 'std::net|TcpStream|UdpSocket|TcpListener')
     [ -z "$hits" ] || fail "html-safe-md makes no network requests (crates/html-safe-md/README.md):"$'\n'"$hits"
 
+    # The store reads rows by column name (#159): a position reads whatever
+    # column a reordered SELECT puts there, often without an error.
+    hits=$(git ls-files 'crates/core/src/store/*.rs' | xargs grep -nE '\.get(::<.+>)?\([0-9]+\)')
+    [ -z "$hits" ] || fail "the store reads rows by column name, row.get(\"column\"), not by position (#159; alias a computed column in the SELECT; for a slice, .first() or an index):"$'\n'"$hits"
+
     # Lint suppressions: each attribute, joined if it spans lines, must be
     # one of these (path, lint, why). New ones need agreement first.
     exceptions='
@@ -142,7 +147,7 @@ check-architecture:
                if ($0 ~ /\)\]/) { print at "\t" text; open = 0 } }
     ' $files)
 
-    [ $rc = 0 ] && echo "architecture ok: dependency rules for every member, HTTP clients, html-safe-md sockets, lint suppressions"
+    [ $rc = 0 ] && echo "architecture ok: dependency rules for every member, HTTP clients, html-safe-md sockets, store rows by name, lint suppressions"
     exit $rc
 
 # The Tart image build runs `just all` in a `git archive` export made a repo by
