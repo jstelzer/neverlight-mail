@@ -13,8 +13,8 @@ pub(super) fn do_load_body(
         rusqlite::params![account_id, email_id],
         |row| {
             Ok((
-                row.get::<_, Option<String>>(0)?,
-                row.get::<_, Option<String>>(1)?,
+                row.get::<_, Option<String>>("body_rendered")?,
+                row.get::<_, Option<String>>("body_markdown")?,
             ))
         },
     );
@@ -37,9 +37,11 @@ pub(super) fn do_load_body(
         .query_map(rusqlite::params![account_id, email_id], |row| {
             // Cached before names were cleaned on decode: clean them here too.
             Ok(AttachmentData {
-                filename: crate::engine::attachment::safe_filename(&row.get::<_, String>(1)?),
-                mime_type: row.get(2)?,
-                data: row.get(3)?,
+                filename: crate::engine::attachment::safe_filename(
+                    &row.get::<_, String>("filename")?,
+                ),
+                mime_type: row.get("mime_type")?,
+                data: row.get("data")?,
             })
         })
         .map_err(sqlite("Cache query error"))?;
