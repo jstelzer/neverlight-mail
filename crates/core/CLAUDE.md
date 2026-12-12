@@ -191,6 +191,8 @@ This crate must never depend on `libcosmic`, `iced`, or any GUI framework.
 
 See `docs/cache.md` for the full design. Summary: `CacheHandle` is a `Clone + Send + Sync` async facade over a dedicated background thread. All SQLite access on one thread, commands via mpsc, replies via oneshot.
 
+Rows are read by column name, `row.get("subject")`, never by position, tests included (#159; `just check-architecture` refuses `.get(<number>)` in `store/`). A reordered `SELECT` then reads the same values, and a dropped or renamed column is `InvalidColumnName` instead of another column's value. Alias anything computed (`COUNT(*) AS emails`, `EXISTS(...) AS found`).
+
 ### Errors by kind, not text
 
 API calls fail with `JmapError`, session connects with `ConnectError`

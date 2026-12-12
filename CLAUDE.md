@@ -45,8 +45,9 @@ Dependency flow: `html-safe-md`, `oauth` -> `core` -> the three frontends
   not contain: UI crates in `core` and `oauth`, HTTP clients in
   `html-safe-md`, `keyring` and `dirs` in `oauth`, and anything against the
   dependency flow above. A new member needs one. Code rules: HTTP clients only
-  through `http_client_builder()`, no sockets in `html-safe-md`, no lint
-  suppression outside the recipe's exception list.
+  through `http_client_builder()`, no sockets in `html-safe-md`, the store
+  reads rows by column name, never position (#159), no lint suppression
+  outside the recipe's exception list.
 - **Internal deps use `workspace = true`.** Paths live once, in the root
   `[workspace.dependencies]`. Never add `path = "../..."` deps in member
   manifests.
