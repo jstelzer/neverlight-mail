@@ -52,10 +52,15 @@ crates/core/
 │   │                         per account, the stored refresh token, the new one stored before the
 │   │                         access token is used, a refused one discarded (SignedOut after);
 │   │                         kept by secrets.rs
-│   ├── secrets.rs          — Where credentials live (#149): the keyring, else memory, NEVER a file in
-│   │                         clear text. REFRESH_TOKENS (OAuth), APP_PASSWORDS (tokens); memory read
-│   │                         first; an older config's clear-text copy is moved out on first read;
-│   │                         MultiAccountFileConfig::save refuses to write one
+│   ├── secrets.rs          — Where credentials live (#149): the keyring, else the vault if this run
+│   │                         opened it, else memory, NEVER a file in clear text. REFRESH_TOKENS
+│   │                         (OAuth), APP_PASSWORDS (tokens); memory read first; an older config's clear-text copy is moved out on first read;
+│   │                         MultiAccountFileConfig::save refuses to write one. storage() tells a
+│   │                         frontend whether to ask for the vault's passphrase (#151)
+│   ├── vault.rs            — A host with no keyring (#151): vault.key (an age key under the
+│   │                         passphrase, scrypt) and vault.age (the secrets, encrypted to it). One
+│   │                         process owns it while it runs (vault.lock, held from open to exit): two
+│   │                         using one refresh token would race its rotation. Only the TUI opens it
 │   ├── email/              — Email/query, Email/get, Email/set, Email/changes; junk.rs: moves into
 │   │                         Junk set $junk, out of it (not to Trash) $notjunk (JunkTraining, #104)
 │   ├── mailbox.rs          — Mailbox/get, Mailbox/changes, Mailbox/set
