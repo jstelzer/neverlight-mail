@@ -14,3 +14,8 @@ rust-version = "1.85"
 ammonia = "4"
 htmd = "0.7"
 html2text = "0.14"
+
+[dev-dependencies]
+# The markdown parser COSMIC renders with (iced's), already in Cargo.lock:
+# the hostile-HTML suite reads the output as a frontend does (#31).
+pulldown-cmark = "0.12"

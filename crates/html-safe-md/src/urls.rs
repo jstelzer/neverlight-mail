@@ -88,18 +88,22 @@ fn url_extent(s: &str) -> usize {
     let mut end = s
         .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '[' | ']'))
         .unwrap_or(s.len());
-    loop {
-        let url = &s[..end];
-        let Some(last) = url.chars().last() else {
-            return end;
-        };
-        let unbalanced_paren = last == ')' && url.matches(')').count() > url.matches('(').count();
-        if matches!(last, '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '*') || unbalanced_paren {
-            end -= last.len_utf8();
-        } else {
-            return end;
+    // Counted once: recounting per trimmed char was quadratic, and a URL
+    // ending in a few hundred thousand ')' stalled rendering (#31). Only
+    // punctuation and ')' are trimmed, so the '(' count doesn't change.
+    let opens = s[..end].matches('(').count();
+    let mut closes = s[..end].matches(')').count();
+    while let Some(last) = s[..end].chars().next_back() {
+        let unbalanced_paren = last == ')' && closes > opens;
+        if !(matches!(last, '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '*') || unbalanced_paren) {
+            break;
         }
+        if last == ')' {
+            closes -= 1;
+        }
+        end -= last.len_utf8();
     }
+    end
 }
 
 /// `host/…`, without a leading `www.`.

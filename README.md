@@ -5,8 +5,36 @@
 [![Interop](https://github.com/jstelzer/neverlight-mail/actions/workflows/interop.yml/badge.svg?branch=main)](https://github.com/jstelzer/neverlight-mail/actions/workflows/interop.yml)
 [![Release](https://img.shields.io/github/v/release/jstelzer/neverlight-mail)](https://github.com/jstelzer/neverlight-mail/releases/latest)
 
-A personal, privacy-first JMAP mail client for Linux and macOS/iOS. Where
-privacy and strict RFC conformance conflict, privacy wins.
+A personal, privacy-first JMAP mail client for the terminal, COSMIC, macOS
+and iOS.
+
+> **Opening a message contacts no one.**
+>
+> No remote images, no tracking pixels, no scripts, no read receipts, no
+> telemetry. Where privacy and strict RFC conformance conflict, privacy wins.
+
+## Privacy
+
+What the clients promise, and what holds them to it:
+
+- **Mail is shown as text, never as a web page.** HTML is converted to
+  markdown by [html-safe-md](crates/html-safe-md): images, CSS, frames,
+  scripts and forms are dropped, links keep their targets and open only when
+  you click them. A corpus of hostile mail (remote images in every form,
+  CSS, SVG, markup that mutates when reparsed, encoded URLs) is tested
+  against it on every change (`crates/html-safe-md/tests/hostile.rs`).
+- **The renderer can't reach the network.** html-safe-md has no HTTP client
+  and opens no sockets; `just check-architecture` fails the build if either
+  changes.
+- **The only server is yours.** Every connection goes through one HTTP client
+  builder, to your account's JMAP server and its sign-in endpoints. No
+  avatars, no favicons, no link previews, no analytics.
+- **Senders learn nothing from your reading.** No read receipts, no remote
+  content, nothing loaded when a message opens.
+- **Secrets stay local.** Saved tokens live in the system keychain; the
+  config file and its directory are readable by you alone.
+- **Releases are verifiable.** Every artifact carries build provenance and an
+  SBOM; see [Verifying a release](#verifying-a-release).
 
 JMAP only: no IMAP, no SMTP. Sending goes through `EmailSubmission/set`, push
 through EventSource.

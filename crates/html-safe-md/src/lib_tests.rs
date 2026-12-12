@@ -357,3 +357,24 @@ fn short_bare_urls_lose_markdown_escapes() {
     let md = sanitize_html("<p>Visit https://example.com/a_b?x=1&amp;y=2 now</p>");
     assert_eq!(md, "Visit https://example.com/a_b?x=1&y=2 now");
 }
+
+// ── Limits fall on char boundaries (#31) ────────────────────
+
+#[test]
+fn input_limit_inside_a_multibyte_char_cuts_before_it() {
+    // "<p>" is 3 bytes; a limit of 4 lands inside "é" (bytes 3..5).
+    let config = Config {
+        max_html_bytes: 4,
+        ..Config::default()
+    };
+    assert_eq!(sanitize_html_with("<p>é</p>", &config).trim(), "");
+}
+
+#[test]
+fn output_limit_counts_chars() {
+    let config = Config {
+        max_md_chars: 3,
+        ..Config::default()
+    };
+    assert_eq!(sanitize_html_with("<p>éèêë</p>", &config), "éèê");
+}

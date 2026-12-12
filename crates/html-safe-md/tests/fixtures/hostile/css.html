@@ -1,0 +1,23 @@
+<!-- CSS that loads: url(), image-set(), @import, @font-face, escapes. -->
+<html><head>
+<style>
+@import url("https://leak.invalid/import.css");
+@import 'https://leak.invalid/import2.css';
+@font-face { font-family: Brand; src: url(https://leak.invalid/brand.woff2) format("woff2"); }
+body { background: url(https://leak.invalid/body-bg.png); }
+.hero { background-image: image-set("https://leak.invalid/set1.png" 1x, "https://leak.invalid/set2.png" 2x); }
+li { list-style-image: url('https://leak.invalid/bullet.png'); }
+a:hover { cursor: url(https://leak.invalid/cursor.cur), auto; }
+p::before { content: url(https://leak.invalid/before.png); }
+.escaped { background: u\72l(https://leak.invalid/escaped.png); }
+.commented { background: url/**/(https://leak.invalid/commented.png); }
+.upper { BACKGROUND: URL(HTTPS://LEAK.INVALID/UPPER.PNG); }
+</style>
+</head><body>
+<div style="background:url(https://leak.invalid/inline-bg.png)">
+<p style="border-image: url('https://leak.invalid/border.png') 30 round;">Your weekly digest is here.</p>
+<p style="behavior: url(https://leak.invalid/behavior.htc)">Three stories you missed.</p>
+</div>
+<p><a href="https://click.example/digest">Read the digest</a></p>
+<p>End of message.</p>
+</body></html>
