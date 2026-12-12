@@ -110,6 +110,10 @@ mod tests {
         for e in [
             ConnectError::Status { status: 503 },
             ConnectError::Refresh(OAuthError::Http(unreachable.build().unwrap_err())),
+            // A captive portal's redirect isn't a revoked sign-in either.
+            ConnectError::Refresh(OAuthError::Redirected {
+                to: "http://portal.example".into(),
+            }),
         ] {
             assert!(needs_input_after_connect_error(&resolved_oauth(), &failed(e)).is_none());
         }

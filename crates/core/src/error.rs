@@ -377,7 +377,9 @@ impl ConnectError {
             Self::Status { status } => status_recovery(*status),
             Self::InvalidSession(_) => Recovery::Permanent,
             Self::Refresh(e) => match e {
-                OAuthError::Http(_) => Recovery::RetryLater,
+                // A redirect isn't followed (the refresh token would go
+                // with it); most often a captive portal, which passes.
+                OAuthError::Http(_) | OAuthError::Redirected { .. } => Recovery::RetryLater,
                 // invalid_grant (revoked or expired), invalid_client (the
                 // registration is gone): only a new sign-in fixes these.
                 OAuthError::Token { status, .. } => match status {

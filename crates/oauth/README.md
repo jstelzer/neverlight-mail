@@ -12,6 +12,10 @@ Zero GUI dependencies. Built on [reqwest](https://crates.io/crates/reqwest) for 
 - RFC 7636 — PKCE S256
 - RFC 6749 — Authorization code exchange + token refresh
 
+## HTTP redirects
+
+The token, registration and metadata endpoints are never redirected: a 3xx from them is an error (`OAuthError::Redirected`), not followed. A 307 or 308 resends the request body to the new location, and on the token endpoint that body is the authorization code and PKCE verifier or the refresh token. Other clients built with `http_client_builder()` follow redirects only within the origin they started at. draft-ietf-mailmaint-oauth-public-08 requires this for metadata; RFC 6749, RFC 9700 and the draft are silent about the token and registration endpoints, so this crate applies the same rule there. Details in `CLAUDE.md`.
+
 ## Usage
 
 ```toml

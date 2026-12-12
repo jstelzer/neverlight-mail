@@ -22,7 +22,10 @@ pub async fn register_client(
         "software_version": &app_info.software_version,
     });
 
+    // No redirects: a registration answered from elsewhere would hand the
+    // client someone else's client_id (see http.rs).
     let http = crate::http_client_builder()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(std::time::Duration::from_secs(15))
         .build()?;
 
@@ -32,6 +35,11 @@ pub async fn register_client(
         .send()
         .await?;
 
+    if resp.status().is_redirection() {
+        return Err(OAuthError::Redirected {
+            to: crate::redirect_target(&resp),
+        });
+    }
     if !resp.status().is_success() {
         let status = resp.status();
         let body = resp.text().await.unwrap_or_default();

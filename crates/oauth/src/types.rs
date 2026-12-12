@@ -80,6 +80,12 @@ pub enum OAuthError {
     },
     #[error("Redirect error: {0}")]
     Redirect(String),
+    /// The token or registration endpoint answered with a redirect, which
+    /// isn't followed (`http.rs`): the request carried a code and verifier,
+    /// a refresh token, or asked for a client_id. `to` is the origin it
+    /// pointed to. Often a captive portal.
+    #[error("The OAuth server answered with a redirect (to {to}); not followed")]
+    Redirected { to: String },
     /// The authorization server sent the browser back with an error
     /// (RFC 6749 §4.1.2.1), e.g. `access_denied` or `invalid_target`.
     #[error("Authorization failed: {error}: {description}")]

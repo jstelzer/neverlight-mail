@@ -53,12 +53,21 @@ async fn send_token_request(
     token_endpoint: &str,
     params: &[(&str, &str)],
 ) -> Result<TokenSet, OAuthError> {
+    // No redirects at all, not even within the origin: the body is a code
+    // and verifier, or a refresh token. As the mailmaint draft requires for
+    // metadata (-08 §3.1), a redirect is an error (see http.rs).
     let http = crate::http_client_builder()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(std::time::Duration::from_secs(30))
         .build()?;
 
     let resp = http.post(token_endpoint).form(params).send().await?;
 
+    if resp.status().is_redirection() {
+        return Err(OAuthError::Redirected {
+            to: crate::redirect_target(&resp),
+        });
+    }
     if !resp.status().is_success() {
         let status = resp.status().as_u16();
         let body = resp.text().await.unwrap_or_default();
