@@ -327,4 +327,74 @@ mod tests {
             Marked::Gone
         ));
     }
+
+    /// A draft fetched from the server (#159: only the interop suites ran
+    /// these statements): stored synced with its attachments and their
+    /// blobs, found by its server copy, imported once, and its blobs
+    /// recorded only against the attachments they were uploaded for.
+    #[test]
+    fn an_imported_draft_is_found_by_its_server_copy_and_keeps_its_blobs() {
+        use crate::engine::models::AttachmentData;
+
+        let conn = migrated_in_memory();
+        let file = |name: &str| AttachmentData {
+            filename: name.into(),
+            mime_type: "text/plain".into(),
+            data: name.as_bytes().to_vec(),
+        };
+        let draft = |id: &str| Draft {
+            id: DraftId(id.into()),
+            account_id: "a".into(),
+            from: "me@example.com".into(),
+            to: "bob@example.com".into(),
+            cc: String::new(),
+            subject: "From the phone".into(),
+            body: "b".into(),
+            in_reply_to: Some("<m1@example.com>".into()),
+            references: None,
+            responds_to: None,
+        };
+        let imported = |id: &str| ImportedDraft {
+            draft: draft(id),
+            attachments: vec![(file("a.txt"), "B1".into()), (file("b.txt"), "B2".into())],
+            server_email_id: "M7".into(),
+        };
+        let id = DraftId("d2".into());
+
+        assert_eq!(do_import(&conn, &imported("d2")).expect("import"), id);
+
+        let found = do_find_by_server_email(&conn, "a", "M7").expect("find");
+        assert_eq!(found, Some(id.clone()));
+        let elsewhere = do_find_by_server_email(&conn, "b", "M7").expect("find");
+        assert_eq!(elsewhere, None, "another account's copy");
+        let saved = do_load_draft(&conn, &id).expect("load").expect("saved");
+        assert_eq!(saved.draft.subject, "From the phone");
+        assert_eq!(saved.draft.in_reply_to.as_deref(), Some("<m1@example.com>"));
+        assert_eq!(saved.attachments, vec![file("a.txt"), file("b.txt")]);
+        assert_eq!(
+            saved.sync,
+            DraftSync::Synced {
+                server_email_id: "M7".into()
+            }
+        );
+
+        // The same server copy again: the draft already here, unchanged.
+        assert_eq!(do_import(&conn, &imported("d3")).expect("again"), id);
+        assert!(
+            do_load_draft(&conn, &DraftId("d3".into()))
+                .expect("load")
+                .is_none()
+        );
+
+        let plan = do_plan(&conn, &id).expect("plan").expect("planned");
+        assert_eq!(plan.blob_ids, [Some("B1".into()), Some("B2".into())]);
+        // Blobs uploaded for attachments since replaced aren't recorded.
+        do_record_blobs(&conn, &id, plan.attachments_at - 1, &[None, None]).expect("stale");
+        let unchanged = do_plan(&conn, &id).expect("plan").expect("planned");
+        assert_eq!(unchanged.blob_ids, plan.blob_ids);
+        do_record_blobs(&conn, &id, plan.attachments_at, &[None, Some("B3".into())])
+            .expect("record");
+        let recorded = do_plan(&conn, &id).expect("plan").expect("planned");
+        assert_eq!(recorded.blob_ids, [None, Some("B3".into())]);
+    }
 }
