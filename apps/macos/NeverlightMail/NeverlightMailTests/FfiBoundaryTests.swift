@@ -130,7 +130,7 @@ final class FfiBoundaryTests: XCTestCase {
     }
 
     func testEveryErrorCaseArrivesWithItsFields() {
-        XCTAssertEqual(ffi_fixture_error_count(), 7)
+        XCTAssertEqual(ffi_fixture_error_count(), 8)
         for index in 0..<ffi_fixture_error_count() {
             XCTAssertThrowsError(try ffi_fixture_error(index), "case \(index)") { error in
                 guard let ffi = error as? FfiError else {
@@ -154,11 +154,58 @@ final class FfiBoundaryTests: XCTestCase {
         case (2, .OAuthReauth(let accountId)):
             XCTAssertEqual(accountId.toString(), "acct")
         case (3, .Reconnect(let text)), (4, .RetryLater(let text)), (5, .Resync(let text)),
-            (6, .Failed(let text)):
+            (6, .Failed(let text)), (7, .NeedsCredentials(let text)):
             XCTAssertEqual(text.toString(), message)
         default:
             XCTFail("case \(index) arrived as \(error)")
         }
+    }
+
+    /// Core's failure policy (#17) through the bridge: every Recovery × Doing
+    /// crosses in and its Response crosses back.
+    func testFailurePolicyCrossesBothWays() {
+        let recoveries: [(FfiRecovery, String)] = [
+            (.Reconnect, "Reconnect"), (.RetryLater, "RetryLater"),
+            (.NeedsCredentials, "NeedsCredentials"), (.Resync, "Resync"), (.Permanent, "Permanent"),
+        ]
+        let doings: [(FfiDoing, String)] = [(.Connect, "Connect"), (.Sync, "Sync"), (.Action, "Action")]
+        let expected: [String: [String]] = [
+            "Reconnect": ["Reconnect", "Reconnect", "Reconnect"],
+            "RetryLater": ["Reconnect", "RetryLater", "Report"],
+            "NeedsCredentials": ["PromptCredentials", "PromptCredentials", "PromptCredentials"],
+            "Resync": ["Reconnect", "Resync", "Resync"],
+            "Permanent": ["Report", "Report", "Report"],
+        ]
+        for (recovery, recoveryName) in recoveries {
+            for (index, (doing, doingName)) in doings.enumerated() {
+                XCTAssertEqual(
+                    responseName(ffi_respond(recovery, doing)), expected[recoveryName]?[index],
+                    "\(recoveryName) while \(doingName)")
+            }
+        }
+        XCTAssertEqual((1...5).map { ffi_reconnect_delay($0) }, [5, 15, 30, 60, 60])
+    }
+
+    private func responseName(_ response: FfiResponse) -> String {
+        switch response {
+        case .Reconnect: return "Reconnect"
+        case .PromptCredentials: return "PromptCredentials"
+        case .Resync: return "Resync"
+        case .RetryLater: return "RetryLater"
+        case .Report: return "Report"
+        }
+    }
+
+    /// Every FfiError case says what kind of failure it is.
+    func testEveryErrorCaseHasARecovery() {
+        let message = "m".intoRustString()
+        func kind(_ error: FfiError) -> FfiRecovery { error.recovery }
+        guard case .NeedsCredentials = kind(.NeedsSetup) else { return XCTFail("NeedsSetup") }
+        guard case .NeedsCredentials = kind(.NeedsCredentials(message: "m".intoRustString())) else {
+            return XCTFail("NeedsCredentials")
+        }
+        guard case .Reconnect = kind(.Reconnect(message: message)) else { return XCTFail("Reconnect") }
+        guard case .Permanent = kind(.Failed(message: "m".intoRustString())) else { return XCTFail("Failed") }
     }
 
     func testStringsRoundTrip() {

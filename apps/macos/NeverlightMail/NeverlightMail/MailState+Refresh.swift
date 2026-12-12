@@ -127,22 +127,59 @@ extension MailState {
         reconnectTasks[accountId]?.cancel()
         reconnectTasks[accountId] = Task { [weak self] in
             guard let self else { return }
-            let delay = await store.reconnectBackoff(accountId)
+            let delay = await store.reconnectDelay(accountId)
             let opId = beginOperation("auto-reconnect", ["accountId": accountId, "delaySeconds": String(Int(delay))])
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled else { return }
-            let success = await store.reconnectAccount(accountId)
-            if success {
+            reconnectTasks.removeValue(forKey: accountId)
+            guard let error = await store.reconnectAccount(accountId) else {
                 diagnosticsReconnectCount += 1
                 diagnosticsSessionCount = await store.sessionCount()
                 trace(opId, "reconnected")
-                reconnectTasks.removeValue(forKey: accountId)
                 await enqueueRefresh(force: true)
-            } else {
-                let attempts = await store.reconnectAttempts[accountId] ?? 0
-                trace(opId, "failed", ["attempt": String(attempts)])
-                scheduleReconnect(accountId: accountId)
+                return
             }
+            let attempts = await store.reconnectAttempts[accountId] ?? 0
+            trace(opId, "failed", ["attempt": String(attempts), "error": errorMessage(error)])
+            // Again with backoff, or prompt for a rejected credential and
+            // stop, or stop if retrying can't help (core policy, #17).
+            await handleFailure(error, accountId: accountId, doing: .Connect, reason: "reconnect-failed")
+        }
+    }
+
+    /// What a failure is, for core's policy: an FfiError says; a missing
+    /// session means reconnect; anything else is permanent.
+    func failureRecovery(_ error: any Error) -> FfiRecovery {
+        if let ffi = error as? FfiError {
+            return ffi.recovery
+        }
+        switch error as? MailStoreError {
+        case .noSession, .accountSessionMissing:
+            return .Reconnect
+        case .permanentDeleteUnsupported, nil:
+            return .Permanent
+        }
+    }
+
+    /// Do what core's policy (#17) says a failure calls for. The caller has
+    /// already shown it and rolled back what it changed.
+    func handleFailure(_ error: any Error, accountId: String, doing: FfiDoing, reason: String) async {
+        switch ffi_respond(failureRecovery(error), doing) {
+        case .Reconnect:
+            await dropSessionAndScheduleReconnect(accountId, reason: reason)
+        case .PromptCredentials:
+            // Only a new credential helps: stop retrying and ask for it.
+            reconnectTasks.removeValue(forKey: accountId)?.cancel()
+            await store.dropSession(accountId)
+            diagnosticsSessionCount = await store.sessionCount()
+            let opId = beginOperation("credential-rejected", ["accountId": accountId, "reason": reason])
+            if !promptForCredential(error as? FfiError, opId: opId) {
+                status = "Sign-in rejected: \(errorMessage(error))"
+            }
+        case .Resync:
+            await enqueueRefresh(force: true)
+        case .RetryLater, .Report:
+            break
         }
     }
 

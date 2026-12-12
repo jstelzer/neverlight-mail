@@ -2,7 +2,9 @@ use cosmic::app::Task;
 
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::config::ConfigNeedsInput;
+use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::models::Folder;
+use neverlight_mail_core::policy::{self, Doing, Response};
 use neverlight_mail_core::setup::SetupModel;
 
 use super::{AppModel, Message, Phase};
@@ -195,32 +197,57 @@ impl AppModel {
         self.accounts.iter().position(|a| a.config.id == account_id)
     }
 
-    /// Drop a dead client and schedule reconnect with backoff.
-    pub(super) fn drop_session_and_schedule_reconnect(
+    /// Do what a failure calls for (core policy, #17). The caller has
+    /// already shown it and rolled back what it changed.
+    pub(super) fn handle_failure(
         &mut self,
         account_idx: usize,
-        reason: &str,
+        failure: &Failure,
+        doing: Doing,
     ) -> Task<Message> {
         let Some(acct) = self.accounts.get_mut(account_idx) else {
             return Task::none();
         };
-        let label = acct.config.label.clone();
-        log::warn!("Dropping client for '{}' (reason: {})", label, reason);
-        acct.client = None;
-        acct.conn_state = super::ConnectionState::Error(format!("Session lost: {}", reason));
-        acct.last_error = Some(format!("Session lost: {}", reason));
-        let delay = acct.reconnect_backoff();
-        let aid = acct.config.id.clone();
-        log::info!(
-            "Scheduling reconnect for '{}' in {}s (reason: {})",
-            label,
-            delay.as_secs(),
-            reason,
-        );
-        cosmic::task::future(async move {
-            tokio::time::sleep(delay).await;
-            Message::ForceReconnect(aid)
-        })
+        acct.last_error = Some(failure.message.clone());
+        match policy::respond(failure.recovery, doing) {
+            Response::Reconnect => {
+                acct.client = None;
+                acct.conn_state = super::ConnectionState::Error(failure.message.clone());
+                acct.reconnect_attempts = acct.reconnect_attempts.saturating_add(1);
+                let delay = policy::reconnect_delay(acct.reconnect_attempts);
+                log::warn!(
+                    "Reconnecting '{}' in {}s after a {doing:?} failure: {failure}",
+                    acct.config.label,
+                    delay.as_secs(),
+                );
+                let aid = acct.config.id.clone();
+                cosmic::task::future(async move {
+                    tokio::time::sleep(delay).await;
+                    Message::ForceReconnect(aid)
+                })
+            }
+            Response::PromptCredentials => {
+                // Stop retrying: only a new credential helps.
+                log::error!("Sign-in rejected for '{}': {failure}", acct.config.label);
+                acct.client = None;
+                acct.conn_state = super::ConnectionState::Error(failure.message.clone());
+                if self.setup_model.is_none()
+                    && let Some(needs) =
+                        neverlight_mail_core::setup::needs_input_after_connect_error(
+                            &self.accounts[account_idx].config,
+                            failure,
+                        )
+                {
+                    let mut model = SetupModel::from_config_needs(&needs);
+                    model.error = Some(format!("Sign-in rejected: {failure}"));
+                    self.setup_model = Some(model);
+                }
+                Task::none()
+            }
+            Response::Resync => self.dispatch(Message::Refresh),
+            // Shown by the caller; the session stays.
+            Response::RetryLater | Response::Report => Task::none(),
+        }
     }
 
     /// Refresh the cached compose labels (account labels + from addresses)

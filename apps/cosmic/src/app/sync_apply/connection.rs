@@ -2,6 +2,8 @@
 //! credential, setup), and reconnecting.
 
 use cosmic::app::Task;
+use neverlight_mail_core::error::Failure;
+use neverlight_mail_core::policy::Doing;
 
 use crate::app::{AppModel, ConnectionState, Message, Phase};
 
@@ -53,11 +55,11 @@ impl AppModel {
             let result = if let Some(ref cache) = cache {
                 neverlight_mail_core::sync::sync_mailboxes(&client, cache, &aid)
                     .await
-                    .map_err(|e| e.to_string())
+                    .map_err(Failure::from)
             } else {
                 neverlight_mail_core::mailbox::fetch_all(&client)
                     .await
-                    .map_err(|e| e.to_string())
+                    .map_err(Failure::from)
             };
             Message::SyncFoldersComplete {
                 account_id: aid,
@@ -70,38 +72,19 @@ impl AppModel {
     pub(in crate::app) fn handle_account_connected_err(
         &mut self,
         account_id: String,
-        e: neverlight_mail_core::error::Failure,
+        e: Failure,
     ) -> Task<Message> {
         let Some(idx) = self.account_index(&account_id) else {
             return Task::none();
         };
         self.accounts[idx].conn_state = ConnectionState::Error(e.message.clone());
-        self.accounts[idx].last_error = Some(e.message.clone());
-        self.accounts[idx].reconnect_attempts =
-            self.accounts[idx].reconnect_attempts.saturating_add(1);
-        let (label, attempt) = (
-            &self.accounts[idx].config.label,
-            self.accounts[idx].reconnect_attempts,
-        );
-        log::error!("JMAP connection failed for '{label}' (attempt {attempt}): {e}");
-
-        let has_folders = !self.accounts[idx].folders.is_empty();
         let label = &self.accounts[idx].config.label;
-
-        // Only a rejected credential opens setup; offline etc. just retries.
-        let needs = neverlight_mail_core::setup::needs_input_after_connect_error(
-            &self.accounts[idx].config,
-            &e,
-        )
-        .filter(|_| !has_folders && self.setup_model.is_none() && self.accounts.len() == 1);
-        if let Some(needs) = needs {
-            let mut model = neverlight_mail_core::setup::SetupModel::from_config_needs(&needs);
-            model.error = Some(format!("Connection failed: {e}"));
-            self.setup_model = Some(model);
-        }
-
-        if !has_folders {
-            self.set_status_error(format!("{}: Connection failed: {}", label, e));
+        log::error!(
+            "JMAP connection failed for '{label}' (attempt {}): {e}",
+            self.accounts[idx].reconnect_attempts + 1
+        );
+        if self.accounts[idx].folders.is_empty() {
+            self.set_status_error(format!("{label}: Connection failed: {e}"));
         } else {
             self.status_message = format!(
                 "{}: {} folders (offline — {})",
@@ -110,18 +93,9 @@ impl AppModel {
                 e
             );
         }
-
-        let delay = self.accounts[idx].reconnect_backoff();
-        let aid = account_id.clone();
-        log::info!(
-            "Scheduling reconnect for '{}' in {}s",
-            self.accounts[idx].config.label,
-            delay.as_secs(),
-        );
-        cosmic::task::future(async move {
-            tokio::time::sleep(delay).await;
-            Message::ForceReconnect(aid)
-        })
+        // Retry with backoff, ask for a new credential if it was rejected,
+        // or stop if retrying can't help (core policy, #17).
+        self.handle_failure(idx, &e, Doing::Connect)
     }
 
     pub(in crate::app) fn handle_force_reconnect(&mut self, account_id: &str) -> Task<Message> {

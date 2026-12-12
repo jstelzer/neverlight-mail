@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use cosmic::app::Task;
 use futures::future::{AbortHandle, Abortable};
 use neverlight_mail_core::client::JmapClient;
+use neverlight_mail_core::error::{Failure, JmapError};
 use neverlight_mail_core::models::{ThreadCursor, ThreadSummary};
 use neverlight_mail_core::threads::{self, THREAD_PAGE_SIZE};
 
@@ -88,7 +89,7 @@ impl AppModel {
                     // Provisional: the synced page decides whether there is more.
                     result: result
                         .map(|page| (page.threads, page.end.offline()))
-                        .map_err(|e| e.to_string()),
+                        .map_err(|e| Failure::from(JmapError::from(e))),
                 },
                 Err(_) => Message::Noop,
             }
@@ -130,7 +131,7 @@ impl AppModel {
                 epoch,
                 result: result
                     .map(|page| (page.threads, page.end))
-                    .map_err(|e| e.to_string()),
+                    .map_err(Failure::from),
             }
         })
     }
@@ -208,7 +209,7 @@ impl AppModel {
                 )
                 .await
                 .map(|page| (page.threads, page.end))
-                .map_err(|e| e.to_string()),
+                .map_err(Failure::from),
                 None => cache
                     .load_threads(
                         account_id.clone(),
@@ -218,7 +219,7 @@ impl AppModel {
                     )
                     .await
                     .map(|page| (page.threads, page.end.offline()))
-                    .map_err(|e| e.to_string()),
+                    .map_err(|e| Failure::from(JmapError::from(e))),
             };
             Message::ThreadsLoaded {
                 account_id,

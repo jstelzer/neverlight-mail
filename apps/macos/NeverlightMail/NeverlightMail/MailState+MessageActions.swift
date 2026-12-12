@@ -1,16 +1,6 @@
 import Foundation
 
 extension MailState {
-    /// A store error that means the session is gone (not a refused action).
-    func errorIndicatesLostSession(_ error: any Error) -> Bool {
-        switch error as? MailStoreError {
-        case .noSession, .accountSessionMissing:
-            return true
-        case .permanentDeleteUnsupported, nil:
-            return false
-        }
-    }
-
     func moveMessage(_ message: MessageInfo, to destination: FolderInfo) async {
         if let refusal = await store.moveRefusal(message, to: destination) {
             status = refusal
@@ -36,10 +26,7 @@ extension MailState {
                 retry: .move(message, destination)
             )
             if let accountId = await store.accountIdForMailbox(message.mailboxId) {
-                let hasSession = await store.hasSession(accountId)
-                if errorIndicatesLostSession(error) || !hasSession {
-                    await dropSessionAndScheduleReconnect(accountId, reason: "move-failed")
-                }
+                await handleFailure(error, accountId: accountId, doing: .Action, reason: "move-failed")
             }
         }
     }
@@ -103,10 +90,7 @@ extension MailState {
                 retry: .delete(message)
             )
             if let accountId = await store.accountIdForMailbox(message.mailboxId) {
-                let hasSession = await store.hasSession(accountId)
-                if errorIndicatesLostSession(error) || !hasSession {
-                    await dropSessionAndScheduleReconnect(accountId, reason: "delete-failed")
-                }
+                await handleFailure(error, accountId: accountId, doing: .Action, reason: "delete-failed")
             }
         }
     }
@@ -127,6 +111,9 @@ extension MailState {
         } catch {
             guard await store.isCurrentOperationTicket(ticket) else { return }
             status = "Flag update failed: \(errorMessage(error))"
+            if let accountId = await store.accountIdForMailbox(message.mailboxId) {
+                await handleFailure(error, accountId: accountId, doing: .Action, reason: "flag-failed")
+            }
         }
     }
 
@@ -146,6 +133,9 @@ extension MailState {
         } catch {
             guard await store.isCurrentOperationTicket(ticket) else { return }
             status = "Flag update failed: \(errorMessage(error))"
+            if let accountId = await store.accountIdForMailbox(message.mailboxId) {
+                await handleFailure(error, accountId: accountId, doing: .Action, reason: "flag-failed")
+            }
         }
     }
 }

@@ -4,7 +4,9 @@
 use std::time::Instant;
 
 use cosmic::app::Task;
+use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::models::Folder;
+use neverlight_mail_core::policy::Doing;
 
 use crate::app::sync::{
     REFRESH_STUCK_TIMEOUT, mark_refresh_account_complete, refresh_has_timed_out,
@@ -158,7 +160,7 @@ impl AppModel {
         &mut self,
         account_id: String,
         epoch: u64,
-        e: String,
+        e: Failure,
     ) -> Task<Message> {
         log::error!(
             "handle_sync_folders_err: account={} epoch={} error={}",
@@ -172,11 +174,6 @@ impl AppModel {
         }
         let mut tasks: Vec<Task<Message>> = Vec::new();
         if let Some(idx) = self.account_index(&account_id) {
-            self.accounts[idx].conn_state = ConnectionState::Error(e.clone());
-            self.accounts[idx].last_error = Some(e.clone());
-            self.accounts[idx].client = None;
-            self.accounts[idx].reconnect_attempts =
-                self.accounts[idx].reconnect_attempts.saturating_add(1);
             let label = &self.accounts[idx].config.label;
             if self.accounts[idx].folders.is_empty() {
                 self.status_message = format!("{}: Failed to load folders: {}", label, e);
@@ -188,19 +185,9 @@ impl AppModel {
                     e
                 );
             }
-            log::error!(
-                "Folder sync failed for '{}': {} — dropping client",
-                label,
-                e
-            );
+            log::error!("Folder sync failed for '{label}': {e}");
             self.set_status_error(self.status_message.clone());
-
-            let delay = self.accounts[idx].reconnect_backoff();
-            let aid = account_id.clone();
-            tasks.push(cosmic::task::future(async move {
-                tokio::time::sleep(delay).await;
-                Message::ForceReconnect(aid)
-            }));
+            tasks.push(self.handle_failure(idx, &e, Doing::Sync));
 
             if self.refresh_phase.is_in_flight()
                 && mark_refresh_account_complete(
@@ -258,11 +245,11 @@ impl AppModel {
                     let result = if let Some(ref cache) = cache {
                         neverlight_mail_core::sync::sync_mailboxes(&client, cache, &aid)
                             .await
-                            .map_err(|e| e.to_string())
+                            .map_err(Failure::from)
                     } else {
                         neverlight_mail_core::mailbox::fetch_all(&client)
                             .await
-                            .map_err(|e| e.to_string())
+                            .map_err(Failure::from)
                     };
                     Message::SyncFoldersComplete {
                         account_id: aid,

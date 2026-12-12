@@ -1,7 +1,8 @@
 use cosmic::app::Task;
 use neverlight_mail_core::FlagOp;
-use neverlight_mail_core::error::{Failure, Recovery};
+use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::models::ThreadSummary;
+use neverlight_mail_core::policy::Doing;
 use neverlight_mail_core::{rights, threads};
 
 use super::{
@@ -140,13 +141,8 @@ impl AppModel {
                             row.apply_flag_changes(&rollback);
                         }
 
-                        // Dead session likely caused the failure — drop and reconnect
-                        if let Some(idx) = self.account_index(&thread.account_id)
-                            && (self.accounts[idx].client.is_none()
-                                || e.recovery == Recovery::Reconnect)
-                        {
-                            tasks
-                                .push(self.drop_session_and_schedule_reconnect(idx, "flag-failed"));
+                        if let Some(idx) = self.account_index(&thread.account_id) {
+                            tasks.push(self.handle_failure(idx, &e, Doing::Action));
                         }
                     }
                 }
@@ -215,14 +211,9 @@ impl AppModel {
                         self.phase = Phase::Error;
                         self.mutation_in_flight_accounts.remove(&source.account_id);
 
-                        // Dead session likely caused the failure — drop and reconnect
                         let mut tasks: Vec<Task<Message>> = Vec::new();
-                        if let Some(idx) = self.account_index(&source.account_id)
-                            && (self.accounts[idx].client.is_none()
-                                || e.recovery == Recovery::Reconnect)
-                        {
-                            tasks
-                                .push(self.drop_session_and_schedule_reconnect(idx, "move-failed"));
+                        if let Some(idx) = self.account_index(&source.account_id) {
+                            tasks.push(self.handle_failure(idx, &e, Doing::Action));
                         }
                         tasks.push(self.try_run_next_move_intent_for(&source.account_id));
                         return cosmic::task::batch(tasks);

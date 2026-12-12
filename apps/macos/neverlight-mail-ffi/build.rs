@@ -6,6 +6,7 @@ fn main() {
     let bridges = vec![
         "src/bridge/declarations/mod.rs",
         "src/bridge/declarations/outbox.rs",
+        "src/bridge/declarations/policy.rs",
     ];
     for path in &bridges {
         println!("cargo:rerun-if-changed={}", path);

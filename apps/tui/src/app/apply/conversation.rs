@@ -1,6 +1,7 @@
 //! The open conversation: apply a loaded one and show it.
 
-use neverlight_mail_core::error::{Failure, Recovery};
+use neverlight_mail_core::error::Failure;
+use neverlight_mail_core::policy::Doing;
 
 use crate::app::{App, ConversationEmail, Lane, Phase};
 
@@ -29,11 +30,8 @@ impl App {
                 if self.body_text.is_none() {
                     self.body_text = Some(format!("Error: {e}"));
                 }
-                if let Some(account_idx) = self.account_idx_by_id(&account_id)
-                    && (self.accounts[account_idx].client.is_none()
-                        || e.recovery == Recovery::Reconnect)
-                {
-                    self.drop_client_and_reconnect(account_idx, "conversation-failed");
+                if let Some(account_idx) = self.account_idx_by_id(&account_id) {
+                    self.handle_failure(account_idx, &e, Doing::Sync);
                 }
             }
         }

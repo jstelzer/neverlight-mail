@@ -50,6 +50,9 @@ crates/core/
 │   ├── reply.rs            — Reply / reply-all recipients (#39)
 │   ├── rights.rs           — Mailbox myRights (MailboxRights, #103): check_flag / check_move, which
 │   │                         the thread actions and every frontend ask before changing mail
+│   ├── policy/             — Decisions every frontend shares (#17): synchronous, no I/O or clock.
+│   │                         failure.rs (respond: Recovery × Doing → Response), backoff.rs
+│   │                         (reconnect_delay). Frontends keep the tasks; Swift calls it via the FFI
 │   ├── datefmt.rs          — Display dates in local time (list and full forms)
 │   ├── push.rs             — EventSource SSE (RFC 8620 §7.3); pings every 30 s, a stream silent
 │   │                         for two intervals is dead; no total timeout (#100); closeafter is
@@ -145,6 +148,16 @@ never from the message; ones that need `Clone` carry a `Failure` (recovery +
 message). A `/set` call's per-object refusals become `SetFailed` with a
 `SetErrorKind` (`check_set`); add a kind there rather than matching text. The cache
 fails with `CacheError`, which `JmapError::Cache` wraps.
+
+### Policy, not mechanism (#17)
+
+What a failure calls for is decided once, in `policy`: `respond(recovery,
+doing)` maps the failure's `Recovery` and what was being done (`Connect`,
+`Sync`, `Action`) to a `Response` (`Reconnect`, `PromptCredentials`,
+`Resync`, `RetryLater`, `Report`); `reconnect_delay(failures)` gives the
+backoff. A rejected credential never retries; a busy server keeps a working
+session. Each frontend runs the response with its own tasks (tokio, iced
+tasks, Swift `Task`); none decides on its own.
 
 ### Config resolution order
 

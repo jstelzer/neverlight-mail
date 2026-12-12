@@ -3,7 +3,9 @@
 
 use std::sync::atomic::Ordering;
 
+use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::models::{PageEnd, ThreadCursor, ThreadSummary};
+use neverlight_mail_core::policy::Doing;
 
 use crate::app::{App, Focus, Lane, ListEnd, Phase, ThreadsSource};
 
@@ -12,7 +14,7 @@ impl App {
         &mut self,
         account_idx: usize,
         lane_epoch: u64,
-        result: Result<Vec<neverlight_mail_core::models::Folder>, String>,
+        result: Result<Vec<neverlight_mail_core::models::Folder>, Failure>,
     ) {
         if account_idx != self.active_account || lane_epoch != self.lane_epoch(Lane::Folder) {
             self.diagnostics.toc_drift_count = self.diagnostics.toc_drift_count.saturating_add(1);
@@ -43,14 +45,10 @@ impl App {
                 self.phase = Phase::Error;
                 self.status = format!("Folder error: {e}");
                 log::error!(
-                    "Folder sync failed for '{}': {e} — dropping client",
+                    "Folder sync failed for '{}': {e}",
                     self.accounts[account_idx].config.label
                 );
-                let acct = &mut self.accounts[account_idx];
-                acct.last_error = Some(e);
-                acct.client = None;
-                acct.reconnect_attempts = acct.reconnect_attempts.saturating_add(1);
-                self.spawn_reconnect(account_idx);
+                self.handle_failure(account_idx, &e, Doing::Sync);
             }
         }
     }
@@ -78,7 +76,7 @@ impl App {
         folder_idx: usize,
         mailbox_id: String,
         source: ThreadsSource,
-        result: Result<(Vec<ThreadSummary>, PageEnd), String>,
+        result: Result<(Vec<ThreadSummary>, PageEnd), Failure>,
     ) {
         if folder_idx != self.selected_folder
             || !self.list_result_is_current(account_idx, lane_epoch, &mailbox_id)
@@ -116,14 +114,10 @@ impl App {
                 self.phase = Phase::Error;
                 self.status = format!("Fetch error: {e}");
                 log::error!(
-                    "Thread sync failed for '{}': {e} — dropping client",
+                    "Thread sync failed for '{}': {e}",
                     self.accounts[account_idx].config.label
                 );
-                let acct = &mut self.accounts[account_idx];
-                acct.last_error = Some(e);
-                acct.client = None;
-                acct.reconnect_attempts = acct.reconnect_attempts.saturating_add(1);
-                self.spawn_reconnect(account_idx);
+                self.handle_failure(account_idx, &e, Doing::Sync);
             }
         }
     }
@@ -145,7 +139,7 @@ impl App {
         lane_epoch: u64,
         mailbox_id: String,
         after: ThreadCursor,
-        result: Result<(Vec<ThreadSummary>, PageEnd), String>,
+        result: Result<(Vec<ThreadSummary>, PageEnd), Failure>,
     ) {
         if !self.list_result_is_current(account_idx, lane_epoch, &mailbox_id)
             || self.threads.last().map(|t| t.cursor()) != Some(after)
@@ -166,6 +160,7 @@ impl App {
             Err(e) => {
                 self.list_end = ListEnd::End;
                 self.status = format!("Load more failed: {e}");
+                self.handle_failure(account_idx, &e, Doing::Sync);
             }
         }
     }

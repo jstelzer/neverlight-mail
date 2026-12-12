@@ -1,0 +1,15 @@
+//! Decisions every frontend makes the same way (#17).
+//!
+//! The three frontends run on three runtimes (tokio + mpsc in the TUI, iced
+//! tasks in COSMIC, Swift actors), and each keeps its own mechanism: tasks,
+//! cancellation, stale-result epochs. What they share is here: the rules
+//! those mechanisms follow. Everything in this module is synchronous, does no
+//! I/O and reads no clock, so the Rust frontends call it directly and Swift
+//! through small synchronous FFI functions, as with `rights` (#103). Anything
+//! that needs `async` is mechanism and belongs in the frontend.
+
+mod backoff;
+mod failure;
+
+pub use backoff::reconnect_delay;
+pub use failure::{Doing, Response, respond};

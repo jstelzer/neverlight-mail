@@ -1,5 +1,5 @@
 //! Per-account state: config, client, folders, connection and reconnect
-//! backoff.
+//! attempts (the backoff itself is core's policy, #17).
 
 use super::*;
 use std::collections::HashMap;
@@ -41,17 +41,6 @@ impl AccountState {
         }
     }
 
-    /// Backoff duration for reconnect retries: 5s, 15s, 30s, 60s cap.
-    pub fn reconnect_backoff(&self) -> std::time::Duration {
-        let secs = match self.reconnect_attempts {
-            0 => 5,
-            1 => 15,
-            2 => 30,
-            _ => 60,
-        };
-        std::time::Duration::from_secs(secs)
-    }
-
     pub fn rebuild_folder_map(&mut self) {
         self.folder_map.clear();
         for f in &self.folders {
@@ -59,7 +48,3 @@ impl AccountState {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "account_tests.rs"]
-mod tests;

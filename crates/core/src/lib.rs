@@ -15,6 +15,7 @@ pub mod mailbox;
 pub mod mime;
 pub mod models;
 pub mod parse;
+pub mod policy;
 pub mod push;
 pub mod reply;
 pub mod rights;

@@ -1,13 +1,13 @@
-//! The swift-bridge declarations: every type and function exposed to Swift.
-//! Kept alone in this module so the lint expectation in `bridge/mod.rs`
-//! covers only the bridges and their generated glue, not hand-written code.
-//! One bridge per file: this one, and `outbox.rs` (#11), which reuses this
-//! one's types (`already_declared`).
+//! The swift-bridge declarations, alone so the lint expectation in `bridge/mod.rs`
+//! covers only bridges and their glue. One bridge per file: this one, `outbox.rs`
+//! (#11) and `policy.rs` (#17), which reuse its types (`already_declared`).
 
 use super::*;
 
 mod outbox;
+mod policy;
 pub(super) use outbox::{FfiDrained, FfiOutboxItem, FfiSendState, FfiUnqueued};
+pub(super) use policy::{FfiDoing, FfiRecovery, FfiResponse};
 
 #[swift_bridge::bridge]
 pub(super) mod ffi {
@@ -22,7 +22,7 @@ pub(super) mod ffi {
         sort_order: u32,
         parent_id: Option<String>,
         // myRights as core's MailboxRights bits (#103): opaque to Swift,
-        // passed back to ffi_flag_refusal / ffi_move_refusal.
+        // passed back to ffi_flag_refusal / ffi_move_refusal (policy.rs).
         rights: u16,
     }
 
@@ -254,6 +254,10 @@ pub(super) mod ffi {
         Failed {
             message: String,
         },
+        // A credential rejected outside connect: reconnecting prompts.
+        NeedsCredentials {
+            message: String,
+        },
     }
 
     extern "Rust" {
@@ -404,14 +408,6 @@ pub(super) mod ffi {
         type FfiOutgoingAttachments;
 
         fn ffi_new_attachments() -> FfiOutgoingAttachments;
-        fn ffi_all_rights() -> u16;
-        fn ffi_flag_refusal(rights: u16, mailbox: String, flag: String) -> Option<String>;
-        fn ffi_move_refusal(
-            from_rights: u16,
-            from_mailbox: String,
-            to_rights: u16,
-            to_mailbox: String,
-        ) -> Option<String>;
         fn ffi_attachment_refusal_local(
             attached_bytes: u64,
             filename: String,
