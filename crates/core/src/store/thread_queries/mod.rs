@@ -8,3 +8,6 @@ mod members;
 
 pub(super) use conversation::{do_load_conversation, do_save_conversation};
 pub(super) use list::{do_load_thread_row, do_load_threads};
+// The page queries, for thread_index_tests' query-plan check.
+#[cfg(test)]
+pub(super) use list::{FIRST_PAGE, PAGE_AFTER};

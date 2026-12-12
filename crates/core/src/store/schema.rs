@@ -25,6 +25,7 @@ pub(super) const STEPS: &[Step] = &[
     ("re-render bodies: htmd", invalidate_bodies),
     ("folders.rights", add_folders_rights),
     ("drop messages.mailbox_id", drop_messages_mailbox_id),
+    ("mailbox_threads", super::thread_index::add_thread_index),
 ];
 
 /// The drafts database's migrations (#10), attached as `drafts`. Same rule:

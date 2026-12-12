@@ -37,26 +37,30 @@ when the two add up to 250 ms or more.
 
 `store/dispatch_tests.rs` measures it (`cargo test --release -p
 neverlight-mail-core --lib cache_latency -- --ignored --nocapture`): a cache
-file of 50,000 messages in one mailbox (10,000 with a 4 KB body), and an
-interactive loop (open the folder, toggle a flag, open a conversation and a
-body) while history sync saves pages and searches run, each back to back.
-On an M-series Mac (2026-12-12), release build:
+file with one mailbox of 50,000 messages (10,000 with a 4 KB body), then
+200,000, and an interactive loop (open the folder, load a page from halfway
+down the list, toggle a flag, open a conversation and a body) while history
+sync saves pages and searches run, each back to back. On an M-series Mac
+(2026-12-12), release build, idle p50 at 50,000 / 200,000, and p50 / p95
+with history sync and search both running at 200,000:
 
-| interactive command | idle p50 | worst load p50 / p95 / max |
+| interactive command | idle, 50k / 200k | loaded p50 / p95, 200k |
 |---|---|---|
-| open folder (first page) | 32 ms | 62 / 78 / 91 ms |
-| toggle flag | 0.2 ms | 7 / 17 / 30 ms |
-| open conversation | 1.7 ms | 9 / 12 / 21 ms |
-| open body | 0.02 ms | 6 / 10 / 11 ms |
+| open folder (first page) | 0.28 / 0.41 ms | 20 / 29 ms |
+| load more (halfway down) | 0.24 / 0.31 ms | 20 / 25 ms |
+| toggle flag | 0.19 / 0.19 ms | 19 / 24 ms |
+| open conversation | 0.05 / 0.05 ms | 19 / 25 ms |
+| open body | 0.02 / 0.01 ms | 19 / 25 ms |
 
-A history sync page (100 messages) takes about 5 ms to save, a search about
-3 ms (30 ms at most). So nothing waits long behind them, even with both
-running back to back, which history sync doesn't (one page every 2 s). One
+Idle, nothing grows with the mailbox. Loaded, every command waits about the
+same: behind the search ahead of it (about 3 ms at 50,000 messages, 11 ms at
+200,000, 50 ms at most), which is the one cost that still grows, with the
+full-text index. A history sync page (100 messages) saves in 3 to 10 ms. One
 queue stays: no priority lane, no connection pool, no bounded channel.
 
-The slowest command is opening a folder, and that's the query, not the
-queue: `load_page_keys` groups every email in the mailbox into threads
-before taking a page, so it grows with the mailbox (32 ms at 50,000).
+Before #142, opening a folder grouped every email in the mailbox into
+threads (32 ms idle at 50,000), and finding a page's emails scanned the
+account; `mailbox_threads` and two indexed lookups replaced both.
 
 ## Tables
 
@@ -183,7 +187,22 @@ in Drafts, where it can be deleted like any message.
 Membership: `(account_id, email_id, mailbox_id)`, foreign key to `messages`
 with `ON DELETE CASCADE`. Every save of an email replaces its rows with the
 email's full `mailbox_ids`, so a move shows up as soon as the moved email is
-re-fetched (delta sync, a page, or a conversation load).
+re-fetched (delta sync, a page, or a conversation load). Each row also
+carries a copy of its email's thread key and time (`thread_key`,
+`received_at`), kept by triggers, for `mailbox_threads`.
+
+### `mailbox_threads` (#142)
+
+Each mailbox's thread list, materialized: one row per `(account_id,
+mailbox_id, thread_key)` with `latest_ts`, the newest time among the
+thread's emails in that mailbox. A thread-list page is a range scan of its
+index `(account_id, mailbox_id, latest_ts DESC, thread_key)`, the same cost
+at any mailbox size and any depth. Triggers (`store/thread_index.rs`) keep it:
+a `message_mailboxes` row that's inserted, updated or deleted (directly or
+by cascade) recomputes its thread in its mailbox, from that thread's rows
+only; a change to an email's `thread_id` or `timestamp` rewrites its
+membership rows' copies, which recomputes both threads. No write path
+updates it by hand, so none can forget to.
 
 ### `mailbox_coverage`
 
@@ -257,7 +276,8 @@ older; re-delivered changes are harmless upserts.
 thread, keyed by `email_id`):
 
 - Sorted by the thread's newest email **in this mailbox** (`latest_ts`
-  DESC), ties by `thread_id` ASC.
+  DESC), ties by `thread_id` ASC: read from `mailbox_threads`, a page at a
+  time.
 - **Keyset paging**: a page continues strictly after its cursor
   `(latest_ts, thread_id)`. New mail at the head never shifts later pages,
   and no thread splits across pages. A thread that gets new mail jumps above
