@@ -54,19 +54,41 @@ async fn a_read_whose_reply_was_lost_is_sent_again() {
     assert_eq!(fake.methods(), ["Email/query", "Email/query"]);
 }
 
+/// A 429 is refused before anything is done; a 503 may come from a proxy
+/// after the server behind it committed.
 #[tokio::test]
-async fn a_write_the_server_was_too_busy_for_is_sent_again() {
+async fn a_rate_limited_write_is_sent_again_but_not_one_that_got_a_503() {
+    for (status, sends) in [(429, 2), (503, 1)] {
+        let fake = FakeJmap::start().await;
+        fake.on("EmailSubmission/set", |_| submitted()).fail(
+            "EmailSubmission/set",
+            Fault::Status {
+                status,
+                retry_after: Some(0),
+            },
+        );
+        let client = fake.client();
+        let call = client.method("EmailSubmission/set", json!({ "create": {} }), "s");
+
+        let result = client.call(vec![call]).await;
+        assert_eq!(fake.methods().len(), sends, "{status}");
+        assert_eq!(result.is_ok(), sends == 2, "{status}");
+    }
+}
+
+#[tokio::test]
+async fn a_read_the_server_was_too_busy_for_is_sent_again() {
     let fake = FakeJmap::start().await;
-    fake.on("EmailSubmission/set", |_| submitted()).fail(
-        "EmailSubmission/set",
+    fake.on("Email/query", |_| json!({ "ids": [] })).fail(
+        "Email/query",
         Fault::Status {
             status: 503,
             retry_after: Some(0),
         },
     );
     let client = fake.client();
-    let call = client.method("EmailSubmission/set", json!({ "create": {} }), "s");
+    let call = client.method("Email/query", json!({}), "q");
 
     client.call(vec![call]).await.expect("sent after the 503");
-    assert_eq!(fake.methods().len(), 2, "a 503 means it wasn't processed");
+    assert_eq!(fake.methods().len(), 2);
 }

@@ -36,4 +36,16 @@ impl Resend {
     pub(super) fn allows(self, e: &reqwest::Error) -> bool {
         is_transient_transport(e) && (self == Resend::Always || e.is_connect())
     }
+
+    /// Whether a busy answer may be followed by sending it again. A 429 is
+    /// a rate limit, refused before anything is done. A 503 isn't proof of
+    /// that: a proxy can send one after the server behind it committed, so
+    /// a write isn't sent again after one.
+    pub(super) fn after_status(self, status: reqwest::StatusCode) -> bool {
+        match status {
+            reqwest::StatusCode::TOO_MANY_REQUESTS => true,
+            reqwest::StatusCode::SERVICE_UNAVAILABLE => self == Resend::Always,
+            _ => false,
+        }
+    }
 }

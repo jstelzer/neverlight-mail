@@ -225,7 +225,8 @@ impl JmapClient {
     /// Retries on 429, 503 and transient transport errors, at most 3 times:
     /// after `Retry-After` seconds (up to 60), else backing off 1, 2, 4 s.
     /// A request that changes something is sent again after a transport
-    /// error only if it never reached the server ([`Resend`]).
+    /// error only if it never reached the server, and after a 503 not at
+    /// all ([`Resend`]).
     ///
     /// A changed `sessionState` fetches the session again (`note_session_state`).
     ///
@@ -311,8 +312,7 @@ impl JmapClient {
             let status = resp.status();
             if !status.is_success() {
                 let retry_after = retry_after(&resp);
-                let busy = status == reqwest::StatusCode::TOO_MANY_REQUESTS
-                    || status == reqwest::StatusCode::SERVICE_UNAVAILABLE;
+                let busy = resend.after_status(status);
                 let failed = JmapError::from_failed_call(status, retry_after, &resp.bytes().await?);
                 if (busy || failed.is_concurrency_limit()) && attempt < max_retries {
                     let wait = retry_after.unwrap_or(delay);
