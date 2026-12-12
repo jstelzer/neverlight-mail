@@ -39,6 +39,8 @@ crates/core/
 │   │                         the session again when a response's sessionState changes
 │   │                         client/resend.rs: after a transport error, reads are sent again,
 │   │                         writes only if they never reached the server (no double send)
+│   │                         redirects: http_client_builder follows them within the origin only
+│   │                         (#16); one leaving it is JmapError/ConnectError::Redirected
 │   ├── error.rs            — JmapError, ConnectError, Recovery, Failure; /set error parsing
 │   ├── session.rs          — Session discovery, capability negotiation; the mail account is the
 │   │                         session's primaryAccounts entry (#101), else a guess

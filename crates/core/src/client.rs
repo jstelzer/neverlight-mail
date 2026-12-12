@@ -485,3 +485,7 @@ mod tests;
 #[cfg(test)]
 #[path = "client_failure_tests.rs"]
 mod failure_tests;
+
+#[cfg(test)]
+#[path = "client_redirect_tests.rs"]
+mod redirect_tests;

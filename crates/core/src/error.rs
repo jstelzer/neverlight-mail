@@ -145,6 +145,9 @@ pub enum JmapError {
     Transport(#[from] reqwest::Error),
     #[error("The server refused the request (HTTP {status})")]
     Unauthorized { status: u16 },
+    /// A redirect to another origin, not followed (`http_client_builder`, #16).
+    #[error("The server redirected the request to another site (HTTP {status}); not followed")]
+    Redirected { status: u16 },
     #[error("HTTP {status} from the JMAP server")]
     Status {
         status: u16,
@@ -284,6 +287,7 @@ impl JmapError {
     pub(crate) fn from_status(status: reqwest::StatusCode, retry_after: Option<Duration>) -> Self {
         match status.as_u16() {
             status @ (401 | 403) => Self::Unauthorized { status },
+            status @ 300..=399 => Self::Redirected { status },
             status => Self::Status {
                 status,
                 retry_after,
@@ -294,7 +298,11 @@ impl JmapError {
     pub fn recovery(&self) -> Recovery {
         match self {
             Self::Transport(e) if e.is_decode() => Recovery::Permanent,
-            Self::Transport(_) | Self::Unauthorized { .. } => Recovery::Reconnect,
+            // Reconnecting fetches the session again: a server that moved
+            // names its new URLs there.
+            Self::Transport(_) | Self::Unauthorized { .. } | Self::Redirected { .. } => {
+                Recovery::Reconnect
+            }
             Self::Status { status, .. } => status_recovery(*status),
             Self::NotJson { .. } => Recovery::RetryLater,
             Self::Method { kind, .. } => match kind {
@@ -358,6 +366,14 @@ pub enum ConnectError {
     /// The session object can't be used (malformed, no mail capability).
     #[error("{0}")]
     InvalidSession(String),
+    /// The session URL redirected to another origin, not followed
+    /// (`http_client_builder`, #16): the token would be dropped there, and the
+    /// session it answered with couldn't be trusted.
+    #[error(
+        "The server sent the sign-in to another site ({to}) and it wasn't followed; \
+         if that's your mail server, use its address instead"
+    )]
+    Redirected { to: String },
     #[error("OAuth token refresh failed: {0}")]
     Refresh(#[from] OAuthError),
 }
@@ -376,6 +392,8 @@ impl ConnectError {
             Self::Rejected { .. } => Recovery::NeedsCredentials,
             Self::Status { status } => status_recovery(*status),
             Self::InvalidSession(_) => Recovery::Permanent,
+            // Most often a captive portal, which passes.
+            Self::Redirected { .. } => Recovery::RetryLater,
             Self::Refresh(e) => match e {
                 // A redirect isn't followed (the refresh token would go
                 // with it); most often a captive portal, which passes.
