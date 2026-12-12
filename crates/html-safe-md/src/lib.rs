@@ -8,7 +8,7 @@
 //! ## Pipeline
 //!
 //! ```text
-//! untrusted HTML → prep_block_breaks → ammonia (allowlist) → htmd → post_process → safe string
+//! untrusted HTML → cap (size, nesting) → prep_block_breaks → ammonia (allowlist) → htmd → post_process → safe string
 //! ```
 //!
 //! ## Quick Start
@@ -28,6 +28,7 @@
 
 mod depth;
 mod pipeline;
+mod raw_depth;
 mod reflow;
 mod urls;
 
@@ -126,15 +127,21 @@ pub fn sanitize_html(html: &str) -> String {
 
 /// Sanitize untrusted HTML and convert to markdown with a custom config.
 pub fn sanitize_html_with(html: &str, config: &Config) -> String {
-    // Cut on a char boundary: a byte limit inside a multibyte character
-    // would panic, and the input is the sender's (#31).
-    let html = &html[..floor_char_boundary(html, config.max_html_bytes)];
-    let prepped = prep_block_breaks(html);
-    let clean = clean_html(&prepped, config);
+    let clean = clean_html(&prepare(html, config), config);
     let md = to_markdown(&clean);
     let mut md = shorten_bare_urls(&post_process_md(&md));
     truncate_chars(&mut md, config.max_md_chars);
     md
+}
+
+/// The sender's HTML made safe to parse, the same for both renders: cut to
+/// the input cap on a char boundary (a byte cut inside a multibyte character
+/// would panic, #31), nested no deeper than the parser handles quickly
+/// (#131), block breaks marked.
+fn prepare(html: &str, config: &Config) -> String {
+    let html = &html[..floor_char_boundary(html, config.max_html_bytes)];
+    let html = raw_depth::limit_raw_depth(html, raw_depth::MAX_RAW_DEPTH);
+    prep_block_breaks(&html)
 }
 
 /// Keep the first `max` chars of `s`.
@@ -223,11 +230,9 @@ pub fn render_email_plain(text_plain: Option<&str>, text_html: Option<&str>) -> 
     }
 
     if let Some(html) = text_html {
-        // The same input cap as the markdown path (#31).
+        // The same caps as the markdown path (#31, #131).
         let config = Config::default();
-        let html = &html[..floor_char_boundary(html, config.max_html_bytes)];
-        let prepped = prep_block_breaks(html);
-        let clean = clean_html(&prepped, &config);
+        let clean = clean_html(&prepare(html, &config), &config);
         // Past about 40 levels of quotes or lists the indent alone fills 80
         // columns; overflow then, rather than fail and show nothing.
         let text = html2text::config::plain()
