@@ -3,7 +3,7 @@ use cosmic::widget::{image, markdown, text_editor};
 use futures::future::AbortHandle;
 use futures::stream::Abortable;
 
-use super::{AppModel, ConversationEntry, ConversationSource, Message};
+use super::{AppModel, BodyError, ConversationEntry, ConversationSource, Message};
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::models::{AttachmentData, MessageSummary};
@@ -56,12 +56,12 @@ fn body_fetch_task(
                 return Ok(body);
             }
             let Some(client) = client else {
-                return Err("Not connected".to_string());
+                return Err(BodyError::Offline);
             };
             let (md_body, plain_body, attachments) =
                 neverlight_mail_core::email::get_body(&client, &email_id)
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| BodyError::Failed(Failure::from(e)))?;
             if let Err(e) = cache
                 .save_body(
                     account_id.clone(),
@@ -78,6 +78,7 @@ fn body_fetch_task(
         }
         .await;
         Message::ConversationBodyLoaded {
+            account_id,
             thread_id,
             email_id,
             epoch,
@@ -306,6 +307,7 @@ impl AppModel {
             }
 
             Message::ConversationBodyLoaded {
+                account_id,
                 thread_id,
                 email_id,
                 epoch,
@@ -348,6 +350,12 @@ impl AppModel {
                             *editor = text_editor::Content::with_text(&msg);
                         }
                         entry.loaded = true;
+                        if let BodyError::Failed(failure) = e
+                            && let Some(idx) = self.account_index(&account_id)
+                        {
+                            self.update_conversation_status();
+                            return self.handle_failure(idx, &failure, Doing::Sync);
+                        }
                     }
                 }
 

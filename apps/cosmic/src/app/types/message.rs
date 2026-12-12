@@ -43,10 +43,11 @@ pub enum Message {
         result: Result<Vec<MessageSummary>, Failure>,
     },
     ConversationBodyLoaded {
+        account_id: AccountId,
         thread_id: String,
         email_id: String,
         epoch: u64,
-        result: Result<(String, String, Vec<AttachmentData>), String>,
+        result: Result<(String, String, Vec<AttachmentData>), BodyError>,
     },
     SetActiveConversation(String),
     SaveConversationAttachment {
