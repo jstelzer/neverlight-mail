@@ -170,7 +170,7 @@ pub(super) fn do_due(
     )
     .and_then(|mut stmt| {
         stmt.query_map(params![account_id, now, stale_before], |row| {
-            Ok(DraftId(row.get(0)?))
+            Ok(DraftId(row.get("draft_id")?))
         })?
         .collect()
     })
@@ -209,7 +209,7 @@ pub(super) fn do_unqueue(conn: &Connection, id: &DraftId) -> Result<Unqueued, Ca
         .query_row(
             "SELECT send_state FROM drafts.draft WHERE draft_id = ?1",
             [id.as_str()],
-            |row| row.get(0),
+            |row| row.get("send_state"),
         )
         .optional()
         .map_err(sqlite("Outbox unqueue error"))?;
@@ -239,12 +239,14 @@ fn do_list(conn: &Connection, account_id: &str) -> Result<Vec<OutboxItem>, Cache
     )
     .and_then(|mut stmt| {
         stmt.query_map([account_id], |row| {
-            let state: String = row.get(4)?;
-            let attempts: u32 = row.get(5)?;
-            let error: Option<String> = row.get(8)?;
+            let state: String = row.get("send_state")?;
+            let attempts: u32 = row.get("send_attempts")?;
+            let error: Option<String> = row.get("send_error")?;
             let state = match state.as_str() {
                 "sending" => SendState::Sending {
-                    since: row.get::<_, Option<i64>>(7)?.unwrap_or_default(),
+                    since: row
+                        .get::<_, Option<i64>>("send_claimed_at")?
+                        .unwrap_or_default(),
                 },
                 "failed" => SendState::Failed {
                     attempts,
@@ -252,16 +254,18 @@ fn do_list(conn: &Connection, account_id: &str) -> Result<Vec<OutboxItem>, Cache
                 },
                 _ => SendState::Queued {
                     attempts,
-                    next_attempt_at: row.get::<_, Option<i64>>(6)?.unwrap_or_default(),
+                    next_attempt_at: row
+                        .get::<_, Option<i64>>("send_next_at")?
+                        .unwrap_or_default(),
                     last_error: error,
                 },
             };
             Ok(OutboxItem {
-                id: DraftId(row.get(0)?),
+                id: DraftId(row.get("draft_id")?),
                 account_id: account_id.to_owned(),
-                to: row.get(1)?,
-                subject: row.get(2)?,
-                queued_at: row.get::<_, Option<i64>>(3)?.unwrap_or_default(),
+                to: row.get("to_addrs")?,
+                subject: row.get("subject")?,
+                queued_at: row.get::<_, Option<i64>>("queued_at")?.unwrap_or_default(),
                 state,
             })
         })?
