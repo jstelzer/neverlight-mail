@@ -127,10 +127,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// (sleep and wake, a network change) on a transfer with nothing to read.
 const TCP_KEEPALIVE: Duration = Duration::from_secs(30);
 
-/// Whether a `reqwest::Error` represents a transient transport failure worth retrying.
-fn is_transient_transport(e: &reqwest::Error) -> bool {
-    e.is_connect() || e.is_timeout() || e.is_request()
-}
+mod resend;
+use resend::Resend;
 
 impl JmapClient {
     /// A client for `session`, fetched from `session_url` with `auth_header`.
@@ -226,6 +224,9 @@ impl JmapClient {
     ///
     /// Retries on 429, 503 and transient transport errors, at most 3 times:
     /// after `Retry-After` seconds (up to 60), else backing off 1, 2, 4 s.
+    /// A request that changes something is sent again after a transport
+    /// error only if it never reached the server, and after a 503 not at
+    /// all ([`Resend`]).
     ///
     /// A changed `sessionState` fetches the session again (`note_session_state`).
     ///
@@ -257,6 +258,7 @@ impl JmapClient {
                 ),
             ));
         }
+        let resend = Resend::of(&method_calls);
         let body = serde_json::to_vec(&JmapRequest {
             using: endpoints.using,
             method_calls,
@@ -291,7 +293,7 @@ impl JmapClient {
                 .await;
             let resp = match sent {
                 Ok(resp) => resp,
-                Err(e) if attempt < max_retries && is_transient_transport(&e) => {
+                Err(e) if attempt < max_retries && resend.allows(&e) => {
                     log::warn!(
                         "JMAP transport error — retry {}/{} in {:?}: {}",
                         attempt + 1,
@@ -310,8 +312,7 @@ impl JmapClient {
             let status = resp.status();
             if !status.is_success() {
                 let retry_after = retry_after(&resp);
-                let busy = status == reqwest::StatusCode::TOO_MANY_REQUESTS
-                    || status == reqwest::StatusCode::SERVICE_UNAVAILABLE;
+                let busy = resend.after_status(status);
                 let failed = JmapError::from_failed_call(status, retry_after, &resp.bytes().await?);
                 if (busy || failed.is_concurrency_limit()) && attempt < max_retries {
                     let wait = retry_after.unwrap_or(delay);
@@ -480,3 +481,7 @@ fn using_capabilities(supports_submission: bool) -> Vec<String> {
 #[cfg(test)]
 #[path = "client_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "client_failure_tests.rs"]
+mod failure_tests;
