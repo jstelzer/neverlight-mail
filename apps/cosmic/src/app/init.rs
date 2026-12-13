@@ -126,6 +126,8 @@ impl AppModel {
             compose_suggestions: Default::default(),
             compose_draft: Default::default(),
             outbox: Default::default(),
+            original: None,
+            original_sessions: 0,
             key_help: Default::default(),
             compose_account_labels: Vec::new(),
             compose_cached_from: Vec::new(),

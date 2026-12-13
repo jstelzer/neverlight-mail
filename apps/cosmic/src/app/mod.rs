@@ -9,6 +9,7 @@ mod init;
 mod layout;
 pub(crate) mod masked_email;
 mod navigation;
+mod original;
 mod outbox;
 mod search;
 mod setup;
@@ -24,6 +25,7 @@ pub use contacts::{BookDialog, ContactsMsg, ContactsSyncing, RecipientField, Sug
 pub use drafts::DraftMsg;
 pub use masked_email::{MaskedEmails, MaskedMsg};
 pub use navigation::{KeyHelp, Triage};
+pub use original::OriginalMsg;
 pub use outbox::{Outbox, OutboxMsg};
 pub use types::*;
 pub use vacation::{AutoReplyMsg, AutoReplyState};
@@ -91,6 +93,7 @@ impl cosmic::Application for AppModel {
             Message::AutoReply(m) => self.handle_auto_reply(m),
             Message::MaskedEmail(m) => self.handle_masked_email(m),
             Message::Contacts(m) => self.handle_contacts(m),
+            Message::Original(m) => self.handle_original(m),
             #[cfg(target_os = "linux")]
             Message::ComposeFileTransfer(_) | Message::ComposeFileTransferResolved(_) => {
                 self.handle_compose(message)

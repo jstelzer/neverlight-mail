@@ -4862,6 +4862,7 @@ dependencies = [
  "libcosmic",
  "log",
  "neverlight-mail-core",
+ "neverlight-mail-html-view",
  "neverlight-mail-oauth",
  "serde",
  "serde_json",

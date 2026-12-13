@@ -144,6 +144,11 @@ pub struct AppModel {
     // DnD state
     pub(in crate::app) folder_drag_target: Option<usize>,
 
+    /// The original shown in the HTML view helper's window (#36), and how
+    /// many showings there have been (each one's number).
+    pub(in crate::app) original: Option<crate::app::original::OriginalWindow>,
+    pub(in crate::app) original_sessions: u64,
+
     /// The list of keys (`?`, #12).
     pub(in crate::app) key_help: crate::app::KeyHelp,
 

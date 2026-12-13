@@ -145,6 +145,8 @@ pub enum Message {
     MaskedEmail(crate::app::MaskedMsg),
     /// Contacts: compose's suggestions (#179).
     Contacts(crate::app::ContactsMsg),
+    /// The original HTML, in the helper's window (#36).
+    Original(crate::app::OriginalMsg),
 
     /// EventSource push: server state changed, trigger delta sync.
     PushStateChanged(AccountId),
