@@ -2,6 +2,7 @@ import Foundation
 import OSLog
 import SwiftUI
 import UserNotifications
+import WebKit
 
 #if os(macOS)
 import AppKit
@@ -48,6 +49,10 @@ final class MailState {
     /// sheet, and what compose's To or Cc suggests.
     var contactsOffered: Set<String> = []
     var contactsSheet: ContactsSheet?
+    /// A message's original HTML (#35), and the rule list it's shown with
+    /// (compiled on first use).
+    var originalSheet: OriginalSheet?
+    @ObservationIgnored var originalRuleList: WKContentRuleList?
     var composeSuggestions = ComposeSuggestions()
     @ObservationIgnored var contactsSyncing: Set<String> = []
     /// Each account's next outbox drain.

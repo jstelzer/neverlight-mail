@@ -13,6 +13,7 @@ extension FfiSenders: @unchecked Sendable {}
 extension FfiVacation: @unchecked Sendable {}
 extension FfiMaskedList: @unchecked Sendable {}
 extension FfiContactList: @unchecked Sendable {}
+extension FfiOriginal: @unchecked Sendable {}
 extension FfiVerifiedAccount: @unchecked Sendable {}
 
 // Transparent structs containing RustString (a class) need explicit Sendable

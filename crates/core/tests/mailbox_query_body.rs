@@ -2,6 +2,7 @@
 
 use neverlight_mail_core::{email, mailbox};
 use neverlight_mail_test_support::connect_client;
+use serde_json::json;
 
 #[tokio::test]
 async fn session_connects_and_discovers_capabilities() {
@@ -191,4 +192,75 @@ async fn fetches_message_body() {
     eprintln!("  Markdown: {} chars", markdown.len());
     eprintln!("  Plain: {} chars", plain.len());
     eprintln!("  Attachments: {}", attachments.len());
+}
+
+/// The original HTML (#35): a message the test makes, HTML with an inline
+/// image, comes back prepared (the preconnect link gone) with its part.
+#[tokio::test]
+async fn the_original_comes_prepared_with_its_inline_parts() {
+    use neverlight_mail_core::email::{InlinePart, OriginalBody};
+
+    let (_session, client) = connect_client().await;
+    let folders = mailbox::fetch_all(&client).await.expect("fetch_all");
+    let inbox_id = mailbox::find_by_role(&folders, "inbox").expect("no inbox");
+    // A 1×1 PNG.
+    let png: &[u8] = &[
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
+        0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0b, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x60,
+        0x00, 0x02, 0x00, 0x00, 0x05, 0x00, 0x01, 0x7a, 0x5e, 0xab, 0x3f, 0x00, 0x00, 0x00, 0x00,
+        0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+    let blob_id = client.upload_blob(png, "image/png").await.expect("upload");
+    let html = r#"<html><head><link rel="preconnect" href="https://tracker.example/"></head><body><p>Hello</p><img src="cid:logo@neverlight.test"></body></html>"#;
+    let resp = client
+        .call(vec![client.method(
+            "Email/set",
+            json!({ "create": { "o": {
+                "mailboxIds": { &inbox_id: true },
+                "keywords": { "$seen": true },
+                "from": [{ "email": "carol@neverlight.test" }],
+                "subject": "[neverlight test] original html",
+                // htmlBody plus an inline attachment, not bodyStructure: James
+                // ignores a bodyStructure on create.
+                "htmlBody": [{ "partId": "h", "type": "text/html" }],
+                "attachments": [{
+                    "blobId": blob_id, "type": "image/png", "cid": "logo@neverlight.test",
+                    "disposition": "inline", "name": "logo.png",
+                }],
+                "bodyValues": { "h": { "value": html } },
+            }}}),
+            "c",
+        )])
+        .await
+        .expect("create");
+    let email_id = resp.method_responses[0].1["created"]["o"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("not created: {}", resp.method_responses[0].1))
+        .to_owned();
+
+    let got = email::get_original(&client, &email_id).await;
+    email::destroy(&client, std::slice::from_ref(&email_id))
+        .await
+        .expect("destroy");
+
+    let original = match got.expect("get_original") {
+        OriginalBody::Html(original) => original,
+        other => panic!("expected HTML, got {other:?}"),
+    };
+    assert!(original.html.contains("<p>Hello</p>"), "{}", original.html);
+    assert!(
+        original.html.contains("cid:logo@neverlight.test"),
+        "{}",
+        original.html
+    );
+    assert!(!original.html.contains("preconnect"), "{}", original.html);
+    assert_eq!(
+        original.parts,
+        vec![InlinePart {
+            content_id: "logo@neverlight.test".into(),
+            mime_type: "image/png".into(),
+            data: png.to_vec(),
+        }]
+    );
 }

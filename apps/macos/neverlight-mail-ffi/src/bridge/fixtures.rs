@@ -322,3 +322,33 @@ pub fn ffi_fixture_contacts() -> super::FfiContactList {
         contact("", "nameless@example.com"),
     ])
 }
+
+/// The original HTML (#35): HTML naming two parts, a message without HTML,
+/// and HTML that can't be prepared.
+pub fn ffi_fixture_original() -> super::FfiOriginal {
+    use neverlight_mail_core::email::{InlinePart, Original, OriginalBody};
+    let part = |id: &str, mime: &str, data: &[u8]| InlinePart {
+        content_id: id.to_owned(),
+        mime_type: mime.to_owned(),
+        data: data.to_vec(),
+    };
+    super::FfiOriginal::new(OriginalBody::Html(Original {
+        html: format!(
+            r#"<p>{UNICODE}</p><img src="cid:logo@shop.example"><img src="cid:{UNICODE}">"#
+        ),
+        parts: vec![
+            part("logo@shop.example", "image/png", &[0x89, b'P', b'N', b'G']),
+            part(UNICODE, "image/gif", b"GIF89a"),
+        ],
+    }))
+}
+
+pub fn ffi_fixture_original_no_html() -> super::FfiOriginal {
+    super::FfiOriginal::new(neverlight_mail_core::email::OriginalBody::NoHtml)
+}
+
+pub fn ffi_fixture_original_unshowable() -> super::FfiOriginal {
+    super::FfiOriginal::new(neverlight_mail_core::email::OriginalBody::Unshowable(
+        "the message's HTML nests <noscript> too deeply".to_owned(),
+    ))
+}

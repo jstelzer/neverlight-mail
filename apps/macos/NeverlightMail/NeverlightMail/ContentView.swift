@@ -27,6 +27,9 @@ struct ContentView: View {
         .sheet(item: $state.contactsSheet) { sheet in
             ContactsView(state: state, sheet: sheet)
         }
+        .sheet(item: $state.originalSheet) { sheet in
+            OriginalMessageView(state: state, sheet: sheet)
+        }
         #if os(iOS)
         .sheet(
             isPresented: $state.showSettings,
@@ -186,6 +189,16 @@ struct MailCommands: Commands {
                     state.requestRefresh()
                 }
                 .keyboardShortcut("r", modifiers: .command)
+            }
+            Section {
+                // The selected row's newest email; each card in the
+                // conversation has its own button (#35).
+                Button("Show Original") {
+                    guard let state, let message = state.selectedMessage else { return }
+                    state.showOriginal(message)
+                }
+                .keyboardShortcut("u", modifiers: [.command, .option])
+                .disabled(state?.selectedMessage == nil || (state?.isComposing ?? true))
             }
         }
 
