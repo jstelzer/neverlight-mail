@@ -221,14 +221,13 @@ async fn the_original_comes_prepared_with_its_inline_parts() {
                 "keywords": { "$seen": true },
                 "from": [{ "email": "carol@neverlight.test" }],
                 "subject": "[neverlight test] original html",
-                "bodyStructure": {
-                    "type": "multipart/related",
-                    "subParts": [
-                        { "partId": "h", "type": "text/html" },
-                        { "blobId": blob_id, "type": "image/png", "cid": "logo@neverlight.test",
-                          "disposition": "inline", "name": "logo.png" },
-                    ],
-                },
+                // htmlBody plus an inline attachment, not bodyStructure: James
+                // ignores a bodyStructure on create.
+                "htmlBody": [{ "partId": "h", "type": "text/html" }],
+                "attachments": [{
+                    "blobId": blob_id, "type": "image/png", "cid": "logo@neverlight.test",
+                    "disposition": "inline", "name": "logo.png",
+                }],
                 "bodyValues": { "h": { "value": html } },
             }}}),
             "c",
@@ -245,8 +244,9 @@ async fn the_original_comes_prepared_with_its_inline_parts() {
         .await
         .expect("destroy");
 
-    let OriginalBody::Html(original) = got.expect("get_original") else {
-        panic!("expected HTML");
+    let original = match got.expect("get_original") {
+        OriginalBody::Html(original) => original,
+        other => panic!("expected HTML, got {other:?}"),
     };
     assert!(original.html.contains("<p>Hello</p>"), "{}", original.html);
     assert!(
