@@ -139,6 +139,23 @@ struct MessagePreview: View {
                     Text(message.to)
                         .textSelection(.enabled)
                 }
+                // Sent to one of the account's masked addresses (#177).
+                if let masked = state.maskedAddress(for: message) {
+                    GridRow {
+                        Text("Masked")
+                            .foregroundStyle(.secondary)
+                            .fontWeight(.medium)
+                        HStack {
+                            Text(
+                                "Your masked address for \(masked.site ?? "no site given") (\(masked.state.label.lowercased()))"
+                            )
+                            Button("Manage…") {
+                                state.openMaskedEmails(message.accountId, highlight: masked.id)
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                    }
+                }
                 GridRow {
                     Text("Date")
                         .foregroundStyle(.secondary)

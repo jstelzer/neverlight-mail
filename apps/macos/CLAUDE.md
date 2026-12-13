@@ -148,6 +148,14 @@ submit::ordered_senders(&cache.sent_from(..), &configured, &identities, &signed_
 // naming a bad day), save_vacation(FfiVacation) -> FfiVacation (what was saved).
 vacation::get / vacation::set, VacationForm (local YYYY-MM-DD days), VacationResponse::summary()
 
+// Masked Email (#177; FFI bridge/masked_email.rs, declared in bridge/declarations/masked_email.rs):
+// masked_email_access() -> FfiMaskedAccess (decided at connect: core access(&auth, &client)),
+// cached_masked_emails / masked_emails -> FfiMaskedList (FfiMaskedEmail, FfiMaskedState),
+// set_masked_state(id, state), create_masked_email(site, note) -> FfiMaskedEmail. The FFI keeps
+// the cache (replaced on each read, changed with each change). ffi_recipients(to, cc): core's
+// parse, so Swift's match against the list is a case-insensitive compare.
+masked_email::access / list / set_state / create (NewMaskedEmail::for_site) / recipients
+
 // Push (JMAP EventSource SSE)
 push::watch(&client, &EventSourceConfig, on_change) -> PushStop   // listens again by itself; Reconnect or Poll
 
@@ -189,6 +197,7 @@ Cache calls use the same string IDs: `save_messages(account_id, msgs)` (membersh
 - **Drafts (#10)** — compose saves on the device 1.5 s after an edit to To, Subject, Body or the From menu (prefilled reply/forward text isn't an edit) and pushes to Drafts at most every 30 s. Closing compose any way (Close, Escape, iOS swipe) goes through the sheet's `onDismiss` → `composeDismissed()`, which saves and pushes; Send and Discard clear `composeDraftId` first so nothing is kept. In the Drafts folder, Edit Draft (preview toolbar, context menu) resumes a message. Each account pushes its pending drafts after connecting
 - **Outbox (#11)** — Send saves the draft and queues it (`queue_draft`), then drains. Each account drains after connecting, at the end of every refresh, and at the drain's `next_attempt_at` (`outboxDrainTasks`). While an account's outbox has anything, an Outbox row sits under its folders (`OutboxSidebarRow`); it isn't a `FolderInfo`, so opening it sets `outboxAccount` and clears `selectedFolder`, and the list column shows `OutboxListView` (Retry, Edit, Discard). Edit and Discard unqueue first; a message being sent can't be changed. On iPhone, `compactColumn` brings the list forward. Saving and queueing need the account's session, so an account that never connected can't queue
 - **Auto-reply (#178)** — each account's is read after connecting and at the end of every refresh (`checkAllAutoReplies`, `autoReplyByAccount`: `AutoReplyStatus`). Where the server offers one, the account's sidebar header has a reply button; while it's on, a row under the account shows core's summary. Both open `AutoReplyView` (a sheet on `autoReplySheet`), read afresh. `MailStore.vacations` keeps the `FfiVacation` last read or saved, which a save starts from, so a day left as it was keeps its time. The sheet's dates are `Date`s; `MailStore` turns them into the local `YYYY-MM-DD` days core's form takes
+- **Masked Email (#177)** — each account's list is read after connecting and at the end of every refresh, the cache's first (`checkAllMaskedEmails`, `maskedByAccount`: `MaskedEmailStatus`: `notOffered`, `signInAgain`, `known`). Where it's offered, or a new sign-in may get it, the account's sidebar header has a masks button opening `MaskedEmailView` (a sheet on `maskedEmailSheet`): New Address (made, listed, highlighted, copied), and per address Copy, Disable/Enable, Delete (a confirmation). A message sent to one gets a "Masked" header row with Manage… (`maskedAddress(for:)`). `signInAgain` offers the browser sign-in Settings uses (`reauthorizeFromSettings`)
 - **Typed bridge errors** — every bridge call throws `FfiError` (#14): `NeedsSetup`, `TokenNeeded`, `OAuthReauth` (prompt from the case), and `Reconnect` / `RetryLater` / `Resync` / `Failed` / `NeedsCredentials` with a message. Decide from the case, never the text; `FfiError: LocalizedError`, so `errorMessage()` shows it
 
 ## State Machine Invariants

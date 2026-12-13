@@ -1,14 +1,17 @@
 //! The swift-bridge declarations, alone so the lint expectation in `bridge/mod.rs`
 //! covers only bridges and their glue. One bridge per file: this one, `outbox.rs`
-//! (#11), `policy.rs` (#17), `setup.rs` (#128) and `vacation.rs` (#178), which reuse its types
+//! (#11), `policy.rs` (#17), `setup.rs` (#128), `vacation.rs` (#178) and `masked_email.rs` (#177),
+//! which reuse its types
 //! (`already_declared`).
 
 use super::*;
 
+mod masked_email;
 mod outbox;
 mod policy;
 mod setup;
 mod vacation;
+pub(super) use masked_email::{FfiMaskedAccess, FfiMaskedEmail, FfiMaskedState};
 pub(super) use outbox::{FfiDrained, FfiOutboxItem, FfiSendState, FfiUnqueued};
 pub(super) use policy::{
     FfiDoing, FfiFinish, FfiRecovery, FfiRefreshDecision, FfiResponse, FfiRetry, FfiUrgency,

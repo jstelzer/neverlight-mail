@@ -75,6 +75,7 @@ extension MailState {
             startBackfillForAllAccounts()
             drainAllOutboxes()
             checkAllAutoReplies()
+            checkAllMaskedEmails()
             #if os(iOS)
             Self.scheduleBackgroundRefresh()
             #endif

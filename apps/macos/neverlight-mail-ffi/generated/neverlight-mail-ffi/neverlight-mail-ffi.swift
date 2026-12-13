@@ -2818,6 +2818,425 @@ extension FfiBodyResult: Vectorizable {
 
 
 
+public func ffi_recipients<GenericIntoRustString: IntoRustString>(_ to: GenericIntoRustString, _ cc: GenericIntoRustString) -> RustVec<RustString> {
+    RustVec(ptr: __swift_bridge__$ffi_recipients({ let rustString = to.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { let rustString = cc.intoRustString(); rustString.isOwned = false; return rustString.ptr }()))
+}
+public func ffi_fixture_masked_emails() -> FfiMaskedList {
+    FfiMaskedList(ptr: __swift_bridge__$ffi_fixture_masked_emails())
+}
+public enum FfiMaskedState {
+    case Pending
+    case Enabled
+    case Disabled
+    case Deleted
+}
+extension FfiMaskedState {
+    func intoFfiRepr() -> __swift_bridge__$FfiMaskedState {
+        switch self {
+            case FfiMaskedState.Pending:
+                return __swift_bridge__$FfiMaskedState(tag: __swift_bridge__$FfiMaskedState$Pending)
+            case FfiMaskedState.Enabled:
+                return __swift_bridge__$FfiMaskedState(tag: __swift_bridge__$FfiMaskedState$Enabled)
+            case FfiMaskedState.Disabled:
+                return __swift_bridge__$FfiMaskedState(tag: __swift_bridge__$FfiMaskedState$Disabled)
+            case FfiMaskedState.Deleted:
+                return __swift_bridge__$FfiMaskedState(tag: __swift_bridge__$FfiMaskedState$Deleted)
+        }
+    }
+}
+extension __swift_bridge__$FfiMaskedState {
+    func intoSwiftRepr() -> FfiMaskedState {
+        switch self.tag {
+            case __swift_bridge__$FfiMaskedState$Pending:
+                return FfiMaskedState.Pending
+            case __swift_bridge__$FfiMaskedState$Enabled:
+                return FfiMaskedState.Enabled
+            case __swift_bridge__$FfiMaskedState$Disabled:
+                return FfiMaskedState.Disabled
+            case __swift_bridge__$FfiMaskedState$Deleted:
+                return FfiMaskedState.Deleted
+            default:
+                fatalError("Unreachable")
+        }
+    }
+}
+extension __swift_bridge__$Option$FfiMaskedState {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiMaskedState> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiMaskedState>) -> __swift_bridge__$Option$FfiMaskedState {
+        if let v = val {
+            return __swift_bridge__$Option$FfiMaskedState(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiMaskedState(is_some: false, val: __swift_bridge__$FfiMaskedState())
+        }
+    }
+}
+extension FfiMaskedState: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiMaskedState$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiMaskedState$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: Self) {
+        __swift_bridge__$Vec_FfiMaskedState$push(vecPtr, value.intoFfiRepr())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiMaskedState$pop(vecPtr)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiMaskedState$get(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiMaskedState$get_mut(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<Self> {
+        UnsafePointer<Self>(OpaquePointer(__swift_bridge__$Vec_FfiMaskedState$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiMaskedState$len(vecPtr)
+    }
+}
+public enum FfiMaskedAccess {
+    case Offered
+    case SignInAgain
+    case NotOffered
+}
+extension FfiMaskedAccess {
+    func intoFfiRepr() -> __swift_bridge__$FfiMaskedAccess {
+        switch self {
+            case FfiMaskedAccess.Offered:
+                return __swift_bridge__$FfiMaskedAccess(tag: __swift_bridge__$FfiMaskedAccess$Offered)
+            case FfiMaskedAccess.SignInAgain:
+                return __swift_bridge__$FfiMaskedAccess(tag: __swift_bridge__$FfiMaskedAccess$SignInAgain)
+            case FfiMaskedAccess.NotOffered:
+                return __swift_bridge__$FfiMaskedAccess(tag: __swift_bridge__$FfiMaskedAccess$NotOffered)
+        }
+    }
+}
+extension __swift_bridge__$FfiMaskedAccess {
+    func intoSwiftRepr() -> FfiMaskedAccess {
+        switch self.tag {
+            case __swift_bridge__$FfiMaskedAccess$Offered:
+                return FfiMaskedAccess.Offered
+            case __swift_bridge__$FfiMaskedAccess$SignInAgain:
+                return FfiMaskedAccess.SignInAgain
+            case __swift_bridge__$FfiMaskedAccess$NotOffered:
+                return FfiMaskedAccess.NotOffered
+            default:
+                fatalError("Unreachable")
+        }
+    }
+}
+extension __swift_bridge__$Option$FfiMaskedAccess {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiMaskedAccess> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiMaskedAccess>) -> __swift_bridge__$Option$FfiMaskedAccess {
+        if let v = val {
+            return __swift_bridge__$Option$FfiMaskedAccess(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiMaskedAccess(is_some: false, val: __swift_bridge__$FfiMaskedAccess())
+        }
+    }
+}
+extension FfiMaskedAccess: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiMaskedAccess$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiMaskedAccess$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: Self) {
+        __swift_bridge__$Vec_FfiMaskedAccess$push(vecPtr, value.intoFfiRepr())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiMaskedAccess$pop(vecPtr)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiMaskedAccess$get(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiMaskedAccess$get_mut(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<Self> {
+        UnsafePointer<Self>(OpaquePointer(__swift_bridge__$Vec_FfiMaskedAccess$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiMaskedAccess$len(vecPtr)
+    }
+}
+public struct FfiMaskedEmail {
+    public var id: RustString
+    public var email: RustString
+    public var state: FfiMaskedState
+    public var site: Optional<RustString>
+    public var description: RustString
+
+    public init(id: RustString,email: RustString,state: FfiMaskedState,site: Optional<RustString>,description: RustString) {
+        self.id = id
+        self.email = email
+        self.state = state
+        self.site = site
+        self.description = description
+    }
+
+    @inline(__always)
+    func intoFfiRepr() -> __swift_bridge__$FfiMaskedEmail {
+        { let val = self; return __swift_bridge__$FfiMaskedEmail(id: { let rustString = val.id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), email: { let rustString = val.email.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), state: val.state.intoFfiRepr(), site: { if let rustString = optionalStringIntoRustString(val.site) { rustString.isOwned = false; return rustString.ptr } else { return nil } }(), description: { let rustString = val.description.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); }()
+    }
+}
+extension __swift_bridge__$FfiMaskedEmail {
+    @inline(__always)
+    func intoSwiftRepr() -> FfiMaskedEmail {
+        { let val = self; return FfiMaskedEmail(id: RustString(ptr: val.id), email: RustString(ptr: val.email), state: val.state.intoSwiftRepr(), site: { let val = val.site; if val != nil { return RustString(ptr: val!) } else { return nil } }(), description: RustString(ptr: val.description)); }()
+    }
+}
+extension __swift_bridge__$Option$FfiMaskedEmail {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiMaskedEmail> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiMaskedEmail>) -> __swift_bridge__$Option$FfiMaskedEmail {
+        if let v = val {
+            return __swift_bridge__$Option$FfiMaskedEmail(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiMaskedEmail(is_some: false, val: __swift_bridge__$FfiMaskedEmail())
+        }
+    }
+}
+
+
+extension FfiJmapSessionRef {
+    public func masked_email_access() -> FfiMaskedAccess {
+        __swift_bridge__$FfiJmapSession$masked_email_access(ptr).intoSwiftRepr()
+    }
+
+    public func cached_masked_emails() async throws -> FfiMaskedList {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiMaskedListAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$cached_masked_emails>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiMaskedListAndFfiError$ResultOk: wrapper.cb(.success(FfiMaskedList(ptr: rustFnRetVal.payload.ok))) case __swift_bridge__$ResultFfiMaskedListAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiMaskedList, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$cached_masked_emails(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$cached_masked_emails(wrapperPtr, onComplete, ptr)
+        })
+    }
+    class CbWrapper$FfiJmapSession$cached_masked_emails {
+        var cb: (Result<FfiMaskedList, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiMaskedList, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+
+    public func masked_emails() async throws -> FfiMaskedList {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiMaskedListAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$masked_emails>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiMaskedListAndFfiError$ResultOk: wrapper.cb(.success(FfiMaskedList(ptr: rustFnRetVal.payload.ok))) case __swift_bridge__$ResultFfiMaskedListAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiMaskedList, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$masked_emails(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$masked_emails(wrapperPtr, onComplete, ptr)
+        })
+    }
+    class CbWrapper$FfiJmapSession$masked_emails {
+        var cb: (Result<FfiMaskedList, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiMaskedList, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+
+    public func set_masked_state<GenericIntoRustString: IntoRustString>(_ id: GenericIntoRustString, _ state: FfiMaskedState) async throws -> FfiMaskedState {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiMaskedStateAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$set_masked_state>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiMaskedStateAndFfiError$ResultOk: wrapper.cb(.success(rustFnRetVal.payload.ok.intoSwiftRepr())) case __swift_bridge__$ResultFfiMaskedStateAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiMaskedState, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$set_masked_state(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$set_masked_state(wrapperPtr, onComplete, ptr, { let rustString = id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), state.intoFfiRepr())
+        })
+    }
+    class CbWrapper$FfiJmapSession$set_masked_state {
+        var cb: (Result<FfiMaskedState, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiMaskedState, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+
+    public func create_masked_email<GenericIntoRustString: IntoRustString>(_ site: GenericIntoRustString, _ note: GenericIntoRustString) async throws -> FfiMaskedEmail {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiMaskedEmailAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$create_masked_email>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiMaskedEmailAndFfiError$ResultOk: wrapper.cb(.success(rustFnRetVal.payload.ok.intoSwiftRepr())) case __swift_bridge__$ResultFfiMaskedEmailAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiMaskedEmail, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$create_masked_email(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$create_masked_email(wrapperPtr, onComplete, ptr, { let rustString = site.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { let rustString = note.intoRustString(); rustString.isOwned = false; return rustString.ptr }())
+        })
+    }
+    class CbWrapper$FfiJmapSession$create_masked_email {
+        var cb: (Result<FfiMaskedEmail, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiMaskedEmail, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+}
+
+public class FfiMaskedList: FfiMaskedListRefMut {
+    var isOwned: Bool = true
+
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+
+    deinit {
+        if isOwned {
+            __swift_bridge__$FfiMaskedList$_free(ptr)
+        }
+    }
+}
+public class FfiMaskedListRefMut: FfiMaskedListRef {
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+}
+public class FfiMaskedListRef {
+    var ptr: UnsafeMutableRawPointer
+
+    public init(ptr: UnsafeMutableRawPointer) {
+        self.ptr = ptr
+    }
+}
+extension FfiMaskedListRef {
+    public func masked_count() -> UInt {
+        __swift_bridge__$FfiMaskedList$masked_count(ptr)
+    }
+
+    public func masked_at(_ index: UInt) -> Optional<FfiMaskedEmail> {
+        __swift_bridge__$FfiMaskedList$masked_at(ptr, index).intoSwiftRepr()
+    }
+}
+extension FfiMaskedList: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiMaskedList$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiMaskedList$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: FfiMaskedList) {
+        __swift_bridge__$Vec_FfiMaskedList$push(vecPtr, {value.isOwned = false; return value.ptr;}())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let pointer = __swift_bridge__$Vec_FfiMaskedList$pop(vecPtr)
+        if pointer == nil {
+            return nil
+        } else {
+            return (FfiMaskedList(ptr: pointer!) as! Self)
+        }
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiMaskedListRef> {
+        let pointer = __swift_bridge__$Vec_FfiMaskedList$get(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiMaskedListRef(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiMaskedListRefMut> {
+        let pointer = __swift_bridge__$Vec_FfiMaskedList$get_mut(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiMaskedListRefMut(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<FfiMaskedListRef> {
+        UnsafePointer<FfiMaskedListRef>(OpaquePointer(__swift_bridge__$Vec_FfiMaskedList$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiMaskedList$len(vecPtr)
+    }
+}
+
+
+
 public func ffi_fixture_outbox() -> FfiOutboxList {
     FfiOutboxList(ptr: __swift_bridge__$ffi_fixture_outbox())
 }

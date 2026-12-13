@@ -152,3 +152,34 @@ fn esc_closes_and_an_empty_list_does_nothing() {
     );
     assert_eq!(decide(KeyCode::Down, &[], None, None), Decision::Nothing);
 }
+
+#[test]
+fn n_opens_the_new_address_form_even_with_no_addresses() {
+    assert_eq!(decide(KeyCode::Char('n'), &[], None, None), Decision::New);
+}
+
+#[test]
+fn the_form_types_into_the_field_tab_switches_and_enter_makes_it() {
+    use create::{FormKey, NewField, NewForm, Sending, form_key};
+    let mut form = NewForm::default();
+    for c in "shop.example".chars() {
+        assert_eq!(form_key(&mut form, KeyCode::Char(c)), FormKey::Edited);
+    }
+    form_key(&mut form, KeyCode::Backspace);
+    form_key(&mut form, KeyCode::Tab);
+    assert_eq!(form.field, NewField::Note);
+    // Letters the list uses as keys are text here.
+    for c in "dex".chars() {
+        form_key(&mut form, KeyCode::Char(c));
+    }
+    assert_eq!(
+        (form.site.as_str(), form.note.as_str()),
+        ("shop.exampl", "dex")
+    );
+    assert_eq!(form_key(&mut form, KeyCode::Enter), FormKey::Make);
+
+    form.sending = Sending::Yes;
+    assert_eq!(form_key(&mut form, KeyCode::Char('z')), FormKey::Edited);
+    assert_eq!(form.note, "dex", "nothing is typed while it's being made");
+    assert_eq!(form_key(&mut form, KeyCode::Esc), FormKey::Back);
+}

@@ -1,0 +1,171 @@
+import Foundation
+
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+/// Masked Email (#177, core `masked_email`). Each account's list is read
+/// after connecting and on every refresh, the cache's first. Where it's
+/// offered (or a new sign-in may get it), the account's sidebar header has
+/// a button that opens a sheet on it; a message sent to one says which site
+/// it was made for.
+extension MailState {
+    func checkAllMaskedEmails() {
+        for account in accounts {
+            Task { await checkMaskedEmail(account.id) }
+        }
+    }
+
+    func checkMaskedEmail(_ accountId: String) async {
+        do {
+            switch try await store.maskedAccess(accountId: accountId) {
+            case .NotOffered:
+                maskedByAccount[accountId] = .notOffered
+                return
+            case .SignInAgain:
+                maskedByAccount[accountId] = .signInAgain
+                return
+            case .Offered:
+                break
+            }
+            if maskedByAccount[accountId] == nil {
+                await showCachedMaskedEmails(accountId)
+            }
+            maskedByAccount[accountId] = .known(try await store.maskedEmails(accountId: accountId))
+        } catch MailStoreError.noSession {
+            // Connecting reads it.
+        } catch {
+            // The cached list, if any, stays; the next refresh reads it again.
+            Self.logger.warning(
+                "Reading masked addresses for \(accountId, privacy: .public) failed: \(errorMessage(error))")
+        }
+    }
+
+    /// The cached list while the server's is read; the server's, if it came
+    /// first, wins.
+    private func showCachedMaskedEmails(_ accountId: String) async {
+        do {
+            let cached = try await store.cachedMaskedEmails(accountId: accountId)
+            if !cached.isEmpty, maskedByAccount[accountId] == nil {
+                maskedByAccount[accountId] = .known(cached)
+            }
+        } catch {
+            Self.logger.warning(
+                "Reading cached masked addresses for \(accountId, privacy: .public) failed: \(errorMessage(error))")
+        }
+    }
+
+    /// The masked address a message was sent to: its first recipient (To,
+    /// then Cc; core parses them) that's one of its account's.
+    func maskedAddress(for message: MessageInfo) -> MaskedAddress? {
+        guard let list = maskedByAccount[message.accountId]?.list, !list.isEmpty else { return nil }
+        for recipient in ffi_recipients(RustString(message.to), RustString(message.cc)) {
+            let address = recipient.as_str().toString()
+            if let found = list.first(where: { $0.email.caseInsensitiveCompare(address) == .orderedSame }) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    func openMaskedEmails(_ accountId: String, highlight: String? = nil) {
+        let label = accounts.first { $0.id == accountId }?.label ?? accountId
+        maskedEmailSheet = MaskedEmailSheet(accountId: accountId, label: label, highlight: highlight)
+    }
+
+    func requestSetMaskedState(_ address: MaskedAddress, to state: MaskedAddressState) {
+        Task { await setMaskedState(address, to: state) }
+    }
+
+    func setMaskedState(_ address: MaskedAddress, to state: MaskedAddressState) async {
+        guard var sheet = maskedEmailSheet, sheet.work == .idle else { return }
+        sheet.work = .changing(address.id)
+        sheet.error = nil
+        maskedEmailSheet = sheet
+        defer { maskedEmailSheet?.work = .idle }
+        do {
+            try await store.setMaskedState(accountId: sheet.accountId, id: address.id, state: state)
+            var list = maskedByAccount[sheet.accountId]?.list ?? []
+            if let i = list.firstIndex(where: { $0.id == address.id }) {
+                list[i].state = state
+            }
+            maskedByAccount[sheet.accountId] = .known(list)
+            setTransientStatus("\(address.email): \(state.label)")
+        } catch {
+            maskedEmailSheet?.error = "Couldn't change it: \(errorMessage(error))"
+            await handleFailure(error, accountId: sheet.accountId, doing: .Action, reason: "masked email")
+        }
+    }
+
+    func requestCreateMaskedEmail(site: String, note: String) {
+        Task { await createMaskedEmail(site: site, note: note) }
+    }
+
+    /// A new address: listed, highlighted, and on the clipboard, ready to
+    /// paste into the site's sign-up form. Returns whether it was made.
+    @discardableResult
+    func createMaskedEmail(site: String, note: String) async -> Bool {
+        guard var sheet = maskedEmailSheet, sheet.work == .idle else { return false }
+        sheet.work = .creating
+        sheet.error = nil
+        maskedEmailSheet = sheet
+        defer { maskedEmailSheet?.work = .idle }
+        do {
+            let made = try await store.createMaskedEmail(accountId: sheet.accountId, site: site, note: note)
+            maskedByAccount[sheet.accountId] = .known((maskedByAccount[sheet.accountId]?.list ?? []) + [made])
+            maskedEmailSheet?.highlight = made.id
+            maskedEmailSheet?.made = made.id
+            copyToClipboard(made.email)
+            setTransientStatus("Made \(made.email) and copied it")
+            return true
+        } catch {
+            maskedEmailSheet?.error = errorMessage(error)
+            await handleFailure(error, accountId: sheet.accountId, doing: .Action, reason: "masked email")
+            return false
+        }
+    }
+
+    func copyMaskedAddress(_ address: MaskedAddress) {
+        copyToClipboard(address.email)
+        setTransientStatus("Copied \(address.email)")
+    }
+
+    /// The sheet's sign-in offer: the browser sign-in Settings uses. The
+    /// account connects again, and its next read finds Masked Email.
+    func signInAgainForMaskedEmail(_ accountId: String) {
+        maskedEmailSheet = nil
+        reauthorizeFromSettings(accountId)
+    }
+
+    private func copyToClipboard(_ text: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #else
+        UIPasteboard.general.string = text
+        #endif
+    }
+}
+
+/// The open Masked Email sheet.
+struct MaskedEmailSheet: Identifiable, Equatable {
+    let accountId: String
+    let label: String
+    /// The address to show first and mark: opened from a message, or just made.
+    var highlight: String?
+    /// The address made last, so the form clears.
+    var made: String?
+    var work: Work = .idle
+    /// Why the last change didn't happen.
+    var error: String?
+
+    var id: String { accountId }
+
+    enum Work: Equatable {
+        case idle
+        case changing(String)
+        case creating
+    }
+}

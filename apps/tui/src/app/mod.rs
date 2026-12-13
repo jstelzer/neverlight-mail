@@ -10,7 +10,8 @@ mod images;
 mod lanes;
 mod masked_email;
 pub use masked_email::{
-    MASKED_KEYS, MaskedList, MaskedPanel, SIGN_IN_KEYS, rows as masked_rows, state_label,
+    MASKED_KEYS, MaskedList, MaskedPanel, NEW_KEYS, NewField, NewForm, SIGN_IN_KEYS, Sending,
+    rows as masked_rows, state_label,
 };
 mod navigation;
 mod outbox;

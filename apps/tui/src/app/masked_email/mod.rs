@@ -1,20 +1,18 @@
 //! Masked Email (#177, core `masked_email`): Fastmail's per-site addresses.
 //! Each account's list comes from the cache at once and from the server when
 //! its folders load. A message sent to one says which site it was made for;
-//! `M` lists them, the open message's first, to disable, enable or delete.
+//! `M` lists them, the open message's first, to disable, enable or delete;
+//! `n` there makes a new one (`create.rs`).
 
 use crossterm::event::KeyCode;
-use neverlight_mail_core::config::AuthMethod;
 use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::masked_email::{self, MaskedEmail, MaskedEmailAccess, MaskedState};
 use neverlight_mail_core::policy::Doing;
-use neverlight_mail_core::session::JmapSession;
-use neverlight_mail_core::setup::OAuthGrant;
 
 use super::{App, AppEvent, BgResult};
 
 /// The panel's keys, shown in its title.
-pub const MASKED_KEYS: &str = "↑↓ · d disable · e enable · x delete · Esc close";
+pub const MASKED_KEYS: &str = "↑↓ · n new · d disable · e enable · x delete · Esc close";
 
 /// The sign-in offer's keys.
 pub const SIGN_IN_KEYS: &str = "Enter sign in with the browser · Esc close";
@@ -59,6 +57,11 @@ pub enum MaskedResult {
         result: Result<(), String>,
         failure: Option<Failure>,
     },
+    Created {
+        account_idx: usize,
+        result: Result<MaskedEmail, String>,
+        failure: Option<Failure>,
+    },
 }
 
 /// What `M` shows: the list, or, for an account signed in before sign-ins
@@ -90,6 +93,8 @@ pub struct MaskedList {
     pub confirm_delete: Option<String>,
     /// The address whose change is being sent.
     pub changing: Option<String>,
+    /// `n`: the new address being typed.
+    pub new: Option<create::NewForm>,
 }
 
 /// The panel's order: what still receives mail first, then disabled, then
@@ -135,6 +140,8 @@ pub fn sent_to_line(masked: &MaskedEmail) -> String {
 enum Decision {
     Close,
     Select(String),
+    /// `n`: type a new address.
+    New,
     /// `x` once: ask before deleting.
     Confirm {
         id: String,
@@ -173,6 +180,7 @@ fn decide(
             return select((at + 1).min(rows.len().saturating_sub(1)));
         }
         KeyCode::Up | KeyCode::Char('k') => return select(at.saturating_sub(1)),
+        KeyCode::Char('n') => return Decision::New,
         KeyCode::Char('d') => MaskedState::Disabled,
         KeyCode::Char('e') => MaskedState::Enabled,
         KeyCode::Char('x') => MaskedState::Deleted,
@@ -260,9 +268,6 @@ impl App {
                 });
                 self.status = SIGN_IN_KEYS.into();
             }
-            MaskedEmails::Known(list) if list.is_empty() => {
-                self.status = format!("{label} has no masked addresses");
-            }
             MaskedEmails::Known(list) => {
                 let selected = self
                     .open_message_masked(list)
@@ -272,6 +277,7 @@ impl App {
                     selected,
                     confirm_delete: None,
                     changing: None,
+                    new: None,
                 }));
                 self.status = MASKED_KEYS.into();
             }
@@ -303,6 +309,9 @@ impl App {
                 }
                 return AppEvent::Continue;
             }
+            Some(MaskedPanel::List(panel)) if panel.new.is_some() => {
+                return self.handle_new_masked_key(code);
+            }
             Some(MaskedPanel::List(panel)) => panel,
         };
         let list = self.accounts[panel.account_idx].masked.list();
@@ -320,6 +329,10 @@ impl App {
             Decision::Select(id) => {
                 panel.selected = Some(id);
                 self.status = MASKED_KEYS.into();
+            }
+            Decision::New => {
+                panel.new = Some(create::NewForm::default());
+                self.status = create::NEW_KEYS.into();
             }
             Decision::Confirm { id, email } => {
                 panel.confirm_delete = Some(id);
@@ -418,57 +431,12 @@ impl App {
                     }
                 }
             }
-        }
-    }
-
-    /// After the sign-in `Enter` asked for (`AppEvent::SignInAgain`): the
-    /// new grant, saved by core's `save_reauth`, or why it failed. The
-    /// account connects again with it at once, and its folders' load reads
-    /// Masked Email again.
-    pub fn signed_in_again(&mut self, account_idx: usize, result: Result<OAuthGrant, String>) {
-        let grant = match result {
-            Ok(grant) => grant,
-            Err(why) => {
-                self.status = format!("Sign-in failed: {why}");
-                if let Some(MaskedPanel::SignInOffer { failed, .. }) = self.masked_panel.as_mut() {
-                    *failed = Some(why);
-                }
-                return;
-            }
-        };
-        self.masked_panel = None;
-        let Some(acct) = self.accounts.get_mut(account_idx) else {
-            return;
-        };
-        acct.config.auth = AuthMethod::OAuth {
-            issuer: grant.issuer,
-            client_id: grant.client_id,
-            token_endpoint: grant.token_endpoint,
-            refresh_token: grant.refresh_token,
-            access_token: Some(grant.access_token),
-            resource: grant.resource,
-            scope: Some(grant.scope),
-        };
-        acct.client = None;
-        acct.masked = MaskedEmails::Unknown;
-        acct.reconnect_attempts = 0;
-        self.status = format!("{}: signed in again; connecting…", acct.config.label);
-        if let Some(handle) = self.reconnect_tasks.remove(&account_idx) {
-            handle.abort();
-        }
-        let config = acct.config.clone();
-        let tx = self.bg_tx.clone();
-        let handle = tokio::spawn(async move {
-            let result = JmapSession::connect(&config)
-                .await
-                .map(|(_session, client)| client)
-                .map_err(Failure::from);
-            let _ = tx.send(BgResult::Reconnected {
+            MaskedResult::Created {
                 account_idx,
                 result,
-            });
-        });
-        self.reconnect_tasks.insert(account_idx, handle);
+                failure,
+            } => self.masked_email_created(account_idx, result, failure),
+        }
     }
 
     /// A change the server took: shown at once, and cached.
@@ -484,6 +452,17 @@ impl App {
         };
         m.state = state;
         self.status = format!("{}: {}", m.email, state_label(state));
+        self.cache_masked_emails(account_idx);
+    }
+
+    /// Save the account's list, as the app has it, to the cache.
+    fn cache_masked_emails(&self, account_idx: usize) {
+        let Some(acct) = self.accounts.get(account_idx) else {
+            return;
+        };
+        let MaskedEmails::Known(list) = &acct.masked else {
+            return;
+        };
         let (cache, account_id, list) = (self.cache.clone(), acct.config.id.clone(), list.clone());
         tokio::spawn(async move {
             if let Err(e) = cache.save_masked_emails(account_id, list).await {
@@ -493,6 +472,9 @@ impl App {
     }
 }
 
+mod create;
+mod sign_in;
+pub use create::{NEW_KEYS, NewField, NewForm, Sending};
+
 #[cfg(test)]
-#[path = "masked_email_tests.rs"]
 mod tests;

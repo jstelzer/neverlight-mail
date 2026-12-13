@@ -23,7 +23,7 @@ Shares the same email engine, config files, and credential resolution as [neverl
 - Compose, reply, reply all, and forward; drafts with attachments; JMAP send
 - Received attachments: list, save, open
 - Auto-reply (vacation response): on or off, dates, subject and text
-- Fastmail Masked Email: a message to a masked address names its site; list them, disable, enable or delete one
+- Fastmail Masked Email: a message to a masked address names its site; list them, make one, disable, enable or delete one
 - Body scrolling
 - Messages sorted newest-first
 
@@ -185,14 +185,15 @@ the token was made with the Vacation response scope.
 
 ### Masked Email
 
-Fastmail's per-site addresses, made by a password manager at sign-up. A
-message sent to one says so under its date: `To: your masked address for
+Fastmail's per-site addresses, usually made by a password manager at
+sign-up; `n` makes one here. A message sent to one says so under its date: `To: your masked address for
 shop.example.com (on; M)`.
 
 | Key            | Action                                                     |
 |----------------|------------------------------------------------------------|
 | `M`            | List the account's masked addresses, the open message's first |
 | `↑` / `↓`      | Select                                                     |
+| `n`            | New address: the site (`example.com` or the sign-up page's URL; Tab) and an optional note; Enter makes it, enabled. The status line shows it, to copy with the terminal's selection |
 | `d`            | Disable: its mail goes straight to Trash                   |
 | `e`            | Enable again                                               |
 | `x` `x`        | Delete: its mail bounces (asks first)                      |
