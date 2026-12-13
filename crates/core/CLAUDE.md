@@ -52,9 +52,12 @@ crates/core/
 │   │                         per account, in this process and across processes sharing its keyring
 │   │                         entry (#174: a lock file in the config directory, oauth-refresh-<id>.lock,
 │   │                         where the store's lock_dir says), the stored refresh token, the new one
-│   │                         stored before the access token is used, a refused one discarded only if
-│   │                         it's still the stored one (a newer one is tried instead; SignedOut after);
-│   │                         kept by secrets.rs
+│   │                         stored before the access token is used, the sign-in's granted scope
+│   │                         asked for again (#176: the config's `scope`; older accounts: mail), a
+│   │                         refused one discarded only if it's still the stored one (a newer one
+│   │                         is tried instead; SignedOut after); kept by secrets.rs
+│   ├── oauth_scopes.rs     — What a browser sign-in asks for (#176): OAUTH_SCOPE (mail, required)
+│   │                         and SIGN_IN_SCOPES (plus each shipped feature's scope, optional)
 │   ├── secrets.rs          — Where credentials live (#149): the keyring, else the vault if this run
 │   │                         opened it, else memory, NEVER a file in clear text. REFRESH_TOKENS
 │   │                         (OAuth), APP_PASSWORDS (tokens); memory read first; an older config's clear-text copy is moved out on first read;

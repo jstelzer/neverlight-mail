@@ -1,8 +1,8 @@
-use neverlight_mail_core::session::OAUTH_SCOPE;
+use neverlight_mail_core::session::{OAUTH_SCOPE, SIGN_IN_SCOPES};
 use neverlight_mail_core::setup::{OAuthGrant, save_reauth};
 use neverlight_mail_oauth::{
-    AppInfo, ExpectedRedirect, IssuerParameter, OAuthFlow, Redirect, TokenSet, accept_redirect,
-    exchange_code,
+    AppInfo, ExpectedRedirect, IssuerParameter, OAuthFlow, Redirect, ScopeRequest, TokenSet,
+    accept_redirect, exchange_code,
 };
 
 use super::ffi;
@@ -19,7 +19,7 @@ pub async fn ffi_oauth_start(
         software_version: env!("CARGO_PKG_VERSION").to_string(),
         redirect_uri: redirect_uri.clone(),
     };
-    let flow = OAuthFlow::discover_and_register(&jmap_url, &app_info, OAUTH_SCOPE).await?;
+    let flow = OAuthFlow::discover_and_register(&jmap_url, &app_info, SIGN_IN_SCOPES).await?;
 
     let auth_url = flow.authorization_url();
 
@@ -32,6 +32,7 @@ pub async fn ffi_oauth_start(
         issuer_parameter: flow.issuer_parameter().into(),
         resource: flow.resource().to_string(),
         pkce_verifier: flow.pkce_verifier().to_string(),
+        optional_scope: flow.optional_scope(),
     })
 }
 
@@ -51,6 +52,7 @@ pub async fn ffi_oauth_complete(
         client_id,
         resource,
         pkce_verifier,
+        optional_scope,
     } = response;
     let Some(redirect) = Redirect::from_url(&callback_url) else {
         return Err("The sign-in page came back without a code or an error".into());
@@ -68,7 +70,10 @@ pub async fn ffi_oauth_complete(
         &redirect_uri,
         &pkce_verifier,
         &resource,
-        OAUTH_SCOPE,
+        ScopeRequest {
+            required: OAUTH_SCOPE,
+            optional: &optional_scope,
+        },
     )
     .await?;
 
@@ -103,6 +108,7 @@ fn token_result(token_set: TokenSet) -> Result<ffi::FfiTokenResult, FfiError> {
     Ok(ffi::FfiTokenResult {
         access_token: token_set.access_token,
         refresh_token,
+        scope: token_set.scope,
     })
 }
 
@@ -122,6 +128,7 @@ pub fn ffi_oauth_reauth_account(
         token_endpoint: start.token_endpoint,
         access_token: tokens.access_token,
         refresh_token: tokens.refresh_token,
+        scope: tokens.scope,
     };
     save_reauth(&account_id, grant).map_err(FfiError::from)
 }

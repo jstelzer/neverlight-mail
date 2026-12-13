@@ -32,4 +32,6 @@ pub use flow::OAuthFlow;
 pub use http::{http_client_builder, redirect_target};
 pub use pkce::{generate_code_verifier, pkce_challenge_s256};
 pub use redirect::{LocalServerRedirect, OAuthRedirectHandler};
-pub use types::{AppInfo, ClientRegistration, Discovered, OAuthError, OAuthMetadata, TokenSet};
+pub use types::{
+    AppInfo, ClientRegistration, Discovered, OAuthError, OAuthMetadata, ScopeRequest, TokenSet,
+};

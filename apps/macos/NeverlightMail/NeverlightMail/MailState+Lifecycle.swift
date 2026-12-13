@@ -203,7 +203,8 @@ extension MailState {
                 issuer: oauthStart.issuer,
                 client_id: oauthStart.client_id,
                 resource: oauthStart.resource,
-                token_endpoint: oauthStart.token_endpoint
+                token_endpoint: oauthStart.token_endpoint,
+                scope: tokens.scope
             )
             let url = setupJmapUrl
             let (access, refresh) = (tokens.access_token.toString(), tokens.refresh_token.toString())
@@ -237,7 +238,8 @@ extension MailState {
                 token_endpoint: oauthStart.token_endpoint.toString().intoRustString(),
                 client_id: oauthStart.client_id.toString().intoRustString(),
                 resource: oauthStart.resource.toString().intoRustString(),
-                pkce_verifier: oauthStart.pkce_verifier.toString().intoRustString()
+                pkce_verifier: oauthStart.pkce_verifier.toString().intoRustString(),
+                optional_scope: oauthStart.optional_scope.toString().intoRustString()
             )
         )
     }

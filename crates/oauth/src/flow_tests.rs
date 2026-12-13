@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::test_server::{TestServer, conforming_metadata, json, redirect};
-use crate::types::OAuthMetadata;
+use crate::types::{OAuthMetadata, ScopeRequest};
 
 const MAIL: &str = "urn:ietf:params:oauth:scope:mail";
 
@@ -45,7 +45,94 @@ fn registered(body: &str) -> String {
 }
 
 async fn sign_in(server: &TestServer) -> Result<OAuthFlow, OAuthError> {
-    OAuthFlow::discover_and_register(&format!("{}/jmap", server.base), &app(), MAIL).await
+    sign_in_asking(server, "").await
+}
+
+async fn sign_in_asking(server: &TestServer, optional: &str) -> Result<OAuthFlow, OAuthError> {
+    let scope = ScopeRequest {
+        required: MAIL,
+        optional,
+    };
+    OAuthFlow::discover_and_register(&format!("{}/jmap", server.base), &app(), scope).await
+}
+
+const MASKED: &str = "urn:ietf:params:jmap:core https://www.fastmail.com/dev/maskedemail";
+
+/// #176: the optional scopes are registered and asked for with the
+/// required one.
+#[tokio::test]
+async fn optional_scopes_are_asked_for_too() {
+    let server = TestServer::start(vec![
+        challenge(),
+        resource_metadata(),
+        as_metadata(|_| {}),
+        registered(r#"{"client_id":"c1"}"#),
+    ])
+    .await;
+
+    let flow = sign_in_asking(&server, MASKED).await.expect("sign in");
+    let registration: serde_json::Value = serde_json::from_str(&server.seen()[3].1).expect("json");
+    assert_eq!(registration["scope"], format!("{MAIL} {MASKED}"));
+    assert_eq!(flow.optional_scope(), MASKED);
+    assert!(flow.authorization_url().contains("maskedemail"));
+}
+
+/// #176: Fastmail refuses some scope combinations at registration
+/// (`invalid_client_metadata`); the sign-in registers again for mail only.
+#[tokio::test]
+async fn a_refused_registration_is_tried_again_without_the_optional_scopes() {
+    let refused =
+        json(r#"{"error":"invalid_client_metadata"}"#).replacen("200 OK", "400 Bad Request", 1);
+    let server = TestServer::start(vec![
+        challenge(),
+        resource_metadata(),
+        as_metadata(|_| {}),
+        refused,
+        registered(r#"{"client_id":"c2"}"#),
+    ])
+    .await;
+
+    let flow = sign_in_asking(&server, MASKED).await.expect("sign in");
+    assert_eq!(flow.client_id(), "c2");
+    assert_eq!(flow.optional_scope(), "");
+    let again: serde_json::Value = serde_json::from_str(&server.seen()[4].1).expect("json");
+    assert_eq!(again["scope"], MAIL);
+    assert!(!flow.authorization_url().contains("maskedemail"));
+}
+
+/// Without optional scopes, a refused registration is the end.
+#[tokio::test]
+async fn a_refused_registration_for_mail_alone_fails() {
+    let refused =
+        json(r#"{"error":"invalid_client_metadata"}"#).replacen("200 OK", "400 Bad Request", 1);
+    let server = TestServer::start(vec![
+        challenge(),
+        resource_metadata(),
+        as_metadata(|_| {}),
+        refused,
+    ])
+    .await;
+    let err = refusal(&server).await;
+    assert!(err.contains("invalid_client_metadata"), "{err}");
+    assert_eq!(server.seen().len(), 4, "registered once");
+}
+
+/// A registration that keeps only some optional scopes (§4.4: its scope
+/// wins) asks for only those.
+#[tokio::test]
+async fn optional_scopes_the_server_didnt_register_are_dropped() {
+    let server = TestServer::start(vec![
+        challenge(),
+        resource_metadata(),
+        as_metadata(|_| {}),
+        registered(&format!(
+            r#"{{"client_id":"c1","scope":"{MAIL} urn:ietf:params:jmap:core"}}"#
+        )),
+    ])
+    .await;
+
+    let flow = sign_in_asking(&server, MASKED).await.expect("sign in");
+    assert_eq!(flow.optional_scope(), "urn:ietf:params:jmap:core");
 }
 
 /// The error a sign-in that must fail stops with. (`OAuthFlow` isn't

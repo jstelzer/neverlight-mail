@@ -12,6 +12,7 @@ fn grant<'a>(account_id: &'a str, endpoint: &'a str) -> Grant<'a> {
         token_endpoint: endpoint,
         client_id: "client",
         resource: "https://mail.example.com",
+        scope: None,
     }
 }
 
@@ -239,4 +240,39 @@ async fn a_newer_token_refused_too_is_discarded() {
 
     assert_eq!(err.recovery(), Recovery::NeedsCredentials);
     assert_eq!(store.inner.stored("both-dead"), None);
+}
+
+/// The `scope` a token request carried, decoded.
+fn scope_sent(body: &[u8]) -> String {
+    let body = String::from_utf8_lossy(body);
+    let raw = body
+        .split('&')
+        .find_map(|p| p.strip_prefix("scope="))
+        .unwrap_or("");
+    raw.replace('+', " ")
+        .replace("%3A", ":")
+        .replace("%2F", "/")
+        .replace("%20", " ")
+}
+
+/// #176: a renewal asks for what the sign-in was granted, so it can't
+/// narrow the grant; an account from before it was kept asks for mail.
+#[tokio::test]
+async fn a_renewal_asks_for_the_scope_the_sign_in_was_granted() {
+    let (base, mut bodies) = serve_each(vec![tokens("a2", "r2"), tokens("a3", "r3")]).await;
+    let endpoint = format!("{base}/token");
+    let store = Memory::holding("scoped", "r1");
+    let granted = "urn:ietf:params:oauth:scope:mail https://www.fastmail.com/dev/maskedemail";
+
+    let scoped = Grant {
+        scope: Some(granted),
+        ..grant("scoped", &endpoint)
+    };
+    refresh(&scoped, &store).await.expect("refreshed");
+    assert_eq!(scope_sent(&bodies.recv().await.unwrap()), granted);
+
+    refresh(&grant("scoped", &endpoint), &store)
+        .await
+        .expect("refreshed");
+    assert_eq!(scope_sent(&bodies.recv().await.unwrap()), OAUTH_SCOPE);
 }

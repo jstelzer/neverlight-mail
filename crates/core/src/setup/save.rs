@@ -108,6 +108,7 @@ fn oauth_backend(account_id: &str, grant: OAuthGrant) -> PasswordBackend {
         client_id: grant.client_id,
         resource: grant.resource,
         token_endpoint: grant.token_endpoint,
+        scope: Some(grant.scope),
         refresh_token_plaintext: None,
     }
 }

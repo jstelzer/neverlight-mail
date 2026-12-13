@@ -9,12 +9,6 @@ use crate::engine::config::AccountConfig;
 use crate::engine::error::ConnectError;
 use crate::engine::vacation::CAP_VACATION;
 
-/// The OAuth scope for mail access (draft-ietf-mailmaint-oauth-public), used
-/// when signing in and when refreshing. `urn:ietf:params:jmap:*` strings are
-/// JMAP capability names, not scopes: Fastmail tolerates them, Stalwart
-/// lists only this one.
-pub const OAUTH_SCOPE: &str = "urn:ietf:params:oauth:scope:mail";
-
 /// Parsed JMAP Session object (RFC 8620 §2).
 #[derive(Debug, Clone)]
 pub struct JmapSession {
@@ -71,6 +65,7 @@ impl JmapSession {
                 token_endpoint,
                 client_id,
                 resource,
+                scope,
                 ..
             } => {
                 // If we have a cached access token, try it first
@@ -90,6 +85,7 @@ impl JmapSession {
                     token_endpoint,
                     client_id,
                     resource,
+                    scope: scope.as_deref(),
                 };
                 let store = &*crate::engine::secrets::REFRESH_TOKENS;
                 let fresh = crate::engine::oauth_refresh::refresh(&grant, store).await?;

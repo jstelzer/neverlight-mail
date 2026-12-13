@@ -6,7 +6,7 @@
 
 use reqwest::Url;
 
-use crate::types::{OAuthError, OAuthMetadata};
+use crate::types::{OAuthError, OAuthMetadata, ScopeRequest};
 
 /// The scope OpenID Connect servers want before they issue a refresh token.
 const OFFLINE_ACCESS: &str = "offline_access";
@@ -228,20 +228,37 @@ pub(crate) fn registered_redirect_uri(redirect_uri: &str) -> String {
     url.to_string()
 }
 
-/// The scopes one sign-in asks for: the consumer's, plus `offline_access`
+/// The scopes one sign-in asks for: the consumer's required ones, its
+/// optional ones (#176: features, welcome if granted), plus `offline_access`
 /// when the server lists it (§4.1, §5.1: OpenID Connect servers issue no
 /// refresh token without it).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Scopes {
-    /// What the consumer needs, space-separated (e.g. the mail scope).
+    /// What the consumer needs (e.g. the mail scope).
     required: Vec<String>,
+    /// What the consumer would like; asked for whether or not the server's
+    /// metadata lists it (Fastmail grants Masked Email without listing it).
+    optional: Vec<String>,
     /// Asked for too, but not needed.
     offline_access: bool,
 }
 
 impl Scopes {
-    pub(crate) fn for_server(metadata: &OAuthMetadata, scope: &str) -> Self {
-        let required: Vec<String> = scope.split_whitespace().map(str::to_owned).collect();
+    pub(crate) fn for_server(metadata: &OAuthMetadata, scope: ScopeRequest<'_>) -> Self {
+        let required: Vec<String> = scope
+            .required
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect();
+        let mut optional: Vec<String> = Vec::new();
+        for s in scope.optional.split_whitespace() {
+            if s != OFFLINE_ACCESS
+                && !required.iter().any(|r| r == s)
+                && !optional.iter().any(|o| o == s)
+            {
+                optional.push(s.to_owned());
+            }
+        }
         let offline_access = !required.iter().any(|s| s == OFFLINE_ACCESS)
             && metadata
                 .scopes_supported
@@ -249,17 +266,36 @@ impl Scopes {
                 .any(|s| s == OFFLINE_ACCESS);
         Self {
             required,
+            optional,
             offline_access,
         }
     }
 
-    /// The scope to register.
+    /// The scope to register and to authorize.
     pub(crate) fn requested(&self) -> String {
         let mut all = self.required.clone();
+        all.extend(self.optional.iter().cloned());
         if self.offline_access {
             all.push(OFFLINE_ACCESS.into());
         }
         all.join(" ")
+    }
+
+    /// The optional scopes still asked for, space-separated.
+    pub(crate) fn optional(&self) -> String {
+        self.optional.join(" ")
+    }
+
+    /// These scopes without the optional ones: what to register again with
+    /// when a server refuses them (#176).
+    pub(crate) fn without_optional(&self) -> Option<Self> {
+        if self.optional.is_empty() {
+            return None;
+        }
+        Some(Self {
+            optional: Vec::new(),
+            ..self.clone()
+        })
     }
 
     /// §4.4: the registration's scope wins. Keep only what the server
@@ -276,6 +312,7 @@ impl Scopes {
         }
         Ok(Self {
             offline_access: self.offline_access && has(OFFLINE_ACCESS),
+            optional: self.optional.into_iter().filter(|s| has(s)).collect(),
             ..self
         })
     }

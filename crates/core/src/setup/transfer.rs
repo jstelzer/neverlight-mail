@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::verify::{Credential, OAuthGrant, SignIn};
-use crate::engine::session::OAUTH_SCOPE;
+use crate::engine::oauth_scopes::OAUTH_SCOPE;
 
 /// The sealed format; a host refuses one it doesn't know.
 const VERSION: u32 = 1;
@@ -67,6 +67,10 @@ struct Sealed {
     resource: String,
     token_endpoint: String,
     refresh_token: String,
+    /// What the desktop's sign-in was granted (#176); empty from a desktop
+    /// that predates it: mail only.
+    #[serde(default)]
+    scope: String,
 }
 
 /// The host's side: a one-time key, kept in memory only.
@@ -135,7 +139,10 @@ impl Received {
             &s.token_endpoint,
             &s.client_id,
             &s.refresh_token,
-            OAUTH_SCOPE,
+            neverlight_mail_oauth::ScopeRequest {
+                required: OAUTH_SCOPE,
+                optional: &s.scope,
+            },
             &s.resource,
         )
         .await
@@ -155,6 +162,7 @@ impl Received {
                 access_token: tokens.access_token,
                 // A server that doesn't rotate keeps the one that travelled.
                 refresh_token: tokens.refresh_token.unwrap_or(s.refresh_token),
+                scope: tokens.scope,
             }),
         })
     }
@@ -179,6 +187,7 @@ pub fn seal_grant(jmap_url: &str, grant: &OAuthGrant, key: &str) -> Result<Strin
         resource: grant.resource.clone(),
         token_endpoint: grant.token_endpoint.clone(),
         refresh_token: grant.refresh_token.clone(),
+        scope: grant.scope.clone(),
     };
     let json = age::secrecy::SecretString::from(
         serde_json::to_string(&sealed).map_err(|e| TransferError::Failed(e.to_string()))?,

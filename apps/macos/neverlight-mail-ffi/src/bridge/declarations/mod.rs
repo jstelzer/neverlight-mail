@@ -191,6 +191,9 @@ pub(super) mod ffi {
         issuer_parameter: FfiIssuerParameter,
         resource: String,
         pkce_verifier: String,
+        // The optional scopes this sign-in asked for (#176): for
+        // FfiOAuthCallback, so the exchange knows what was asked.
+        optional_scope: String,
     }
 
     // The URL the sign-in page sent the system back to, with what
@@ -206,12 +209,16 @@ pub(super) mod ffi {
         client_id: String,
         resource: String,
         pkce_verifier: String,
+        optional_scope: String,
     }
 
     #[swift_bridge(swift_repr = "struct")]
     struct FfiTokenResult {
         access_token: String,
         refresh_token: String,
+        // What the server granted (#176): kept with the account, asked for
+        // again on renewal.
+        scope: String,
     }
 
     // Every bridge call's failure. Swift decides from the case, never from

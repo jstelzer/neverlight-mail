@@ -10,6 +10,7 @@ fn grant() -> OAuthGrant {
         token_endpoint: "https://auth.example/token".into(),
         access_token: "access-token-stays-on-the-desktop".into(),
         refresh_token: "refresh-token-in-transit".into(),
+        scope: "urn:ietf:params:oauth:scope:mail".into(),
     }
 }
 
@@ -29,6 +30,7 @@ fn a_grant_sealed_for_a_key_opens_with_it_without_the_access_token() {
     assert_eq!(received.jmap_url(), URL);
     assert_eq!(received.0.refresh_token, "refresh-token-in-transit");
     assert_eq!(received.0.client_id, "client-for-the-host");
+    assert_eq!(received.0.scope, "urn:ietf:params:oauth:scope:mail", "#176");
     let json = serde_json::to_string(&received.0).unwrap();
     assert!(
         !json.contains("access-token"),
@@ -112,4 +114,13 @@ fn an_unknown_format_is_refused() {
         "{:?}",
         opened.err()
     );
+}
+
+/// #176: a grant sealed by a desktop that predates the scope opens, with
+/// none (its renewal asks for mail only).
+#[test]
+fn a_grant_without_a_scope_opens() {
+    let older = r#"{"version":1,"jmap_url":"u","issuer":"i","client_id":"c","resource":"r","token_endpoint":"t","refresh_token":"rt"}"#;
+    let sealed: Sealed = serde_json::from_str(older).unwrap();
+    assert_eq!(sealed.scope, "");
 }

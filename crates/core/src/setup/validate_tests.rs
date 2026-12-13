@@ -24,6 +24,7 @@ fn oauth() -> PasswordBackend {
         client_id: "c".into(),
         resource: URL.into(),
         token_endpoint: "https://auth.example/token".into(),
+        scope: None,
         refresh_token_plaintext: None,
     }
 }

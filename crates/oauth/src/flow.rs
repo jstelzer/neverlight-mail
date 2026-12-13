@@ -7,7 +7,7 @@ use crate::pkce::{generate_code_verifier, pkce_challenge_s256};
 use crate::profile::Scopes;
 use crate::redirect::OAuthRedirectHandler;
 use crate::registration::register_client;
-use crate::types::{AppInfo, OAuthError, OAuthMetadata, TokenSet};
+use crate::types::{AppInfo, OAuthError, OAuthMetadata, ScopeRequest, TokenSet};
 
 /// Orchestrates the full OAuth authorization flow.
 pub struct OAuthFlow {
@@ -19,7 +19,8 @@ pub struct OAuthFlow {
     resource: String,
     /// The consumer's scope: what the tokens must grant.
     scope: String,
-    /// What this sign-in asks for (the scope, maybe `offline_access`).
+    /// What this sign-in asks for (the scope, the optional ones still
+    /// asked for, maybe `offline_access`).
     scopes: Scopes,
 }
 
@@ -27,11 +28,13 @@ impl OAuthFlow {
     /// Discover OAuth metadata and register a client.
     ///
     /// `resource_url` is the protected resource endpoint (e.g. a JMAP session URL).
-    /// `scope` is the OAuth scope to request (e.g. `"urn:ietf:params:oauth:scope:mail"`).
+    /// `scope.required` is what the app needs (e.g.
+    /// `"urn:ietf:params:oauth:scope:mail"`); `scope.optional` is asked for
+    /// too, and dropped if the server refuses to register it (#176).
     pub async fn discover_and_register(
         resource_url: &str,
         app_info: &AppInfo,
-        scope: &str,
+        scope: ScopeRequest<'_>,
     ) -> Result<Self, OAuthError> {
         log::info!("Starting OAuth discovery for {resource_url}");
         let discovered = discover_oauth_metadata(resource_url).await?;
@@ -42,8 +45,21 @@ impl OAuthFlow {
             discovered.resource
         );
 
-        let scopes = Scopes::for_server(&metadata, scope);
-        let registration = register_client(&metadata, app_info, &scopes.requested()).await?;
+        let mut scopes = Scopes::for_server(&metadata, scope);
+        let registration = match register_client(&metadata, app_info, &scopes.requested()).await {
+            // A server that won't register a feature's scope (Fastmail
+            // refuses some combinations, `invalid_client_metadata`) still
+            // signs in for mail (#176).
+            Err(OAuthError::Registration(why)) if let Some(fewer) = scopes.without_optional() => {
+                log::info!(
+                    "Registration with \"{}\" refused ({why}); registering again without the optional scopes",
+                    scopes.optional()
+                );
+                scopes = fewer;
+                register_client(&metadata, app_info, &scopes.requested()).await?
+            }
+            other => other?,
+        };
         log::info!("Registered client: {}", registration.client_id);
         let scopes = scopes.registered(registration.scope.as_deref())?;
 
@@ -57,7 +73,7 @@ impl OAuthFlow {
             pkce_verifier,
             state,
             metadata,
-            scope: scope.to_string(),
+            scope: scope.required.to_string(),
             scopes,
         })
     }
@@ -104,7 +120,7 @@ impl OAuthFlow {
             &self.redirect_uri,
             &self.pkce_verifier,
             &self.resource,
-            &self.scope,
+            self.scope_request_with(&self.scopes.optional()),
         )
         .await?;
 
@@ -151,8 +167,23 @@ impl OAuthFlow {
         &self.pkce_verifier
     }
 
+    /// The required scope: what the tokens must grant.
     pub fn scope(&self) -> &str {
         &self.scope
+    }
+
+    /// The optional scopes this sign-in still asks for (after a refused
+    /// registration, none), space-separated. A flow finished elsewhere (the
+    /// FFI's) passes them to `exchange_code`.
+    pub fn optional_scope(&self) -> String {
+        self.scopes.optional()
+    }
+
+    fn scope_request_with<'a>(&'a self, optional: &'a str) -> ScopeRequest<'a> {
+        ScopeRequest {
+            required: &self.scope,
+            optional,
+        }
     }
 }
 

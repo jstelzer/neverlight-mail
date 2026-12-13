@@ -32,6 +32,7 @@ pub(crate) struct Renewal {
     token_endpoint: String,
     client_id: String,
     resource: String,
+    scope: Option<String>,
     store: &'static (dyn SecretStore + 'static),
     /// When the next request should renew first.
     due_at: Mutex<Instant>,
@@ -63,6 +64,7 @@ impl Renewal {
             token_endpoint: grant.token_endpoint.into(),
             client_id: grant.client_id.into(),
             resource: grant.resource.into(),
+            scope: grant.scope.map(str::to_owned),
             store,
             due_at: Mutex::new(due_at(Instant::now(), expires_in)),
             renewing: tokio::sync::Mutex::new(()),
@@ -119,6 +121,7 @@ impl JmapClient {
             token_endpoint: &renewal.token_endpoint,
             client_id: &renewal.client_id,
             resource: &renewal.resource,
+            scope: renewal.scope.as_deref(),
         };
         match refresh(&grant, renewal.store).await {
             Ok(fresh) => {

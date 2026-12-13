@@ -93,6 +93,11 @@ pub enum AuthBackend {
         client_id: String,
         resource: String,
         token_endpoint: String,
+        /// What the sign-in was granted (#176), asked for again on every
+        /// renewal so a refresh can't narrow it. `None`: signed in before
+        /// it was kept, so its renewals ask for mail only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scope: Option<String>,
         /// A refresh token in clear text, from older versions. Only ever
         /// read, then moved out (`secrets`). Nothing writes it.
         #[serde(default, skip_serializing_if = "Option::is_none")]

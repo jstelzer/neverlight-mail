@@ -1146,8 +1146,9 @@ public struct FfiOAuthStartResult {
     public var issuer_parameter: FfiIssuerParameter
     public var resource: RustString
     public var pkce_verifier: RustString
+    public var optional_scope: RustString
 
-    public init(auth_url: RustString,state: RustString,client_id: RustString,token_endpoint: RustString,issuer: RustString,issuer_parameter: FfiIssuerParameter,resource: RustString,pkce_verifier: RustString) {
+    public init(auth_url: RustString,state: RustString,client_id: RustString,token_endpoint: RustString,issuer: RustString,issuer_parameter: FfiIssuerParameter,resource: RustString,pkce_verifier: RustString,optional_scope: RustString) {
         self.auth_url = auth_url
         self.state = state
         self.client_id = client_id
@@ -1156,17 +1157,18 @@ public struct FfiOAuthStartResult {
         self.issuer_parameter = issuer_parameter
         self.resource = resource
         self.pkce_verifier = pkce_verifier
+        self.optional_scope = optional_scope
     }
 
     @inline(__always)
     func intoFfiRepr() -> __swift_bridge__$FfiOAuthStartResult {
-        { let val = self; return __swift_bridge__$FfiOAuthStartResult(auth_url: { let rustString = val.auth_url.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), state: { let rustString = val.state.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), client_id: { let rustString = val.client_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), token_endpoint: { let rustString = val.token_endpoint.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), issuer: { let rustString = val.issuer.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), issuer_parameter: val.issuer_parameter.intoFfiRepr(), resource: { let rustString = val.resource.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), pkce_verifier: { let rustString = val.pkce_verifier.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); }()
+        { let val = self; return __swift_bridge__$FfiOAuthStartResult(auth_url: { let rustString = val.auth_url.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), state: { let rustString = val.state.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), client_id: { let rustString = val.client_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), token_endpoint: { let rustString = val.token_endpoint.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), issuer: { let rustString = val.issuer.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), issuer_parameter: val.issuer_parameter.intoFfiRepr(), resource: { let rustString = val.resource.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), pkce_verifier: { let rustString = val.pkce_verifier.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), optional_scope: { let rustString = val.optional_scope.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); }()
     }
 }
 extension __swift_bridge__$FfiOAuthStartResult {
     @inline(__always)
     func intoSwiftRepr() -> FfiOAuthStartResult {
-        { let val = self; return FfiOAuthStartResult(auth_url: RustString(ptr: val.auth_url), state: RustString(ptr: val.state), client_id: RustString(ptr: val.client_id), token_endpoint: RustString(ptr: val.token_endpoint), issuer: RustString(ptr: val.issuer), issuer_parameter: val.issuer_parameter.intoSwiftRepr(), resource: RustString(ptr: val.resource), pkce_verifier: RustString(ptr: val.pkce_verifier)); }()
+        { let val = self; return FfiOAuthStartResult(auth_url: RustString(ptr: val.auth_url), state: RustString(ptr: val.state), client_id: RustString(ptr: val.client_id), token_endpoint: RustString(ptr: val.token_endpoint), issuer: RustString(ptr: val.issuer), issuer_parameter: val.issuer_parameter.intoSwiftRepr(), resource: RustString(ptr: val.resource), pkce_verifier: RustString(ptr: val.pkce_verifier), optional_scope: RustString(ptr: val.optional_scope)); }()
     }
 }
 extension __swift_bridge__$Option$FfiOAuthStartResult {
@@ -1198,8 +1200,9 @@ public struct FfiOAuthCallback {
     public var client_id: RustString
     public var resource: RustString
     public var pkce_verifier: RustString
+    public var optional_scope: RustString
 
-    public init(callback_url: RustString,redirect_uri: RustString,state: RustString,issuer: RustString,issuer_parameter: FfiIssuerParameter,token_endpoint: RustString,client_id: RustString,resource: RustString,pkce_verifier: RustString) {
+    public init(callback_url: RustString,redirect_uri: RustString,state: RustString,issuer: RustString,issuer_parameter: FfiIssuerParameter,token_endpoint: RustString,client_id: RustString,resource: RustString,pkce_verifier: RustString,optional_scope: RustString) {
         self.callback_url = callback_url
         self.redirect_uri = redirect_uri
         self.state = state
@@ -1209,17 +1212,18 @@ public struct FfiOAuthCallback {
         self.client_id = client_id
         self.resource = resource
         self.pkce_verifier = pkce_verifier
+        self.optional_scope = optional_scope
     }
 
     @inline(__always)
     func intoFfiRepr() -> __swift_bridge__$FfiOAuthCallback {
-        { let val = self; return __swift_bridge__$FfiOAuthCallback(callback_url: { let rustString = val.callback_url.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), redirect_uri: { let rustString = val.redirect_uri.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), state: { let rustString = val.state.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), issuer: { let rustString = val.issuer.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), issuer_parameter: val.issuer_parameter.intoFfiRepr(), token_endpoint: { let rustString = val.token_endpoint.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), client_id: { let rustString = val.client_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), resource: { let rustString = val.resource.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), pkce_verifier: { let rustString = val.pkce_verifier.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); }()
+        { let val = self; return __swift_bridge__$FfiOAuthCallback(callback_url: { let rustString = val.callback_url.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), redirect_uri: { let rustString = val.redirect_uri.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), state: { let rustString = val.state.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), issuer: { let rustString = val.issuer.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), issuer_parameter: val.issuer_parameter.intoFfiRepr(), token_endpoint: { let rustString = val.token_endpoint.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), client_id: { let rustString = val.client_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), resource: { let rustString = val.resource.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), pkce_verifier: { let rustString = val.pkce_verifier.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), optional_scope: { let rustString = val.optional_scope.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); }()
     }
 }
 extension __swift_bridge__$FfiOAuthCallback {
     @inline(__always)
     func intoSwiftRepr() -> FfiOAuthCallback {
-        { let val = self; return FfiOAuthCallback(callback_url: RustString(ptr: val.callback_url), redirect_uri: RustString(ptr: val.redirect_uri), state: RustString(ptr: val.state), issuer: RustString(ptr: val.issuer), issuer_parameter: val.issuer_parameter.intoSwiftRepr(), token_endpoint: RustString(ptr: val.token_endpoint), client_id: RustString(ptr: val.client_id), resource: RustString(ptr: val.resource), pkce_verifier: RustString(ptr: val.pkce_verifier)); }()
+        { let val = self; return FfiOAuthCallback(callback_url: RustString(ptr: val.callback_url), redirect_uri: RustString(ptr: val.redirect_uri), state: RustString(ptr: val.state), issuer: RustString(ptr: val.issuer), issuer_parameter: val.issuer_parameter.intoSwiftRepr(), token_endpoint: RustString(ptr: val.token_endpoint), client_id: RustString(ptr: val.client_id), resource: RustString(ptr: val.resource), pkce_verifier: RustString(ptr: val.pkce_verifier), optional_scope: RustString(ptr: val.optional_scope)); }()
     }
 }
 extension __swift_bridge__$Option$FfiOAuthCallback {
@@ -1244,21 +1248,23 @@ extension __swift_bridge__$Option$FfiOAuthCallback {
 public struct FfiTokenResult {
     public var access_token: RustString
     public var refresh_token: RustString
+    public var scope: RustString
 
-    public init(access_token: RustString,refresh_token: RustString) {
+    public init(access_token: RustString,refresh_token: RustString,scope: RustString) {
         self.access_token = access_token
         self.refresh_token = refresh_token
+        self.scope = scope
     }
 
     @inline(__always)
     func intoFfiRepr() -> __swift_bridge__$FfiTokenResult {
-        { let val = self; return __swift_bridge__$FfiTokenResult(access_token: { let rustString = val.access_token.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), refresh_token: { let rustString = val.refresh_token.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); }()
+        { let val = self; return __swift_bridge__$FfiTokenResult(access_token: { let rustString = val.access_token.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), refresh_token: { let rustString = val.refresh_token.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), scope: { let rustString = val.scope.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); }()
     }
 }
 extension __swift_bridge__$FfiTokenResult {
     @inline(__always)
     func intoSwiftRepr() -> FfiTokenResult {
-        { let val = self; return FfiTokenResult(access_token: RustString(ptr: val.access_token), refresh_token: RustString(ptr: val.refresh_token)); }()
+        { let val = self; return FfiTokenResult(access_token: RustString(ptr: val.access_token), refresh_token: RustString(ptr: val.refresh_token), scope: RustString(ptr: val.scope)); }()
     }
 }
 extension __swift_bridge__$Option$FfiTokenResult {
@@ -4111,23 +4117,25 @@ public struct FfiOAuthGrant {
     public var client_id: RustString
     public var resource: RustString
     public var token_endpoint: RustString
+    public var scope: RustString
 
-    public init(issuer: RustString,client_id: RustString,resource: RustString,token_endpoint: RustString) {
+    public init(issuer: RustString,client_id: RustString,resource: RustString,token_endpoint: RustString,scope: RustString) {
         self.issuer = issuer
         self.client_id = client_id
         self.resource = resource
         self.token_endpoint = token_endpoint
+        self.scope = scope
     }
 
     @inline(__always)
     func intoFfiRepr() -> __swift_bridge__$FfiOAuthGrant {
-        { let val = self; return __swift_bridge__$FfiOAuthGrant(issuer: { let rustString = val.issuer.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), client_id: { let rustString = val.client_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), resource: { let rustString = val.resource.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), token_endpoint: { let rustString = val.token_endpoint.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); }()
+        { let val = self; return __swift_bridge__$FfiOAuthGrant(issuer: { let rustString = val.issuer.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), client_id: { let rustString = val.client_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), resource: { let rustString = val.resource.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), token_endpoint: { let rustString = val.token_endpoint.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), scope: { let rustString = val.scope.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); }()
     }
 }
 extension __swift_bridge__$FfiOAuthGrant {
     @inline(__always)
     func intoSwiftRepr() -> FfiOAuthGrant {
-        { let val = self; return FfiOAuthGrant(issuer: RustString(ptr: val.issuer), client_id: RustString(ptr: val.client_id), resource: RustString(ptr: val.resource), token_endpoint: RustString(ptr: val.token_endpoint)); }()
+        { let val = self; return FfiOAuthGrant(issuer: RustString(ptr: val.issuer), client_id: RustString(ptr: val.client_id), resource: RustString(ptr: val.resource), token_endpoint: RustString(ptr: val.token_endpoint), scope: RustString(ptr: val.scope)); }()
     }
 }
 extension __swift_bridge__$Option$FfiOAuthGrant {
