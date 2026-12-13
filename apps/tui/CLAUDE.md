@@ -37,15 +37,17 @@ src/
     ├── lanes.rs     — Lane epochs, stale apply protection; the refresh gate (core `RefreshGate`, #17):
     │                  push changes and `Resync` request a refresh, one running queues the next,
     │                  a watchdog task restarts one stuck past 90 s
-    ├── masked_email.rs — Masked Email (#177, core `masked_email`): each account's list
+    ├── masked_email/ — Masked Email (#177, core `masked_email`): mod.rs, each account's list
     │                  (`MaskedEmails`: the cache at once, then the server when its folders
     │                  load); a message to one gets a line under its date (`sent_to_line`);
     │                  `M` opens `MaskedPanel`: the list (`d` disable, `e` enable, `x` `x`
     │                  delete; `decide` maps keys, tested without an App), or, for an OAuth
     │                  account with no stored scope (#176), `SignInOffer`: Enter returns
     │                  `AppEvent::SignInAgain`, `main` runs `setup::sign_in_again` (leaves the
-    │                  screen, browser sign-in, core `save_reauth`), `signed_in_again` swaps
-    │                  the account's auth and connects it again
+    │                  screen, browser sign-in, core `save_reauth`), sign_in.rs's
+    │                  `signed_in_again` swaps the account's auth and connects it again.
+    │                  create.rs: `n`'s form (`NewForm`, keys in `form_key`, tested), core
+    │                  `NewMaskedEmail::for_site`; the new address is listed and selected
     ├── navigation.rs — Keyboard/mouse handlers, focus cycling, load more at the last row
     ├── search.rs    — FTS5 cache search
     ├── sync.rs      — Folder, thread-page and conversation loading (core `threads`)
@@ -96,7 +98,7 @@ All JMAP and cache calls run via `tokio::spawn`, sending results through `BgResu
 - `Draft` — draft saves, queues, discards, resumes, pending pushes
 - `Outbox` — drains, the outbox list, Retry / Edit / Discard results
 - `Vacation` — an auto-reply read (for the account list, or for the panel) or saved
-- `MaskedEmail` — an account's masked addresses (cached, or fetched) or one's state changed
+- `MaskedEmail` — an account's masked addresses (cached, or fetched), one's state changed, or one made
 - `PushStateChanged` — EventSource state change (triggers refresh)
 - `PushStopped` — the push watcher stopped: reconnect, or poll
 - `PollTick` — while polling: a routine refresh
@@ -138,6 +140,7 @@ VacationResponse::summary() -> Option<String>   // while on: "replying until 202
 masked_email::access(&auth, &client) -> MaskedEmailAccess   // Offered / SignInAgain / NotOffered
 masked_email::list(&client) -> Result<Option<Vec<MaskedEmail>>, JmapError>
 masked_email::set_state(&client, &id, MaskedState) -> Result<(), MaskedEmailError>
+masked_email::create(&client, &NewMaskedEmail::for_site(site, note)?)   // `n`; enabled
 masked_email::sent_to(&list, &to, &cc) -> Option<&MaskedEmail>
 cache.masked_emails(account_id) / cache.save_masked_emails(account_id, list)
 setup::save_reauth(&account_id, grant)   // M's sign-in offer

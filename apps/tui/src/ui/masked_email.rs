@@ -7,7 +7,8 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
 
 use crate::app::{
-    App, MASKED_KEYS, MaskedList, MaskedPanel, SIGN_IN_KEYS, masked_rows, state_label,
+    App, MASKED_KEYS, MaskedList, MaskedPanel, NEW_KEYS, NewField, NewForm, SIGN_IN_KEYS, Sending,
+    masked_rows, state_label,
 };
 
 pub(super) fn render(frame: &mut Frame, app: &App, panel: &MaskedPanel, area: Rect) {
@@ -51,6 +52,15 @@ fn render_list(frame: &mut Frame, app: &App, panel: &MaskedList, area: Rect) {
     frame.render_widget(Clear, popup);
     let Some(acct) = app.accounts.get(panel.account_idx) else {
         return;
+    };
+    let popup = match &panel.new {
+        Some(form) => {
+            let [list, new] =
+                Layout::vertical([Constraint::Min(3), Constraint::Length(4)]).areas(popup);
+            render_new(frame, form, new);
+            list
+        }
+        None => popup,
     };
     let rows = masked_rows(acct.masked.list());
     let site_width = rows
@@ -97,4 +107,33 @@ fn render_list(frame: &mut Frame, app: &App, panel: &MaskedList, area: Rect) {
             .and_then(|id| rows.iter().position(|m| &m.id == id)),
     );
     frame.render_stateful_widget(list, popup, &mut state);
+}
+
+/// `n`: the new address's site and note, the one being typed marked.
+fn render_new(frame: &mut Frame, form: &NewForm, area: Rect) {
+    let field = |label: &str, value: &str, this: NewField| {
+        let typing = form.field == this && form.sending == Sending::No;
+        let style = match typing {
+            true => Style::default().bold(),
+            false => Style::default().fg(Color::Gray),
+        };
+        Line::from(vec![
+            Span::styled(format!("{label:<6}"), style),
+            Span::raw(value.to_owned()),
+            Span::raw(if typing { "▏" } else { "" }),
+        ])
+    };
+    let title = match form.sending {
+        Sending::Yes => " New address: making it… ".to_string(),
+        Sending::No => format!(" New address ({}) ", NEW_KEYS),
+    };
+    let lines = vec![
+        field("Site", &form.site, NewField::Site),
+        field("Note", &form.note, NewField::Note),
+    ];
+    let block = Block::default()
+        .title(title)
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Cyan));
+    frame.render_widget(Paragraph::new(lines).block(block), area);
 }
