@@ -4,7 +4,7 @@ use cosmic::widget;
 
 use crate::app::{
     AccountState, AutoReplyMsg, AutoReplyState, ConnectionState, ErrorSurface, MailboxIdentity,
-    Message, Outbox, OutboxMsg, Phase, ThreadIdentity,
+    MaskedMsg, Message, Outbox, OutboxMsg, Phase, ThreadIdentity,
 };
 use crate::dnd_models::DraggedThread;
 use neverlight_mail_core::policy::Urgency;
@@ -71,6 +71,7 @@ pub fn view<'a>(
             let aid_edit = acct.config.id.clone();
             let aid_remove = acct.config.id.clone();
             let aid_reply = acct.config.id.clone();
+            let aid_masked = acct.config.id.clone();
 
             let header_row = widget::Row::new()
                 .spacing(2)
@@ -88,6 +89,16 @@ pub fn view<'a>(
                             .padding(4)
                             .class(cosmic::theme::Button::Text)
                             .tooltip("Auto-reply")
+                    }),
+                )
+                .push_maybe(
+                    // Its masked addresses, or the sign-in that may get them (#177).
+                    acct.masked.shown().then(|| {
+                        widget::button::icon(widget::icon::from_name("security-high-symbolic"))
+                            .on_press(Message::MaskedEmail(MaskedMsg::Open(aid_masked, None)))
+                            .padding(4)
+                            .class(cosmic::theme::Button::Text)
+                            .tooltip("Masked Email")
                     }),
                 )
                 .push(

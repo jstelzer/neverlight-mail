@@ -55,7 +55,12 @@ impl AppModel {
                     let selected = self
                         .selected_thread
                         .and_then(|i| self.threads.get(i).map(|t| (i, t)));
+                    let account = self.active_account.and_then(|i| self.accounts.get(i));
                     crate::ui::message_view::view(
+                        crate::ui::message_view::Masked {
+                            account_id: account.map_or("", |a| a.config.id.as_str()),
+                            list: account.map_or(&[], |a| a.masked.list()),
+                        },
                         (self.preview_selectable, self.folder_kind()),
                         selected,
                         (
@@ -127,6 +132,9 @@ impl AppModel {
             return Some(self.setup_dialog());
         }
         if let Some(dialog) = self.auto_reply_dialog() {
+            return Some(dialog);
+        }
+        if let Some(dialog) = self.masked_email_dialog() {
             return Some(dialog);
         }
         if self.key_help == KeyHelp::Shown && !self.compose_phase.is_open() {

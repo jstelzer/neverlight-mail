@@ -59,6 +59,11 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   ├── vacation.rs            — The auto-reply (#178, core `vacation`): read after each folder
 │   │   │                            sync (`AutoReplyState`, a sidebar line while on); the account
 │   │   │                            header's reply button opens a dialog on core's `VacationForm`
+│   │   ├── masked_email.rs        — Masked Email (#177, core `masked_email`): each account's list
+│   │   │                            (`MaskedEmails`: cache, then the server after each folder sync);
+│   │   │                            the dialog's messages (`MaskedMsg`: disable, enable, delete after
+│   │   │                            a confirm); `SignInAgain` opens core's re-auth dialog with
+│   │   │                            `ReauthReason::MaskedEmail` for its caption
 │   │   ├── sync.rs                — Connection/sync/folder handlers
 │   │   ├── sync_apply/            — Sync results, one file per domain: connection.rs (connect, fail,
 │   │   │                            reconnect), folders.rs (folder lists, refresh), messages.rs
@@ -68,7 +73,9 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │       ├── sidebar.rs             — Folder list + diagnostics panel
 │       ├── message_list.rs        — Thread rows + load more + search bar
 │       ├── outbox_list.rs         — An account's outbox in the list pane; the sidebar row's label
-│       ├── message_view.rs        — Conversation pane (one card per email) + row toolbar
+│       ├── message_view.rs        — Conversation pane (one card per email) + row toolbar; a card
+│       │                            sent to a masked address gets a "Masked:" line and Manage…
+│       ├── masked_email.rs        — The Masked Email dialog: the list, or the sign-in offer
 │       └── compose_dialog.rs      — Compose/reply/forward dialog
 ```
 
@@ -142,6 +149,12 @@ vacation::get(&client) -> Result<Option<VacationResponse>, JmapError>
 vacation::set(&client, &VacationResponse) -> Result<(), VacationError>
 VacationForm::new(&v) / form.response(&was)   // local YYYY-MM-DD days
 VacationResponse::summary() -> Option<String>   // while on: "replying until 2027-01-03"
+
+// Masked Email (#177; app/masked_email.rs): nothing sent where not offered
+masked_email::access(&auth, &client) -> MaskedEmailAccess   // Offered / SignInAgain / NotOffered
+masked_email::list(&client) / set_state(&client, &id, MaskedState)
+masked_email::sent_to(&list, &to, &cc) -> Option<&MaskedEmail>
+CacheHandle::masked_emails / save_masked_emails
 
 // Push (replaces IMAP IDLE)
 push::watch(&client, &EventSourceConfig, on_change) -> PushStop   // listens again by itself; Reconnect or Poll
@@ -227,7 +240,7 @@ These are hard-won lessons. Do not re-learn them.
 
 ## Known Limitations
 
-- **App password auth only** — no OAuth; Fastmail app passwords work
+- **Browser sign-in or a token** — OAuth (the default in setup) or an API token / app password
 - **No mailbox management** — create/rename/delete mailboxes not supported
 - **Fastmail validated only** — other JMAP providers may work but are untested
 - **Drafts (#10)** — compose saves locally 1.5 s after an edit (prefilled reply/forward text isn't one) and pushes to Drafts at most every 30 s; Close saves and pushes; "Edit draft" in a Drafts folder resumes one

@@ -34,6 +34,8 @@ pub struct AccountState {
     pub push: PushMode,
     /// Its auto-reply, read after its folders sync (#178).
     pub auto_reply: crate::app::AutoReplyState,
+    /// Its masked addresses (#177): the cache, then the server.
+    pub masked: crate::app::MaskedEmails,
 }
 
 /// How an account learns of changes.
@@ -62,6 +64,7 @@ impl AccountState {
             backfill_pause: Arc::new(AtomicBool::new(false)),
             push: PushMode::Listening,
             auto_reply: crate::app::AutoReplyState::default(),
+            masked: crate::app::MaskedEmails::default(),
         }
     }
 
