@@ -94,6 +94,16 @@ struct MessagePreview: View {
                     if !body.attachments.isEmpty {
                         AttachmentsSection(attachments: body.attachments, state: state)
                     }
+
+                    // The message's own HTML, in a view that blocks remote
+                    // content until asked (#35).
+                    Button {
+                        state.showOriginal(entry.message)
+                    } label: {
+                        Label("Show Original", systemImage: "doc.richtext")
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
                 } else {
                     Text("Failed to load message body")
                         .font(.body)

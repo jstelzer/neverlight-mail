@@ -3539,6 +3539,234 @@ extension FfiMaskedList: Vectorizable {
 
 
 
+public func ffi_fixture_original() -> FfiOriginal {
+    FfiOriginal(ptr: __swift_bridge__$ffi_fixture_original())
+}
+public func ffi_fixture_original_no_html() -> FfiOriginal {
+    FfiOriginal(ptr: __swift_bridge__$ffi_fixture_original_no_html())
+}
+public func ffi_fixture_original_unshowable() -> FfiOriginal {
+    FfiOriginal(ptr: __swift_bridge__$ffi_fixture_original_unshowable())
+}
+public enum FfiOriginalKind {
+    case Html
+    case NoHtml
+    case Unshowable
+}
+extension FfiOriginalKind {
+    func intoFfiRepr() -> __swift_bridge__$FfiOriginalKind {
+        switch self {
+            case FfiOriginalKind.Html:
+                return __swift_bridge__$FfiOriginalKind(tag: __swift_bridge__$FfiOriginalKind$Html)
+            case FfiOriginalKind.NoHtml:
+                return __swift_bridge__$FfiOriginalKind(tag: __swift_bridge__$FfiOriginalKind$NoHtml)
+            case FfiOriginalKind.Unshowable:
+                return __swift_bridge__$FfiOriginalKind(tag: __swift_bridge__$FfiOriginalKind$Unshowable)
+        }
+    }
+}
+extension __swift_bridge__$FfiOriginalKind {
+    func intoSwiftRepr() -> FfiOriginalKind {
+        switch self.tag {
+            case __swift_bridge__$FfiOriginalKind$Html:
+                return FfiOriginalKind.Html
+            case __swift_bridge__$FfiOriginalKind$NoHtml:
+                return FfiOriginalKind.NoHtml
+            case __swift_bridge__$FfiOriginalKind$Unshowable:
+                return FfiOriginalKind.Unshowable
+            default:
+                fatalError("Unreachable")
+        }
+    }
+}
+extension __swift_bridge__$Option$FfiOriginalKind {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiOriginalKind> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiOriginalKind>) -> __swift_bridge__$Option$FfiOriginalKind {
+        if let v = val {
+            return __swift_bridge__$Option$FfiOriginalKind(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiOriginalKind(is_some: false, val: __swift_bridge__$FfiOriginalKind())
+        }
+    }
+}
+extension FfiOriginalKind: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiOriginalKind$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiOriginalKind$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: Self) {
+        __swift_bridge__$Vec_FfiOriginalKind$push(vecPtr, value.intoFfiRepr())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiOriginalKind$pop(vecPtr)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiOriginalKind$get(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiOriginalKind$get_mut(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<Self> {
+        UnsafePointer<Self>(OpaquePointer(__swift_bridge__$Vec_FfiOriginalKind$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiOriginalKind$len(vecPtr)
+    }
+}
+
+
+extension FfiJmapSessionRef {
+    public func fetch_original<GenericIntoRustString: IntoRustString>(_ email_id: GenericIntoRustString) async throws -> FfiOriginal {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiOriginalAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$fetch_original>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiOriginalAndFfiError$ResultOk: wrapper.cb(.success(FfiOriginal(ptr: rustFnRetVal.payload.ok))) case __swift_bridge__$ResultFfiOriginalAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiOriginal, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$fetch_original(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$fetch_original(wrapperPtr, onComplete, ptr, { let rustString = email_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }())
+        })
+    }
+    class CbWrapper$FfiJmapSession$fetch_original {
+        var cb: (Result<FfiOriginal, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiOriginal, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+}
+
+public class FfiOriginal: FfiOriginalRefMut {
+    var isOwned: Bool = true
+
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+
+    deinit {
+        if isOwned {
+            __swift_bridge__$FfiOriginal$_free(ptr)
+        }
+    }
+}
+public class FfiOriginalRefMut: FfiOriginalRef {
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+}
+public class FfiOriginalRef {
+    var ptr: UnsafeMutableRawPointer
+
+    public init(ptr: UnsafeMutableRawPointer) {
+        self.ptr = ptr
+    }
+}
+extension FfiOriginalRef {
+    public func kind() -> FfiOriginalKind {
+        __swift_bridge__$FfiOriginal$kind(ptr).intoSwiftRepr()
+    }
+
+    public func html() -> RustString {
+        RustString(ptr: __swift_bridge__$FfiOriginal$html(ptr))
+    }
+
+    public func unshowable_reason() -> RustString {
+        RustString(ptr: __swift_bridge__$FfiOriginal$unshowable_reason(ptr))
+    }
+
+    public func part_count() -> UInt {
+        __swift_bridge__$FfiOriginal$part_count(ptr)
+    }
+
+    public func part_content_id(_ index: UInt) -> RustString {
+        RustString(ptr: __swift_bridge__$FfiOriginal$part_content_id(ptr, index))
+    }
+
+    public func part_mime_type(_ index: UInt) -> RustString {
+        RustString(ptr: __swift_bridge__$FfiOriginal$part_mime_type(ptr, index))
+    }
+
+    public func part_data(_ index: UInt) -> RustVec<UInt8> {
+        RustVec(ptr: __swift_bridge__$FfiOriginal$part_data(ptr, index))
+    }
+}
+extension FfiOriginal: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiOriginal$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiOriginal$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: FfiOriginal) {
+        __swift_bridge__$Vec_FfiOriginal$push(vecPtr, {value.isOwned = false; return value.ptr;}())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let pointer = __swift_bridge__$Vec_FfiOriginal$pop(vecPtr)
+        if pointer == nil {
+            return nil
+        } else {
+            return (FfiOriginal(ptr: pointer!) as! Self)
+        }
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiOriginalRef> {
+        let pointer = __swift_bridge__$Vec_FfiOriginal$get(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiOriginalRef(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiOriginalRefMut> {
+        let pointer = __swift_bridge__$Vec_FfiOriginal$get_mut(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiOriginalRefMut(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<FfiOriginalRef> {
+        UnsafePointer<FfiOriginalRef>(OpaquePointer(__swift_bridge__$Vec_FfiOriginal$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiOriginal$len(vecPtr)
+    }
+}
+
+
+
 public func ffi_fixture_outbox() -> FfiOutboxList {
     FfiOutboxList(ptr: __swift_bridge__$ffi_fixture_outbox())
 }

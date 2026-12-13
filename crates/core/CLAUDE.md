@@ -70,6 +70,9 @@ crates/core/
 │   │                         vault's passphrase: MIN_PASSPHRASE (12) characters, no class rules
 │   ├── email/              — Email/query, Email/get, Email/set, Email/changes; junk.rs: moves into
 │   │                         Junk set $junk, out of it (not to Trash) $notjunk (JunkTraining, #104)
+│   │                         original.rs: a message's own HTML on demand (#35, get_original), put
+│   │                         through html-safe-md's prepare_original, with the media parts its cid:
+│   │                         references name (10 MB each, 25 MB in all); never cached
 │   ├── mailbox.rs          — Mailbox/get, Mailbox/changes, Mailbox/set
 │   ├── submit.rs           — Sending identities: fetch, choose From (sending is drafts/send.rs);
 │   │                         with none configured: an identity's address, else who the account

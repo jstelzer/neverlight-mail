@@ -97,8 +97,9 @@ pub mod drafts {
 
 pub mod email {
     pub use crate::engine::email::{
-        JunkTraining, SearchFilter, destroy, get_body, get_summaries, move_batch, move_to,
-        query_and_get, search, set_flag, set_flags_batch, trash,
+        InlinePart, JunkTraining, Original, OriginalBody, SearchFilter, destroy, get_body,
+        get_original, get_summaries, move_batch, move_to, query_and_get, search, set_flag,
+        set_flags_batch, trash,
     };
 }
 
