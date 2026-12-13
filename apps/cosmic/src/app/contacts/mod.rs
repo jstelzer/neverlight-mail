@@ -1,6 +1,7 @@
 //! Contacts (#179): each account's address books synced after its folders,
 //! and compose's To and Cc suggesting from them while typing. Choosing one
-//! (a click, or Enter for the first) fills in `Name <address>`.
+//! (a click, or Enter for the first) fills in `Name <address>`. book.rs:
+//! the address book dialog, names and addresses, to look one up and write.
 
 use cosmic::app::Task;
 use cosmic::widget;
@@ -49,6 +50,15 @@ pub enum ContactsMsg {
     },
     /// The `n`th suggestion under `field` was chosen.
     Chose(RecipientField, usize),
+    /// Open an account's address book.
+    OpenBook(String),
+    /// Its contacts, read from the cache.
+    BookLoaded(String, Vec<Contact>),
+    /// The dialog's search changed.
+    BookFilter(String),
+    /// Write to a contact: compose, from the dialog's account.
+    Write(Contact),
+    CloseBook,
 }
 
 /// What compose suggests, under one field at a time. `asked` counts
@@ -149,6 +159,22 @@ impl AppModel {
                 }
                 Task::none()
             }
+            ContactsMsg::OpenBook(account_id) => self.open_book(account_id),
+            ContactsMsg::BookLoaded(account_id, list) => {
+                self.book_loaded(&account_id, list);
+                Task::none()
+            }
+            ContactsMsg::BookFilter(filter) => {
+                if let Some(book) = &mut self.contacts_dialog {
+                    book.filter = filter;
+                }
+                Task::none()
+            }
+            ContactsMsg::Write(contact) => self.write_to(contact),
+            ContactsMsg::CloseBook => {
+                self.contacts_dialog = None;
+                Task::none()
+            }
             ContactsMsg::Chose(field, n) => {
                 let Some(contact) = self.compose_suggestions.under(field).get(n).cloned() else {
                     return Task::none();
@@ -184,6 +210,9 @@ impl AppModel {
     }
 }
 
+pub(crate) mod book;
+
+pub use book::BookDialog;
+
 #[cfg(test)]
-#[path = "contacts_tests.rs"]
 mod tests;

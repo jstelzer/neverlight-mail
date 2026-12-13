@@ -3,7 +3,7 @@ mod actions;
 mod backfill;
 mod body;
 mod compose;
-mod contacts;
+pub(crate) mod contacts;
 mod drafts;
 mod init;
 mod layout;
@@ -20,7 +20,7 @@ mod vacation;
 mod view;
 mod watch;
 
-pub use contacts::{ContactsMsg, ContactsSyncing, RecipientField, Suggestions};
+pub use contacts::{BookDialog, ContactsMsg, ContactsSyncing, RecipientField, Suggestions};
 pub use drafts::DraftMsg;
 pub use masked_email::{MaskedEmails, MaskedMsg};
 pub use navigation::{KeyHelp, Triage};
