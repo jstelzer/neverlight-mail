@@ -84,7 +84,14 @@ indented, `UseEarlyExits` on). Generated bindings aren't checked.
 ```bash
 just build-ios      # cross-compile aarch64-apple-ios → xcodegen
 just build-ios-sim  # cross-compile aarch64-apple-ios-sim → xcodegen
+just xcode-test-ios-sim  # the Swift tests on the first iPhone simulator (in the root `just all`)
 ```
+
+`NeverlightMailTests-iOS` runs the same sources as `NeverlightMailTests`, hosted by
+the iOS app, whose module is also named `NeverlightMail` (`PRODUCT_MODULE_NAME`)
+so the tests import one name. Platform code in a test goes under `#if os()`
+(the leak test's `TestWindow`). The recipe needs the iOS platform installed
+(`xcodebuild -downloadPlatform iOS`); CI's runners have it.
 
 Then open Xcode, select `NeverlightMail-iOS` scheme, build for device/simulator.
 
@@ -272,7 +279,8 @@ Files with `#if os(macOS)` / `#else` / `#endif`:
   in debug and release); the app never calls them. Add a fixture and a test
   when adding a bridge type. `just all` runs the Swift tests under Address
   Sanitizer (`just xcode-test-asan-debug`), which catches double frees and
-  use-after-free at the boundary.
+  use-after-free at the boundary, and again on the iOS simulator
+  (`just xcode-test-ios-sim`).
 
 ## What to Avoid
 

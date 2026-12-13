@@ -97,6 +97,8 @@ targets:
         # (release only: the iOS recipes build no debug library).
         FFI_TARGET_DIR: $(PROJECT_DIR)/../../../target
         PRODUCT_BUNDLE_IDENTIFIER: com.neverlight.mail
+        # The macOS app's module name, so the shared tests import one module.
+        PRODUCT_MODULE_NAME: NeverlightMail
         # Overridden by the release recipes from the tag and run number.
         MARKETING_VERSION: "0.0.0"
         CURRENT_PROJECT_VERSION: "1"
@@ -169,3 +171,22 @@ targets:
         SWIFT_VERSION: "5.9"
         SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
         GCC_TREAT_WARNINGS_AS_ERRORS: YES
+
+  # The same tests on the iOS simulator, hosted by the iOS app: WebKit's
+  # lockdown (the original view's leak test, #119) and the FFI boundary
+  # differ by platform.
+  NeverlightMailTests-iOS:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - NeverlightMailTests
+    dependencies:
+      - target: NeverlightMail-iOS
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.9"
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+        GCC_TREAT_WARNINGS_AS_ERRORS: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+        EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64

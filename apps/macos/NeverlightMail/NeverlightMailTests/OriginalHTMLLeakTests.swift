@@ -1,8 +1,13 @@
-import AppKit
 import WebKit
 import XCTest
 
 @testable import NeverlightMail
+
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
 /// The original view makes no request with remote content blocked (#35,
 /// #119): a hostile message points each way HTML can reach the network at
@@ -101,7 +106,7 @@ final class OriginalHTMLLeakTests: XCTestCase {
 
     private struct Shown {
         let view: WKWebView
-        let window: NSWindow
+        let window: TestWindow
         let navigation: OriginalNavigation
         let handler: OriginalSchemeHandler
         let links: Links
@@ -116,10 +121,9 @@ final class OriginalHTMLLeakTests: XCTestCase {
         guard let handler = config.urlSchemeHandler(forURLScheme: "nl-msg") as? OriginalSchemeHandler else {
             fatalError("the configuration serves the message")
         }
-        let frame = NSRect(x: 0, y: 0, width: 800, height: 1200)
+        let frame = CGRect(x: 0, y: 0, width: 800, height: 1200)
         let view = WKWebView(frame: frame, configuration: config)
-        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.contentView = view
+        let window = TestWindow.holding(view, frame: frame)
         let links = Links()
         let navigation = OriginalNavigation { links.urls.append($0) }
         view.navigationDelegate = navigation
@@ -130,3 +134,33 @@ final class OriginalHTMLLeakTests: XCTestCase {
         return Shown(view: view, window: window, navigation: navigation, handler: handler, links: links)
     }
 }
+
+/// An offscreen window holding the view, so it lays out and loads as it would
+/// on screen.
+#if os(macOS)
+typealias TestWindow = NSWindow
+
+extension NSWindow {
+    @MainActor
+    static func holding(_ view: NSView, frame: CGRect) -> NSWindow {
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = view
+        return window
+    }
+}
+#else
+typealias TestWindow = UIWindow
+
+extension UIWindow {
+    /// In the host app's scene where there is one.
+    @MainActor
+    static func holding(_ view: UIView, frame: CGRect) -> UIWindow {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: frame)
+        window.frame = frame
+        window.addSubview(view)
+        window.isHidden = false
+        return window
+    }
+}
+#endif
