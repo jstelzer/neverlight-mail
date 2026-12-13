@@ -4917,6 +4917,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "neverlight-mail-html-view"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "log",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "neverlight-mail-oauth"
 version = "0.1.0"
 dependencies = [
