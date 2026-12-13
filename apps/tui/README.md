@@ -22,6 +22,7 @@ Shares the same email engine, config files, and credential resolution as [neverl
 - Trash and archive
 - Compose, reply, reply all, and forward; drafts with attachments; JMAP send
 - Received attachments: list, save, open
+- Auto-reply (vacation response): on or off, dates, subject and text
 - Body scrolling
 - Messages sorted newest-first
 
@@ -160,6 +161,25 @@ the preview under their message; text up to 64 KB, the rest via `v`.
 Open saves a copy under your cache folder (`neverlight-mail/opened`) first.
 Programs, scripts, installers, archives, HTML and SVG don't open; save them
 and decide.
+
+### Auto-reply
+
+| Key            | Action                                                     |
+|----------------|------------------------------------------------------------|
+| `A`            | Open the account's auto-reply                              |
+| `Tab` / `Shift-Tab` | Next / previous field                                 |
+| `Space`        | Turn it on or off (on the first field)                     |
+| `Ctrl-S`       | Save it                                                    |
+| `Esc`          | Close without saving                                       |
+
+The first day away and the day back are local dates, `YYYY-MM-DD`; replies
+stop as the day back starts. Leave either blank for "from now" or "until
+turned off", and the subject blank for the server's. While an account's
+auto-reply is on, the status line says so and the account list marks it
+`↩ away`.
+
+The account's server has to offer it (JMAP's vacation response). On Fastmail,
+an account signed in with the browser has it, one with an API token doesn't.
 
 ### Multi-Account
 

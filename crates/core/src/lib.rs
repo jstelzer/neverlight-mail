@@ -191,7 +191,7 @@ pub mod types {
 
 pub mod vacation {
     pub use crate::engine::vacation::{
-        AutoReply, Effect, VacationError, VacationResponse, get, set,
+        AutoReply, BadDay, VacationError, VacationForm, VacationResponse, get, set,
     };
 }
 

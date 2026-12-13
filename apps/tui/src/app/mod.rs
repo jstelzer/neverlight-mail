@@ -11,6 +11,9 @@ mod outbox;
 pub use outbox::Outbox;
 mod search;
 mod sync;
+mod vacation;
+
+pub use vacation::{Field, PANEL_KEYS, PanelStep, VacationPanel};
 mod watch;
 
 use neverlight_mail_core::error::Failure;
@@ -102,6 +105,8 @@ pub enum BgResult {
     Outbox(outbox::OutboxResult),
     /// A received attachment saved or opened (#40).
     Attachment(attachments::AttachmentResult),
+    /// The auto-reply read or saved (#178).
+    Vacation(vacation::VacationResult),
     /// Push state changed — trigger refresh
     PushStateChanged {
         account_idx: usize,
@@ -191,6 +196,8 @@ pub struct AccountState {
     pub poll_task: Option<JoinHandle<()>>,
     /// History sync pause flag: set during head sync to avoid contention.
     pub backfill_pause: Arc<AtomicBool>,
+    /// Its auto-reply, read when its folders load (#178).
+    pub auto_reply: vacation::AutoReplyState,
 }
 
 impl AccountState {}
@@ -241,6 +248,8 @@ pub struct App {
     pub attachment_info: Vec<(String, String, usize)>,
     /// The attachment list (`v`), open at this row.
     pub attachment_list: Option<usize>,
+    /// The auto-reply panel (`A`), while open.
+    pub vacation: Option<vacation::VacationPanel>,
     pub(super) lane_epochs: LaneEpochs,
     pub(super) lane_tasks: LaneTasks,
     pub(super) account_lane_epochs: AccountLaneEpochs,
@@ -346,7 +355,7 @@ pub struct Diagnostics {
 
 impl App {
     /// Convenience accessors for the active account.
-    pub(super) fn active(&self) -> &AccountState {
+    pub(crate) fn active(&self) -> &AccountState {
         &self.accounts[self.active_account]
     }
 
@@ -432,6 +441,7 @@ impl App {
                 watch_generation: 0,
                 poll_task: None,
                 backfill_pause: Arc::new(AtomicBool::new(false)),
+                auto_reply: vacation::AutoReplyState::default(),
             };
             account_states.push(state);
         }
@@ -469,6 +479,7 @@ impl App {
             img_resize_tx,
             attachment_info: Vec::new(),
             attachment_list: None,
+            vacation: None,
             lane_epochs: LaneEpochs::default(),
             lane_tasks: LaneTasks::default(),
             account_lane_epochs: AccountLaneEpochs::default(),
