@@ -9,6 +9,7 @@ mod flag_queries;
 mod flags;
 mod folder_queries;
 mod handle;
+mod masked_emails;
 mod message_queries;
 mod outbox;
 mod schema;

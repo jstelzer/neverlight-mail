@@ -2,7 +2,7 @@
 //! on or off, for a time window, with a subject and a plain-text body.
 //!
 //! A server that offers it lists `urn:ietf:params:jmap:vacationresponse` in
-//! an account's capabilities (`JmapSession::vacation_account`); Fastmail does
+//! an account's capabilities (`CapabilityAccounts`); Fastmail does
 //! for a browser sign-in, not for an API token (#176). Each account has one,
 //! id `singleton`: it's read and changed, never created or destroyed.
 
@@ -200,7 +200,7 @@ pub struct BadDay(pub String);
 /// The account's vacation response; `None` if its server doesn't offer one
 /// (nothing is sent then).
 pub async fn get(client: &JmapClient) -> Result<Option<VacationResponse>, JmapError> {
-    let Some(account) = client.vacation_account() else {
+    let Some(account) = client.capability_accounts().vacation else {
         return Ok(None);
     };
     let call = MethodCall(
@@ -223,7 +223,10 @@ pub async fn get(client: &JmapClient) -> Result<Option<VacationResponse>, JmapEr
 /// Save `vacation` as the account's vacation response, after `check`.
 pub async fn set(client: &JmapClient, vacation: &VacationResponse) -> Result<(), VacationError> {
     vacation.check()?;
-    let account = client.vacation_account().ok_or(VacationError::NotOffered)?;
+    let account = client
+        .capability_accounts()
+        .vacation
+        .ok_or(VacationError::NotOffered)?;
     let call = MethodCall(
         "VacationResponse/set".into(),
         json!({

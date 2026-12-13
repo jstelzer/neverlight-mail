@@ -1,6 +1,9 @@
 use super::*;
 use serde_json::json;
 
+use crate::engine::masked_email::CAP_MASKED_EMAIL;
+use crate::engine::vacation::CAP_VACATION;
+
 #[test]
 fn parses_fastmail_session() {
     let json = serde_json::json!({
@@ -224,24 +227,39 @@ fn the_vacation_response_is_in_its_primary_account() {
         &[CAP_VACATION],
         Some("c"),
     );
-    assert_eq!(session.vacation_account.as_deref(), Some("c"));
+    assert_eq!(session.capability_accounts.vacation.as_deref(), Some("c"));
 }
 
 #[test]
 fn without_a_primary_the_mail_accounts_vacation_response_is_used() {
     let session = vacation_session(&["urn:ietf:params:jmap:mail", CAP_VACATION], &[], None);
-    assert_eq!(session.vacation_account.as_deref(), Some("m"));
+    assert_eq!(session.capability_accounts.vacation.as_deref(), Some("m"));
 }
 
 #[test]
 fn a_primary_without_the_capability_falls_back_to_the_mail_account() {
     let session = vacation_session(&["urn:ietf:params:jmap:mail", CAP_VACATION], &[], Some("c"));
-    assert_eq!(session.vacation_account.as_deref(), Some("m"));
+    assert_eq!(session.capability_accounts.vacation.as_deref(), Some("m"));
 }
 
 #[test]
 fn no_account_with_the_capability_means_no_vacation_response() {
     // Fastmail's API tokens: the session lists none in any account.
     let session = vacation_session(&["urn:ietf:params:jmap:mail"], &[], None);
-    assert_eq!(session.vacation_account, None);
+    assert_eq!(session.capability_accounts.vacation, None);
+}
+
+#[test]
+fn masked_email_is_found_like_the_vacation_response() {
+    let session = vacation_session(
+        &["urn:ietf:params:jmap:mail", CAP_VACATION, CAP_MASKED_EMAIL],
+        &[],
+        None,
+    );
+    assert_eq!(
+        session.capability_accounts.masked_email.as_deref(),
+        Some("m")
+    );
+    let without = vacation_session(&["urn:ietf:params:jmap:mail", CAP_VACATION], &[], None);
+    assert_eq!(without.capability_accounts.masked_email, None);
 }

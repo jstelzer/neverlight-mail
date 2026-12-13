@@ -10,6 +10,7 @@ use super::draft_sync;
 use super::drafts;
 use super::flag_queries;
 use super::folder_queries;
+use super::masked_emails;
 use super::message_queries;
 use super::outbox;
 use super::search_queries;
@@ -358,6 +359,7 @@ fn run(conn: &Connection, cmd: CacheCmd) {
         CacheCmd::DraftSync(cmd) => draft_sync::run(conn, cmd),
         CacheCmd::Outbox(cmd) => outbox::run(conn, cmd),
         CacheCmd::SentFrom(cmd) => sent_from::run(conn, cmd),
+        CacheCmd::MaskedEmail(cmd) => masked_emails::run(conn, cmd),
     }
 }
 

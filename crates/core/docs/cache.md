@@ -228,6 +228,15 @@ JMAP state tokens per `(account_id, resource)`: `"Mailbox"`, and `"Email"`
 (account-wide, RFC 8620 §5.2). Without an `Email` state there is nothing to
 catch up on: the first thread page fetched seeds it.
 
+### `masked_emails` (#177)
+
+Each account's Fastmail masked addresses, keyed by `(account_id, id)`, so a
+message can name the site its recipient address was made for without asking
+the server. Masked Email has no `/changes`, so the frontend fetches the whole
+list and `save_masked_emails` replaces the account's rows in one transaction.
+Removing the account removes them. In the cache, not the drafts database:
+it's the server's to rebuild.
+
 ### `message_fts`
 
 FTS5 over `(subject, sender, body_rendered)`, kept in step with `messages`

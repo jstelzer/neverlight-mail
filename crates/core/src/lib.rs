@@ -13,6 +13,7 @@ mod engine {
     pub(crate) mod attachment;
     pub(crate) mod backfill;
     pub(crate) mod blob;
+    pub(crate) mod capabilities;
     pub(crate) mod client;
     pub(crate) mod config;
     pub(crate) mod datefmt;
@@ -22,6 +23,7 @@ mod engine {
     pub(crate) mod keyring;
     pub(crate) mod limits;
     pub(crate) mod mailbox;
+    pub(crate) mod masked_email;
     pub(crate) mod mime;
     pub(crate) mod models;
     pub(crate) mod oauth_refresh;
@@ -189,6 +191,13 @@ pub mod threads {
 
 pub mod types {
     pub use crate::engine::types::FlagOp;
+}
+
+pub mod masked_email {
+    pub use crate::engine::masked_email::{
+        MaskedEmail, MaskedEmailAccess, MaskedEmailError, MaskedState, NewMaskedEmail, access,
+        create, list, sent_to, set_state,
+    };
 }
 
 pub mod vacation {

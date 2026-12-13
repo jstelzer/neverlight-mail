@@ -14,7 +14,7 @@ weekly; `just test-interop` runs the same locally.
 | `flags_move_delete` | ✅ | ✅ | ✅, 1 left out (1) | ✅, 1 left out (6) |
 | `sync_push_search` | ✅ | ✅ | ✅ | ✅ |
 | `threads_paging` | ✅ | ✅ | ✅ | ✅ |
-| `send_identity` | ✅ | ✅, 1 left out (7) | ✅ | ✅, 1 left out (7) |
+| `send_identity` | ✅, 1 left out (8) | ✅, 2 left out (7, 8) | ✅, 1 left out (8) | ✅ |
 | `drafts_sync` (real send) | ✅, 1 left out (5) | ✅ | ✅ | ✅ (3), 1 left out (5) |
 | `outbox` (real send) | ✅ | ✅ | ✅ | ✅ |
 | `oauth_signin` | ✅ | n/a (2) | n/a (2) | discovery ✅, sign-in by hand (4) |
@@ -41,6 +41,10 @@ weekly; `just test-interop` runs the same locally.
    image turns the vacation response off (`jmap_vacation: no`, which its
    config calls buggy). Core reads it as not offered there. Fastmail runs
    it: the test users' API tokens carry its scope.
+8. `a_masked_address_is_disabled_and_enabled_again` (#177): Masked Email is
+   Fastmail's own (`https://www.fastmail.com/dev/maskedemail`), so only
+   Fastmail runs it. It reuses one address of alice's (for
+   `https://test.neverlight.com`), made by the first run.
 
 Fastmail is the production target, so its column comes from `just
 test-fastmail`: the Fastmail workflow (`.github/workflows/fastmail.yml`) runs
@@ -56,7 +60,7 @@ tests ignored, and lists them so.
 
 **Nothing skips quietly (#42).** A test that can't apply to a server panics
 there, and that server's recipe leaves it out (`--skip`, with the reason in
-a comment: notes 1, 4, 5, 6 and 7). A missing credential, recipient or inbox mail
+a comment: notes 1, 4, 5, 6, 7 and 8). A missing credential, recipient or inbox mail
 panics too. Each server recipe runs through
 `crates/core/tests/run-server-suites.sh`, which ends with a line like
 `Inventory: 32 passed of 32 expected; 0 ignored; skipped here: …` and fails
@@ -100,7 +104,8 @@ what catch a regression.
 | A refresh token after the token endpoint replaced it | still accepted | (passwords only) | (passwords only) | Fastmail's docs: reusing one revokes the authorization. So renewals of an account take turns across processes, and a refused token is discarded only if it's still the stored one (#174). Nothing relies on a replaced token's retirement: a grant handed to another host (#151) is protected by its encryption to a key that dies with the import |
 | What an OAuth sign-in's scope reaches (#176) | lists `scope:mail`, `scope:contacts`, `scope:calendars` and its own; registers a client with any scope asked for, an unknown one too | (passwords only) | (passwords only) | Fastmail, checked 2026-12-12 with a browser sign-in: `scope:mail` gives mail, submission and vacation response; `scope:contacts` adds contacts, in a second personal account (follow `primaryAccounts` per capability); Masked Email needs `https://www.fastmail.com/dev/maskedemail` and `urn:ietf:params:jmap:core` together (alone, registration is refused, `invalid_client_metadata`), granted though its metadata doesn't list it. An API token reaches what its scopes ticked at creation say: the test users' (re-issued 2026-12-13 with Email, Email submission, Vacation response, Masked Email and Contacts) list every one of them on the mail account, and contacts on a second personal account too. Core requires `scope:mail` and asks for each shipped feature's scope as optional (`SIGN_IN_SCOPES`): Masked Email's with `jmap:core` (#177). The granted scope is kept with the account and asked for again on every renewal (#176) |
 | Revoking a refresh token | | (passwords only) | (passwords only) | Fastmail: revoking it ends the grant, its access token too (a second revoke, of the access token, is a 400) |
-| The vacation response (RFC 8621 §8, #178) | offered; saved and read back as sent | the test image turns it off (`jmap_vacation: no`, "buggy"), yet `primaryAccounts` still names an account for it | offered; saved and read back as sent | Offered only where an account lists the capability (`JmapSession::vacation_account`), never on `primaryAccounts` alone. Fastmail: a browser sign-in's session has it, and an API token's when created with its scope (#176). Cyrus skips the test |
+| The vacation response (RFC 8621 §8, #178) | offered; saved and read back as sent | the test image turns it off (`jmap_vacation: no`, "buggy"), yet `primaryAccounts` still names an account for it | offered; saved and read back as sent | Offered only where an account lists the capability (`CapabilityAccounts`), never on `primaryAccounts` alone. Fastmail: a browser sign-in's session has it, and an API token's when created with its scope (#176). Cyrus skips the test |
+| Masked Email (#177) | | | | `MaskedEmail/get` and `/set` under `https://www.fastmail.com/dev/maskedemail`, in the mail account (the test users' tokens, and a browser sign-in granted its scope with `jmap:core`, #176). Checked 2026-12-13 (`just test-fastmail`): `ids: null` lists the account's addresses; an update of `state` alone is accepted and reads back; a create returns at least `id` and `email`. Core offers it only where an account lists the capability, like the vacation response |
 | Session URL | `/jmap/session` | `/jmap/` via `/.well-known/jmap` (redirect) | `/jmap/session`; `url.prefix` must be set | Discovery follows `/.well-known/jmap` |
 
 A blank cell means the behaviour wasn't seen or isn't known on that server.
