@@ -6,7 +6,25 @@ use cosmic::iced::{Alignment, Length};
 use cosmic::widget;
 
 use crate::app::contacts::book::search_id;
-use crate::app::{BookDialog, ContactsMsg, Message};
+use neverlight_mail_core::contacts;
+
+use crate::app::{AccountState, BookDialog, ContactsMsg, Message};
+
+/// The account header's address book button, where its server offers
+/// contacts.
+pub fn book_button(acct: &AccountState) -> Option<Element<'static, Message>> {
+    let offered = acct.client.as_ref().is_some_and(contacts::offered);
+    offered.then(|| {
+        widget::button::icon(widget::icon::from_name("x-office-address-book-symbolic"))
+            .on_press(Message::Contacts(ContactsMsg::OpenBook(
+                acct.config.id.clone(),
+            )))
+            .padding(4)
+            .class(cosmic::theme::Button::Text)
+            .tooltip("Contacts")
+            .into()
+    })
+}
 
 pub fn dialog<'a>(label: &str, book: &'a BookDialog) -> Element<'a, Message> {
     let search = widget::text_input("Search names and addresses", &book.filter)

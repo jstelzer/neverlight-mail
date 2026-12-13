@@ -1,11 +1,10 @@
 use cosmic::Element;
 use cosmic::iced::Length;
 use cosmic::widget;
-use neverlight_mail_core::contacts;
 
 use crate::app::{
-    AccountState, AutoReplyMsg, AutoReplyState, ConnectionState, ContactsMsg, ErrorSurface,
-    MailboxIdentity, MaskedMsg, Message, Outbox, OutboxMsg, Phase, ThreadIdentity,
+    AccountState, AutoReplyMsg, AutoReplyState, ConnectionState, ErrorSurface, MailboxIdentity,
+    MaskedMsg, Message, Outbox, OutboxMsg, Phase, ThreadIdentity,
 };
 use crate::dnd_models::DraggedThread;
 use neverlight_mail_core::policy::Urgency;
@@ -73,7 +72,6 @@ pub fn view<'a>(
             let aid_remove = acct.config.id.clone();
             let aid_reply = acct.config.id.clone();
             let aid_masked = acct.config.id.clone();
-            let aid_contacts = acct.config.id.clone();
 
             let header_row = widget::Row::new()
                 .spacing(2)
@@ -103,21 +101,7 @@ pub fn view<'a>(
                             .tooltip("Masked Email")
                     }),
                 )
-                .push_maybe(
-                    // Its address books, where the server offers contacts (#179).
-                    acct.client
-                        .as_ref()
-                        .is_some_and(contacts::offered)
-                        .then(|| {
-                            widget::button::icon(widget::icon::from_name(
-                                "x-office-address-book-symbolic",
-                            ))
-                            .on_press(Message::Contacts(ContactsMsg::OpenBook(aid_contacts)))
-                            .padding(4)
-                            .class(cosmic::theme::Button::Text)
-                            .tooltip("Contacts")
-                        }),
-                )
+                .push_maybe(super::contacts::book_button(acct))
                 .push(
                     widget::button::icon(widget::icon::from_name("document-properties-symbolic"))
                         .on_press(Message::AccountEdit(aid_edit))
