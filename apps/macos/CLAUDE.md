@@ -49,20 +49,22 @@ apps/macos/
     │   ├── NeverlightMail.entitlements      ← macOS (network + keychain)
     │   ├── NeverlightMail-iOS.entitlements  ← iOS (keychain only)
     │   └── Assets.xcassets/          ← App icon (mac + universal iOS)
-    ├── BridgeImport/             ← macOS static lib + bindings
-    └── BridgeImport-iOS/         ← iOS static lib + bindings
+    ├── BridgeImport/             ← macOS bridging header (includes generated/'s C headers)
+    └── BridgeImport-iOS/         ← iOS bridging header
 ```
 
 ## Workspace Crates
 
 `neverlight-mail-ffi` is a member of the root Cargo workspace and depends on `neverlight-mail-core` and `neverlight-mail-oauth` (`crates/`) via `workspace = true`. Its build output lands in the workspace `target/` (`../../target` from here); the justfile's `target_dir` points there.
 
+Nothing is copied into the Xcode project. It links the static library where cargo builds it (`project.yml`: `FFI_TARGET_DIR`, the workspace's `target/`; macOS takes the configuration's profile, `debug` or `release`, so a Debug build can't link a release library left from another build; iOS takes `aarch64-apple-ios{,-sim}/release` by SDK) and compiles the committed Swift bindings in `neverlight-mail-ffi/generated/`. Under `CARGO_TARGET_DIR` (absolute; the Tart image), the justfile passes it to every `xcodebuild` as `FFI_TARGET_DIR`. Building in Xcode after `cargo build` (in `neverlight-mail-ffi`, with or without `--release`) and `just mac xcodegen` picks up the new library.
+
 ## Building
 
 ### macOS
 
 ```bash
-just build        # cargo build (release) → copy lib + bindings → xcodegen
+just build        # cargo build (release) → xcodegen
 just build-debug  # same but debug
 just dev          # debug build → xcodegen → launch app
 just icon         # generate app icon asset catalog
@@ -80,8 +82,8 @@ indented, `UseEarlyExits` on). Generated bindings aren't checked.
 ### iOS
 
 ```bash
-just build-ios      # cross-compile aarch64-apple-ios → copy → xcodegen
-just build-ios-sim  # cross-compile aarch64-apple-ios-sim → copy → xcodegen
+just build-ios      # cross-compile aarch64-apple-ios → xcodegen
+just build-ios-sim  # cross-compile aarch64-apple-ios-sim → xcodegen
 ```
 
 Then open Xcode, select `NeverlightMail-iOS` scheme, build for device/simulator.
