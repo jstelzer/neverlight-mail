@@ -73,6 +73,8 @@ pub enum BgResult {
     Vacation(vacation::VacationResult),
     /// Masked addresses read or changed (#177).
     MaskedEmail(masked_email::MaskedResult),
+    /// Contacts synced, looked up, or listed (#179).
+    Contacts(contacts::ContactsResult),
     /// Push state changed — trigger refresh
     PushStateChanged {
         account_idx: usize,

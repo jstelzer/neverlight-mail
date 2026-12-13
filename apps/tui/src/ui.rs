@@ -5,6 +5,7 @@ use ratatui_image::StatefulImage;
 use crate::app::{App, Focus, LayoutRects, ListEnd};
 use crate::compose::{ComposeField, ComposeStep};
 
+mod contacts;
 mod masked_email;
 mod outbox;
 mod vacation;
@@ -52,6 +53,9 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     }
     if let Some(panel) = &app.masked_panel {
         masked_email::render(frame, app, panel, main_area);
+    }
+    if let Some(panel) = &app.contacts_panel {
+        contacts::render_book(frame, app, panel, main_area);
     }
 }
 
@@ -359,6 +363,13 @@ fn render_compose(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(body_block, rows[3]);
 
     frame.render_widget(Paragraph::new(attachments_line(state)), rows[4]);
+
+    // Contacts for what's typed in To or Cc (#179), over the lines below.
+    match state.active_field {
+        ComposeField::To => contacts::render_suggestions(frame, state, rows[0], inner),
+        ComposeField::Cc => contacts::render_suggestions(frame, state, rows[1], inner),
+        _ => {}
+    }
 }
 
 /// The attachments row: the path being typed after Ctrl-A, else the list,

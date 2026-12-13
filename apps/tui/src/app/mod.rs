@@ -5,6 +5,8 @@ mod bg_result;
 pub use attachments::PICKER_KEYS;
 pub use bg_result::BgResult;
 mod compose;
+mod contacts;
+pub use contacts::{BOOK_KEYS, Book, ContactsPanel};
 mod drafts;
 mod images;
 mod lanes;
@@ -103,6 +105,8 @@ pub struct AccountState {
     pub auto_reply: vacation::AutoReplyState,
     /// Its masked addresses (#177), from the cache, then the server.
     pub masked: masked_email::MaskedEmails,
+    /// Whether its address books are syncing (#179): one sync at a time.
+    pub contacts: contacts::ContactsSyncing,
 }
 
 impl AccountState {}
@@ -157,6 +161,8 @@ pub struct App {
     pub vacation: Option<vacation::VacationPanel>,
     /// The masked-address list (`M`), while open.
     pub masked_panel: Option<masked_email::MaskedPanel>,
+    /// The address book (`C`, #179), while open.
+    pub contacts_panel: Option<contacts::ContactsPanel>,
     pub(super) lane_epochs: LaneEpochs,
     pub(super) lane_tasks: LaneTasks,
     pub(super) account_lane_epochs: AccountLaneEpochs,
@@ -353,6 +359,7 @@ impl App {
                 backfill_pause: Arc::new(AtomicBool::new(false)),
                 auto_reply: vacation::AutoReplyState::default(),
                 masked: masked_email::MaskedEmails::default(),
+                contacts: contacts::ContactsSyncing::Idle,
             };
             account_states.push(state);
         }
@@ -392,6 +399,7 @@ impl App {
             attachment_list: None,
             vacation: None,
             masked_panel: None,
+            contacts_panel: None,
             lane_epochs: LaneEpochs::default(),
             lane_tasks: LaneTasks::default(),
             account_lane_epochs: AccountLaneEpochs::default(),

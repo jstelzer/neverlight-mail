@@ -75,6 +75,9 @@ impl App {
         if self.masked_panel.is_some() {
             return self.handle_masked_key(key.code);
         }
+        if self.contacts_panel.is_some() {
+            return self.handle_contacts_key(key.code);
+        }
         if let Some(selected) = self.attachment_list {
             return self.handle_attachment_key(key, selected);
         }
@@ -118,6 +121,7 @@ impl App {
             KeyCode::Char('v') => self.open_attachment_list(),
             KeyCode::Char('A') => self.open_auto_reply(),
             KeyCode::Char('M') => self.open_masked_emails(),
+            KeyCode::Char('C') => self.open_contacts(),
             KeyCode::Char(n @ '1'..='9') => {
                 let idx = (n as usize) - ('1' as usize);
                 if idx < self.accounts.len() && idx != self.active_account {

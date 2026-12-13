@@ -160,6 +160,13 @@ impl App {
                 _ => {}
             }
         }
+        let field = state.active_field;
+        if matches!(field, ComposeField::To | ComposeField::Cc) && self.suggestion_key(key.code) {
+            return AppEvent::Continue;
+        }
+        let Some(state) = self.compose.as_mut() else {
+            return AppEvent::Continue;
+        };
         let edited = match key.code {
             KeyCode::Esc => {
                 self.close_compose();
@@ -196,6 +203,14 @@ impl App {
         };
         if edited {
             self.draft_edited();
+        }
+        // Look up what's typed in To or Cc; leaving one hides its list.
+        let now = self.compose.as_ref().map(|s| s.active_field);
+        if (edited || now != Some(field)) && matches!(field, ComposeField::To | ComposeField::Cc) {
+            match now == Some(field) {
+                true => self.spawn_suggest(field),
+                false => self.hide_suggestions(),
+            }
         }
         AppEvent::Continue
     }

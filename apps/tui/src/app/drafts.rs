@@ -303,6 +303,7 @@ impl App {
                 from: d.from,
                 attachments: Attachments::Saved,
             },
+            suggestions: Default::default(),
         });
         self.status = format!("Draft — {COMPOSE_KEYS}");
     }

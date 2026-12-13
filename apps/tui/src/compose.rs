@@ -16,8 +16,9 @@ pub enum ComposeMode {
     Forward,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ComposeField {
+    #[default]
     To,
     Cc,
     Subject,
@@ -61,6 +62,18 @@ pub enum Attachments {
     Saved,
 }
 
+/// What To or Cc suggests from the address book (#179), under one field at
+/// a time. `asked` counts lookups, so an answer to an older one (typing
+/// went on) is dropped.
+#[derive(Debug, Default)]
+pub struct Suggestions {
+    pub field: ComposeField,
+    pub asked: u64,
+    pub shown: Vec<neverlight_mail_core::contacts::Contact>,
+    /// The one Enter takes.
+    pub selected: usize,
+}
+
 pub struct ComposeState {
     pub account_id: Option<String>,
     pub to: String,
@@ -77,6 +90,7 @@ pub struct ComposeState {
     pub active_field: ComposeField,
     pub step: ComposeStep,
     pub draft: ComposeDraft,
+    pub suggestions: Suggestions,
 }
 
 impl Default for ComposeState {
@@ -97,6 +111,7 @@ impl Default for ComposeState {
             active_field: ComposeField::To,
             step: ComposeStep::Editing,
             draft: ComposeDraft::default(),
+            suggestions: Suggestions::default(),
         }
     }
 }
