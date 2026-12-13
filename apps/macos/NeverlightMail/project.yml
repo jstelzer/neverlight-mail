@@ -70,12 +70,47 @@ targets:
             UTTypeConformsTo:
               - public.data
             UTTypeTagSpecification: {}
+    # The HTML view helper rides in the app (Contents/Helpers), where the
+    # TUI looks for it (crates/html-view, #36).
+    dependencies:
+      - target: nl-html-view
+        copy:
+          destination: wrapper
+          subpath: Contents/Helpers
+        codeSign: true
     entitlements:
       path: NeverlightMail/NeverlightMail.entitlements
       properties:
         com.apple.security.network.client: true
         keychain-access-groups:
           - $(AppIdentifierPrefix)com.neverlight.mail
+
+  # nl-html-view: a message's original HTML in WKWebView for clients that
+  # don't link WebKit, over crates/html-view's protocol (#36). Built from the
+  # app's own locked-down configuration (OriginalHTML*.swift).
+  nl-html-view:
+    type: tool
+    platform: macOS
+    sources:
+      - HTMLViewHelper
+      - path: NeverlightMail/OriginalHTML.swift
+      - path: NeverlightMail/OriginalHTMLHandlers.swift
+    settings:
+      base:
+        PRODUCT_NAME: nl-html-view
+        PRODUCT_BUNDLE_IDENTIFIER: com.neverlight.mail.html-view
+        GENERATE_INFOPLIST_FILE: YES
+        CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        # Installed only inside the app: an archive with a loose tool in it
+        # isn't an app archive.
+        SKIP_INSTALL: YES
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: 38HTR6NG9Q
+        CODE_SIGN_IDENTITY: "Apple Development"
+        SWIFT_VERSION: "5.9"
+        SWIFT_STRICT_CONCURRENCY: complete
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+        GCC_TREAT_WARNINGS_AS_ERRORS: YES
 
   NeverlightMail-iOS:
     type: application
