@@ -12,6 +12,7 @@ mod folder_queries;
 mod handle;
 mod masked_emails;
 mod message_queries;
+mod migrate;
 mod outbox;
 mod schema;
 mod search_queries;

@@ -162,7 +162,7 @@ crates/core/
 │   │                         80-bit SHA-256 fingerprint of the key, checked on both sides)
 │   └── store/
 │       ├── mod.rs               — Re-exports (CacheHandle, flags_to_u8)
-│       ├── schema.rs            — DDL, versioned migrations (user_version), FTS5
+│       ├── schema.rs            — DDL, versioned migrations (user_version, read under each step's IMMEDIATE lock, so concurrent opens migrate once: #197), FTS5
 │       ├── flags.rs             — Flag encode/decode (compact 2-bit encoding)
 │       ├── commands.rs          — CacheCmd enum
 │       ├── handle/              — CacheHandle async facade. open.rs (open, cache thread, ask);

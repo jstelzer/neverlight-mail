@@ -180,7 +180,7 @@ Cache calls use the same string IDs: `save_messages(account_id, msgs)` (membersh
 ## Key Design Decisions
 
 - **FFI types ≠ core types** — conversion at the boundary, Swift views never see RustString
-- **`FfiJmapSession` owns the cache** — transparently caches on every fetch, search queries the cache
+- **One cache per process, shared** — `shared_cache()` (`bridge/connect.rs`) opens it on first use; every `FfiJmapSession` and cache call holds a clone, as COSMIC and the TUI share theirs (#197: a handle per account opened the file several times at once). Sessions cache on every fetch; search queries the cache
 - **Flag names as strings across FFI** — avoids bridging FlagOp enum hierarchy
 - **`@Observable` (macOS 14+ / iOS 17+)** — single `MailState` class, no Combine
 - **`Transferable` for drag-and-drop** — `MessageInfo` is `Codable` with custom UTType

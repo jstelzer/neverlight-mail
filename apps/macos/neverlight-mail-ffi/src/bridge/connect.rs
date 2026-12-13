@@ -2,12 +2,29 @@ use neverlight_mail_core::config;
 use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::session::JmapSession;
 use neverlight_mail_core::setup::needs_input_after_connect_error;
-use neverlight_mail_core::store::CacheHandle;
+use neverlight_mail_core::store::{CacheError, CacheHandle};
 use neverlight_mail_core::{keyring, mailbox, submit};
 
 use super::ffi;
 use super::ffi::FfiError;
 use super::types::{FfiAccountList, FfiFolderList, FfiJmapSession};
+
+/// The app's one cache, opened on first use and shared by every session and
+/// call, as COSMIC and the TUI share theirs. A handle per account opened the
+/// file several times at once at launch (#197). An open that failed is tried
+/// again next time.
+pub(super) fn shared_cache() -> Result<CacheHandle, CacheError> {
+    static CACHE: std::sync::Mutex<Option<CacheHandle>> = std::sync::Mutex::new(None);
+    let mut cache = CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(cache) = &*cache {
+        return Ok(cache.clone());
+    }
+    let opened = CacheHandle::open("neverlight-mail")?;
+    *cache = Some(opened.clone());
+    Ok(opened)
+}
 
 pub fn ffi_resolve_accounts() -> Result<FfiAccountList, FfiError> {
     let accounts = config::resolve_all_accounts()?;
@@ -79,7 +96,7 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, F
     Ok(FfiJmapSession {
         client,
         account_id,
-        cache: CacheHandle::open("neverlight-mail").ok(),
+        cache: shared_cache().ok(),
         email_address,
         identities,
         sender_choices,
@@ -92,8 +109,7 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, F
 }
 
 pub async fn ffi_load_cached_folders(account_id: String) -> Result<FfiFolderList, FfiError> {
-    let cache =
-        CacheHandle::open("neverlight-mail").map_err(|e| format!("Cache not available: {e}"))?;
+    let cache = shared_cache().map_err(|e| format!("Cache not available: {e}"))?;
     let folders = cache.load_folders(account_id).await?;
     Ok(FfiFolderList::new(folders))
 }

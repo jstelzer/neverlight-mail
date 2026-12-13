@@ -1,7 +1,7 @@
-use rusqlite::{Connection, Transaction};
+use rusqlite::Connection;
 
-use super::{BASELINE, STEPS, Step, migrate, migrated_in_memory, run};
-use crate::engine::store::error::CacheError;
+use super::{BASELINE, STEPS, migrate, migrated_in_memory};
+use crate::engine::store::migrate::run;
 
 /// The index of the htmd re-render step (#27).
 fn htmd_step() -> usize {
@@ -159,40 +159,6 @@ fn bodies_cached_before_htmd_are_rendered_again() {
         ),
         1
     );
-}
-
-#[test]
-fn a_failing_step_leaves_the_cache_at_the_step_before() {
-    fn fails(tx: &Transaction) -> rusqlite::Result<()> {
-        tx.execute_batch("CREATE TABLE half_done (x); SELECT * FROM no_such_table")
-    }
-    let steps: &[Step] = &[STEPS[0], ("fails", fails)];
-    let mut conn = Connection::open_in_memory().expect("open in-memory db");
-
-    let Err(CacheError::Migration { version, name, .. }) = run(&mut conn, "main", steps) else {
-        panic!("the step's error is returned");
-    };
-    assert_eq!((version, name), (2, "fails"));
-    assert_eq!(user_version(&conn), 1);
-    assert_eq!(
-        count(
-            &conn,
-            "SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'half_done'"
-        ),
-        0,
-        "the failed step's changes are rolled back"
-    );
-}
-
-#[test]
-fn a_cache_from_a_newer_app_is_refused() {
-    let mut conn = Connection::open_in_memory().expect("open in-memory db");
-    conn.pragma_update(None, "user_version", STEPS.len() + 1)
-        .expect("set version");
-    assert!(matches!(
-        migrate(&mut conn),
-        Err(CacheError::NewerSchema { .. })
-    ));
 }
 
 #[test]

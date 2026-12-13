@@ -2,14 +2,12 @@
 //!
 //! In each database, `PRAGMA user_version` is the number of its steps
 //! ([`STEPS`] for the cache, [`DRAFT_STEPS`] for drafts) already applied.
-//! Each step runs once, in order, in its own transaction, so a step that fails
-//! leaves the database as the previous step left it, and the error is returned.
-
-use std::path::{Path, PathBuf};
+//! `migrate.rs` applies them.
 
 use rusqlite::{Connection, Transaction};
 
 use super::error::{CacheError, sqlite};
+use super::migrate::{run, use_wal};
 
 /// One migration: a name for errors and logs, and the change.
 pub(super) type Step = (&'static str, fn(&Transaction) -> rusqlite::Result<()>);
@@ -52,69 +50,9 @@ pub(super) fn attach_drafts(conn: &mut Connection, path: &str) -> Result<(), Cac
     conn.execute("ATTACH DATABASE ?1 AS drafts", [path])
         .map_err(sqlite("Failed to open the drafts database"))?;
     if path != ":memory:" {
-        conn.pragma_update(Some("drafts"), "journal_mode", "WAL")
-            .map_err(sqlite("Failed to set drafts pragmas"))?;
+        use_wal(conn, "drafts")?;
     }
     run(conn, "drafts", DRAFT_STEPS)
-}
-
-/// Apply the steps `db` hasn't had. Foreign keys are off while they run, so a
-/// step can rebuild a table without `DROP TABLE` cascading to the rows that
-/// reference it; each step must leave none broken (`foreign_key_check`)
-/// before it commits.
-pub(super) fn run(conn: &mut Connection, db: &str, steps: &[Step]) -> Result<(), CacheError> {
-    let enforced: bool = conn
-        .pragma_query_value(None, "foreign_keys", |row| row.get("foreign_keys"))
-        .map_err(sqlite("Failed to read foreign_keys"))?;
-    conn.pragma_update(None, "foreign_keys", false)
-        .map_err(sqlite("Failed to turn foreign keys off for migrating"))?;
-    let result = run_steps(conn, db, steps);
-    conn.pragma_update(None, "foreign_keys", enforced)
-        .map_err(sqlite("Failed to restore foreign keys after migrating"))?;
-    result
-}
-
-fn run_steps(conn: &mut Connection, db: &str, steps: &[Step]) -> Result<(), CacheError> {
-    let done: usize = conn
-        .pragma_query_value(Some(db), "user_version", |row| row.get("user_version"))
-        .map_err(sqlite("Failed to read cache schema version"))?;
-    if done > steps.len() {
-        return Err(CacheError::NewerSchema {
-            found: done,
-            known: steps.len(),
-        });
-    }
-    for (version, (name, step)) in steps.iter().enumerate().skip(done) {
-        let version = version + 1;
-        log::info!("Migration {db} {version}: {name}");
-        let tx = conn
-            .transaction()
-            .map_err(sqlite("Failed to start cache migration"))?;
-        step(&tx)
-            .and_then(|()| foreign_keys_hold(&tx, db))
-            .and_then(|()| tx.pragma_update(Some(db), "user_version", version))
-            .and_then(|()| tx.commit())
-            .map_err(|source| CacheError::Migration {
-                version,
-                name,
-                source,
-            })?;
-    }
-    Ok(())
-}
-
-/// Fails if any row in `db` references one that doesn't exist.
-fn foreign_keys_hold(tx: &Transaction, db: &str) -> rusqlite::Result<()> {
-    let broken = tx
-        .prepare(&format!("PRAGMA \"{db}\".foreign_key_check"))?
-        .exists([])?;
-    if broken {
-        return Err(rusqlite::Error::SqliteFailure(
-            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY),
-            Some("the step left a foreign key broken".into()),
-        ));
-    }
-    Ok(())
 }
 
 /// The tables as they were before the cache had versions.
@@ -448,32 +386,6 @@ fn has_column(tx: &Transaction, table: &str, column: &str) -> rusqlite::Result<b
         [table, column],
         |row| row.get("found"),
     )
-}
-
-/// Rename the cache file (and its WAL files) to `<name>.broken-<unix time>`.
-pub(super) fn move_aside(db_file: &Path) -> Result<PathBuf, CacheError> {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let mut aside = db_file.as_os_str().to_owned();
-    aside.push(format!(".broken-{stamp}"));
-    let aside = PathBuf::from(aside);
-    for suffix in ["", "-wal", "-shm"] {
-        let mut from = db_file.as_os_str().to_owned();
-        from.push(suffix);
-        let mut to = aside.as_os_str().to_owned();
-        to.push(suffix);
-        match std::fs::rename(&from, &to) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && !suffix.is_empty() => {}
-            Err(e) => {
-                return Err(CacheError::Open(format!(
-                    "Failed to move the cache aside: {e}"
-                )));
-            }
-        }
-    }
-    Ok(aside)
 }
 
 /// An in-memory cache at the current schema, for tests.
