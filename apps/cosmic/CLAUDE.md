@@ -59,11 +59,13 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   ├── vacation.rs            — The auto-reply (#178, core `vacation`): read after each folder
 │   │   │                            sync (`AutoReplyState`, a sidebar line while on); the account
 │   │   │                            header's reply button opens a dialog on core's `VacationForm`
-│   │   ├── masked_email.rs        — Masked Email (#177, core `masked_email`): each account's list
-│   │   │                            (`MaskedEmails`: cache, then the server after each folder sync);
-│   │   │                            the dialog's messages (`MaskedMsg`: disable, enable, delete after
-│   │   │                            a confirm); `SignInAgain` opens core's re-auth dialog with
-│   │   │                            `ReauthReason::MaskedEmail` for its caption
+│   │   ├── masked_email/          — Masked Email (#177, core `masked_email`): mod.rs, each account's
+│   │   │                            list (`MaskedEmails`: cache, then the server after each folder
+│   │   │                            sync); the dialog's messages (`MaskedMsg`: disable, enable,
+│   │   │                            delete after a confirm, copy); `SignInAgain` opens core's re-auth
+│   │   │                            dialog with `ReauthReason::MaskedEmail` for its caption.
+│   │   │                            create.rs: New address (core `NewMaskedEmail::for_site`), listed,
+│   │   │                            highlighted and copied
 │   │   ├── sync.rs                — Connection/sync/folder handlers
 │   │   ├── sync_apply/            — Sync results, one file per domain: connection.rs (connect, fail,
 │   │   │                            reconnect), folders.rs (folder lists, refresh), messages.rs
@@ -75,7 +77,7 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │       ├── outbox_list.rs         — An account's outbox in the list pane; the sidebar row's label
 │       ├── message_view.rs        — Conversation pane (one card per email) + row toolbar; a card
 │       │                            sent to a masked address gets a "Masked:" line and Manage…
-│       ├── masked_email.rs        — The Masked Email dialog: the list, or the sign-in offer
+│       ├── masked_email.rs        — The Masked Email dialog: New address, the list, or the sign-in offer
 │       └── compose_dialog.rs      — Compose/reply/forward dialog
 ```
 
@@ -153,6 +155,7 @@ VacationResponse::summary() -> Option<String>   // while on: "replying until 202
 // Masked Email (#177; app/masked_email.rs): nothing sent where not offered
 masked_email::access(&auth, &client) -> MaskedEmailAccess   // Offered / SignInAgain / NotOffered
 masked_email::list(&client) / set_state(&client, &id, MaskedState)
+masked_email::create(&client, &NewMaskedEmail::for_site(site, note)?)   // enabled; site → origin
 masked_email::sent_to(&list, &to, &cc) -> Option<&MaskedEmail>
 CacheHandle::masked_emails / save_masked_emails
 

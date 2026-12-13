@@ -169,6 +169,63 @@ pub struct NewMaskedEmail {
     pub state: MaskedState,
 }
 
+/// Why a new address can't be made from what was typed.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum BadSite {
+    #[error("Give the site it's for, or a note")]
+    Empty,
+    #[error("{0:?} isn't a site (example.com)")]
+    NotASite(String),
+}
+
+impl NewMaskedEmail {
+    /// A new address, enabled at once, for `site` as a person types it
+    /// (`example.com`, or a URL: only its origin is kept, as Fastmail
+    /// stores it) with `note`. Either may be blank, not both.
+    pub fn for_site(site: &str, note: &str) -> Result<Self, BadSite> {
+        let (site, note) = (site.trim(), note.trim());
+        if site.is_empty() && note.is_empty() {
+            return Err(BadSite::Empty);
+        }
+        let for_domain = match site.is_empty() {
+            true => String::new(),
+            false => origin(site).ok_or_else(|| BadSite::NotASite(site.to_owned()))?,
+        };
+        Ok(NewMaskedEmail {
+            for_domain,
+            description: note.to_owned(),
+            state: MaskedState::Enabled,
+        })
+    }
+}
+
+/// `example.com`, `https://Example.com/sign-up?x=1` → `https://example.com`.
+/// An `http://` site keeps its scheme; anything else that isn't a host name
+/// (no dot, a space, credentials) is `None`.
+fn origin(site: &str) -> Option<String> {
+    let (scheme, rest) = match site.split_once("://") {
+        Some((scheme, rest)) if scheme.eq_ignore_ascii_case("http") => ("http", rest),
+        Some((scheme, rest)) if scheme.eq_ignore_ascii_case("https") => ("https", rest),
+        Some(_) => return None,
+        None => ("https", site),
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let name = host.rsplit_once(':').map_or(host, |(name, port)| {
+        match !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) {
+            true => name,
+            false => host,
+        }
+    });
+    let label_ok = |l: &str| {
+        !l.is_empty()
+            && !l.starts_with('-')
+            && !l.ends_with('-')
+            && l.chars().all(|c| c.is_alphanumeric() || c == '-')
+    };
+    let ok = name.contains('.') && name.split('.').all(label_ok);
+    ok.then(|| format!("{scheme}://{}", host.to_lowercase()))
+}
+
 /// Make a masked address; what came back, with the server's id and address.
 pub async fn create(
     client: &JmapClient,
@@ -178,11 +235,14 @@ pub async fn create(
         .capability_accounts()
         .masked_email
         .ok_or(MaskedEmailError::NotOffered)?;
-    let sent = json!({
+    let mut sent = json!({
         "state": new.state.as_str(),
-        "forDomain": new.for_domain,
         "description": new.description,
     });
+    // A note alone: no site, so no forDomain.
+    if !new.for_domain.is_empty() {
+        sent["forDomain"] = json!(new.for_domain);
+    }
     let call = MethodCall(
         "MaskedEmail/set".into(),
         json!({ "accountId": account, "create": { "new": sent } }),

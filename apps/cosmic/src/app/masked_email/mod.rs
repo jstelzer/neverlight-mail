@@ -63,6 +63,17 @@ pub enum MaskedMsg {
         result: Result<(), String>,
         failure: Option<Failure>,
     },
+    /// The new address's site and note, as typed.
+    NewSiteChanged(String),
+    NewNoteChanged(String),
+    Create,
+    Created {
+        account_id: String,
+        result: Result<MaskedEmail, String>,
+        failure: Option<Failure>,
+    },
+    /// Put an address on the clipboard.
+    Copy(String),
     /// Sign the account in again with the browser (core's re-auth).
     SignInAgain(String),
     Close,
@@ -79,6 +90,18 @@ pub struct MaskedDialog {
     pub changing: Option<String>,
     /// Why the last change didn't happen.
     pub error: Option<String>,
+    /// The new address's fields, as typed.
+    pub new_site: String,
+    pub new_note: String,
+    pub creating: Creating,
+}
+
+/// Whether a new address is being made.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Creating {
+    #[default]
+    Idle,
+    Sending,
 }
 
 /// Why the re-authorization dialog is open, for its caption.
@@ -221,8 +244,33 @@ impl AppModel {
                     confirm_delete: None,
                     changing: None,
                     error: None,
+                    new_site: String::new(),
+                    new_note: String::new(),
+                    creating: Creating::Idle,
                 });
                 Task::none()
+            }
+            MaskedMsg::NewSiteChanged(v) => {
+                if let Some(dialog) = self.masked_dialog.as_mut() {
+                    dialog.new_site = v;
+                }
+                Task::none()
+            }
+            MaskedMsg::NewNoteChanged(v) => {
+                if let Some(dialog) = self.masked_dialog.as_mut() {
+                    dialog.new_note = v;
+                }
+                Task::none()
+            }
+            MaskedMsg::Create => self.create_masked_email(),
+            MaskedMsg::Created {
+                account_id,
+                result,
+                failure,
+            } => self.masked_email_created(account_id, result, failure),
+            MaskedMsg::Copy(address) => {
+                self.status_message = format!("Copied {address}");
+                cosmic::iced::clipboard::write(address)
             }
             MaskedMsg::ConfirmDelete(id) => {
                 if let Some(dialog) = self.masked_dialog.as_mut() {
@@ -368,6 +416,7 @@ impl AppModel {
     }
 }
 
+mod create;
+
 #[cfg(test)]
-#[path = "masked_email_tests.rs"]
 mod tests;

@@ -225,3 +225,70 @@ async fn only_an_oauth_account_from_before_scopes_were_kept_is_offered_a_new_sig
         MaskedEmailAccess::Offered
     );
 }
+
+#[test]
+fn a_typed_site_becomes_its_origin() {
+    let origin = |site: &str| NewMaskedEmail::for_site(site, "").map(|n| n.for_domain);
+    assert_eq!(origin("example.com"), Ok("https://example.com".into()));
+    assert_eq!(
+        origin("  Shop.Example.com  "),
+        Ok("https://shop.example.com".into())
+    );
+    assert_eq!(
+        origin("https://shop.example.com/sign-up?ref=x#top"),
+        Ok("https://shop.example.com".into())
+    );
+    assert_eq!(
+        origin("http://intranet.example:8080/x"),
+        Ok("http://intranet.example:8080".into())
+    );
+    assert_eq!(
+        origin("bücher.example"),
+        Ok("https://bücher.example".into())
+    );
+}
+
+#[test]
+fn what_isnt_a_site_is_refused_and_a_note_alone_is_enough() {
+    for bad in [
+        "localhost",
+        "two words.com",
+        "ftp://example.com",
+        "user@example.com",
+        "-x.com",
+        "a..com",
+    ] {
+        assert_eq!(
+            NewMaskedEmail::for_site(bad, "").map(|n| n.for_domain),
+            Err(BadSite::NotASite(bad.into())),
+            "{bad}"
+        );
+    }
+    assert_eq!(
+        NewMaskedEmail::for_site(" ", " ").map(|n| n.for_domain),
+        Err(BadSite::Empty)
+    );
+    let note_only = NewMaskedEmail::for_site("", " Newsletter ").expect("a note is enough");
+    assert_eq!(
+        (
+            note_only.for_domain.as_str(),
+            note_only.description.as_str()
+        ),
+        ("", "Newsletter")
+    );
+    assert_eq!(note_only.state, MaskedState::Enabled);
+}
+
+#[tokio::test]
+async fn a_new_address_without_a_site_sends_no_domain() {
+    let fake = FakeJmap::start().await;
+    fake.on(
+        "MaskedEmail/set",
+        |_| json!({ "created": { "new": { "id": "9", "email": "quiet.elk4321@fastmail.com" } } }),
+    );
+    let new = NewMaskedEmail::for_site("", "Newsletter").expect("note");
+    let made = create(&offering(&fake), &new).await.expect("create");
+    assert_eq!(made.site(), Some("Newsletter"));
+    let sent = &fake.args("MaskedEmail/set")[0]["create"]["new"];
+    assert!(sent.get("forDomain").is_none(), "{sent}");
+}
