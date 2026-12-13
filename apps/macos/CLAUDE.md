@@ -158,6 +158,13 @@ vacation::get / vacation::set, VacationForm (local YYYY-MM-DD days), VacationRes
 // parse, so Swift's match against the list is a case-insensitive compare.
 masked_email::access / list / set_state / create (NewMaskedEmail::for_site) / recipients
 
+// Contacts (#179; FFI bridge/contacts.rs, declared in bridge/declarations/contacts.rs):
+// sync_contacts() -> FfiContactsSync, contacts_offered(), suggest_contacts(typed) and
+// contacts() -> FfiContactList (FfiContact: name, email); ffi_contact_typing / _complete /
+// _recipient / _matches are core's rules, so Swift parses no recipient field itself.
+contacts::sync / typing / complete / matches / offered, Contact::recipient
+cache.suggest_contacts(account_id, typed, 6) / cache.contacts(account_id)
+
 // Push (JMAP EventSource SSE)
 push::watch(&client, &EventSourceConfig, on_change) -> PushStop   // listens again by itself; Reconnect or Poll
 
@@ -200,6 +207,7 @@ Cache calls use the same string IDs: `save_messages(account_id, msgs)` (membersh
 - **Outbox (#11)** — Send saves the draft and queues it (`queue_draft`), then drains. Each account drains after connecting, at the end of every refresh, and at the drain's `next_attempt_at` (`outboxDrainTasks`). While an account's outbox has anything, an Outbox row sits under its folders (`OutboxSidebarRow`); it isn't a `FolderInfo`, so opening it sets `outboxAccount` and clears `selectedFolder`, and the list column shows `OutboxListView` (Retry, Edit, Discard). Edit and Discard unqueue first; a message being sent can't be changed. On iPhone, `compactColumn` brings the list forward. Saving and queueing need the account's session, so an account that never connected can't queue
 - **Auto-reply (#178)** — each account's is read after connecting and at the end of every refresh (`checkAllAutoReplies`, `autoReplyByAccount`: `AutoReplyStatus`). Where the server offers one, the account's sidebar header has a reply button; while it's on, a row under the account shows core's summary. Both open `AutoReplyView` (a sheet on `autoReplySheet`), read afresh. `MailStore.vacations` keeps the `FfiVacation` last read or saved, which a save starts from, so a day left as it was keeps its time. The sheet's dates are `Date`s; `MailStore` turns them into the local `YYYY-MM-DD` days core's form takes
 - **Masked Email (#177)** — each account's list is read after connecting and at the end of every refresh, the cache's first (`checkAllMaskedEmails`, `maskedByAccount`: `MaskedEmailStatus`: `notOffered`, `signInAgain`, `known`). Where it's offered, or a new sign-in may get it, the account's sidebar header has a masks button opening `MaskedEmailView` (a sheet on `maskedEmailSheet`): New Address (made, listed, highlighted, copied), and per address Copy, Disable/Enable, Delete (a confirmation). A message sent to one gets a "Masked" header row with Manage… (`maskedAddress(for:)`). `signInAgain` offers the browser sign-in Settings uses (`reauthorizeFromSettings`)
+- **Contacts (#179)** — each account's address books sync after connecting and at the end of every refresh, one sync per account at a time (`syncAllContacts`, `contactsSyncing`; `contactsOffered` holds the accounts whose session offers them). Typing in compose's To or Cc looks up the entry being typed (`suggestRecipients`; `ComposeSuggestions.asked` drops an answer to an older lookup) and lists matches under the field (`RecipientSuggestions`); a click or Return fills one in (`chooseRecipient`), moving focus hides them. Where offered, the account's sidebar header has a person button opening `ContactsView` (a sheet on `contactsSheet`): names and addresses, searched by core's `matches`, Write opens compose from that account
 - **Typed bridge errors** — every bridge call throws `FfiError` (#14): `NeedsSetup`, `TokenNeeded`, `OAuthReauth` (prompt from the case), and `Reconnect` / `RetryLater` / `Resync` / `Failed` / `NeedsCredentials` with a message. Decide from the case, never the text; `FfiError: LocalizedError`, so `errorMessage()` shows it
 
 ## State Machine Invariants

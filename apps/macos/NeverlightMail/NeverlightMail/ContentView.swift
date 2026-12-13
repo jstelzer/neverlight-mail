@@ -24,6 +24,9 @@ struct ContentView: View {
         .sheet(item: $state.maskedEmailSheet) { sheet in
             MaskedEmailView(state: state, sheet: sheet)
         }
+        .sheet(item: $state.contactsSheet) { sheet in
+            ContactsView(state: state, sheet: sheet)
+        }
         #if os(iOS)
         .sheet(
             isPresented: $state.showSettings,

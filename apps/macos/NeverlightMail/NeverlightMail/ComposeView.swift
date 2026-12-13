@@ -13,6 +13,12 @@ struct ComposeView: View {
         case to, cc, subject, body
     }
 
+    /// Return in To or Cc takes the first contact suggested, if any.
+    private func chooseFirst(_ field: RecipientField) {
+        guard let first = state.composeSuggestions.under(field).first else { return }
+        state.chooseRecipient(first, in: field)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             // Header fields
@@ -49,7 +55,9 @@ struct ComposeView: View {
                     TextField("Recipients", text: $state.composeTo)
                         .textFieldStyle(.plain)
                         .focused($focusedField, equals: .to)
+                        .onSubmit { chooseFirst(.to) }
                 }
+                RecipientSuggestions(state: state, field: .to)
 
                 HStack {
                     Text("Cc:")
@@ -58,7 +66,9 @@ struct ComposeView: View {
                     TextField("Recipients", text: $state.composeCc)
                         .textFieldStyle(.plain)
                         .focused($focusedField, equals: .cc)
+                        .onSubmit { chooseFirst(.cc) }
                 }
+                RecipientSuggestions(state: state, field: .cc)
 
                 HStack {
                     Text("Subject:")
@@ -143,8 +153,16 @@ struct ComposeView: View {
         }
         // Saving a draft starts with the user's first edit, not with the
         // text a reply or forward fills in.
-        .onChange(of: state.composeTo) { state.composeEdited() }
-        .onChange(of: state.composeCc) { state.composeEdited() }
+        .onChange(of: state.composeTo) {
+            state.composeEdited()
+            if focusedField == .to { state.suggestRecipients(.to) }
+        }
+        .onChange(of: state.composeCc) {
+            state.composeEdited()
+            if focusedField == .cc { state.suggestRecipients(.cc) }
+        }
+        // Contacts show under the field being typed in (#179).
+        .onChange(of: focusedField) { state.hideSuggestions() }
         .onChange(of: state.composeSubject) { state.composeEdited() }
         .onChange(of: state.composeBody) { state.composeEdited() }
         #if os(iOS)

@@ -59,6 +59,17 @@ struct SidebarView: View {
                             .help("Masked Email")
                             .accessibilityLabel("Masked Email")
                         }
+                        // Its address book, where the server offers contacts (#179).
+                        if state.contactsOffered.contains(account.id) {
+                            Button {
+                                state.openContacts(account.id)
+                            } label: {
+                                Image(systemName: "person.crop.circle")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Contacts")
+                            .accessibilityLabel("Contacts")
+                        }
                     }
                 }
             }

@@ -6,6 +6,7 @@ fn main() {
     let bridges = vec![
         // mod.rs first: it declares FfiError, which the others reuse.
         "src/bridge/declarations/mod.rs",
+        "src/bridge/declarations/contacts.rs",
         "src/bridge/declarations/masked_email.rs",
         "src/bridge/declarations/outbox.rs",
         "src/bridge/declarations/policy.rs",
