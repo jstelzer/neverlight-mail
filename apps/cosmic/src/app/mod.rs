@@ -14,6 +14,7 @@ mod subscriptions;
 mod sync;
 mod sync_apply;
 mod types;
+mod vacation;
 mod view;
 mod watch;
 
@@ -21,6 +22,7 @@ pub use drafts::DraftMsg;
 pub use navigation::{KeyHelp, Triage};
 pub use outbox::{Outbox, OutboxMsg};
 pub use types::*;
+pub use vacation::{AutoReplyMsg, AutoReplyState};
 
 use init::connect_account;
 
@@ -82,6 +84,7 @@ impl cosmic::Application for AppModel {
             | Message::ComposeCancel => self.handle_compose(message),
             Message::Draft(m) => self.handle_draft(m),
             Message::Outbox(m) => self.handle_outbox(m),
+            Message::AutoReply(m) => self.handle_auto_reply(m),
             #[cfg(target_os = "linux")]
             Message::ComposeFileTransfer(_) | Message::ComposeFileTransferResolved(_) => {
                 self.handle_compose(message)

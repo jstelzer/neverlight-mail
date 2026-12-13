@@ -126,6 +126,9 @@ impl AppModel {
         if self.setup_model.is_some() {
             return Some(self.setup_dialog());
         }
+        if let Some(dialog) = self.auto_reply_dialog() {
+            return Some(dialog);
+        }
         if self.key_help == KeyHelp::Shown && !self.compose_phase.is_open() {
             return Some(key_help_dialog());
         }

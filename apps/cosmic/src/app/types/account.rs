@@ -32,6 +32,8 @@ pub struct AccountState {
     pub backfill_pause: Arc<AtomicBool>,
     /// Push, or polling while the server has none (core policy, #17).
     pub push: PushMode,
+    /// Its auto-reply, read after its folders sync (#178).
+    pub auto_reply: crate::app::AutoReplyState,
 }
 
 /// How an account learns of changes.
@@ -59,6 +61,7 @@ impl AccountState {
             last_error: None,
             backfill_pause: Arc::new(AtomicBool::new(false)),
             push: PushMode::Listening,
+            auto_reply: crate::app::AutoReplyState::default(),
         }
     }
 
