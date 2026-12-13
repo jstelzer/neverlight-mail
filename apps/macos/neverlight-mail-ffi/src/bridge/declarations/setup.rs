@@ -18,6 +18,8 @@ mod ffi_setup {
         client_id: String,
         resource: String,
         token_endpoint: String,
+        // What it granted (FfiTokenResult.scope, #176).
+        scope: String,
     }
 
     // The account just saved.

@@ -51,12 +51,49 @@ pub struct ClientRegistration {
     pub scope: Option<String>,
 }
 
+/// The scopes a sign-in or a renewal asks for (#176): the consumer's
+/// `required` scope, which the tokens must grant, and `optional` ones for
+/// features, welcome if granted. Both space-separated; `optional` may be
+/// empty.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScopeRequest<'a> {
+    pub required: &'a str,
+    pub optional: &'a str,
+}
+
+impl<'a> ScopeRequest<'a> {
+    /// Only what's required.
+    pub fn required(required: &'a str) -> Self {
+        Self {
+            required,
+            optional: "",
+        }
+    }
+
+    /// Every scope asked for, required first, each once.
+    pub fn asked(&self) -> String {
+        let mut all: Vec<&str> = Vec::new();
+        for scope in self
+            .required
+            .split_whitespace()
+            .chain(self.optional.split_whitespace())
+        {
+            if !all.contains(&scope) {
+                all.push(scope);
+            }
+        }
+        all.join(" ")
+    }
+}
+
 /// Token set returned from authorization code exchange or refresh.
 #[derive(Debug, Clone)]
 pub struct TokenSet {
     pub access_token: String,
     pub refresh_token: Option<String>,
     pub expires_in: u64,
+    /// What the server granted: the answer's `scope`, else what was asked
+    /// (RFC 6749 §5.1). Store it to ask for the same on renewal (#176).
     pub scope: String,
 }
 

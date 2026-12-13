@@ -44,7 +44,7 @@ use neverlight_mail_oauth::{
 ## Example
 
 ```rust
-use neverlight_mail_oauth::{AppInfo, OAuthFlow, LocalServerRedirect};
+use neverlight_mail_oauth::{AppInfo, OAuthFlow, LocalServerRedirect, ScopeRequest};
 
 let app_info = AppInfo {
     client_name: "My Mail Client".into(),
@@ -59,7 +59,12 @@ let handler = LocalServerRedirect::bind("My Mail Client").await?;
 let flow = OAuthFlow::discover_and_register(
     "https://api.fastmail.com/jmap/session",
     &app_info,
-    "urn:ietf:params:oauth:scope:mail",
+    // Required, plus optional scopes for features: kept if granted, dropped
+    // if the server won't register them.
+    ScopeRequest {
+        required: "urn:ietf:params:oauth:scope:mail",
+        optional: "urn:ietf:params:jmap:core https://www.fastmail.com/dev/maskedemail",
+    },
 ).await?;
 let tokens = flow.authorize(&handler).await?;
 
@@ -72,7 +77,11 @@ let refreshed = neverlight_mail_oauth::refresh_access_token(
     flow.token_endpoint(),
     flow.client_id(),
     current_refresh,
-    "urn:ietf:params:oauth:scope:mail",
+    // Ask for what the sign-in was granted, so the refresh can't narrow it.
+    ScopeRequest {
+        required: "urn:ietf:params:oauth:scope:mail",
+        optional: &tokens.scope,
+    },
     flow.resource(),
 ).await?;
 let next_refresh = refreshed.refresh_token.as_deref()

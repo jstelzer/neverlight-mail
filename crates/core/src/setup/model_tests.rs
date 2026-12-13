@@ -131,6 +131,7 @@ fn a_browser_sign_in_signs_a_new_account_in_with_its_grant() {
         token_endpoint: "https://auth.example/token".into(),
         access_token: "at".into(),
         refresh_token: "rt".into(),
+        scope: "urn:ietf:params:oauth:scope:mail".into(),
     };
     let transition = model.update(SetupInput::OAuthSignedIn(grant));
     let SetupTransition::Verify(sign_in) = transition else {

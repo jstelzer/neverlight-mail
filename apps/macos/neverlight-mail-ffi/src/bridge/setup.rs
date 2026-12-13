@@ -47,6 +47,7 @@ pub async fn ffi_setup_verify_oauth(
         client_id,
         resource,
         token_endpoint,
+        scope,
     } = grant;
     verify(SignIn {
         jmap_url,
@@ -57,6 +58,7 @@ pub async fn ffi_setup_verify_oauth(
             token_endpoint,
             access_token,
             refresh_token,
+            scope,
         }),
     })
     .await

@@ -1,12 +1,13 @@
 //! Authorization code exchange and token refresh (RFC 6749).
 
-use crate::types::{OAuthError, TokenSet};
+use crate::types::{OAuthError, ScopeRequest, TokenSet};
 
 /// Exchange an authorization code for tokens.
 ///
 /// `resource` is the one the code was authorized for (RFC 8707 §2.2), as
-/// discovery found it. `scope` is what the tokens must grant (-08 §6.2:
-/// the client checks). The answer must carry a refresh token (§6.2).
+/// discovery found it. The tokens must grant `scope.required` (-08 §6.2:
+/// the client checks); its optional scopes are kept if granted. The answer
+/// must carry a refresh token (§6.2).
 pub async fn exchange_code(
     token_endpoint: &str,
     client_id: &str,
@@ -14,7 +15,7 @@ pub async fn exchange_code(
     redirect_uri: &str,
     code_verifier: &str,
     resource: &str,
-    scope: &str,
+    scope: ScopeRequest<'_>,
 ) -> Result<TokenSet, OAuthError> {
     let params = [
         ("grant_type", "authorization_code"),
@@ -36,22 +37,24 @@ pub async fn exchange_code(
 
 /// Refresh an access token using a refresh token.
 ///
-/// `scope` is the OAuth scope to request (e.g. `"urn:ietf:params:oauth:scope:mail"`),
-/// which the new access token must grant.
+/// `scope` is what to ask for: `required` the new access token must grant;
+/// `optional` is what the sign-in was granted beyond it (#176), so a renewal
+/// doesn't narrow the grant.
 /// `resource` must match the resource used during the original authorization
 /// (RFC 8707 — required by servers that use resource indicators).
 pub async fn refresh_access_token(
     token_endpoint: &str,
     client_id: &str,
     refresh_token: &str,
-    scope: &str,
+    scope: ScopeRequest<'_>,
     resource: &str,
 ) -> Result<TokenSet, OAuthError> {
+    let asked = scope.asked();
     let params = [
         ("grant_type", "refresh_token"),
         ("refresh_token", refresh_token),
         ("client_id", client_id),
-        ("scope", scope),
+        ("scope", asked.as_str()),
         ("resource", resource),
     ];
 
@@ -60,13 +63,14 @@ pub async fn refresh_access_token(
 
 /// POST a token request and read the answer (-08 §6.2). The token must be a
 /// bearer token (this crate doesn't do DPoP), and must grant every scope in
-/// `required`. A response without `scope` grants what was asked
+/// `scope.required`. A response without `scope` grants what was asked
 /// (RFC 6749 §5.1).
 async fn send_token_request(
     token_endpoint: &str,
     params: &[(&str, &str)],
-    required: &str,
+    scope: ScopeRequest<'_>,
 ) -> Result<TokenSet, OAuthError> {
+    let required = scope.required;
     // No redirects at all, not even within the origin: the body is a code
     // and verifier, or a refresh token. As the mailmaint draft requires for
     // metadata (-08 §3.1), a redirect is an error (see http.rs).
@@ -123,8 +127,7 @@ async fn send_token_request(
     let scope = body
         .get("scope")
         .and_then(|v| v.as_str())
-        .unwrap_or(required)
-        .to_string();
+        .map_or_else(|| scope.asked(), str::to_string);
     if let Some(missing) = required
         .split_whitespace()
         .find(|r| !scope.split_whitespace().any(|g| g == *r))
@@ -190,7 +193,16 @@ mod tests {
     async fn exchange(response: &str) -> Result<TokenSet, OAuthError> {
         let server = TestServer::start(vec![json(response)]).await;
         let endpoint = format!("{}/token", server.base);
-        exchange_code(&endpoint, "c", "code", "uri", "verifier", "res", MAIL).await
+        exchange_code(
+            &endpoint,
+            "c",
+            "code",
+            "uri",
+            "verifier",
+            "res",
+            ScopeRequest::required(MAIL),
+        )
+        .await
     }
 
     #[tokio::test]
@@ -236,7 +248,7 @@ mod tests {
         )])
         .await;
         let endpoint = format!("{}/token", server.base);
-        let tokens = refresh_access_token(&endpoint, "c", "r", MAIL, "res")
+        let tokens = refresh_access_token(&endpoint, "c", "r", ScopeRequest::required(MAIL), "res")
             .await
             .expect("refreshed");
         assert_eq!(tokens.refresh_token, None);

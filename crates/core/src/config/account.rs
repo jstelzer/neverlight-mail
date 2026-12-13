@@ -31,6 +31,8 @@ pub enum AuthMethod {
         access_token: Option<String>,
         /// Resource URL used during authorization.
         resource: String,
+        /// What the sign-in was granted (#176); `None` from before it was kept.
+        scope: Option<String>,
     },
 }
 
@@ -71,6 +73,7 @@ impl AccountConfig {
         token_endpoint: String,
         refresh_token: String,
         resource: String,
+        scope: Option<String>,
     ) -> Self {
         let auth = AuthMethod::OAuth {
             issuer,
@@ -79,6 +82,7 @@ impl AccountConfig {
             refresh_token,
             access_token: None,
             resource,
+            scope,
         };
         Self::with_auth(fac, auth)
     }

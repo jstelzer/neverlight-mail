@@ -3,7 +3,7 @@
 
 use crate::registration::register_client;
 use crate::test_server::{TestServer, conforming_metadata, json, redirect};
-use crate::types::{AppInfo, OAuthError};
+use crate::types::{AppInfo, OAuthError, ScopeRequest};
 use crate::{exchange_code, refresh_access_token};
 
 const TOKENS: &str =
@@ -25,7 +25,7 @@ async fn a_refresh_redirected_to_another_site_doesnt_send_the_refresh_token_ther
             &format!("{}/token", server.base),
             "client",
             "the-refresh-token",
-            "scope",
+            ScopeRequest::required("scope"),
             "resource",
         )
         .await
@@ -50,7 +50,7 @@ async fn a_code_exchange_redirected_to_another_site_doesnt_send_the_code_there()
         "http://127.0.0.1/callback",
         "the-verifier",
         "resource",
-        "scope",
+        ScopeRequest::required("scope"),
     )
     .await
     .expect_err("not followed");
@@ -67,7 +67,7 @@ async fn a_token_endpoint_redirect_within_the_server_isnt_followed_either() {
         &format!("{}/token", server.base),
         "client",
         "the-refresh-token",
-        "scope",
+        ScopeRequest::required("scope"),
         "resource",
     )
     .await

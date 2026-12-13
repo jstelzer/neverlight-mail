@@ -192,6 +192,7 @@ fn resolve_account(fac: &FileAccountConfig) -> Result<AccountConfig, String> {
             client_id,
             resource,
             token_endpoint,
+            scope,
             ..
         } => {
             // Memory, the keyring, or a leftover plaintext copy, which this
@@ -206,6 +207,7 @@ fn resolve_account(fac: &FileAccountConfig) -> Result<AccountConfig, String> {
                 token_endpoint.clone(),
                 refresh_token,
                 resource.clone(),
+                scope.clone(),
             ))
         }
     }

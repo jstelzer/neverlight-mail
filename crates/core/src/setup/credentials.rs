@@ -65,6 +65,7 @@ mod tests {
             refresh_token: "r".into(),
             access_token: None,
             resource: URL.into(),
+            scope: None,
         })
     }
 

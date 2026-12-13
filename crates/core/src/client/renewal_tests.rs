@@ -21,6 +21,7 @@ fn renewing_client(endpoint: &str, store: &'static Memory, expires_in: u64) -> J
         token_endpoint: endpoint,
         client_id: "client",
         resource: "https://mail.example.com",
+        scope: None,
     };
     let base = "http://127.0.0.1:9";
     test_http::client(base, JmapSession::for_test(base))

@@ -25,6 +25,7 @@ mod engine {
     pub(crate) mod mime;
     pub(crate) mod models;
     pub(crate) mod oauth_refresh;
+    pub(crate) mod oauth_scopes;
     pub(crate) mod parse;
     pub(crate) mod policy;
     pub(crate) mod push;
@@ -151,7 +152,8 @@ pub mod rights {
 }
 
 pub mod session {
-    pub use crate::engine::session::{JmapSession, OAUTH_SCOPE};
+    pub use crate::engine::oauth_scopes::{OAUTH_SCOPE, SIGN_IN_SCOPES};
+    pub use crate::engine::session::JmapSession;
 }
 
 pub mod setup {

@@ -276,6 +276,7 @@ fn oauth(plaintext: Option<&str>) -> AuthBackend {
         client_id: "c".into(),
         resource: "https://mail.example".into(),
         token_endpoint: "https://mail.example/token".into(),
+        scope: None,
         refresh_token_plaintext: plaintext.map(Into::into),
     }
 }

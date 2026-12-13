@@ -22,6 +22,8 @@ pub struct OAuthGrant {
     pub token_endpoint: String,
     pub access_token: String,
     pub refresh_token: String,
+    /// What the sign-in was granted (the token answer's `scope`, #176).
+    pub scope: String,
 }
 
 impl fmt::Debug for OAuthGrant {

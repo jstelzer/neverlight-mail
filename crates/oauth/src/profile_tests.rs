@@ -280,11 +280,14 @@ fn a_private_use_redirect_uri_is_registered_as_it_is() {
 #[test]
 fn offline_access_is_asked_for_when_the_server_lists_it() {
     let mut md = metadata();
-    assert_eq!(Scopes::for_server(&md, MAIL).requested(), MAIL);
-    assert!(!Scopes::for_server(&md, MAIL).wants_consent());
+    assert_eq!(
+        Scopes::for_server(&md, ScopeRequest::required(MAIL)).requested(),
+        MAIL
+    );
+    assert!(!Scopes::for_server(&md, ScopeRequest::required(MAIL)).wants_consent());
 
     md.scopes_supported.push("offline_access".into());
-    let scopes = Scopes::for_server(&md, MAIL);
+    let scopes = Scopes::for_server(&md, ScopeRequest::required(MAIL));
     assert_eq!(scopes.requested(), format!("{MAIL} offline_access"));
     assert!(scopes.wants_consent(), "prompt=consent with offline_access");
 }
@@ -293,7 +296,7 @@ fn offline_access_is_asked_for_when_the_server_lists_it() {
 fn the_registered_scope_wins() {
     let mut md = metadata();
     md.scopes_supported.push("offline_access".into());
-    let scopes = Scopes::for_server(&md, MAIL);
+    let scopes = Scopes::for_server(&md, ScopeRequest::required(MAIL));
 
     let kept = scopes.clone().registered(None).unwrap();
     assert_eq!(kept, scopes, "no scope in the response: as asked");
@@ -306,4 +309,21 @@ fn the_registered_scope_wins() {
         .registered(Some("offline_access"))
         .expect_err("no mail scope");
     assert!(err.to_string().contains(MAIL), "{err}");
+}
+
+#[test]
+fn optional_scopes_are_asked_for_once_after_the_required() {
+    let md = metadata();
+    let scopes = Scopes::for_server(
+        &md,
+        ScopeRequest {
+            required: MAIL,
+            optional: "b a b offline_access",
+        },
+    );
+    assert_eq!(scopes.requested(), format!("{MAIL} b a"));
+    assert_eq!(scopes.optional(), "b a");
+    let fewer = scopes.without_optional().expect("had optional scopes");
+    assert_eq!(fewer.requested(), MAIL);
+    assert!(fewer.without_optional().is_none(), "nothing left to drop");
 }

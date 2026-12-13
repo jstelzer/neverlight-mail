@@ -24,7 +24,8 @@ crates/oauth/
 ├── README.md              — Usage docs and examples
 └── src/
     ├── lib.rs             — Crate root, module declarations + re-exports
-    ├── types.rs           — AppInfo, OAuthMetadata, TokenSet, OAuthError (Token: the RFC 6749 §5.2 refusal), ClientRegistration
+    ├── types.rs           — AppInfo, OAuthMetadata, TokenSet, OAuthError (Token: the RFC 6749 §5.2 refusal), ClientRegistration,
+    │                        ScopeRequest (required + optional scopes, #176)
     ├── discovery.rs       — RFC 9728 + RFC 8414 (then OpenID Connect) metadata discovery chain
     ├── profile.rs         — The -08 checks, no I/O: issuer, metadata, resource indicator,
     │                        loopback redirect URI to register, scopes (profile_tests.rs)
@@ -46,7 +47,7 @@ This crate knows nothing about JMAP, IMAP, or any mail protocol. The `resource_u
 
 ### Scope is a parameter, not a constant
 
-The OAuth scope (e.g. `"urn:ietf:params:oauth:scope:mail"`) is passed by the consumer to `OAuthFlow::discover_and_register()`, `register_client()`, and `refresh_access_token()`. The library never hardcodes a scope.
+The OAuth scope is passed by the consumer as a `ScopeRequest` to `OAuthFlow::discover_and_register()`, `exchange_code()` and `refresh_access_token()`: the `required` scope (e.g. `"urn:ietf:params:oauth:scope:mail"`), which the tokens must grant, and `optional` ones for features (#176), welcome if granted. Optional scopes are asked for whether or not the metadata lists them (Fastmail grants Masked Email without listing it). A registration refused with them (`OAuthError::Registration`) is tried once more without them; a registration whose `scope` keeps only some keeps asking for only those (`OAuthFlow::optional_scope`). `TokenSet::scope` is what was granted (the answer's `scope`, else what was asked); consumers store it and pass it back as `optional` on renewal, so a refresh can't narrow the grant. The library never hardcodes a scope.
 
 ### No Default for AppInfo
 
@@ -104,7 +105,7 @@ which stores and refreshes the tokens. Checked 2026-12-12 (#149).
 | 5.2, 7.1 | Without `protected_resources`: the URL less query and fragment, and only to a host with the issuer's registrable domain | Narrower: only the issuer's own host name (never an IP address). The crate has no Public Suffix List; a narrower rule fails closed, as §9 asks |
 | 4.1 | Registration body; `offline_access` registered when the server lists it | Done. `client_uri` comes from the consumer (all three apps: https). `logo_uri`, `tos_uri`, `policy_uri` aren't sent (optional) |
 | 4.2 | Loopback URI registered as `http://127.0.0.1/…`, port added only in the request; private-use scheme with a dot | Done (`profile::registered_redirect_uri`; the Apple app uses `com.neverlight.mail://callback`). It used to register the port |
-| 4.4 | The response's `redirect_uris` and `scope` win; abort if they lack what's needed; ignore a `client_secret` | Done. A registered scope without `offline_access` drops it from the request |
+| 4.4 | The response's `redirect_uris` and `scope` win; abort if they lack what's needed; ignore a `client_secret` | Done. A registered scope without `offline_access`, or without an optional scope (#176), drops it from the request; without the required scope, the sign-in stops |
 | 4.5 | Register again on every new sign-in; `invalid_client` means re-register | Done: COSMIC and TUI always ran the full flow; the Apple app's re-auth reused its client id and now registers again (`ffi_oauth_reauth_account` saves the whole grant). `invalid_client` is `NeedsCredentials`, which leads to that sign-in |
 | 5.1 | Request parameters; S256; 43–128 char verifier; unguessable `state`; scope ⊆ registered | Done (`flow.rs`; verifier and state are 128 random unreserved characters) |
 | 5.1 | With `offline_access`, `prompt=consent` (SHOULD) | Done |
@@ -123,7 +124,7 @@ which stores and refreshes the tokens. Checked 2026-12-12 (#149).
 | 7.3 | Bearer in `Authorization` | Done (core) |
 | 4.1, 6.1, 7.4 | DPoP | Not implemented: optional for the client. Every token is a bearer token; `dpop_bound_access_tokens` is never set |
 | 7.3, 7.4 | SASL / OAUTHBEARER | Not applicable: JMAP only |
-| 8 | Registered scopes | `urn:ietf:params:oauth:scope:mail` (core `OAUTH_SCOPE`) |
+| 8 | Registered scopes | `urn:ietf:params:oauth:scope:mail` (core `OAUTH_SCOPE`), required; plus, optionally, Fastmail's Masked Email scope with `urn:ietf:params:jmap:core` (core `SIGN_IN_SCOPES`, #176) |
 | 9 | TLS with certificate checks for every token | Done: rustls with webpki roots, `http_client_builder` |
 | 9 | Refresh tokens never logged; in protected storage | Never logged. Kept in the OS keyring, else only in memory, never in a file, even where -08 would allow one (no keyring on the platform): a lost token costs a browser sign-in, which beats a long-lived token on disk. A plaintext copy left in the config file by an older version is moved out on first read, and the config file refuses to be written with one (core `secrets.rs`; app passwords and API tokens get the same rule). Headless hosts with no browser: #151 |
 | 9 | Loopback listener on 127.0.0.1 only, one matching response, then closed | Done (`redirect.rs`) |

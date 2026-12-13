@@ -25,12 +25,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use neverlight_mail_oauth::{OAuthError, TokenSet};
+use neverlight_mail_oauth::{OAuthError, ScopeRequest, TokenSet};
 
 use crate::engine::config::open_lock_file;
 use crate::engine::error::ConnectError;
+use crate::engine::oauth_scopes::OAUTH_SCOPE;
 use crate::engine::secrets::SecretStore;
-use crate::engine::session::OAUTH_SCOPE;
 
 /// What a refresh needs from the account's OAuth config.
 pub(crate) struct Grant<'a> {
@@ -38,6 +38,9 @@ pub(crate) struct Grant<'a> {
     pub(crate) token_endpoint: &'a str,
     pub(crate) client_id: &'a str,
     pub(crate) resource: &'a str,
+    /// What the sign-in was granted (#176): asked for again, so a renewal
+    /// keeps it. `None`: mail only.
+    pub(crate) scope: Option<&'a str>,
 }
 
 /// One lock per account, held for the whole read, refresh and store.
@@ -126,7 +129,10 @@ async fn renew(grant: &Grant<'_>, refresh_token: &str) -> Result<TokenSet, OAuth
         grant.token_endpoint,
         grant.client_id,
         refresh_token,
-        OAUTH_SCOPE,
+        ScopeRequest {
+            required: OAUTH_SCOPE,
+            optional: grant.scope.unwrap_or_default(),
+        },
         grant.resource,
     )
     .await

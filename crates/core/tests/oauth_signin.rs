@@ -14,13 +14,13 @@ use std::time::{Duration, Instant};
 use neverlight_mail_core::account_identity::ServerIdentity;
 use neverlight_mail_core::error::{ConnectError, Recovery};
 use neverlight_mail_core::mailbox;
-use neverlight_mail_core::session::{JmapSession, OAUTH_SCOPE};
+use neverlight_mail_core::session::{JmapSession, OAUTH_SCOPE, SIGN_IN_SCOPES};
 use neverlight_mail_core::setup::{
     Credential, GrantReceiver, OAuthGrant, key_fingerprint, seal_grant,
 };
 use neverlight_mail_oauth::{
     AppInfo, LocalServerRedirect, OAuthError, OAuthFlow, OAuthRedirectHandler, Redirect,
-    discover_oauth_metadata, http_client_builder, refresh_access_token,
+    ScopeRequest, discover_oauth_metadata, http_client_builder, refresh_access_token,
 };
 use neverlight_mail_test_support::session_url;
 
@@ -61,7 +61,7 @@ async fn signs_in_then_refreshes() {
     let sign_in = StalwartSignIn::from_env(Consent::Allow).await;
     let url = session_url();
 
-    let flow = OAuthFlow::discover_and_register(&url, &app_info(&sign_in), OAUTH_SCOPE)
+    let flow = OAuthFlow::discover_and_register(&url, &app_info(&sign_in), SIGN_IN_SCOPES)
         .await
         .expect("discover and register");
     // The protected_resources entry for the session URL (-08 §5.2):
@@ -98,7 +98,10 @@ async fn signs_in_then_refreshes() {
         flow.token_endpoint(),
         flow.client_id(),
         &refresh_token,
-        OAUTH_SCOPE,
+        ScopeRequest {
+            required: OAUTH_SCOPE,
+            optional: &tokens.scope,
+        },
         flow.resource(),
     )
     .await
@@ -118,7 +121,7 @@ async fn signs_in_then_refreshes() {
         flow.token_endpoint(),
         flow.client_id(),
         "not-a-refresh-token",
-        OAUTH_SCOPE,
+        ScopeRequest::required(OAUTH_SCOPE),
         flow.resource(),
     )
     .await
@@ -141,7 +144,7 @@ async fn signs_in_then_refreshes() {
 async fn a_grant_sealed_for_another_host_signs_in_there() {
     let sign_in = StalwartSignIn::from_env(Consent::Allow).await;
     let url = session_url();
-    let flow = OAuthFlow::discover_and_register(&url, &app_info(&sign_in), OAUTH_SCOPE)
+    let flow = OAuthFlow::discover_and_register(&url, &app_info(&sign_in), SIGN_IN_SCOPES)
         .await
         .expect("discover and register");
     let tokens = flow.authorize(&sign_in).await.expect("authorize");
@@ -153,6 +156,7 @@ async fn a_grant_sealed_for_another_host_signs_in_there() {
         token_endpoint: flow.token_endpoint().to_string(),
         access_token: tokens.access_token.clone(),
         refresh_token: travelled.clone(),
+        scope: tokens.scope.clone(),
     };
 
     let host = GrantReceiver::new();
@@ -194,7 +198,7 @@ async fn denied_consent_ends_the_flow() {
     let sign_in = StalwartSignIn::from_env(Consent::Deny).await;
     let url = session_url();
 
-    let flow = OAuthFlow::discover_and_register(&url, &app_info(&sign_in), OAUTH_SCOPE)
+    let flow = OAuthFlow::discover_and_register(&url, &app_info(&sign_in), SIGN_IN_SCOPES)
         .await
         .expect("discover and register");
 

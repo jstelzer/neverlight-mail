@@ -239,7 +239,9 @@ final class FfiBoundaryTests: XCTestCase {
                     issuer_parameter: issuerParameter,
                     token_endpoint: "https://auth.example.test/token".intoRustString(),
                     client_id: "client".intoRustString(), resource: "https://jmap.example.test".intoRustString(),
-                    pkce_verifier: unicode.intoRustString()))
+                    pkce_verifier: unicode.intoRustString(),
+                    optional_scope: "urn:ietf:params:jmap:core https://www.fastmail.com/dev/maskedemail"
+                        .intoRustString()))
             XCTAssertEqual(back.callback_url.toString(), "app://cb?code=c&state=s")
             XCTAssertEqual(back.redirect_uri.toString(), "app://cb")
             XCTAssertEqual(back.state.toString(), "s")
@@ -249,6 +251,8 @@ final class FfiBoundaryTests: XCTestCase {
             XCTAssertEqual(back.client_id.toString(), "client")
             XCTAssertEqual(back.resource.toString(), "https://jmap.example.test")
             XCTAssertEqual(back.pkce_verifier.toString(), unicode)
+            XCTAssertEqual(
+                back.optional_scope.toString(), "urn:ietf:params:jmap:core https://www.fastmail.com/dev/maskedemail")
         }
     }
 
@@ -258,11 +262,13 @@ final class FfiBoundaryTests: XCTestCase {
                 issuer: "https://auth.example.test".intoRustString(),
                 client_id: unicode.intoRustString(),
                 resource: "https://jmap.example.test".intoRustString(),
-                token_endpoint: "https://auth.example.test/token".intoRustString()))
+                token_endpoint: "https://auth.example.test/token".intoRustString(),
+                scope: "urn:ietf:params:oauth:scope:mail \(unicode)".intoRustString()))
         XCTAssertEqual(back.issuer.toString(), "https://auth.example.test")
         XCTAssertEqual(back.client_id.toString(), unicode)
         XCTAssertEqual(back.resource.toString(), "https://jmap.example.test")
         XCTAssertEqual(back.token_endpoint.toString(), "https://auth.example.test/token")
+        XCTAssertEqual(back.scope.toString(), "urn:ietf:params:oauth:scope:mail \(unicode)")
     }
 
     func testEnumsRoundTrip() {

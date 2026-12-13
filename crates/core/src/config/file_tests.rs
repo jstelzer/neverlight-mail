@@ -44,6 +44,32 @@ fn auth_backend_plaintext_roundtrips() {
     }
 }
 
+/// #176: the granted scope is kept; a file from before it was kept reads
+/// as `None`.
+#[test]
+fn an_oauth_backend_keeps_its_scope_and_older_files_have_none() {
+    let backend = AuthBackend::OAuth {
+        issuer: "https://auth.fastmail.com".into(),
+        client_id: "c".into(),
+        resource: "https://api.fastmail.com/jmap/session".into(),
+        token_endpoint: "https://auth.fastmail.com/token".into(),
+        scope: Some("urn:ietf:params:oauth:scope:mail".into()),
+        refresh_token_plaintext: None,
+    };
+    let json = serde_json::to_string(&backend).unwrap();
+    let AuthBackend::OAuth { scope, .. } = serde_json::from_str(&json).unwrap() else {
+        panic!("expected OAuth");
+    };
+    assert_eq!(scope.as_deref(), Some("urn:ietf:params:oauth:scope:mail"));
+
+    let older =
+        r#"{"backend":"oauth","issuer":"i","client_id":"c","resource":"r","token_endpoint":"t"}"#;
+    let AuthBackend::OAuth { scope, .. } = serde_json::from_str(older).unwrap() else {
+        panic!("expected OAuth");
+    };
+    assert_eq!(scope, None);
+}
+
 #[test]
 fn auth_backend_oauth_roundtrips() {
     let backend = AuthBackend::OAuth {
@@ -51,6 +77,7 @@ fn auth_backend_oauth_roundtrips() {
         client_id: "client-123".into(),
         resource: "https://api.fastmail.com/jmap/session".into(),
         token_endpoint: "https://auth.fastmail.com/token".into(),
+        scope: None,
         refresh_token_plaintext: None,
     };
     let json = serde_json::to_string(&backend).unwrap();

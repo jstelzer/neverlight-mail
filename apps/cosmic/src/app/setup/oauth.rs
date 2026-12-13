@@ -36,7 +36,7 @@ impl AppModel {
                 let flow = neverlight_mail_oauth::OAuthFlow::discover_and_register(
                     &jmap_url,
                     &app_info,
-                    neverlight_mail_core::session::OAUTH_SCOPE,
+                    neverlight_mail_core::session::SIGN_IN_SCOPES,
                 )
                 .await
                 .map_err(|e| e.to_string())?;
@@ -52,6 +52,7 @@ impl AppModel {
                     token_endpoint: flow.token_endpoint().to_string(),
                     access_token: token_set.access_token,
                     refresh_token,
+                    scope: token_set.scope,
                 })
             }
             .await;
