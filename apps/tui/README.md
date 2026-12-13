@@ -260,7 +260,7 @@ Inline:
 | `↑` / `↓`, `k` / `j` | Scroll a line (the mouse wheel scrolls too)          |
 | `PgUp` / `PgDn`, `b` / `Space` | Scroll a page                              |
 | `g` / `G`      | Top / bottom                                               |
-| a number, `Enter` | Open that link (listed under the page) in the browser   |
+| a number, `Enter` | Open that link in the browser (listed under the page, with what it says) |
 | `Esc` / `q`    | Close                                                      |
 
 ### Multi-Account

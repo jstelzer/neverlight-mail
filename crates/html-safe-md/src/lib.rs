@@ -39,7 +39,7 @@ mod reflow;
 mod urls;
 
 pub use original::{OriginalError, prepare_original};
-pub use original_links::original_links;
+pub use original_links::{OriginalLink, original_links};
 
 use std::collections::HashSet;
 

@@ -103,7 +103,10 @@ async fn the_original_is_prepared_before_its_returned() {
         OriginalBody::Html(Original {
             html: "<head></head><p>Hi <a href=\"https://shop.example/\">shop</a></p>".into(),
             parts: vec![],
-            links: vec!["https://shop.example/".into()],
+            links: vec![OriginalLink {
+                url: "https://shop.example/".into(),
+                text: "shop".into(),
+            }],
         })
     );
     let args = &fake.args("Email/get")[0];

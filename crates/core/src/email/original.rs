@@ -6,6 +6,7 @@
 //! `prepare_original` (every `<link>` but a stylesheet removed, #119)
 //! before any renderer sees it. Nothing here is stored.
 
+pub use neverlight_mail_html_safe_md::OriginalLink;
 use serde_json::Value;
 
 use crate::engine::client::{JmapClient, JmapError};
@@ -35,7 +36,7 @@ pub struct Original {
     pub parts: Vec<InlinePart>,
     /// Its web and mail links, in order, each once: for a frontend that
     /// shows the original as an image and lists them (the TUI, #36).
-    pub links: Vec<String>,
+    pub links: Vec<OriginalLink>,
 }
 
 /// A part the HTML can show as `cid:<content_id>`.

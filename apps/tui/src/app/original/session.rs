@@ -9,7 +9,7 @@ use std::time::Duration;
 use image::DynamicImage;
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::config::OriginalPlace;
-use neverlight_mail_core::email::{self, OriginalBody};
+use neverlight_mail_core::email::{self, OriginalBody, OriginalLink};
 use neverlight_mail_html_view::protocol::{
     FromHelper, Mode, ModeName, Part, RemoteContent, Show, ToHelper,
 };
@@ -44,7 +44,7 @@ pub struct OriginalUpdate {
 pub enum Update {
     /// Fetched and handed to the helper: its links.
     Shown {
-        links: Vec<String>,
+        links: Vec<OriginalLink>,
     },
     /// The message has no HTML to show, or it can't be shown (why).
     NoOriginal(String),

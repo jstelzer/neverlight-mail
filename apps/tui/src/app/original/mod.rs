@@ -10,6 +10,7 @@
 use crossterm::event::{KeyCode, KeyEvent};
 use image::DynamicImage;
 use neverlight_mail_core::config::OriginalPlace;
+use neverlight_mail_core::email::OriginalLink;
 use neverlight_mail_core::mime::open_link;
 use neverlight_mail_html_view::protocol::{RemoteContent, ToHelper};
 use ratatui::layout::Rect;
@@ -48,7 +49,7 @@ pub struct OriginalView {
     pub subject: String,
     pub remote: RemoteContent,
     pub showing: Showing,
-    pub links: Vec<String>,
+    pub links: Vec<OriginalLink>,
     /// The link number typed so far.
     pub typed: String,
     /// Lines scrolled down, inline.
@@ -270,9 +271,9 @@ impl App {
                     .and_then(|n| n.checked_sub(1))
                     .and_then(|i| view.links.get(i));
                 self.status = match chosen {
-                    Some(url) => {
-                        open_link(url);
-                        format!("Opened {url}")
+                    Some(link) => {
+                        open_link(&link.url);
+                        format!("Opened {}", link.url)
                     }
                     None => format!("No link {typed}"),
                 };

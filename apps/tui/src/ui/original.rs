@@ -31,7 +31,15 @@ pub fn render(frame: &mut Frame, app: &mut App, area: Rect) -> bool {
         .links
         .iter()
         .enumerate()
-        .map(|(i, url)| Line::from(format!("{:>3} {url}", i + 1)))
+        .map(|(i, link)| {
+            let number = Span::raw(format!("{:>3} ", i + 1));
+            let url = Span::styled(link.url.clone(), Style::default().fg(Color::DarkGray));
+            if link.text.is_empty() {
+                Line::from(vec![number, url])
+            } else {
+                Line::from(vec![number, Span::raw(format!("{} ", link.text)), url])
+            }
+        })
         .collect();
     let links_title = if view.typed.is_empty() {
         " Links: a number, then Enter, opens one ".to_string()

@@ -63,7 +63,8 @@ src/
     │                  (`Resize`, `Remote`) in and the helper's events out as `BgResult::Original`
     │                  (snapshots decoded there); dropping `OriginalView` closes it. Inline,
     │                  the page is one tall image cropped to the scroll (ui/original.rs), a
-    │                  new snapshot when the pane's width changes; links numbered under it
+    │                  new snapshot when the pane's width changes; links numbered under it with
+    │                  their text (html-safe-md `original_links`), since most are tracker redirects
     ├── navigation.rs — Keyboard/mouse handlers, focus cycling, load more at the last row
     ├── search.rs    — FTS5 cache search
     ├── sync.rs      — Folder, thread-page and conversation loading (core `threads`)
