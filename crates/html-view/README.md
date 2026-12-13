@@ -34,6 +34,8 @@ helper.close().await?;
   snapshots for a terminal that draws images).
 - **Finding the helper:** `locate()` looks beside the running program, then
   where the OS installs it (macOS: inside `NeverlightMail.app`), then `PATH`.
+  The helpers: `apps/macos` (Swift, `WKWebView`) and `apps/html-view-wpe`
+  (Linux: Python, WPE WebKit through PyGObject; its launcher goes on `PATH`).
   No helper means the message stays Safe only (html-safe-md).
 - **What it doesn't do:** no network requests, and no engine, UI or other
   workspace crate in its dependency tree (`deny.toml`). The helper gets HTML

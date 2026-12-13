@@ -22,6 +22,11 @@ cargo-deny = "0.22.3"
 # which tag it cargo-cyclonedx-<version>.
 "github:CycloneDX/cyclonedx-rust-cargo" = { version = "0.5.10", version_prefix = "cargo-cyclonedx-" }
 
+# apps/html-view-wpe (the Linux HTML view helper, #36): uv makes its venv from
+# uv.lock and runs its tests; ruff lints and formats it (`just check`).
+uv = "0.13.15"
+ruff = "0.17.7"
+
 # apps/macos: xcodegen generates the Xcode project; the justfile filters
 # xcodebuild output through rg.
 xcodegen = { version = "2.49.0", os = ["macos"] }

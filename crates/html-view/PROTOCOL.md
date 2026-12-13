@@ -93,7 +93,7 @@ Close the window, if any, and exit.
 Nothing in the message reaches the network: no request, no DNS lookup, no
 preconnect, to any host, loopback included. A helper meets this with
 independent layers, each enough by itself, as the macOS app does (#119) and
-the WPE spike did (#36):
+both helpers do (#36):
 
 1. The engine's content rules block every network scheme (`http`, `https`,
    `ws`, `wss`, `ftp`, `file`, `blob`), leaving `data:`, `cid:` and the

@@ -79,6 +79,27 @@ just mac build        # Rust FFI + Swift bindings + Xcode project
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the checks and how CI runs them.
 
+## Optional runtime dependencies
+
+**Show original** (a message's own HTML, as its sender made it, in a
+locked-down web view) needs the HTML view helper, `nl-html-view`. The macOS
+app has it inside. On Linux it's [apps/html-view-wpe](apps/html-view-wpe), WPE
+WebKit through PyGObject, and it needs:
+
+- **WPE WebKit with the 2.0 API** (Arch: `wpewebkit`). Ubuntu 24.04 doesn't
+  ship the 2.0 API.
+- **[uv](https://docs.astral.sh/uv/).** The helper's launcher makes its venv
+  from `uv.lock` the first time it runs (fetching Python 3.14 if the system
+  has none), in `~/.cache/neverlight-mail/nl-html-view/`.
+- **What PyGObject builds against:** a C compiler, `pkg-config`, and GLib's and
+  cairo's development files (Arch: `base-devel`, `glib2`, `cairo`).
+
+Put the launcher on your `PATH`, e.g. `ln -s
+"$PWD/apps/html-view-wpe/nl-html-view" ~/.local/bin/`. The terminal client
+finds it there (or beside its own binary) and offers Show original in a
+window on a desktop session, and inline in terminals that draw images, ssh
+included. Without it, messages are shown Safe only, as text.
+
 ## Server interoperability
 
 The core's integration suites run in CI against throwaway Stalwart, Cyrus and

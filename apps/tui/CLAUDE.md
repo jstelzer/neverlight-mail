@@ -57,8 +57,8 @@ src/
     ├── original/    — The original HTML (#36) through the HTML view helper (crates/html-view):
     │                  `O` the preferred way (core `ViewConfig`, `P` switches), `W` a window,
     │                  `I` inline. place.rs (tested): what this terminal offers (a desktop
-    │                  session; kitty, iTerm2 or sixel, never halfblocks), the snapshot's
-    │                  width and scale, the crop. session.rs: one showing, a task: core
+    │                  session: Wayland on Linux, a local login on macOS; kitty, iTerm2 or
+    │                  sixel, never halfblocks), the snapshot's width and scale, the crop. session.rs: one showing, a task: core
     │                  `email::get_original`, `Helper::start`, `Show`, then the app's requests
     │                  (`Resize`, `Remote`) in and the helper's events out as `BgResult::Original`
     │                  (snapshots decoded there); dropping `OriginalView` closes it. Inline,

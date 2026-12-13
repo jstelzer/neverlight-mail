@@ -24,6 +24,7 @@ crates/
 apps/
   cosmic/               neverlight-mail: COSMIC desktop client
   tui/                  neverlight-mail-tui: ratatui terminal client
+  html-view-wpe/        nl-html-view on Linux: the HTML view helper, WPE WebKit via PyGObject (uv, ruff)
   macos/                SwiftUI app (macOS + iOS) + Xcode project (xcodegen)
     neverlight-mail-ffi/   swift-bridge FFI crate, a workspace member
 ```
@@ -68,7 +69,8 @@ workspace crate and is used by the frontends only. `test-support` depends on
   targets aren't listed (Linux doesn't need them); add them with
   `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`.
 - **Tools:** `mise.toml` + `mise.lock` pin `just`, `jq` (the interop
-  recipes) and `cargo-deny` (`check-security`), plus (macOS only)
+  recipes), `cargo-deny` (`check-security`), and `uv` and `ruff` (the Linux
+  HTML view helper), plus (macOS only)
   `xcodegen` and `ripgrep` (the macOS justfile pipes xcodebuild through
   `rg`). The interop recipes also need Docker with Compose. Run `mise install`. Bump with `mise lock --platform
   linux-x64,linux-arm64,macos-arm64` after editing `mise.toml` (linux-arm64
@@ -81,7 +83,8 @@ workspace crate and is used by the frontends only. `test-support` depends on
 
 ```sh
 just all            # everything this host can build + test (what CI runs)
-just check          # file sizes, Tart export, architecture, fmt --check, clippy -D warnings, workspace tests (minus FFI)
+just check          # file sizes, Tart export, architecture, fmt --check, clippy -D warnings, workspace tests (minus FFI), ruff on the Linux HTML view helper
+just test-wpe       # the Linux HTML view helper's tests (needs WPE WebKit 2.0: abyss, not CI)
 just check-architecture # crate boundaries (each member's deny.toml) and code rules (#32)
 just clippy-ffi     # FFI crate clippy -D warnings (macOS; part of `just all`)
 just mac lint       # swift-format check of the Swift sources (macOS; part of `just all`); `just mac fmt` fixes

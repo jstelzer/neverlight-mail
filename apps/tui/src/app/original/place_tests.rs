@@ -9,13 +9,14 @@ fn env(set: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<
 }
 
 #[test]
-fn a_linux_desktop_is_a_wayland_or_x_session() {
+fn a_linux_desktop_is_a_wayland_session() {
     assert!(desktop_session(
         Os::Linux,
         env(&[("WAYLAND_DISPLAY", "wayland-1")])
     ));
-    assert!(desktop_session(Os::Linux, env(&[("DISPLAY", ":0")])));
-    assert!(!desktop_session(Os::Linux, env(&[("DISPLAY", "")])));
+    assert!(!desktop_session(Os::Linux, env(&[("WAYLAND_DISPLAY", "")])));
+    // WPE, the helper's engine on Linux, has no X11 platform.
+    assert!(!desktop_session(Os::Linux, env(&[("DISPLAY", ":0")])));
     assert!(!desktop_session(Os::Linux, env(&[])));
 }
 
