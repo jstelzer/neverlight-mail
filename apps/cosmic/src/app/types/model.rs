@@ -118,6 +118,8 @@ pub struct AppModel {
     pub(in crate::app) compose_attachments: Vec<AttachmentData>,
     pub(in crate::app) compose_error: Option<String>,
     pub(in crate::app) compose_drag_hover: bool,
+    /// What To or Cc suggests from the address book (#179).
+    pub(in crate::app) compose_suggestions: crate::app::Suggestions,
     pub(in crate::app) compose_draft: crate::app::drafts::ComposeDraft,
     /// Each account's outbox, the one open in the list pane, next drains (#11).
     pub(in crate::app) outbox: crate::app::Outbox,

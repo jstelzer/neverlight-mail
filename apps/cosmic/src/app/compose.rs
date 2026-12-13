@@ -13,6 +13,13 @@ use crate::ui::compose_dialog::ComposeMode;
 
 /// `r` replies, `R` (Shift-r) replies to all.
 impl AppModel {
+    /// To changed: keep it, save the draft, look up what's typed (#179).
+    pub(super) fn update_compose_to(&mut self, to: String) -> Task<Message> {
+        self.compose_to = to;
+        let edited = self.draft_edited();
+        Task::batch([edited, self.suggest(crate::app::RecipientField::To)])
+    }
+
     /// Add `files` to the compose attachments, each only if it fits the
     /// compose account's limits: the server's when it's connected, and what
     /// a draft keeps here (#99). Returns why each refused file was refused.
@@ -85,6 +92,7 @@ impl AppModel {
                 self.compose_error = None;
                 self.compose_draft = Default::default();
                 self.compose_phase = ComposePhase::Open;
+                self.clear_suggestions();
                 self.refresh_compose_cache();
             }
 
@@ -133,6 +141,7 @@ impl AppModel {
                 self.compose_error = None;
                 self.compose_draft = ComposeDraft::with_cc(to.cc);
                 self.compose_phase = ComposePhase::Open;
+                self.clear_suggestions();
                 self.refresh_compose_cache();
             }
 
@@ -170,6 +179,7 @@ impl AppModel {
                 self.compose_error = None;
                 self.compose_draft = Default::default();
                 self.compose_phase = ComposePhase::Open;
+                self.clear_suggestions();
                 self.refresh_compose_cache();
             }
 
@@ -183,10 +193,7 @@ impl AppModel {
                 self.compose_from = i;
                 return self.draft_edited();
             }
-            Message::ComposeToChanged(v) => {
-                self.compose_to = v;
-                return self.draft_edited();
-            }
+            Message::ComposeToChanged(v) => return self.update_compose_to(v),
             Message::ComposeSubjectChanged(v) => {
                 self.compose_subject = v;
                 return self.draft_edited();

@@ -150,6 +150,7 @@ impl AppModel {
                     from_selected: self.compose_from,
                     to: &self.compose_to,
                     cc: self.compose_draft.cc(),
+                    suggestions: &self.compose_suggestions,
                     subject: &self.compose_subject,
                     body: &self.compose_body,
                     attachments: &self.compose_attachments,

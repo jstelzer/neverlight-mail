@@ -3,6 +3,7 @@ mod actions;
 mod backfill;
 mod body;
 mod compose;
+mod contacts;
 mod drafts;
 mod init;
 mod layout;
@@ -19,6 +20,7 @@ mod vacation;
 mod view;
 mod watch;
 
+pub use contacts::{ContactsMsg, RecipientField, Suggestions};
 pub use drafts::DraftMsg;
 pub use masked_email::{MaskedEmails, MaskedMsg};
 pub use navigation::{KeyHelp, Triage};
@@ -88,6 +90,7 @@ impl cosmic::Application for AppModel {
             Message::Outbox(m) => self.handle_outbox(m),
             Message::AutoReply(m) => self.handle_auto_reply(m),
             Message::MaskedEmail(m) => self.handle_masked_email(m),
+            Message::Contacts(m) => self.handle_contacts(m),
             #[cfg(target_os = "linux")]
             Message::ComposeFileTransfer(_) | Message::ComposeFileTransferResolved(_) => {
                 self.handle_compose(message)

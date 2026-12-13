@@ -123,6 +123,7 @@ impl AppModel {
             compose_attachments: Vec::new(),
             compose_error: None,
             compose_drag_hover: false,
+            compose_suggestions: Default::default(),
             compose_draft: Default::default(),
             outbox: Default::default(),
             key_help: Default::default(),

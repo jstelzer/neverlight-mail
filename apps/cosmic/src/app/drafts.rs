@@ -95,7 +95,8 @@ impl AppModel {
             }
             DraftMsg::CcChanged(cc) => {
                 self.compose_draft.cc = cc;
-                return self.draft_edited();
+                let edited = self.draft_edited();
+                return Task::batch([edited, self.suggest(crate::app::RecipientField::Cc)]);
             }
             DraftMsg::Saved(Ok(())) => {}
             DraftMsg::Saved(Err(e)) => {
@@ -143,6 +144,7 @@ impl AppModel {
             DraftMsg::Queued(_, Err(e)) => {
                 // The draft stays saved; Send again, or Close to keep it.
                 self.compose_phase = ComposePhase::Open;
+                self.clear_suggestions();
                 self.compose_error = Some(format!("Not sent: {e}"));
             }
             DraftMsg::Background(Ok(done)) => log::info!("{done}"),
@@ -312,6 +314,7 @@ impl AppModel {
             cc: d.cc,
         };
         self.compose_phase = ComposePhase::Open;
+        self.clear_suggestions();
     }
 
     /// Push the account's drafts saved offline or before the app quit.

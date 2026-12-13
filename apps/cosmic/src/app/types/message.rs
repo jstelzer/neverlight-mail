@@ -143,6 +143,8 @@ pub enum Message {
     AutoReply(crate::app::AutoReplyMsg),
     /// Masked Email (#177).
     MaskedEmail(crate::app::MaskedMsg),
+    /// Contacts: compose's suggestions (#179).
+    Contacts(crate::app::ContactsMsg),
 
     /// EventSource push: server state changed, trigger delta sync.
     PushStateChanged(AccountId),

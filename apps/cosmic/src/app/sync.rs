@@ -119,13 +119,14 @@ impl AppModel {
                 // With the folders in, push drafts saved offline or before the
                 // app quit, send what waits in the outbox (#11), and read the
                 // auto-reply for the sidebar (#178) and the masked addresses
-                // (#177).
+                // (#177), and sync the address books (#179).
                 return Task::batch([
                     applied,
                     self.push_pending_drafts(&account_id),
                     self.drain_outbox(&account_id),
                     self.check_auto_reply(&account_id),
                     self.check_masked_email(&account_id),
+                    self.sync_contacts(&account_id),
                 ]);
             }
             Message::SyncFoldersComplete {
