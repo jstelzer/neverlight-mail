@@ -30,7 +30,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use age::secrecy::{ExposeSecret, SecretString};
 
-use crate::engine::config::{atomic_write, config_dir};
+use crate::engine::config::{atomic_write, config_dir, open_lock_file};
 
 /// The vault in the config directory.
 pub(crate) static VAULT: LazyLock<Vault> = LazyLock::new(|| Vault::at(config_dir()));
@@ -133,15 +133,7 @@ impl Vault {
     /// process exits, however it ends).
     fn claim(&self) -> Result<std::fs::File, VaultError> {
         let fail = |e: std::io::Error| VaultError::Failed(format!("lock the vault: {e}"));
-        std::fs::create_dir_all(&self.dir).map_err(fail)?;
-        let mut options = std::fs::OpenOptions::new();
-        options.create(true).truncate(false).write(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let file = options.open(self.dir.join("vault.lock")).map_err(fail)?;
+        let file = open_lock_file(&self.dir.join("vault.lock")).map_err(fail)?;
         match file.try_lock() {
             Ok(()) => Ok(file),
             Err(std::fs::TryLockError::WouldBlock) => Err(VaultError::InUse),

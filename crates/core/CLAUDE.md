@@ -49,8 +49,11 @@ crates/core/
 │   │                         session's primaryAccounts entry (#101), else a guess; apiUrl and the
 │   │                         other endpoints must be https when the session is (check_endpoints)
 │   ├── oauth_refresh.rs    — Refreshing an OAuth access token (draft -08 §6.4, §6.5): one at a time
-│   │                         per account, the stored refresh token, the new one stored before the
-│   │                         access token is used, a refused one discarded (SignedOut after);
+│   │                         per account, in this process and across processes sharing its keyring
+│   │                         entry (#174: a lock file in the config directory, oauth-refresh-<id>.lock,
+│   │                         where the store's lock_dir says), the stored refresh token, the new one
+│   │                         stored before the access token is used, a refused one discarded only if
+│   │                         it's still the stored one (a newer one is tried instead; SignedOut after);
 │   │                         kept by secrets.rs
 │   ├── secrets.rs          — Where credentials live (#149): the keyring, else the vault if this run
 │   │                         opened it, else memory, NEVER a file in clear text. REFRESH_TOKENS

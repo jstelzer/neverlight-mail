@@ -22,9 +22,10 @@
 //! moves it to the keyring or memory and deletes it from the file.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
-use crate::engine::config::{AuthBackend, FileAccountConfig, MultiAccountFileConfig};
+use crate::engine::config::{AuthBackend, FileAccountConfig, MultiAccountFileConfig, config_dir};
 use crate::engine::keyring;
 use crate::engine::vault::{VAULT, VaultError};
 
@@ -35,6 +36,12 @@ pub(crate) trait SecretStore: Sync {
     fn get(&self, key: &str) -> Result<Option<String>, String>;
     fn set(&self, key: &str, secret: &str) -> Result<(), String>;
     fn discard(&self, key: &str) -> Result<(), String>;
+    /// Where processes sharing this store take turns changing a secret
+    /// (#174: two apps renewing one account's refresh token); `None` if
+    /// only this process uses it.
+    fn lock_dir(&self) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// OAuth refresh tokens, by account id.
@@ -106,6 +113,10 @@ pub(crate) trait Backing: Sync {
     fn legacy_get(&self, key: &str) -> Result<Option<String>, String>;
     /// Delete that copy from the config file.
     fn legacy_clear(&self, key: &str) -> Result<(), String>;
+    /// As `SecretStore::lock_dir`.
+    fn lock_dir(&self) -> Option<PathBuf> {
+        None
+    }
 }
 
 impl<B: Backing> Stored<B> {
@@ -189,6 +200,10 @@ impl<B: Backing> SecretStore for Stored<B> {
             false => Err(failed.join("; ")),
         }
     }
+
+    fn lock_dir(&self) -> Option<PathBuf> {
+        self.backing.lock_dir()
+    }
 }
 
 /// OAuth refresh tokens: keyring entries by account id; the old clear-text
@@ -223,6 +238,10 @@ impl Backing for RefreshTokens {
     }
     fn legacy_clear(&self, account_id: &str) -> Result<(), String> {
         rewrite(|a| forget_clear_refresh_token(a, account_id))
+    }
+    /// Every process on this machine reads the same keyring entry.
+    fn lock_dir(&self) -> Option<PathBuf> {
+        Some(config_dir())
     }
 }
 

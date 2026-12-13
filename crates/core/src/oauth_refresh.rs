@@ -3,22 +3,31 @@
 //!
 //! - one refresh at a time per account, so two connects never present the
 //!   same refresh token, one of them just superseded (which a server may
-//!   take as theft and answer by revoking the whole sign-in);
+//!   take as theft and answer by revoking the whole sign-in). Within a
+//!   process by a lock per account; across processes (two apps on one
+//!   keyring entry, #174) by a lock file where the store says
+//!   (`SecretStore::lock_dir`);
 //! - the refresh token read from where it's stored now, not from the copy
 //!   loaded at startup, which a refresh since may have superseded;
 //! - a new refresh token stored before the access token is used;
 //! - a refresh token the server refused (`invalid_grant`, `invalid_client`)
 //!   discarded, so the account asks for a new sign-in instead of trying it
-//!   again.
+//!   again; but only if it's still the stored one. If another was stored
+//!   meanwhile (a sign-in, or a process that didn't take the lock), that one
+//!   is tried instead, and never discarded for the old one's refusal.
 //!
 //! The token is kept by `secrets::REFRESH_TOKENS` (the keyring, else
 //! memory, never a file); tests use their own store.
 
 use std::collections::HashMap;
+use std::fs::{File, TryLockError};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
-use neverlight_mail_oauth::OAuthError;
+use neverlight_mail_oauth::{OAuthError, TokenSet};
 
+use crate::engine::config::open_lock_file;
 use crate::engine::error::ConnectError;
 use crate::engine::secrets::SecretStore;
 use crate::engine::session::OAUTH_SCOPE;
@@ -58,6 +67,13 @@ impl std::fmt::Debug for Fresh {
     }
 }
 
+/// How long to wait for another process renewing the account: its token
+/// request gives up after 30 s, and then it stores and lets go.
+const OTHER_PROCESS_WAIT: Duration = Duration::from_secs(60);
+
+/// How often to look whether the other process is done.
+const OTHER_PROCESS_POLL: Duration = Duration::from_millis(50);
+
 /// Refresh the account's access token and return it, once its new refresh
 /// token, if any, is stored.
 pub(crate) async fn refresh(
@@ -66,31 +82,30 @@ pub(crate) async fn refresh(
 ) -> Result<Fresh, ConnectError> {
     let lock = account_lock(grant.account_id);
     let _one_at_a_time = lock.lock().await;
+    // After this process's lock, so this process never waits on itself.
+    let _other_processes = match store.lock_dir() {
+        Some(dir) => Some(other_processes(&dir, grant.account_id).await?),
+        None => None,
+    };
 
-    let current = store
+    let mut current = store
         .get(grant.account_id)
         .map_err(ConnectError::TokenStore)?
         .ok_or(ConnectError::SignedOut)?;
 
     log::info!("Refreshing OAuth token for account {}", grant.account_id);
-    let tokens = match neverlight_mail_oauth::refresh_access_token(
-        grant.token_endpoint,
-        grant.client_id,
-        &current,
-        OAUTH_SCOPE,
-        grant.resource,
-    )
-    .await
-    {
+    let tokens = match renew(grant, &current).await {
         Ok(tokens) => tokens,
-        Err(e) => {
-            if revoked(&e)
-                && let Err(why) = store.discard(grant.account_id)
-            {
-                log::warn!("Couldn't discard the refused refresh token: {why}");
+        Err(e) => match stored_since(store, grant.account_id, &current, &e) {
+            Some(newer) => {
+                log::info!("A newer refresh token was stored meanwhile; trying it");
+                current = newer;
+                renew(grant, &current)
+                    .await
+                    .map_err(|e| give_up(store, grant.account_id, &current, e))?
             }
-            return Err(ConnectError::Refresh(e));
-        }
+            None => return Err(give_up(store, grant.account_id, &current, e)),
+        },
     };
 
     if let Some(new) = tokens.refresh_token.as_deref()
@@ -104,6 +119,90 @@ pub(crate) async fn refresh(
         access_token: tokens.access_token,
         expires_in: tokens.expires_in,
     })
+}
+
+async fn renew(grant: &Grant<'_>, refresh_token: &str) -> Result<TokenSet, OAuthError> {
+    neverlight_mail_oauth::refresh_access_token(
+        grant.token_endpoint,
+        grant.client_id,
+        refresh_token,
+        OAUTH_SCOPE,
+        grant.resource,
+    )
+    .await
+}
+
+/// After `refused` was refused as dead: the token stored now, if it isn't
+/// that one (stored since it was read).
+fn stored_since(
+    store: &(impl SecretStore + ?Sized),
+    account_id: &str,
+    refused: &str,
+    e: &OAuthError,
+) -> Option<String> {
+    if !revoked(e) {
+        return None;
+    }
+    store
+        .get(account_id)
+        .ok()
+        .flatten()
+        .filter(|now| now != refused)
+}
+
+/// The refresh failed. A dead token is discarded, so the account asks for
+/// a new sign-in, but only if it's still the stored one: a newer one stored
+/// meanwhile is someone else's renewal or sign-in, and stays.
+fn give_up(
+    store: &(impl SecretStore + ?Sized),
+    account_id: &str,
+    refused: &str,
+    e: OAuthError,
+) -> ConnectError {
+    let still_stored = matches!(store.get(account_id), Ok(Some(now)) if now == refused);
+    if revoked(&e)
+        && still_stored
+        && let Err(why) = store.discard(account_id)
+    {
+        log::warn!("Couldn't discard the refused refresh token: {why}");
+    }
+    ConnectError::Refresh(e)
+}
+
+/// The account's lock file in `dir`, locked: another process renewing the
+/// same account's token (sharing its keyring entry) finishes first, and
+/// this one then reads what it stored. Released when dropped.
+async fn other_processes(dir: &Path, account_id: &str) -> Result<File, ConnectError> {
+    let fail = |e: std::io::Error| ConnectError::TokenStore(format!("lock the renewal: {e}"));
+    let file = open_lock_file(&lock_path(dir, account_id)).map_err(fail)?;
+    let give_up_at = Instant::now() + OTHER_PROCESS_WAIT;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) if Instant::now() < give_up_at => {
+                tokio::time::sleep(OTHER_PROCESS_POLL).await;
+            }
+            Err(TryLockError::WouldBlock) => {
+                return Err(ConnectError::TokenStore(
+                    "another process has been renewing this account's sign-in for a minute".into(),
+                ));
+            }
+            Err(TryLockError::Error(e)) => return Err(fail(e)),
+        }
+    }
+}
+
+/// The account's lock file: its id, kept to characters any file system
+/// takes.
+fn lock_path(dir: &Path, account_id: &str) -> PathBuf {
+    let name: String = account_id
+        .chars()
+        .map(|c| match c.is_ascii_alphanumeric() || c == '-' {
+            true => c,
+            false => '_',
+        })
+        .collect();
+    dir.join(format!("oauth-refresh-{name}.lock"))
 }
 
 /// The token endpoint says the refresh token or the client id is dead

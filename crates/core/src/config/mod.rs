@@ -12,6 +12,6 @@ pub use file::{
     AccountCapabilities, AuthBackend, FileAccountConfig, HistorySync, MultiAccountFileConfig,
     remove_account,
 };
-pub(crate) use file::{PasswordBackend, atomic_write, config_dir};
+pub(crate) use file::{PasswordBackend, atomic_write, config_dir, open_lock_file};
 pub use layout::LayoutConfig;
 pub use resolve::{ConfigNeedsInput, resolve_all_accounts};
