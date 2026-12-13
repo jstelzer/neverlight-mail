@@ -4,3 +4,5 @@
 # Local Claude Code permissions; per machine, not project state
 .claude/settings.local.json
 mise.local.toml
+# LLVM coverage output: the Xcode/ASan test runs write default.profraw in the working dir
+*.profraw

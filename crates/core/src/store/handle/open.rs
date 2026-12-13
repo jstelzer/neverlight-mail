@@ -11,7 +11,8 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::engine::store::commands::{CacheCmd, Queued};
 use crate::engine::store::dispatch;
-use crate::engine::store::schema::{attach_drafts, migrate, move_aside};
+use crate::engine::store::migrate::{move_aside, use_wal};
+use crate::engine::store::schema::{attach_drafts, migrate};
 
 #[derive(Clone)]
 pub struct CacheHandle {
@@ -69,11 +70,11 @@ impl CacheHandle {
     /// Pragmas, then the schema migrations.
     fn prepare(conn: &mut Connection) -> Result<(), CacheError> {
         conn.execute_batch(
-            "PRAGMA foreign_keys = ON;\
-             PRAGMA journal_mode = WAL;\
-             PRAGMA busy_timeout = 5000;",
+            "PRAGMA busy_timeout = 5000;\
+             PRAGMA foreign_keys = ON;",
         )
         .map_err(sqlite("Failed to set cache pragmas"))?;
+        use_wal(conn, "main")?;
         migrate(conn)
     }
 

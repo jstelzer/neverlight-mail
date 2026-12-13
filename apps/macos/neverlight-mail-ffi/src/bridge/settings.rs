@@ -5,7 +5,6 @@ use neverlight_mail_core::config::{self, AuthBackend, FileAccountConfig, History
 use neverlight_mail_core::setup::{
     FieldId, SetupFields, SetupInput, SetupModel, SetupOutcome, SetupTransition, SignsIn,
 };
-use neverlight_mail_core::store::CacheHandle;
 
 use super::ffi::FfiError;
 use super::ffi::{FfiAccountSettings, FfiAuthKind, FfiHistorySyncMode, FfiOAuthReauthInfo};
@@ -126,8 +125,7 @@ pub fn ffi_oauth_reauth_info(account_id: String) -> Result<FfiOAuthReauthInfo, F
 /// Remove an account: its config entry, stored credential, and cached mail.
 pub async fn ffi_remove_account(account_id: String) -> Result<(), FfiError> {
     config::remove_account(&account_id)?;
-    let cache =
-        CacheHandle::open("neverlight-mail").map_err(|e| format!("Cache not available: {e}"))?;
+    let cache = super::connect::shared_cache().map_err(|e| format!("Cache not available: {e}"))?;
     Ok(cache.remove_account(account_id).await?)
 }
 
