@@ -1,0 +1,132 @@
+import AppKit
+import WebKit
+import XCTest
+
+@testable import NeverlightMail
+
+/// The original view makes no request with remote content blocked (#35,
+/// #119): a hostile message points each way HTML can reach the network at
+/// a watcher, by hostname and by loopback address, and nothing reaches it.
+///
+/// The view runs with the app's own configuration, but its proxy points at
+/// the watcher instead of nowhere, so a load by hostname arrives as a
+/// `CONNECT` without any DNS (the dead proxy's job is to fail those).
+/// Loopback addresses skip any proxy (and ATS): they reach the watcher
+/// directly, and only the rule list and the CSP stop them. The control (remote content
+/// allowed) shows the watcher sees what gets through.
+@MainActor
+final class OriginalHTMLLeakTests: XCTestCase {
+    private var watcher: LoadWatcher!
+    private var port: UInt16 = 0
+    private var rulesDirectory: URL!
+    private var rules: WKContentRuleList!
+
+    /// A name nothing resolves; only the watcher, as the proxy, sees it.
+    /// HTTPS: App Transport Security refuses an app's plain-HTTP loads to a
+    /// host before any proxy, which would test ATS rather than the view.
+    private let host = "https://leak.nl-test.invalid"
+    private var loopback: String { "http://127.0.0.1:\(port)" }
+
+    override func setUp() async throws {
+        watcher = try LoadWatcher()
+        port = try await watcher.start()
+        rulesDirectory = FileManager.default.temporaryDirectory.appending(path: "nl-original-rules-\(UUID())")
+        rules = try await OriginalHTML.compileRules(in: rulesDirectory)
+    }
+
+    override func tearDown() async throws {
+        watcher.stop()
+        try? FileManager.default.removeItem(at: rulesDirectory)
+    }
+
+    func testBlockedMakesNoRequestToAHost() async {
+        _ = await show(OriginalHTMLCorpus.hostile(host), remote: .blocked)
+        XCTAssertEqual(watcher.seen, [])
+    }
+
+    func testBlockedMakesNoRequestToALoopbackAddress() async {
+        _ = await show(OriginalHTMLCorpus.hostile(loopback), remote: .blocked)
+        XCTAssertEqual(watcher.seen, [])
+    }
+
+    /// The control: what the watcher sees once remote content is allowed.
+    func testTheWatcherSeesWhatAllowedLoads() async {
+        _ = await show(OriginalHTMLCorpus.hostile(host), remote: .allowed)
+        XCTAssertTrue(watcher.seen.contains("CONNECT leak.nl-test.invalid:443"), "\(watcher.seen)")
+
+        _ = await show(OriginalHTMLCorpus.hostile(loopback), remote: .allowed)
+        XCTAssertTrue(watcher.seen.contains("GET /img-src"), "\(watcher.seen)")
+        // Allowed is still JavaScript off: the script's image never loads.
+        XCTAssertFalse(watcher.seen.contains("GET /js-image"), "\(watcher.seen)")
+    }
+
+    func testScriptsDontRun() async {
+        let shown = await show("<title>as sent</title><script>document.title = 'ran'</script>", remote: .blocked)
+        XCTAssertEqual(shown.view.title, "as sent")
+    }
+
+    func testInlinePartsComeFromTheMessage() async {
+        let png = OriginalHTMLCorpus.png1px
+        let parts = ["logo@shop.example": OriginalPart(mimeType: "image/png", data: png)]
+        let html = #"<img src="cid:logo@shop.example"><img src="cid:missing">"#
+        let shown = await show(html, remote: .blocked, parts: parts)
+        XCTAssertEqual(shown.handler.served, ["logo@shop.example"])
+        XCTAssertEqual(watcher.seen, [])
+    }
+
+    /// The meta refresh is refused, not followed. (Frames and objects never
+    /// get as far as a navigation: the rule list blocks their loads.)
+    func testOnlyTheMessageLoads() async {
+        let shown = await show(OriginalHTMLCorpus.hostile(host), remote: .blocked)
+        XCTAssertTrue(shown.navigation.refused.contains("main \(host)/meta-refresh"), "\(shown.navigation.refused)")
+        XCTAssertEqual(shown.view.url, OriginalHTML.messageURL)
+    }
+
+    func testAFollowedLinkGoesToTheApp() async throws {
+        let shown = await show(#"<a id="go" href="https://shop.example/order">Order</a>"#, remote: .blocked)
+        // The app's own script, which content settings don't stop; the
+        // message's can't run.
+        _ = try await shown.view.evaluateJavaScript("document.getElementById('go').click()")
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(shown.links.urls, [URL(string: "https://shop.example/order")!])
+        XCTAssertEqual(shown.view.url, OriginalHTML.messageURL)
+    }
+
+    // MARK: - Showing a message
+
+    /// The links the view handed to the app.
+    private final class Links {
+        var urls: [URL] = []
+    }
+
+    private struct Shown {
+        let view: WKWebView
+        let window: NSWindow
+        let navigation: OriginalNavigation
+        let handler: OriginalSchemeHandler
+        let links: Links
+    }
+
+    /// Shows `html` in an offscreen window, then waits for what it loads.
+    private func show(
+        _ html: String, remote: RemoteContent, parts: [String: OriginalPart] = [:]
+    ) async -> Shown {
+        let config = OriginalHTML.configuration(
+            remote: remote, html: html, parts: parts, rules: rules, observer: watcher.endpoint)
+        guard let handler = config.urlSchemeHandler(forURLScheme: "nl-msg") as? OriginalSchemeHandler else {
+            fatalError("the configuration serves the message")
+        }
+        let frame = NSRect(x: 0, y: 0, width: 800, height: 1200)
+        let view = WKWebView(frame: frame, configuration: config)
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = view
+        let links = Links()
+        let navigation = OriginalNavigation { links.urls.append($0) }
+        view.navigationDelegate = navigation
+        view.load(URLRequest(url: OriginalHTML.messageURL))
+        await navigation.waitUntilLoaded()
+        // Lazy loads, the meta refresh (1 s) and anything late.
+        try? await Task.sleep(for: .seconds(2))
+        return Shown(view: view, window: window, navigation: navigation, handler: handler, links: links)
+    }
+}
