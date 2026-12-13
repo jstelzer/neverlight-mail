@@ -4272,3 +4272,274 @@ extension FfiVerifiedAccount: Vectorizable {
 
 
 
+public func ffi_fixture_vacation() -> FfiVacation {
+    FfiVacation(ptr: __swift_bridge__$ffi_fixture_vacation())
+}
+public enum FfiAutoReply {
+    case On
+    case Off
+}
+extension FfiAutoReply {
+    func intoFfiRepr() -> __swift_bridge__$FfiAutoReply {
+        switch self {
+            case FfiAutoReply.On:
+                return __swift_bridge__$FfiAutoReply(tag: __swift_bridge__$FfiAutoReply$On)
+            case FfiAutoReply.Off:
+                return __swift_bridge__$FfiAutoReply(tag: __swift_bridge__$FfiAutoReply$Off)
+        }
+    }
+}
+extension __swift_bridge__$FfiAutoReply {
+    func intoSwiftRepr() -> FfiAutoReply {
+        switch self.tag {
+            case __swift_bridge__$FfiAutoReply$On:
+                return FfiAutoReply.On
+            case __swift_bridge__$FfiAutoReply$Off:
+                return FfiAutoReply.Off
+            default:
+                fatalError("Unreachable")
+        }
+    }
+}
+extension __swift_bridge__$Option$FfiAutoReply {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiAutoReply> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiAutoReply>) -> __swift_bridge__$Option$FfiAutoReply {
+        if let v = val {
+            return __swift_bridge__$Option$FfiAutoReply(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiAutoReply(is_some: false, val: __swift_bridge__$FfiAutoReply())
+        }
+    }
+}
+extension FfiAutoReply: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiAutoReply$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiAutoReply$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: Self) {
+        __swift_bridge__$Vec_FfiAutoReply$push(vecPtr, value.intoFfiRepr())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiAutoReply$pop(vecPtr)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiAutoReply$get(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiAutoReply$get_mut(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<Self> {
+        UnsafePointer<Self>(OpaquePointer(__swift_bridge__$Vec_FfiAutoReply$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiAutoReply$len(vecPtr)
+    }
+}
+public struct FfiVacationForm {
+    public var reply: FfiAutoReply
+    public var from: RustString
+    public var back: RustString
+    public var subject: RustString
+    public var text: RustString
+
+    public init(reply: FfiAutoReply,from: RustString,back: RustString,subject: RustString,text: RustString) {
+        self.reply = reply
+        self.from = from
+        self.back = back
+        self.subject = subject
+        self.text = text
+    }
+
+    @inline(__always)
+    func intoFfiRepr() -> __swift_bridge__$FfiVacationForm {
+        { let val = self; return __swift_bridge__$FfiVacationForm(reply: val.reply.intoFfiRepr(), from: { let rustString = val.from.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), back: { let rustString = val.back.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), subject: { let rustString = val.subject.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), text: { let rustString = val.text.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); }()
+    }
+}
+extension __swift_bridge__$FfiVacationForm {
+    @inline(__always)
+    func intoSwiftRepr() -> FfiVacationForm {
+        { let val = self; return FfiVacationForm(reply: val.reply.intoSwiftRepr(), from: RustString(ptr: val.from), back: RustString(ptr: val.back), subject: RustString(ptr: val.subject), text: RustString(ptr: val.text)); }()
+    }
+}
+extension __swift_bridge__$Option$FfiVacationForm {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiVacationForm> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiVacationForm>) -> __swift_bridge__$Option$FfiVacationForm {
+        if let v = val {
+            return __swift_bridge__$Option$FfiVacationForm(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiVacationForm(is_some: false, val: __swift_bridge__$FfiVacationForm())
+        }
+    }
+}
+
+
+extension FfiJmapSessionRef {
+    public func vacation() async throws -> FfiVacation {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiVacationAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$vacation>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiVacationAndFfiError$ResultOk: wrapper.cb(.success(FfiVacation(ptr: rustFnRetVal.payload.ok))) case __swift_bridge__$ResultFfiVacationAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiVacation, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$vacation(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$vacation(wrapperPtr, onComplete, ptr)
+        })
+    }
+    class CbWrapper$FfiJmapSession$vacation {
+        var cb: (Result<FfiVacation, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiVacation, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+
+    public func save_vacation(_ vacation: FfiVacation) async throws -> FfiVacation {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiVacationAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$save_vacation>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiVacationAndFfiError$ResultOk: wrapper.cb(.success(FfiVacation(ptr: rustFnRetVal.payload.ok))) case __swift_bridge__$ResultFfiVacationAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiVacation, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$save_vacation(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$save_vacation(wrapperPtr, onComplete, ptr, {vacation.isOwned = false; return vacation.ptr;}())
+        })
+    }
+    class CbWrapper$FfiJmapSession$save_vacation {
+        var cb: (Result<FfiVacation, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiVacation, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+}
+
+public class FfiVacation: FfiVacationRefMut {
+    var isOwned: Bool = true
+
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+
+    deinit {
+        if isOwned {
+            __swift_bridge__$FfiVacation$_free(ptr)
+        }
+    }
+}
+public class FfiVacationRefMut: FfiVacationRef {
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+}
+public class FfiVacationRef {
+    var ptr: UnsafeMutableRawPointer
+
+    public init(ptr: UnsafeMutableRawPointer) {
+        self.ptr = ptr
+    }
+}
+extension FfiVacationRef {
+    public func vacation_form() -> Optional<FfiVacationForm> {
+        __swift_bridge__$FfiVacation$vacation_form(ptr).intoSwiftRepr()
+    }
+
+    public func vacation_summary() -> Optional<RustString> {
+        { let val = __swift_bridge__$FfiVacation$vacation_summary(ptr); if val != nil { return RustString(ptr: val!) } else { return nil } }()
+    }
+
+    public func vacation_edited(_ form: FfiVacationForm) throws -> FfiVacation {
+        try { let val = __swift_bridge__$FfiVacation$vacation_edited(ptr, form.intoFfiRepr()); switch val.tag { case __swift_bridge__$ResultFfiVacationAndFfiError$ResultOk: return FfiVacation(ptr: val.payload.ok) case __swift_bridge__$ResultFfiVacationAndFfiError$ResultErr: throw val.payload.err.intoSwiftRepr() default: fatalError() } }()
+    }
+}
+extension FfiVacation: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiVacation$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiVacation$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: FfiVacation) {
+        __swift_bridge__$Vec_FfiVacation$push(vecPtr, {value.isOwned = false; return value.ptr;}())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let pointer = __swift_bridge__$Vec_FfiVacation$pop(vecPtr)
+        if pointer == nil {
+            return nil
+        } else {
+            return (FfiVacation(ptr: pointer!) as! Self)
+        }
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiVacationRef> {
+        let pointer = __swift_bridge__$Vec_FfiVacation$get(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiVacationRef(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiVacationRefMut> {
+        let pointer = __swift_bridge__$Vec_FfiVacation$get_mut(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiVacationRefMut(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<FfiVacationRef> {
+        UnsafePointer<FfiVacationRef>(OpaquePointer(__swift_bridge__$Vec_FfiVacation$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiVacation$len(vecPtr)
+    }
+}
+
+
+

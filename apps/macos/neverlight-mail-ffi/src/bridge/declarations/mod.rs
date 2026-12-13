@@ -1,6 +1,6 @@
 //! The swift-bridge declarations, alone so the lint expectation in `bridge/mod.rs`
 //! covers only bridges and their glue. One bridge per file: this one, `outbox.rs`
-//! (#11), `policy.rs` (#17) and `setup.rs` (#128), which reuse its types
+//! (#11), `policy.rs` (#17), `setup.rs` (#128) and `vacation.rs` (#178), which reuse its types
 //! (`already_declared`).
 
 use super::*;
@@ -8,11 +8,13 @@ use super::*;
 mod outbox;
 mod policy;
 mod setup;
+mod vacation;
 pub(super) use outbox::{FfiDrained, FfiOutboxItem, FfiSendState, FfiUnqueued};
 pub(super) use policy::{
     FfiDoing, FfiFinish, FfiRecovery, FfiRefreshDecision, FfiResponse, FfiRetry, FfiUrgency,
 };
 pub(super) use setup::{FfiOAuthGrant, FfiSavedAccount};
+pub(super) use vacation::{FfiAutoReply, FfiVacationForm};
 
 #[swift_bridge::bridge]
 pub(super) mod ffi {

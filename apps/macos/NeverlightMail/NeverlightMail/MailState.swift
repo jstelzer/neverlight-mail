@@ -38,6 +38,9 @@ final class MailState {
     /// column shows (no folder is selected then).
     var outboxByAccount: [String: [OutboxItem]] = [:]
     var outboxAccount: String?
+    /// Each account's auto-reply (#178), and the sheet editing one.
+    var autoReplyByAccount: [String: AutoReplyStatus] = [:]
+    var autoReplySheet: AutoReplySheet?
     /// Each account's next outbox drain.
     @ObservationIgnored var outboxDrainTasks: [String: Task<Void, Never>] = [:]
     /// The column a compact (iPhone) split view shows; opening the outbox

@@ -74,6 +74,7 @@ extension MailState {
             startIdleWatch()
             startBackfillForAllAccounts()
             drainAllOutboxes()
+            checkAllAutoReplies()
             #if os(iOS)
             Self.scheduleBackgroundRefresh()
             #endif

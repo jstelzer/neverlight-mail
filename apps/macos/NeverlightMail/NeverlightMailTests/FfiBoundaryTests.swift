@@ -327,6 +327,37 @@ final class FfiBoundaryTests: XCTestCase {
         XCTAssertNil(list.outbox_at(3))
     }
 
+    /// The auto-reply (#178): the form crosses both ways, its summary, a bad day.
+    func testAutoReplyCrossesBothWays() throws {
+        let read = ffi_fixture_vacation()
+        let form = try XCTUnwrap(read.vacation_form())
+        guard case .On = form.reply else { return XCTFail("not On") }
+        XCTAssertEqual(form.from.toString(), "")
+        XCTAssertEqual(form.back.toString(), "")
+        XCTAssertEqual(form.subject.toString(), unicode)
+        XCTAssertEqual(form.text.toString(), "\(unicode)\nBack soon.")
+        XCTAssertEqual(read.vacation_summary()?.toString(), "replying")
+
+        let status = MailStore.autoReplyStatus(read)
+        guard case .known(var edited, summary: "replying") = status else { return XCTFail("\(status)") }
+        let day = try XCTUnwrap(MailStore.day("2030-01-10"))
+        XCTAssertEqual(MailStore.dayText(day), "2030-01-10")
+        edited.dayBack = day
+        edited.reply = .off
+        let saved = try read.vacation_edited(MailStore.ffiForm(edited))
+        guard case .known(let back, summary: nil) = MailStore.autoReplyStatus(saved) else {
+            return XCTFail("still on")
+        }
+        XCTAssertEqual(back, edited)
+
+        var bad = MailStore.ffiForm(edited)
+        bad.back = RustString("Friday")
+        XCTAssertThrowsError(try read.vacation_edited(bad)) { error in
+            guard case .Failed(let message) = error as? FfiError else { return XCTFail("\(error)") }
+            XCTAssertTrue(message.toString().contains("Friday"))
+        }
+    }
+
     func testOutboxResultsRoundTrip() {
         let drained = ffi_fixture_echo_drained(FfiDrained(sent: 2, failed: 1, next_attempt_at: 42))
         XCTAssertEqual(drained.sent, 2)
@@ -348,6 +379,7 @@ final class FfiBoundaryTests: XCTestCase {
             _ = ffi_fixture_echo_string(unicode).toString()
             _ = try? ffi_fixture_error(6)
             _ = ffi_fixture_outbox().outbox_at(0)?.subject.toString()
+            _ = ffi_fixture_vacation().vacation_form()?.text.toString()
         }
     }
 }

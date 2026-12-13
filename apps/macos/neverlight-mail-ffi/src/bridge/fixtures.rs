@@ -227,6 +227,18 @@ pub fn ffi_fixture_echo_scope(value: FfiReplyScope) -> FfiReplyScope {
 }
 
 /// One outbox message in each state (#11).
+/// An auto-reply that's on, with no dates: its summary is "replying".
+pub fn ffi_fixture_vacation() -> super::FfiVacation {
+    use neverlight_mail_core::vacation::{AutoReply, VacationResponse};
+    super::FfiVacation::new(Some(VacationResponse {
+        reply: AutoReply::On,
+        from: None,
+        until: None,
+        subject: Some(UNICODE.to_owned()),
+        text: format!("{UNICODE}\nBack soon."),
+    }))
+}
+
 pub fn ffi_fixture_outbox() -> super::FfiOutboxList {
     use neverlight_mail_core::drafts::{OutboxItem, SendState};
     let item = |id: &str, state| OutboxItem {

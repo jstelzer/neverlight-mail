@@ -10,6 +10,7 @@ extension FfiBodyResult: @unchecked Sendable {}
 extension FfiResumedDraft: @unchecked Sendable {}
 extension FfiOutboxList: @unchecked Sendable {}
 extension FfiSenders: @unchecked Sendable {}
+extension FfiVacation: @unchecked Sendable {}
 extension FfiVerifiedAccount: @unchecked Sendable {}
 
 // Transparent structs containing RustString (a class) need explicit Sendable
@@ -18,6 +19,7 @@ extension FfiOAuthStartResult: @unchecked Sendable {}
 extension FfiTokenResult: @unchecked Sendable {}
 extension FfiOAuthGrant: @unchecked Sendable {}
 extension FfiOAuthCallback: @unchecked Sendable {}
+extension FfiVacationForm: @unchecked Sendable {}
 extension FfiDraft: @unchecked Sendable {}
 
 // Shared enums are plain values, but the generated type doesn't declare it.
@@ -34,6 +36,7 @@ extension FfiDiscarded: @unchecked Sendable {}
 extension FfiOutboxItem: @unchecked Sendable {}
 extension FfiDrained: @unchecked Sendable {}
 extension FfiUnqueued: @unchecked Sendable {}
+extension FfiAutoReply: @unchecked Sendable {}
 
 // Every bridge call throws FfiError. Its text is the description, so
 // errorMessage() and localizedDescription show it; decide from the case.

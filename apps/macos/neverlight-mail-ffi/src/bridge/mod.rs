@@ -10,6 +10,7 @@ mod session;
 mod settings;
 mod setup;
 mod types;
+mod vacation;
 
 pub use connect::*;
 pub use drafts::FfiResumedDraft;
@@ -20,6 +21,7 @@ pub use policy::*;
 pub use settings::*;
 pub use setup::*;
 pub use types::*;
+pub use vacation::*;
 
 // swift-bridge 0.1.59's generated glue casts opaque-type pointers to their own
 // type when they're returned inside Result, which trips clippy's
