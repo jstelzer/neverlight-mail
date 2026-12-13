@@ -50,13 +50,11 @@ fn a_damaged_grant_does_not_open() {
     let host = GrantReceiver::new();
     let blob = seal_grant(URL, &grant(), &host.key()).unwrap();
     let mut lines: Vec<String> = blob.lines().map(String::from).collect();
+    // One base64 character of the body, always changed (a replacement
+    // that could equal the original made this pass now and then).
     let middle = lines.len() / 2;
-    let flipped = lines[middle].replacen('A', "B", 1);
-    let flipped = match flipped == lines[middle] {
-        true => lines[middle].replacen(|c: char| c.is_ascii_alphabetic(), "Q", 1),
-        false => flipped,
-    };
-    lines[middle] = flipped;
+    let first = lines[middle].remove(0);
+    lines[middle].insert(0, if first == 'A' { 'B' } else { 'A' });
     assert!(host.open(&lines.join("\n")).is_err());
     let cut: String = blob.lines().take(3).collect::<Vec<_>>().join("\n");
     assert!(GrantReceiver::new().open(&cut).is_err());
