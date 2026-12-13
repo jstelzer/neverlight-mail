@@ -80,39 +80,43 @@ pub(crate) fn parse_unfinished_address_list(input: &str) -> Vec<Recipient> {
 /// Split on `,` and `;` outside double quotes and angle brackets.
 fn split_outside_quotes(input: &str) -> Vec<String> {
     let mut pieces = Vec::new();
-    let mut current = String::new();
+    let mut start = 0;
+    for at in separators(input) {
+        pieces.push(input[start..at].to_owned());
+        start = at + 1;
+    }
+    pieces.push(input[start..].to_owned());
+    pieces
+}
+
+/// Where the entry being typed starts: just past the last `,` or `;`
+/// outside double quotes and angle brackets, else 0.
+pub(crate) fn last_entry_start(input: &str) -> usize {
+    separators(input).last().map_or(0, |at| at + 1)
+}
+
+/// The byte offsets of the `,` and `;` that separate entries: not inside
+/// double quotes (a `\` escapes the next character there) or angle brackets.
+fn separators(input: &str) -> Vec<usize> {
+    let mut found = Vec::new();
     let mut in_quotes = false;
     let mut in_angle = false;
     let mut escaped = false;
-    for c in input.chars() {
+    for (at, c) in input.char_indices() {
         if escaped {
-            current.push(c);
             escaped = false;
             continue;
         }
         match c {
-            '\\' if in_quotes => {
-                current.push(c);
-                escaped = true;
-            }
-            '"' => {
-                in_quotes = !in_quotes;
-                current.push(c);
-            }
-            '<' if !in_quotes => {
-                in_angle = true;
-                current.push(c);
-            }
-            '>' if !in_quotes => {
-                in_angle = false;
-                current.push(c);
-            }
-            ',' | ';' if !in_quotes && !in_angle => pieces.push(std::mem::take(&mut current)),
-            _ => current.push(c),
+            '\\' if in_quotes => escaped = true,
+            '"' => in_quotes = !in_quotes,
+            '<' if !in_quotes => in_angle = true,
+            '>' if !in_quotes => in_angle = false,
+            ',' | ';' if !in_quotes && !in_angle => found.push(at),
+            _ => {}
         }
     }
-    pieces.push(current);
-    pieces
+    found
 }
 
 fn parse_one(entry: &str) -> Result<Recipient, String> {

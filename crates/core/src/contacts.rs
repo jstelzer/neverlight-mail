@@ -12,7 +12,7 @@
 
 use serde_json::{Value, json};
 
-use crate::engine::address::format_address;
+use crate::engine::address::{format_address, last_entry_start};
 use crate::engine::client::{JmapClient, MethodCall};
 use crate::engine::error::JmapError;
 use crate::engine::store::CacheHandle;
@@ -36,6 +36,23 @@ impl Contact {
     pub fn recipient(&self) -> String {
         format_address(Some(&self.name), &self.email)
     }
+}
+
+/// What's being typed in a recipient field (To, Cc), to look up: the entry
+/// after the last separator, trimmed. Empty right after one.
+pub fn typing(field: &str) -> &str {
+    field[last_entry_start(field)..].trim()
+}
+
+/// The field with the entry being typed replaced by `contact`, and a
+/// separator after it, ready for the next.
+pub fn complete(field: &str, contact: &Contact) -> String {
+    let before = field[..last_entry_start(field)].trim_end();
+    let gap = match before.is_empty() {
+        true => "",
+        false => " ",
+    };
+    format!("{before}{gap}{}, ", contact.recipient())
 }
 
 /// A card as the cache keeps it: its name and addresses, most preferred

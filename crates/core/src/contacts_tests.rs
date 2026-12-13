@@ -425,3 +425,34 @@ fn choosing_a_contact_fills_in_its_name_and_address() {
     );
     assert_eq!(contact("").recipient(), "ada@example.com");
 }
+
+#[test]
+fn the_entry_being_typed_is_after_the_last_separator() {
+    assert_eq!(typing(""), "");
+    assert_eq!(typing("ad"), "ad");
+    assert_eq!(typing("grace@navy.example, Ad"), "Ad");
+    assert_eq!(typing("a@example.com; "), "");
+    // A comma inside a quoted name or an address doesn't separate.
+    assert_eq!(typing("\"Lovelace, Ada"), "\"Lovelace, Ada");
+    assert_eq!(typing("\"Lovelace, Ada\" <ada@example.com>, gr"), "gr");
+}
+
+#[test]
+fn completing_replaces_the_entry_being_typed() {
+    let ada = Contact {
+        name: "Lovelace, Ada".into(),
+        email: "ada@example.com".into(),
+    };
+    assert_eq!(
+        complete("lov", &ada),
+        "\"Lovelace, Ada\" <ada@example.com>, "
+    );
+    assert_eq!(
+        complete("grace@navy.example,ad", &ada),
+        "grace@navy.example, \"Lovelace, Ada\" <ada@example.com>, "
+    );
+    assert_eq!(
+        complete("g@x.example; Lov", &ada),
+        "g@x.example; \"Lovelace, Ada\" <ada@example.com>, "
+    );
+}
