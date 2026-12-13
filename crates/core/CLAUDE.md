@@ -94,9 +94,11 @@ crates/core/
 │   ├── datefmt.rs          — Display dates in local time (list and full forms)
 │   ├── vacation.rs         — The vacation response (RFC 8621 §8, #178): get / set the account's
 │   │                         auto-reply (AutoReply on/off, a from/until window, subject, plain
-│   │                         text; an HTML-only one reads as its text), Effect at a moment (Off,
-│   │                         Scheduled, Replying, Ended). The account is the session's
-│   │                         vacation_account; None (nothing sent) when no account offers it
+│   │                         text; an HTML-only one reads as its text). The account is the
+│   │                         session's vacation_account; None (nothing sent) when no account
+│   │                         offers it. For the frontends: VacationForm (the dates as local
+│   │                         YYYY-MM-DD days; an untouched day keeps its time) and summary()
+│   │                         (what it does now, in a few words; None while off)
 │   ├── push.rs             — EventSource SSE (RFC 8620 §7.3); pings every 30 s, a stream silent
 │   │                         for two intervals is dead; no total timeout (#100); closeafter is
 │   │                         `state` or `no` (CloseAfter), as Stalwart and James require (#110).

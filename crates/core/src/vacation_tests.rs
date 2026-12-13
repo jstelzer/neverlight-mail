@@ -192,3 +192,88 @@ async fn the_servers_refusal_is_its_set_error() {
         "{e}"
     );
 }
+
+fn plus_one() -> TimeZone {
+    TimeZone::fixed(jiff::tz::offset(1))
+}
+
+#[test]
+fn a_typed_day_is_its_start_in_the_given_zone() {
+    let day = parse_day(" 2026-12-20 ", &plus_one(), None).expect("day");
+    assert_eq!(day, Some(at("2026-12-19T23:00:00Z")));
+    assert_eq!(day_of(day.unwrap(), &plus_one()), "2026-12-20");
+}
+
+#[test]
+fn a_blank_day_is_none_and_a_bad_one_says_so() {
+    assert_eq!(parse_day("", &plus_one(), None), Ok(None));
+    assert_eq!(
+        parse_day("Dec 20", &plus_one(), None),
+        Err(BadDay("Dec 20".into()))
+    );
+    assert!(parse_day("2026-02-30", &plus_one(), None).is_err());
+}
+
+#[test]
+fn an_untouched_day_keeps_its_time() {
+    let was = at("2026-12-20T14:30:00Z");
+    let shown = day_of(was, &plus_one());
+    assert_eq!(parse_day(&shown, &plus_one(), Some(was)), Ok(Some(was)));
+    // Changed: the start of the new day.
+    assert_eq!(
+        parse_day("2026-12-21", &plus_one(), Some(was)),
+        Ok(Some(at("2026-12-20T23:00:00Z")))
+    );
+}
+
+#[test]
+fn the_summary_says_what_it_does_in_local_days() {
+    let tz = plus_one();
+    let until = Some(at("2027-01-02T23:00:00Z"));
+    assert_eq!(summary_at(Effect::Off, &tz), None);
+    assert_eq!(
+        summary_at(Effect::Replying { until: None }, &tz).as_deref(),
+        Some("replying")
+    );
+    assert_eq!(
+        summary_at(Effect::Replying { until }, &tz).as_deref(),
+        Some("replying until 2027-01-03")
+    );
+    assert_eq!(
+        summary_at(
+            Effect::Scheduled {
+                from: at("2026-12-19T23:00:00Z"),
+                until
+            },
+            &tz
+        )
+        .as_deref(),
+        Some("replying from 2026-12-20")
+    );
+    assert!(summary_at(Effect::Ended, &tz).is_some());
+}
+
+#[test]
+fn a_form_round_trips_and_a_blank_subject_is_the_servers() {
+    let tz = plus_one();
+    let mut was = on(Some("2026-12-19T23:00:00Z"), Some("2027-01-02T23:00:00Z"));
+    was.subject = Some("Out".into());
+    let mut form = VacationForm::new_in(&was, &tz);
+    assert_eq!(
+        (
+            form.from.as_str(),
+            form.back.as_str(),
+            form.subject.as_str()
+        ),
+        ("2026-12-20", "2027-01-03", "Out")
+    );
+    assert_eq!(form.response_in(&was, &tz), Ok(was.clone()));
+
+    form.subject = "  ".into();
+    form.back.clear();
+    let changed = form.response_in(&was, &tz).expect("response");
+    assert_eq!((changed.subject, changed.until), (None, None));
+
+    form.from = "soon".into();
+    assert_eq!(form.response_in(&was, &tz), Err(BadDay("soon".into())));
+}

@@ -41,6 +41,7 @@ impl App {
                     self.spawn_push_pending_drafts(account_idx);
                     self.spawn_drain(account_idx);
                     self.spawn_history_sync(account_idx);
+                    self.spawn_check_auto_reply(account_idx);
                     self.spawn_load_threads();
                 }
             }

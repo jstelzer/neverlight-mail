@@ -59,6 +59,7 @@ impl App {
             BgResult::Draft(result) => self.apply_draft(result),
             BgResult::Outbox(result) => self.apply_outbox(result),
             BgResult::Attachment(result) => self.apply_attachment(result),
+            BgResult::Vacation(result) => self.apply_vacation(result),
             BgResult::PushStateChanged {
                 account_idx,
                 watch_generation,

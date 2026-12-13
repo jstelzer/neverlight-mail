@@ -6,6 +6,7 @@ use crate::app::{App, Focus, LayoutRects, ListEnd};
 use crate::compose::{ComposeField, ComposeStep};
 
 mod outbox;
+mod vacation;
 
 pub fn render(frame: &mut Frame, app: &mut App) {
     let outer = Layout::default()
@@ -44,6 +45,9 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     // Compose overlay (renders on top)
     if app.compose.is_some() {
         render_compose(frame, app, main_area);
+    }
+    if let Some(panel) = &app.vacation {
+        vacation::render(frame, panel, main_area);
     }
 }
 
@@ -128,6 +132,10 @@ fn render_conn_info(frame: &mut Frame, app: &App, area: Rect) {
                 format!(" retry#{}", acct.reconnect_attempts),
                 Style::default().fg(Color::Yellow),
             ));
+        }
+        // The status line has the details; this column is narrow.
+        if acct.auto_reply.summary().is_some() {
+            spans.push(Span::styled(" ↩ away", Style::default().fg(Color::Yellow)));
         }
 
         lines.push(Line::from(spans));
@@ -452,5 +460,12 @@ fn render_status(frame: &mut Frame, app: &App, area: Rect) {
     } else {
         let status = Paragraph::new(app.status.as_str()).style(Style::default().fg(Color::Yellow));
         frame.render_widget(status, area);
+        // The active account's auto-reply, while on, at the right (#178).
+        if let Some(what) = app.active().auto_reply.summary() {
+            let notice = Paragraph::new(format!("Auto-reply {what} (A) "))
+                .style(Style::default().fg(Color::Yellow).bold())
+                .alignment(Alignment::Right);
+            frame.render_widget(notice, area);
+        }
     }
 }

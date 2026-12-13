@@ -7,6 +7,8 @@
 //! id `singleton`: it's read and changed, never created or destroyed.
 
 use jiff::Timestamp;
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 
 use crate::engine::client::{JmapClient, MethodCall};
@@ -38,10 +40,10 @@ pub enum AutoReply {
     Off,
 }
 
-/// What a vacation response does at a given moment: what a frontend shows
-/// while one is on.
+/// What a vacation response does at a given moment (`summary` puts it in
+/// words).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Effect {
+pub(crate) enum Effect {
     Off,
     /// On, starting later.
     Scheduled {
@@ -69,7 +71,7 @@ pub enum VacationError {
 impl VacationResponse {
     /// What it does at `now`. The window is `from` inclusive to `until`
     /// exclusive (RFC 8621 §8.1).
-    pub fn effect(&self, now: Timestamp) -> Effect {
+    pub(crate) fn effect(&self, now: Timestamp) -> Effect {
         if self.reply == AutoReply::Off {
             return Effect::Off;
         }
@@ -85,6 +87,12 @@ impl VacationResponse {
         }
     }
 
+    /// What it does now, in a few words for a frontend's notice; `None`
+    /// while it's off. Days are local.
+    pub fn summary(&self) -> Option<String> {
+        summary_at(self.effect(Timestamp::now()), &TimeZone::system())
+    }
+
     /// Refuse a window that ends before (or as) it starts.
     pub fn check(&self) -> Result<(), VacationError> {
         match (self.from, self.until) {
@@ -93,6 +101,101 @@ impl VacationResponse {
         }
     }
 }
+
+fn summary_at(effect: Effect, tz: &TimeZone) -> Option<String> {
+    Some(match effect {
+        Effect::Off => return None,
+        Effect::Replying { until: None } => "replying".into(),
+        Effect::Replying { until: Some(t) } => format!("replying until {}", day_of(t, tz)),
+        Effect::Scheduled { from, .. } => format!("replying from {}", day_of(from, tz)),
+        Effect::Ended => "on, but its dates have passed".into(),
+    })
+}
+
+/// A vacation response as a frontend's form edits it: its dates as local
+/// days, `YYYY-MM-DD` (the first day away, and the day back, when replies
+/// stop), blank for none; a blank subject leaves it to the server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VacationForm {
+    pub reply: AutoReply,
+    pub from: String,
+    pub back: String,
+    pub subject: String,
+    pub text: String,
+}
+
+impl VacationForm {
+    pub fn new(vacation: &VacationResponse) -> Self {
+        Self::new_in(vacation, &TimeZone::system())
+    }
+
+    /// The response the form says, starting from `was` (what it was opened
+    /// on): a day left as it was keeps its time. A day that isn't one says
+    /// which.
+    pub fn response(&self, was: &VacationResponse) -> Result<VacationResponse, BadDay> {
+        self.response_in(was, &TimeZone::system())
+    }
+
+    fn new_in(vacation: &VacationResponse, tz: &TimeZone) -> Self {
+        let day = |t: Option<Timestamp>| t.map(|t| day_of(t, tz)).unwrap_or_default();
+        VacationForm {
+            reply: vacation.reply,
+            from: day(vacation.from),
+            back: day(vacation.until),
+            subject: vacation.subject.clone().unwrap_or_default(),
+            text: vacation.text.clone(),
+        }
+    }
+
+    fn response_in(
+        &self,
+        was: &VacationResponse,
+        tz: &TimeZone,
+    ) -> Result<VacationResponse, BadDay> {
+        Ok(VacationResponse {
+            reply: self.reply,
+            from: parse_day(&self.from, tz, was.from)?,
+            until: parse_day(&self.back, tz, was.until)?,
+            subject: Some(self.subject.trim())
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
+            text: self.text.clone(),
+        })
+    }
+}
+
+/// A day as the frontends show and take it in a vacation response's dates:
+/// `YYYY-MM-DD` in `tz`.
+fn day_of(t: Timestamp, tz: &TimeZone) -> String {
+    tz.to_datetime(t).date().to_string()
+}
+
+/// A typed day: the start of `YYYY-MM-DD` in `tz` (the first day away, or
+/// the day back: the reply stops as that day starts); blank is `None`. Text
+/// that is still `was`'s day keeps `was` itself, so a time set elsewhere
+/// (not midnight) survives a save that didn't touch it.
+fn parse_day(
+    input: &str,
+    tz: &TimeZone,
+    was: Option<Timestamp>,
+) -> Result<Option<Timestamp>, BadDay> {
+    let input = input.trim();
+    if input.is_empty() {
+        return Ok(None);
+    }
+    if let Some(was) = was.filter(|&w| day_of(w, tz) == input) {
+        return Ok(Some(was));
+    }
+    let date: Date = input.parse().map_err(|_| BadDay(input.to_owned()))?;
+    tz.to_timestamp(date.into())
+        .map(Some)
+        .map_err(|_| BadDay(input.to_owned()))
+}
+
+/// Text that isn't a `YYYY-MM-DD` day.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("\"{0}\" isn't a date (YYYY-MM-DD)")]
+pub struct BadDay(pub String);
 
 /// The account's vacation response; `None` if its server doesn't offer one
 /// (nothing is sent then).

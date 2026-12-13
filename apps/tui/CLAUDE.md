@@ -39,6 +39,11 @@ src/
     ├── navigation.rs — Keyboard/mouse handlers, focus cycling, load more at the last row
     ├── search.rs    — FTS5 cache search
     ├── sync.rs      — Folder, thread-page and conversation loading (core `threads`)
+    ├── vacation.rs  — The auto-reply (#178, core `vacation`): `A` opens a panel on core's
+    │                  `VacationForm` (on/off, first day away, day back, subject, text);
+    │                  Ctrl-S saves. Each account's is read when its folders load
+    │                  (`AutoReplyState`): `↩ away` in the account list, its summary on the
+    │                  status line
     └── watch.rs     — JMAP EventSource push + reconnect scheduling
 ```
 
@@ -80,6 +85,7 @@ All JMAP and cache calls run via `tokio::spawn`, sending results through `BgResu
 - `SearchResults` — FTS5 search results (one row per hit)
 - `Draft` — draft saves, queues, discards, resumes, pending pushes
 - `Outbox` — drains, the outbox list, Retry / Edit / Discard results
+- `Vacation` — an auto-reply read (for the account list, or for the panel) or saved
 - `PushStateChanged` — EventSource state change (triggers refresh)
 - `PushStopped` — the push watcher stopped: reconnect, or poll
 - `PollTick` — while polling: a routine refresh
@@ -110,6 +116,12 @@ email::get_body(&client, &email_id) -> Result<(String, String, Vec<AttachmentDat
 drafts::push / discard / resume / push_pending (after folders load)
 drafts::outbox::queue / drain / retry / unqueue / list   // Ctrl-S queues; drains send (#11)
 submit::get_identities(&client) -> Result<Vec<Identity>>
+
+// Auto-reply (#178): None when the account's server doesn't offer one
+vacation::get(&client) -> Result<Option<VacationResponse>, JmapError>
+vacation::set(&client, &VacationResponse) -> Result<(), VacationError>
+VacationForm::new(&v) / form.response(&was) -> Result<VacationResponse, BadDay>   // local YYYY-MM-DD days
+VacationResponse::summary() -> Option<String>   // while on: "replying until 2027-01-03"
 
 // Push (replaces IMAP IDLE)
 push::watch(&client, &EventSourceConfig, on_change) -> PushStop   // listens again by itself; Reconnect or Poll
