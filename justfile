@@ -229,12 +229,12 @@ test-fastmail *args:
     export RUST_TEST_THREADS=1
     # Left out: Fastmail's per-message limit (50 MB) is above the local 25
     # MB cap, so the over-limit refusal can't be the server's; nothing can
-    # sign in on Fastmail's page (OAuth discovery still runs); Fastmail
-    # shares no mailboxes over JMAP (neither RFC 9670 nor James's extension);
-    # and an API token's session has no vacation response (only a browser
-    # sign-in's does, #176).
+    # sign in on Fastmail's page, the sealed grant (#151) included (OAuth
+    # discovery still runs); and Fastmail shares no mailboxes over JMAP
+    # (neither RFC 9670 nor James's extension). The test users' tokens
+    # carry the vacation response's scope.
     exec crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push_search send_identity threads_paging drafts_sync outbox oauth_signin" \
-        "attachments_over_the_servers_limit_are_refused_before_upload signs_in_then_refreshes denied_consent_ends_the_flow a_mailbox_shared_read_only_refuses_changes the_vacation_response_is_saved_and_read_back" {{args}}
+        "attachments_over_the_servers_limit_are_refused_before_upload signs_in_then_refreshes denied_consent_ends_the_flow a_grant_sealed_for_another_host_signs_in_there a_mailbox_shared_read_only_refuses_changes" {{args}}
 
 # Seed the Fastmail test user alice's inbox with the local servers' seed
 # mail, once (#110): the suites search it, and Fastmail indexes new mail
