@@ -1,6 +1,7 @@
 mod app;
 mod compose;
 mod setup;
+mod terminal_id;
 mod transfer;
 mod ui;
 mod vault;
@@ -36,6 +37,8 @@ fn is_iterm2_like_terminal() -> bool {
 }
 
 fn detect_picker() -> Picker {
+    // Asked first: the picker's own query reads stdin too.
+    let terminal = terminal_id::identify();
     let mut picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
 
     // In iTerm2 sessions, force iTerm2 protocol.
@@ -43,6 +46,12 @@ fn detect_picker() -> Picker {
     // ratatui-image's kitty stateful path, resulting in an empty image pane.
     if is_iterm2_like_terminal() {
         picker.set_protocol_type(ProtocolType::Iterm2);
+    }
+    // A terminal that names itself as one that draws the picker's choice
+    // wrong, wherever the environment doesn't say (ssh).
+    if let Some(protocol) = terminal.as_deref().and_then(terminal_id::image_protocol) {
+        log::info!("terminal: {terminal:?}, images: {protocol:?}");
+        picker.set_protocol_type(protocol);
     }
 
     picker

@@ -25,13 +25,14 @@ impl Os {
 }
 
 /// Whether a window opened here would be seen by the person at this
-/// terminal: on Linux, a Wayland or X session; on macOS, a local login,
+/// terminal: on Linux, a Wayland session (WPE, the helper's engine, has no
+/// X11 platform); on macOS, a local login,
 /// not ssh (a helper started over ssh draws on the Mac's own screen, if
 /// anyone's). The helper says too, in its hello: none without a GUI session.
 pub fn desktop_session(os: Os, env: impl Fn(&str) -> Option<String>) -> bool {
     let set = |name: &str| env(name).is_some_and(|v| !v.is_empty());
     match os {
-        Os::Linux => set("WAYLAND_DISPLAY") || set("DISPLAY"),
+        Os::Linux => set("WAYLAND_DISPLAY"),
         Os::Mac => !set("SSH_CONNECTION") && !set("SSH_TTY"),
         Os::Other => false,
     }

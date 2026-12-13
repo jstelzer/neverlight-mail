@@ -21,6 +21,9 @@ Shares the same JMAP email engine as [neverlight-mail](../cosmic) (COSMIC deskto
 src/
 ├── main.rs          — Arguments (`vault create`), terminal setup/restore, picker init, async event loop (tokio::select!)
 ├── transfer.rs      — `grant-for <session-url>` (desktop: paste the host's key in raw mode, confirm its fingerprint, browser sign-in for the host, print the sealed grant; stores nothing) and `import-grant` (host: needs the keyring or the vault, shows a one-time key, takes the grant, renews, verifies and saves) (#151, core `setup::transfer`)
+├── terminal_id.rs   — Which terminal this is, by XTVERSION (works over ssh, where the environment
+│                      doesn't say): WezTerm gets iTerm2 images, Konsole none (neither draws
+│                      kitty's unicode placeholders, which ratatui-image's kitty path uses)
 ├── vault.rs         — A host with no keyring (#151, core `secrets`): the vault's passphrase at start (no echo, crossterm raw mode), `vault create` (a new passphrase: core's `check_passphrase`, 12+ characters, asked again up to three times); one TUI at a time has it open
 ├── compose.rs       — ComposeState, quote/forward helpers
 ├── setup.rs         — Account setup on core's `SetupModel`: sign in (Enter: the browser; or a username and token), confirm label and From, save
@@ -57,8 +60,8 @@ src/
     ├── original/    — The original HTML (#36) through the HTML view helper (crates/html-view):
     │                  `O` the preferred way (core `ViewConfig`, `P` switches), `W` a window,
     │                  `I` inline. place.rs (tested): what this terminal offers (a desktop
-    │                  session; kitty, iTerm2 or sixel, never halfblocks), the snapshot's
-    │                  width and scale, the crop. session.rs: one showing, a task: core
+    │                  session: Wayland on Linux, a local login on macOS; kitty, iTerm2 or
+    │                  sixel, never halfblocks), the snapshot's width and scale, the crop. session.rs: one showing, a task: core
     │                  `email::get_original`, `Helper::start`, `Show`, then the app's requests
     │                  (`Resize`, `Remote`) in and the helper's events out as `BgResult::Original`
     │                  (snapshots decoded there); dropping `OriginalView` closes it. Inline,

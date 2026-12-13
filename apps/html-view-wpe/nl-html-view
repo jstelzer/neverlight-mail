@@ -1,0 +1,17 @@
+#!/bin/sh
+# nl-html-view: the HTML view helper on Linux (#36), WPE WebKit through
+# PyGObject. It runs in its own venv, which uv makes from uv.lock the first
+# time and brings up to date when the lock changes. Only the protocol goes to
+# stdout (crates/html-view/PROTOCOL.md); uv's output goes to stderr.
+set -eu
+here=$(dirname "$(readlink -f "$0")")
+if ! command -v uv >/dev/null 2>&1; then
+    echo "nl-html-view: needs uv (https://docs.astral.sh/uv/)" >&2
+    exit 127
+fi
+UV_PROJECT_ENVIRONMENT=${XDG_CACHE_HOME:-$HOME/.cache}/neverlight-mail/nl-html-view/venv
+export UV_PROJECT_ENVIRONMENT
+uv sync --project "$here" --frozen --no-dev --quiet >&2
+PYTHONPATH="$here/src${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH
+exec "$UV_PROJECT_ENVIRONMENT/bin/python" -m nl_html_view "$@"

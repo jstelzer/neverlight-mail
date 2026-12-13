@@ -234,13 +234,14 @@ scope. One signed in with the browser before gets them at its next sign-in.
 
 The reading pane shows a message as safe text. Its original HTML, as the
 sender made it, is shown by the HTML view helper `nl-html-view`, a separate
-program around the system's web engine (the macOS app has it, at
-`NeverlightMail.app/Contents/Helpers`; the TUI finds it there, beside its own
-binary, or on `PATH`). Remote content is blocked until you load it: loading it
+program around the system's web engine. The macOS app has it, at
+`NeverlightMail.app/Contents/Helpers`; on Linux it's `apps/html-view-wpe` (WPE
+WebKit; see the main README's optional runtime dependencies). The TUI finds it
+there, beside its own binary, or on `PATH`. Remote content is blocked until you load it: loading it
 tells the sender you read the message, and when. Without the helper, the
 original isn't offered.
 
-It's shown in a window when there's a desktop session (Wayland or X on Linux;
+It's shown in a window when there's a desktop session (Wayland on Linux;
 a local login on macOS, not ssh), or inline, as an image in the reading pane,
 in terminals that show images (kitty, WezTerm, iTerm2, sixel; not
 half-blocks). The newest message in the open conversation is shown.

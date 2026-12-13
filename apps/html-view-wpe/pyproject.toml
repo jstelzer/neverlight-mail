@@ -1,0 +1,25 @@
+# nl-html-view on Linux (#36): the HTML view helper, WPE WebKit through
+# PyGObject. Not a package: the launcher (`nl-html-view`) runs `src/` in a venv
+# uv makes from uv.lock. The protocol is crates/html-view/PROTOCOL.md.
+[project]
+name = "nl-html-view"
+version = "0.1.0"
+description = "Shows a message's original HTML for the neverlight-mail clients, in WPE WebKit"
+license = "MIT OR Apache-2.0"
+requires-python = ">=3.14"
+dependencies = ["pygobject==3.58.1"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "N", "PTH", "RET", "PIE"]
+
+[tool.ruff.lint.per-file-ignores]
+# GI: each library's version is required before it's imported.
+"src/nl_html_view/wpe.py" = ["E402"]

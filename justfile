@@ -14,7 +14,7 @@ default: check
 all: check apple
 
 # file sizes, fmt check, clippy (warnings are errors), workspace tests
-check: file-size tart-export-check check-architecture fmt clippy test
+check: file-size tart-export-check check-architecture fmt clippy test lint-wpe
 
 # Fail on a tracked .rs file over 500 lines or .swift file over 400
 # (docs/code-conventions.md). Files that were already over when the check
@@ -53,6 +53,18 @@ fmt:
 
 fmt-fix:
     cargo fmt --all
+
+# Its tests need WPE WebKit 2.0, so they're `just test-wpe`.
+# The Linux HTML view helper (apps/html-view-wpe, #36): ruff lint and format check
+lint-wpe:
+    cd apps/html-view-wpe && ruff check . && ruff format --check .
+
+# CI's Ubuntu 24.04 has no WPE 2.0 API, so these run on a host that has it
+# (abyss): the protocol and PNG, then the helper over its pipes, the leak test
+# included. uv makes the venv.
+# The Linux HTML view helper's tests (needs WPE WebKit 2.0)
+test-wpe:
+    cd apps/html-view-wpe && PYTHONPATH=src uv run --frozen python -m unittest -v
 
 clippy:
     cargo clippy --locked --workspace --exclude neverlight-mail-ffi --all-targets -- -D warnings
