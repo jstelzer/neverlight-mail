@@ -4,7 +4,9 @@ use neverlight_mail_core::reply::ReplyScope;
 
 use crate::compose::ComposeMode;
 
-use super::{App, AppEvent, Focus, Phase};
+use neverlight_mail_core::config::OriginalPlace;
+
+use super::{App, AppEvent, Focus, Phase, original};
 
 impl App {
     /// Move the list selection by one row; reaching the last row loads
@@ -81,6 +83,9 @@ impl App {
         if let Some(selected) = self.attachment_list {
             return self.handle_attachment_key(key, selected);
         }
+        if let Some(event) = self.handle_original_key(key) {
+            return event;
+        }
         if let Some(event) = self.handle_outbox_key(key.code) {
             return event;
         }
@@ -122,6 +127,15 @@ impl App {
             KeyCode::Char('A') => self.open_auto_reply(),
             KeyCode::Char('M') => self.open_masked_emails(),
             KeyCode::Char('C') => self.open_contacts(),
+            KeyCode::Char('O') => self.show_original(original::Wanted::Preferred),
+            KeyCode::Char('W') => {
+                self.show_original(original::Wanted::Only(OriginalPlace::Window));
+            }
+            KeyCode::Char('I') => {
+                self.show_original(original::Wanted::Only(OriginalPlace::Inline));
+            }
+            KeyCode::Char('P') => self.switch_original_place(),
+            KeyCode::Char('L') => self.load_original_remote(),
             KeyCode::Char(n @ '1'..='9') => {
                 let idx = (n as usize) - ('1' as usize);
                 if idx < self.accounts.len() && idx != self.active_account {
@@ -227,7 +241,9 @@ impl App {
             }
             MouseEventKind::ScrollUp => {
                 if in_rect(&lr.body.clone()) {
-                    self.body_scroll = self.body_scroll.saturating_sub(3);
+                    if !self.scroll_original(Step::Up, 3) {
+                        self.body_scroll = self.body_scroll.saturating_sub(3);
+                    }
                 } else if in_rect(&lr.folders.clone()) {
                     if self.selected_folder > 0 {
                         self.selected_folder -= 1;
@@ -239,7 +255,9 @@ impl App {
             }
             MouseEventKind::ScrollDown => {
                 if in_rect(&lr.body.clone()) {
-                    self.body_scroll = self.body_scroll.saturating_add(3);
+                    if !self.scroll_original(Step::Down, 3) {
+                        self.body_scroll = self.body_scroll.saturating_add(3);
+                    }
                 } else if in_rect(&lr.folders.clone()) {
                     if self.selected_folder + 1 < self.folder_rows() {
                         self.selected_folder += 1;
@@ -255,7 +273,7 @@ impl App {
 }
 
 #[derive(Debug, Clone, Copy)]
-enum Step {
+pub(super) enum Step {
     Up,
     Down,
 }

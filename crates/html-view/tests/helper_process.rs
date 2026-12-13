@@ -87,3 +87,26 @@ fn the_first_executable_helper_on_the_search_path_is_found() {
     assert_eq!(locate_in(&dirs), Some(helper));
     assert_eq!(locate_in(&dirs[..2]), None);
 }
+
+#[tokio::test]
+async fn a_split_helper_sends_from_one_half_and_reads_from_the_other() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let helper = Helper::start(&fake_helper(dir.path(), HELLO))
+        .await
+        .expect("start");
+    let (mut requests, mut events) = helper.split();
+    assert!(requests.offers(ModeName::Snapshot));
+    let reader = tokio::spawn(async move { events.recv().await });
+    requests
+        .send(&ToHelper::Resize { width: 300 })
+        .await
+        .expect("send");
+    let got = reader.await.expect("join").expect("recv");
+    assert_eq!(
+        got,
+        Some(FromHelper::Link {
+            url: "https://x.example/".into()
+        })
+    );
+    requests.close().await.expect("close");
+}

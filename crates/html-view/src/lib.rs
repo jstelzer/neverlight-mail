@@ -19,7 +19,7 @@ mod error;
 mod helper;
 pub mod protocol;
 
-pub use connection::{Connection, MAX_LINE};
+pub use connection::{Connection, Events, MAX_LINE, Requests};
 pub use error::HelperError;
-pub use helper::{HELPER, Helper, locate, locate_in, search_path};
+pub use helper::{HELPER, Helper, HelperRequests, locate, locate_in, search_path};
 pub use protocol::PROTOCOL;

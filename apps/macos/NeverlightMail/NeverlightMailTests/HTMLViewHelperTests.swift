@@ -50,6 +50,23 @@ final class HTMLViewHelperTests: XCTestCase {
         XCTAssertLessThan(color.blueComponent, 0.3, "\(color)")
     }
 
+    /// An image far down the page that loads lazily is drawn: the page lays
+    /// out one pixel tall first, where a lazy image is never in view.
+    func testALazyImageFarDownIsDrawn() async throws {
+        let html = """
+            <body style='margin:0'><div style='height:2000px'></div>
+            <img loading='lazy' src='cid:red@x' style='display:block;width:100px;height:100px'></body>
+            """
+        let parts: [[String: Any]] = [
+            ["content_id": "red@x", "mime_type": "image/png", "data": Self.redPixel.base64EncodedString()]
+        ]
+        let page = try await snapshot(html, parts: parts, scale: 1)
+        XCTAssertEqual(page.height, 2100)
+        let color = try XCTUnwrap(page.image.colorAt(x: 50, y: 2050)?.usingColorSpace(.sRGB))
+        XCTAssertGreaterThan(color.redComponent, 0.9, "\(color)")
+        XCTAssertLessThan(color.greenComponent, 0.3, "\(color)")
+    }
+
     /// The leak test, through the helper: a hostile message aimed at a
     /// loopback watcher (which no proxy covers), blocked, makes no request.
     func testBlockedMakesNoRequest() async throws {

@@ -6,6 +6,7 @@
 //! `prepare_original` (every `<link>` but a stylesheet removed, #119)
 //! before any renderer sees it. Nothing here is stored.
 
+pub use neverlight_mail_html_safe_md::OriginalLink;
 use serde_json::Value;
 
 use crate::engine::client::{JmapClient, JmapError};
@@ -33,6 +34,9 @@ pub enum OriginalBody {
 pub struct Original {
     pub html: String,
     pub parts: Vec<InlinePart>,
+    /// Its web and mail links, in order, each once: for a frontend that
+    /// shows the original as an image and lists them (the TUI, #36).
+    pub links: Vec<OriginalLink>,
 }
 
 /// A part the HTML can show as `cid:<content_id>`.
@@ -86,7 +90,8 @@ pub async fn get_original(client: &JmapClient, email_id: &str) -> Result<Origina
             ),
         }
     }
-    Ok(OriginalBody::Html(Original { html, parts }))
+    let links = neverlight_mail_html_safe_md::original_links(&html);
+    Ok(OriginalBody::Html(Original { html, parts, links }))
 }
 
 /// The message's HTML: its `htmlBody` parts of type `text/html`, in order.

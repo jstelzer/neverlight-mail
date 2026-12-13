@@ -35,17 +35,23 @@ struct Show: Decodable {
     /// The parts by content-id, as the view serves them.
     var partsByID: [String: OriginalPart] {
         Dictionary(
-            parts.map { ($0.content_id, OriginalPart(mimeType: $0.mime_type, data: $0.data)) },
+            parts.map { ($0.contentID, OriginalPart(mimeType: $0.mimeType, data: $0.data)) },
             uniquingKeysWith: { first, _ in first })
     }
 }
 
-/// Field names as on the wire.
 struct Part: Decodable {
-    let content_id: String
-    let mime_type: String
+    let contentID: String
+    let mimeType: String
     /// JSONDecoder reads base64 into Data by default.
     let data: Data
+
+    /// Field names as on the wire.
+    private enum CodingKeys: String, CodingKey {
+        case contentID = "content_id"
+        case mimeType = "mime_type"
+        case data
+    }
 }
 
 enum Mode: Decodable {
@@ -59,7 +65,8 @@ enum Mode: Decodable {
         switch try c.decode(String.self, forKey: .kind) {
         case "window": self = .window(title: try c.decode(String.self, forKey: .title))
         case "snapshot":
-            self = .snapshot(width: try c.decode(Int.self, forKey: .width), scale: try c.decode(Double.self, forKey: .scale))
+            self = .snapshot(
+                width: try c.decode(Int.self, forKey: .width), scale: try c.decode(Double.self, forKey: .scale))
         case let other:
             throw DecodingError.dataCorruptedError(forKey: .kind, in: c, debugDescription: "no mode \(other)")
         }
@@ -72,7 +79,8 @@ extension RemoteContent: Decodable {
         case "blocked": self = .blocked
         case "allowed": self = .allowed
         case let other:
-            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "no remote \(other)"))
+            throw DecodingError.dataCorrupted(
+                .init(codingPath: decoder.codingPath, debugDescription: "no remote \(other)"))
         }
     }
 }

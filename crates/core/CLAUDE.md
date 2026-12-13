@@ -133,7 +133,8 @@ crates/core/
 │   ├── mime.rs             — render_body, render_body_markdown, open_link
 │   ├── config/             — mod.rs re-exports; file.rs (config.json: accounts, credential storage),
 │   │                         resolve.rs (env → file+keyring → ConfigNeedsInput), account.rs
-│   │                         (runtime AccountConfig), layout.rs (pane layout); tests in *_tests.rs
+│   │                         (runtime AccountConfig), layout.rs (pane layout), view.rs (view choices:
+│   │                         where the TUI's `O` shows the original); tests in *_tests.rs
 │   ├── drafts.rs           — Drafts (#10): types
 │   ├── drafts/sync.rs      — push a draft to the server, import one, destroy a copy
 │   ├── drafts/outbox.rs    — the outbox (#11): every send is queued, then drained; claims, backoff,

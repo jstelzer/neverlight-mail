@@ -13,9 +13,23 @@ pub const MAX_LINE: u64 = 128 * 1024 * 1024;
 /// A helper that said hello in this crate's protocol.
 #[derive(Debug)]
 pub struct Connection<R, W> {
-    reader: R,
+    requests: Requests<W>,
+    events: Events<R>,
+}
+
+/// The sending half: requests to the helper.
+#[derive(Debug)]
+pub struct Requests<W> {
     writer: W,
     modes: Vec<ModeName>,
+}
+
+/// The receiving half: the helper's events. Read it from one task, not as a
+/// `select!` branch that may be cancelled: a cancelled read loses the part
+/// of a line it had.
+#[derive(Debug)]
+pub struct Events<R> {
+    reader: R,
     max_line: u64,
 }
 
@@ -32,19 +46,45 @@ impl<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin> Connection<R, W> {
             return Err(HelperError::Version(protocol));
         }
         Ok(Self {
-            reader,
-            writer,
-            modes,
-            max_line: MAX_LINE,
+            requests: Requests { writer, modes },
+            events: Events {
+                reader,
+                max_line: MAX_LINE,
+            },
         })
     }
 
     /// Refuse lines longer than `max_line` bytes instead of [`MAX_LINE`].
-    pub fn with_max_line(self, max_line: u64) -> Self {
-        Self { max_line, ..self }
+    pub fn with_max_line(mut self, max_line: u64) -> Self {
+        self.events.max_line = max_line;
+        self
     }
 
     /// The modes the helper can show here.
+    pub fn modes(&self) -> &[ModeName] {
+        self.requests.modes()
+    }
+
+    pub fn offers(&self, mode: ModeName) -> bool {
+        self.requests.offers(mode)
+    }
+
+    pub async fn send(&mut self, message: &ToHelper) -> Result<(), HelperError> {
+        self.requests.send(message).await
+    }
+
+    /// The helper's next message; `None` once it has closed its output.
+    pub async fn recv(&mut self) -> Result<Option<FromHelper>, HelperError> {
+        self.events.recv().await
+    }
+
+    /// The two halves, to send from one task and read in another.
+    pub fn split(self) -> (Requests<W>, Events<R>) {
+        (self.requests, self.events)
+    }
+}
+
+impl<W: AsyncWrite + Unpin> Requests<W> {
     pub fn modes(&self) -> &[ModeName] {
         &self.modes
     }
@@ -69,7 +109,9 @@ impl<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin> Connection<R, W> {
         self.writer.flush().await?;
         Ok(())
     }
+}
 
+impl<R: AsyncBufRead + Unpin> Events<R> {
     /// The helper's next message; `None` once it has closed its output.
     pub async fn recv(&mut self) -> Result<Option<FromHelper>, HelperError> {
         read_message(&mut self.reader, self.max_line).await

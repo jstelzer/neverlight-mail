@@ -93,7 +93,7 @@ async fn the_original_is_prepared_before_its_returned() {
             "id": "M1",
             "htmlBody": [{ "partId": "1", "type": "text/html" }],
             "bodyValues": { "1": { "value":
-                "<head><link rel=preconnect href=https://t.example/></head><p>Hi</p>" } },
+                "<head><link rel=preconnect href=https://t.example/></head><p>Hi <a href=\"https://shop.example/\">shop</a></p>" } },
             "attachments": [],
         }]})
     });
@@ -101,8 +101,12 @@ async fn the_original_is_prepared_before_its_returned() {
     assert_eq!(
         got,
         OriginalBody::Html(Original {
-            html: "<head></head><p>Hi</p>".into(),
+            html: "<head></head><p>Hi <a href=\"https://shop.example/\">shop</a></p>".into(),
             parts: vec![],
+            links: vec![OriginalLink {
+                url: "https://shop.example/".into(),
+                text: "shop".into(),
+            }],
         })
     );
     let args = &fake.args("Email/get")[0];

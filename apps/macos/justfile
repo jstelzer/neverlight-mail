@@ -72,7 +72,7 @@ build-ios-sim: bridge-ios-sim xcodegen
 
 # The app's and tests' Swift sources: the files swift-format checks. Generated
 # bindings (BridgeImport*) are swift-bridge's, not ours.
-swift_sources := "git ls-files -z " + xcode_dir + "/NeverlightMail/'*.swift' " + xcode_dir + "/NeverlightMailTests/'*.swift'"
+swift_sources := "git ls-files -z " + xcode_dir + "/NeverlightMail/'*.swift' " + xcode_dir + "/HTMLViewHelper/'*.swift' " + xcode_dir + "/NeverlightMailTests/'*.swift'"
 
 # swift-format from the pinned Xcode; config in NeverlightMail/.swift-format.
 # Check Swift formatting and lint rules; any finding fails

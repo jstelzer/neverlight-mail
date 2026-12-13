@@ -75,7 +75,8 @@ pub mod config {
     pub use crate::engine::config::{
         AccountCapabilities, AccountConfig, AccountId, AuthBackend, AuthMethod, ConfigNeedsInput,
         DEFAULT_JMAP_SESSION_URL, FileAccountConfig, HistorySync, LayoutConfig,
-        MultiAccountFileConfig, new_account_id, remove_account, resolve_all_accounts,
+        MultiAccountFileConfig, OriginalPlace, ViewConfig, new_account_id, remove_account,
+        resolve_all_accounts,
     };
 }
 
@@ -97,9 +98,9 @@ pub mod drafts {
 
 pub mod email {
     pub use crate::engine::email::{
-        InlinePart, JunkTraining, Original, OriginalBody, SearchFilter, destroy, get_body,
-        get_original, get_summaries, move_batch, move_to, query_and_get, search, set_flag,
-        set_flags_batch, trash,
+        InlinePart, JunkTraining, Original, OriginalBody, OriginalLink, SearchFilter, destroy,
+        get_body, get_original, get_summaries, move_batch, move_to, query_and_get, search,
+        set_flag, set_flags_batch, trash,
     };
 }
 
