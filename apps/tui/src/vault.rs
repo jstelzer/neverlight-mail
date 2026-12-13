@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crossterm::terminal;
 
-use neverlight_mail_core::secrets::{self, Storage, VaultError};
+use neverlight_mail_core::secrets::{self, MIN_PASSPHRASE, Storage, VaultError};
 
 /// How many passphrases to try before going on without the vault.
 const TRIES: usize = 3;
@@ -66,19 +66,34 @@ pub fn create() -> anyhow::Result<()> {
         "Sign-ins will be kept in a file encrypted under this passphrase, and asked for at \
          each start. Forgotten, they're lost: sign in again."
     );
-    let Some(first) = ask("New vault passphrase: ")? else {
-        anyhow::bail!("No vault made: a passphrase is required");
-    };
-    let Some(again) = ask("Again: ")? else {
-        anyhow::bail!("No vault made: the second passphrase was empty");
-    };
-    if first != again {
-        anyhow::bail!("The passphrases differ; no vault made");
+    for _ in 0..TRIES {
+        let Some(passphrase) = new_passphrase()? else {
+            continue;
+        };
+        eprintln!("Making the vault...");
+        secrets::create_vault(passphrase).map_err(|e| anyhow::anyhow!("{e}"))?;
+        println!("Vault made. Start neverlight-mail-tui to sign in.");
+        return Ok(());
     }
-    eprintln!("Making the vault...");
-    secrets::create_vault(first).map_err(|e| anyhow::anyhow!("{e}"))?;
-    println!("Vault made. Start neverlight-mail-tui to sign in.");
-    Ok(())
+    anyhow::bail!("No vault made")
+}
+
+/// A new passphrase, typed twice; `None` (after saying why) if it won't do.
+fn new_passphrase() -> anyhow::Result<Option<String>> {
+    let first = ask(&format!(
+        "New vault passphrase (at least {MIN_PASSPHRASE} characters): "
+    ))?
+    .unwrap_or_default();
+    if let Err(e) = secrets::check_passphrase(&first) {
+        eprintln!("{e}.");
+        return Ok(None);
+    }
+    let again = ask("Again: ")?.unwrap_or_default();
+    if first != again {
+        eprintln!("The passphrases differ.");
+        return Ok(None);
+    }
+    Ok(Some(first))
 }
 
 /// A line typed without echo; `None` for an empty one. Ctrl-C cancels.

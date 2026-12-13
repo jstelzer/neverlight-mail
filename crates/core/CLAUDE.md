@@ -60,7 +60,8 @@ crates/core/
 │   ├── vault.rs            — A host with no keyring (#151): vault.key (an age key under the
 │   │                         passphrase, scrypt) and vault.age (the secrets, encrypted to it). One
 │   │                         process owns it while it runs (vault.lock, held from open to exit): two
-│   │                         using one refresh token would race its rotation. Only the TUI opens it
+│   │                         using one refresh token would race its rotation. Only the TUI opens it. A new
+│   │                         vault's passphrase: MIN_PASSPHRASE (12) characters, no class rules
 │   ├── email/              — Email/query, Email/get, Email/set, Email/changes; junk.rs: moves into
 │   │                         Junk set $junk, out of it (not to Trash) $notjunk (JunkTraining, #104)
 │   ├── mailbox.rs          — Mailbox/get, Mailbox/changes, Mailbox/set

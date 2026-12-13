@@ -74,7 +74,10 @@ fn a_vault_keeps_secrets_across_runs_under_its_passphrase_only() {
     );
     assert_eq!(next.get("me@https://mail.example"), Ok(None), "deleted");
 
-    assert_eq!(next.create(pass("again")), Err(VaultError::Exists));
+    assert_eq!(
+        next.create(pass("again, but long enough")),
+        Err(VaultError::Exists)
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -91,16 +94,37 @@ fn opening_where_there_is_no_vault_says_so() {
 fn a_second_process_is_refused_while_the_first_has_it() {
     let dir = temp_dir();
     let one = Vault::at(dir.clone());
-    one.create(pass("pp")).unwrap();
+    one.create(pass("pass phrase pp")).unwrap();
     one.set("oauth-refresh:a", "r1").unwrap();
 
     let two = Vault::at(dir.clone());
-    assert_eq!(two.open(pass("pp")), Err(VaultError::InUse));
+    assert_eq!(two.open(pass("pass phrase pp")), Err(VaultError::InUse));
     assert_eq!(two.open(pass("wrong")), Err(VaultError::InUse));
     assert_eq!(two.get("oauth-refresh:a"), Err(VaultError::Shut));
 
     drop(one);
-    two.open(pass("pp")).unwrap();
+    two.open(pass("pass phrase pp")).unwrap();
     assert_eq!(two.get("oauth-refresh:a").unwrap().as_deref(), Some("r1"));
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A new vault needs a long enough passphrase, checked before anything is
+/// written or scrypt runs; characters, not bytes.
+#[test]
+fn a_new_vault_refuses_a_short_passphrase() {
+    let dir = temp_dir();
+    let vault = Vault::at(dir.clone());
+    for short in ["", "a", "elevenchars", "ééééééééééé"] {
+        assert_eq!(
+            vault.create(pass(short)),
+            Err(VaultError::TooShort),
+            "{short:?}"
+        );
+    }
+    assert!(!vault.exists(), "nothing written");
+    assert!(check_passphrase("twelve chars").is_ok());
+    assert!(
+        check_passphrase("éééééééééééé").is_ok(),
+        "12 characters, 24 bytes"
+    );
 }

@@ -48,11 +48,13 @@ the next start, unless you make a vault: a file encrypted under a
 passphrase.
 
 ```bash
-neverlight-mail-tui vault create   # once; asks for the passphrase twice
+neverlight-mail-tui vault create   # once; asks for the passphrase twice (12+ characters)
 neverlight-mail-tui                # asks for it at each start
 ```
 
-Nothing is written in clear text. One `neverlight-mail-tui` at a time has
+The passphrase needs at least 12 characters; a few unrelated words is
+easiest to type and hardest to guess. There are no rules about digits or
+symbols. Nothing is written in clear text. One `neverlight-mail-tui` at a time has
 the vault open: two would share its refresh tokens and race to renew them,
 which a server may answer by signing both out. A forgotten passphrase can't
 be recovered; delete `vault.key` and `vault.age` from

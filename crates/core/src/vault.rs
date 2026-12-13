@@ -40,6 +40,8 @@ pub(crate) static VAULT: LazyLock<Vault> = LazyLock::new(|| Vault::at(config_dir
 pub enum VaultError {
     /// The passphrase doesn't open it.
     WrongPassphrase,
+    /// A new vault's passphrase is shorter than `MIN_PASSPHRASE`.
+    TooShort,
     /// Not opened this run: the secret goes elsewhere.
     Shut,
     /// Another process has it open.
@@ -56,6 +58,11 @@ impl std::fmt::Display for VaultError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::WrongPassphrase => f.write_str("That passphrase doesn't open the vault"),
+            Self::TooShort => write!(
+                f,
+                "The passphrase needs at least {MIN_PASSPHRASE} characters (a few words is \
+                 easiest)"
+            ),
             Self::Shut => f.write_str("The vault isn't open"),
             Self::InUse => f.write_str(
                 "Another process has the vault open (one at a time: they would share its \
@@ -69,6 +76,19 @@ impl std::fmt::Display for VaultError {
 }
 
 impl std::error::Error for VaultError {}
+
+/// The shortest passphrase a new vault takes. Length, not character classes
+/// (NIST SP 800-63B): someone who takes the files can try passphrases
+/// offline, slowed only by scrypt. Opening an existing vault takes any.
+pub const MIN_PASSPHRASE: usize = 12;
+
+/// Whether `passphrase` will do for a new vault.
+pub fn check_passphrase(passphrase: &str) -> Result<(), VaultError> {
+    match passphrase.chars().count() >= MIN_PASSPHRASE {
+        true => Ok(()),
+        false => Err(VaultError::TooShort),
+    }
+}
 
 pub(crate) struct Vault {
     dir: PathBuf,
@@ -131,6 +151,7 @@ impl Vault {
 
     /// Make a new, empty vault under `passphrase`, and open it.
     pub(crate) fn create(&self, passphrase: SecretString) -> Result<(), VaultError> {
+        check_passphrase(passphrase.expose_secret())?;
         if self.exists() {
             return Err(VaultError::Exists);
         }

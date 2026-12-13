@@ -107,7 +107,7 @@ pub mod keyring {
 
 pub mod secrets {
     pub use crate::engine::secrets::{Storage, create_vault, open_vault, storage};
-    pub use crate::engine::vault::VaultError;
+    pub use crate::engine::vault::{MIN_PASSPHRASE, VaultError, check_passphrase};
 }
 
 pub mod mailbox {
