@@ -116,6 +116,12 @@ async fn run(
                         match app.handle_key(key) {
                             AppEvent::Continue => {}
                             AppEvent::Quit => break,
+                            AppEvent::SignInAgain(account_idx) => {
+                                let config = &app.accounts[account_idx].config;
+                                let (id, url) = (config.id.clone(), config.jmap_url.clone());
+                                let result = setup::sign_in_again(terminal, &id, &url)?;
+                                app.signed_in_again(account_idx, result);
+                            }
                         }
                     }
                     Some(Ok(Event::Mouse(mouse))) => {

@@ -1,0 +1,107 @@
+//! What a background task sends back to the main loop: one variant per
+//! kind of result, applied by `App::apply` (`apply/dispatch.rs`).
+
+use neverlight_mail_core::client::JmapClient;
+use neverlight_mail_core::error::Failure;
+use neverlight_mail_core::models::{
+    Folder, MessageSummary, PageEnd, ThreadCursor, ThreadEmail, ThreadSummary,
+};
+use neverlight_mail_core::policy::{RefreshTicket, RetryTicket};
+use neverlight_mail_core::push::PushStop;
+
+use super::*;
+
+pub enum BgResult {
+    Folders {
+        account_idx: usize,
+        lane_epoch: u64,
+        result: Result<Vec<Folder>, Failure>,
+    },
+    /// The first page of the selected mailbox's thread list.
+    Threads {
+        account_idx: usize,
+        lane_epoch: u64,
+        folder_idx: usize,
+        mailbox_id: String,
+        source: ThreadsSource,
+        result: Result<(Vec<ThreadSummary>, PageEnd), Failure>,
+    },
+    /// The next page after `after` ("load more").
+    MoreThreads {
+        account_idx: usize,
+        lane_epoch: u64,
+        mailbox_id: String,
+        after: ThreadCursor,
+        result: Result<(Vec<ThreadSummary>, PageEnd), Failure>,
+    },
+    /// An opened conversation with its bodies.
+    Conversation {
+        account_id: String,
+        lane_epoch: u64,
+        thread_id: String,
+        result: Result<Vec<ConversationEmail>, Failure>,
+    },
+    /// Flag change on a thread row completed (or failed: roll back)
+    FlagOp {
+        account_id: String,
+        lane_epoch: u64,
+        thread_id: String,
+        /// The changed emails' previous flags, restored on failure
+        rollback: Vec<ThreadEmail>,
+        result: Result<(), Failure>,
+    },
+    /// Move operation completed (or failed — revert optimistic removal)
+    MoveOp {
+        account_id: String,
+        lane_epoch: u64,
+        destination_name: String,
+        /// Original row + index for reinsertion on failure
+        thread: Box<Option<(usize, ThreadSummary)>>,
+        result: Result<(), Failure>,
+    },
+    SearchResults {
+        lane_epoch: u64,
+        result: Result<Vec<MessageSummary>, String>,
+    },
+    /// Drafts: saves, queues, discards, resumes (#10).
+    Draft(drafts::DraftResult),
+    /// The outbox: drains, its list, its actions (#11).
+    Outbox(outbox::OutboxResult),
+    /// A received attachment saved or opened (#40).
+    Attachment(attachments::AttachmentResult),
+    /// The auto-reply read or saved (#178).
+    Vacation(vacation::VacationResult),
+    /// Masked addresses read or changed (#177).
+    MaskedEmail(masked_email::MaskedResult),
+    /// Push state changed — trigger refresh
+    PushStateChanged {
+        account_idx: usize,
+        watch_generation: u64,
+    },
+    /// The push watcher stopped: reconnect or poll (core `push::watch`).
+    PushStopped {
+        account_idx: usize,
+        watch_generation: u64,
+        stop: PushStop,
+    },
+    /// While polling: refresh (routine).
+    PollTick {
+        account_idx: usize,
+        watch_generation: u64,
+    },
+    /// Polling long enough: try push again.
+    PushRetry { account_idx: usize },
+    /// A failed sync's wait is over: refresh (routine), unless something
+    /// synced since (core `SyncRetry`, #146).
+    SyncRetry {
+        account_idx: usize,
+        ticket: RetryTicket,
+    },
+    /// Reconnect attempt completed
+    Reconnected {
+        account_idx: usize,
+        result: Result<JmapClient, Failure>,
+    },
+    /// The refresh with this ticket may be stuck.
+    RefreshWatchdog { ticket: RefreshTicket },
+}

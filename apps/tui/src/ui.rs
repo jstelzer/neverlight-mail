@@ -5,6 +5,7 @@ use ratatui_image::StatefulImage;
 use crate::app::{App, Focus, LayoutRects, ListEnd};
 use crate::compose::{ComposeField, ComposeStep};
 
+mod masked_email;
 mod outbox;
 mod vacation;
 
@@ -48,6 +49,9 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     }
     if let Some(panel) = &app.vacation {
         vacation::render(frame, panel, main_area);
+    }
+    if let Some(panel) = &app.masked_panel {
+        masked_email::render(frame, app, panel, main_area);
     }
 }
 

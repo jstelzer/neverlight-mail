@@ -144,6 +144,28 @@ fn sign_in_with_browser(
     }
 }
 
+/// From inside the running TUI (#177): leave its screen, sign `account_id`
+/// in again with the browser, save the grant (core `save_reauth`: the
+/// refresh token to the keyring, else memory; the granted scope to the
+/// config), and come back.
+pub(crate) fn sign_in_again(
+    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    account_id: &str,
+    jmap_url: &str,
+) -> anyhow::Result<Result<OAuthGrant, String>> {
+    io::stdout().execute(crossterm::event::DisableMouseCapture)?;
+    io::stdout().execute(LeaveAlternateScreen)?;
+    terminal::disable_raw_mode()?;
+    let result = browser_grant(jmap_url)
+        .map_err(|e| e.to_string())
+        .and_then(|grant| setup::save_reauth(account_id, grant.clone()).map(|()| grant));
+    terminal::enable_raw_mode()?;
+    io::stdout().execute(EnterAlternateScreen)?;
+    io::stdout().execute(crossterm::event::EnableMouseCapture)?;
+    terminal.clear()?;
+    Ok(result)
+}
+
 /// The OAuth flow: discover, register, open the browser, exchange the code.
 pub(crate) fn browser_grant(jmap_url: &str) -> anyhow::Result<OAuthGrant> {
     eprintln!("Starting browser sign-in for {jmap_url}...");

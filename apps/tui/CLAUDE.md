@@ -26,7 +26,8 @@ src/
 ├── setup.rs         — Account setup on core's `SetupModel`: sign in (Enter: the browser; or a username and token), confirm label and From, save
 ├── ui.rs            — Three-pane ratatui layout (thread rows, conversation), compose overlay, inline images
 └── app/
-    ├── mod.rs       — App state, BgResult enum, AccountState, apply() dispatcher
+    ├── mod.rs       — App state, AccountState, AppEvent
+    ├── bg_result.rs — BgResult: what a background task sends back (applied in apply/dispatch.rs)
     ├── actions.rs   — Flag/move handlers (toggle read/star, trash, archive)
     ├── attachments.rs — Received attachments (#40): `v` lists, `s` saves, `o` opens (core `attachment`)
     ├── compose.rs   — Compose key handling
@@ -36,6 +37,15 @@ src/
     ├── lanes.rs     — Lane epochs, stale apply protection; the refresh gate (core `RefreshGate`, #17):
     │                  push changes and `Resync` request a refresh, one running queues the next,
     │                  a watchdog task restarts one stuck past 90 s
+    ├── masked_email.rs — Masked Email (#177, core `masked_email`): each account's list
+    │                  (`MaskedEmails`: the cache at once, then the server when its folders
+    │                  load); a message to one gets a line under its date (`sent_to_line`);
+    │                  `M` opens `MaskedPanel`: the list (`d` disable, `e` enable, `x` `x`
+    │                  delete; `decide` maps keys, tested without an App), or, for an OAuth
+    │                  account with no stored scope (#176), `SignInOffer`: Enter returns
+    │                  `AppEvent::SignInAgain`, `main` runs `setup::sign_in_again` (leaves the
+    │                  screen, browser sign-in, core `save_reauth`), `signed_in_again` swaps
+    │                  the account's auth and connects it again
     ├── navigation.rs — Keyboard/mouse handlers, focus cycling, load more at the last row
     ├── search.rs    — FTS5 cache search
     ├── sync.rs      — Folder, thread-page and conversation loading (core `threads`)
@@ -86,6 +96,7 @@ All JMAP and cache calls run via `tokio::spawn`, sending results through `BgResu
 - `Draft` — draft saves, queues, discards, resumes, pending pushes
 - `Outbox` — drains, the outbox list, Retry / Edit / Discard results
 - `Vacation` — an auto-reply read (for the account list, or for the panel) or saved
+- `MaskedEmail` — an account's masked addresses (cached, or fetched) or one's state changed
 - `PushStateChanged` — EventSource state change (triggers refresh)
 - `PushStopped` — the push watcher stopped: reconnect, or poll
 - `PollTick` — while polling: a routine refresh
@@ -122,6 +133,14 @@ vacation::get(&client) -> Result<Option<VacationResponse>, JmapError>
 vacation::set(&client, &VacationResponse) -> Result<(), VacationError>
 VacationForm::new(&v) / form.response(&was) -> Result<VacationResponse, BadDay>   // local YYYY-MM-DD days
 VacationResponse::summary() -> Option<String>   // while on: "replying until 2027-01-03"
+
+// Masked Email (#177): nothing sent where not offered
+masked_email::access(&auth, &client) -> MaskedEmailAccess   // Offered / SignInAgain / NotOffered
+masked_email::list(&client) -> Result<Option<Vec<MaskedEmail>>, JmapError>
+masked_email::set_state(&client, &id, MaskedState) -> Result<(), MaskedEmailError>
+masked_email::sent_to(&list, &to, &cc) -> Option<&MaskedEmail>
+cache.masked_emails(account_id) / cache.save_masked_emails(account_id, list)
+setup::save_reauth(&account_id, grant)   // M's sign-in offer
 
 // Push (replaces IMAP IDLE)
 push::watch(&client, &EventSourceConfig, on_change) -> PushStop   // listens again by itself; Reconnect or Poll

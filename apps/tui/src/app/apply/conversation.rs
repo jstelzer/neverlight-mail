@@ -1,6 +1,7 @@
 //! The open conversation: apply a loaded one and show it.
 
 use neverlight_mail_core::error::Failure;
+use neverlight_mail_core::masked_email;
 use neverlight_mail_core::policy::Doing;
 
 use crate::app::{App, ConversationEmail, Lane, Phase};
@@ -39,6 +40,7 @@ impl App {
 
     /// Render a conversation into the body pane, oldest first.
     pub(super) fn show_conversation(&mut self, emails: Vec<ConversationEmail>) {
+        let masked = self.active().masked.list();
         let mut text = String::new();
         for (i, email) in emails.iter().enumerate() {
             if i > 0 {
@@ -47,6 +49,10 @@ impl App {
             let m = &email.summary;
             let date = neverlight_mail_core::datefmt::full_date(m.timestamp, &m.date);
             text.push_str(&format!("From: {}\nDate: {date}\n", m.from));
+            if let Some(found) = masked_email::sent_to(masked, &m.to, &m.cc) {
+                text.push_str(&crate::app::masked_email::sent_to_line(found));
+                text.push('\n');
+            }
             if i == 0 {
                 text.push_str(&format!("Subject: {}\n", m.subject));
             }

@@ -1,24 +1,27 @@
 mod actions;
 mod apply;
 mod attachments;
+mod bg_result;
 pub use attachments::PICKER_KEYS;
+pub use bg_result::BgResult;
 mod compose;
 mod drafts;
 mod images;
 mod lanes;
+mod masked_email;
+pub use masked_email::{
+    MASKED_KEYS, MaskedList, MaskedPanel, SIGN_IN_KEYS, rows as masked_rows, state_label,
+};
 mod navigation;
 mod outbox;
 pub use outbox::Outbox;
 mod search;
 mod sync;
 mod vacation;
-
 pub use vacation::{Field, PANEL_KEYS, PanelStep, VacationPanel};
 mod watch;
 
-use neverlight_mail_core::error::Failure;
-use neverlight_mail_core::policy::{RefreshGate, RefreshTicket, RetryTicket, SyncRetry};
-use neverlight_mail_core::push::PushStop;
+use neverlight_mail_core::policy::{RefreshGate, SyncRetry};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -30,7 +33,7 @@ use tokio::task::JoinHandle;
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::config::AccountConfig;
 use neverlight_mail_core::models::{
-    AttachmentData, Folder, MessageSummary, PageEnd, ThreadCursor, ThreadEmail, ThreadSummary,
+    AttachmentData, Folder, MessageSummary, PageEnd, ThreadCursor, ThreadSummary,
 };
 use neverlight_mail_core::session::JmapSession;
 use neverlight_mail_core::store::CacheHandle;
@@ -38,107 +41,6 @@ use ratatui_image::picker::{Picker, ProtocolType};
 use ratatui_image::thread::{ResizeRequest, ThreadProtocol};
 
 use crate::compose::ComposeState;
-
-// ---------------------------------------------------------------------------
-// Error classification helpers
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Background task results
-// ---------------------------------------------------------------------------
-
-pub enum BgResult {
-    Folders {
-        account_idx: usize,
-        lane_epoch: u64,
-        result: Result<Vec<Folder>, Failure>,
-    },
-    /// The first page of the selected mailbox's thread list.
-    Threads {
-        account_idx: usize,
-        lane_epoch: u64,
-        folder_idx: usize,
-        mailbox_id: String,
-        source: ThreadsSource,
-        result: Result<(Vec<ThreadSummary>, PageEnd), Failure>,
-    },
-    /// The next page after `after` ("load more").
-    MoreThreads {
-        account_idx: usize,
-        lane_epoch: u64,
-        mailbox_id: String,
-        after: ThreadCursor,
-        result: Result<(Vec<ThreadSummary>, PageEnd), Failure>,
-    },
-    /// An opened conversation with its bodies.
-    Conversation {
-        account_id: String,
-        lane_epoch: u64,
-        thread_id: String,
-        result: Result<Vec<ConversationEmail>, Failure>,
-    },
-    /// Flag change on a thread row completed (or failed: roll back)
-    FlagOp {
-        account_id: String,
-        lane_epoch: u64,
-        thread_id: String,
-        /// The changed emails' previous flags, restored on failure
-        rollback: Vec<ThreadEmail>,
-        result: Result<(), Failure>,
-    },
-    /// Move operation completed (or failed — revert optimistic removal)
-    MoveOp {
-        account_id: String,
-        lane_epoch: u64,
-        destination_name: String,
-        /// Original row + index for reinsertion on failure
-        thread: Box<Option<(usize, ThreadSummary)>>,
-        result: Result<(), Failure>,
-    },
-    SearchResults {
-        lane_epoch: u64,
-        result: Result<Vec<MessageSummary>, String>,
-    },
-    /// Drafts: saves, queues, discards, resumes (#10).
-    Draft(drafts::DraftResult),
-    /// The outbox: drains, its list, its actions (#11).
-    Outbox(outbox::OutboxResult),
-    /// A received attachment saved or opened (#40).
-    Attachment(attachments::AttachmentResult),
-    /// The auto-reply read or saved (#178).
-    Vacation(vacation::VacationResult),
-    /// Push state changed — trigger refresh
-    PushStateChanged {
-        account_idx: usize,
-        watch_generation: u64,
-    },
-    /// The push watcher stopped: reconnect or poll (core `push::watch`).
-    PushStopped {
-        account_idx: usize,
-        watch_generation: u64,
-        stop: PushStop,
-    },
-    /// While polling: refresh (routine).
-    PollTick {
-        account_idx: usize,
-        watch_generation: u64,
-    },
-    /// Polling long enough: try push again.
-    PushRetry { account_idx: usize },
-    /// A failed sync's wait is over: refresh (routine), unless something
-    /// synced since (core `SyncRetry`, #146).
-    SyncRetry {
-        account_idx: usize,
-        ticket: RetryTicket,
-    },
-    /// Reconnect attempt completed
-    Reconnected {
-        account_idx: usize,
-        result: Result<JmapClient, Failure>,
-    },
-    /// The refresh with this ticket may be stuck.
-    RefreshWatchdog { ticket: RefreshTicket },
-}
 
 /// Where a first page of threads came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -198,6 +100,8 @@ pub struct AccountState {
     pub backfill_pause: Arc<AtomicBool>,
     /// Its auto-reply, read when its folders load (#178).
     pub auto_reply: vacation::AutoReplyState,
+    /// Its masked addresses (#177), from the cache, then the server.
+    pub masked: masked_email::MaskedEmails,
 }
 
 impl AccountState {}
@@ -250,6 +154,8 @@ pub struct App {
     pub attachment_list: Option<usize>,
     /// The auto-reply panel (`A`), while open.
     pub vacation: Option<vacation::VacationPanel>,
+    /// The masked-address list (`M`), while open.
+    pub masked_panel: Option<masked_email::MaskedPanel>,
     pub(super) lane_epochs: LaneEpochs,
     pub(super) lane_tasks: LaneTasks,
     pub(super) account_lane_epochs: AccountLaneEpochs,
@@ -282,6 +188,9 @@ pub enum Focus {
 pub enum AppEvent {
     Continue,
     Quit,
+    /// Sign this account in again with the browser (#177): `main` leaves
+    /// the screen for it, then hands the result to `App::signed_in_again`.
+    SignInAgain(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -442,6 +351,7 @@ impl App {
                 poll_task: None,
                 backfill_pause: Arc::new(AtomicBool::new(false)),
                 auto_reply: vacation::AutoReplyState::default(),
+                masked: masked_email::MaskedEmails::default(),
             };
             account_states.push(state);
         }
@@ -480,6 +390,7 @@ impl App {
             attachment_info: Vec::new(),
             attachment_list: None,
             vacation: None,
+            masked_panel: None,
             lane_epochs: LaneEpochs::default(),
             lane_tasks: LaneTasks::default(),
             account_lane_epochs: AccountLaneEpochs::default(),
