@@ -139,6 +139,8 @@ pub enum Message {
     Draft(crate::app::drafts::DraftMsg),
     /// The outbox (#11).
     Outbox(crate::app::OutboxMsg),
+    /// The auto-reply (#178).
+    AutoReply(crate::app::AutoReplyMsg),
 
     /// EventSource push: server state changed, trigger delta sync.
     PushStateChanged(AccountId),

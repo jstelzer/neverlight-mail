@@ -117,11 +117,13 @@ impl AppModel {
             } => {
                 let applied = self.handle_sync_folders_ok(account_id.clone(), epoch, folders);
                 // With the folders in, push drafts saved offline or before the
-                // app quit, and send what waits in the outbox (#11).
+                // app quit, send what waits in the outbox (#11), and read the
+                // auto-reply for the sidebar (#178).
                 return Task::batch([
                     applied,
                     self.push_pending_drafts(&account_id),
                     self.drain_outbox(&account_id),
+                    self.check_auto_reply(&account_id),
                 ]);
             }
             Message::SyncFoldersComplete {

@@ -130,6 +130,7 @@ impl AppModel {
             compose_cached_from: Vec::new(),
 
             setup_model: None,
+            auto_reply: None,
             setup_password_visible: false,
             confirm_delete_account_id: None,
             oauth_phase: OAuthSetupPhase::Inactive,

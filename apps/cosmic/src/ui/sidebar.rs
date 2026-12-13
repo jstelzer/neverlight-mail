@@ -3,8 +3,8 @@ use cosmic::iced::Length;
 use cosmic::widget;
 
 use crate::app::{
-    AccountState, ConnectionState, ErrorSurface, MailboxIdentity, Message, Outbox, OutboxMsg,
-    Phase, ThreadIdentity,
+    AccountState, AutoReplyMsg, AutoReplyState, ConnectionState, ErrorSurface, MailboxIdentity,
+    Message, Outbox, OutboxMsg, Phase, ThreadIdentity,
 };
 use crate::dnd_models::DraggedThread;
 use neverlight_mail_core::policy::Urgency;
@@ -70,6 +70,7 @@ pub fn view<'a>(
 
             let aid_edit = acct.config.id.clone();
             let aid_remove = acct.config.id.clone();
+            let aid_reply = acct.config.id.clone();
 
             let header_row = widget::Row::new()
                 .spacing(2)
@@ -78,6 +79,16 @@ pub fn view<'a>(
                     widget::button::text(header_label)
                         .on_press(Message::ToggleAccountCollapse(acct_idx))
                         .width(Length::Fill),
+                )
+                .push_maybe(
+                    // Only where the server offers one (#178).
+                    matches!(acct.auto_reply, AutoReplyState::Known(_)).then(|| {
+                        widget::button::icon(widget::icon::from_name("mail-replied-symbolic"))
+                            .on_press(Message::AutoReply(AutoReplyMsg::Open(aid_reply.clone())))
+                            .padding(4)
+                            .class(cosmic::theme::Button::Text)
+                            .tooltip("Auto-reply")
+                    }),
                 )
                 .push(
                     widget::button::icon(widget::icon::from_name("document-properties-symbolic"))
@@ -93,6 +104,19 @@ pub fn view<'a>(
                 );
 
             col = col.push(header_row);
+
+            // While its auto-reply is on, say so; it opens the dialog.
+            if let Some(what) = acct.auto_reply.summary() {
+                col = col.push(
+                    widget::button::custom(
+                        widget::container(widget::text::caption(format!("  Auto-reply {what}")))
+                            .padding([2, 8]),
+                    )
+                    .on_press(Message::AutoReply(AutoReplyMsg::Open(aid_reply)))
+                    .class(cosmic::theme::Button::Text)
+                    .width(Length::Fill),
+                );
+            }
 
             // Show connection error inline if present
             if let ConnectionState::Error(ref e) = acct.conn_state {

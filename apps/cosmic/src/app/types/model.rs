@@ -129,6 +129,8 @@ pub struct AppModel {
     pub(in crate::app) setup_model: Option<SetupModel>,
     pub(in crate::app) setup_password_visible: bool,
     pub(in crate::app) confirm_delete_account_id: Option<AccountId>,
+    /// The auto-reply dialog, while open (#178).
+    pub(in crate::app) auto_reply: Option<crate::app::vacation::AutoReplyDialog>,
     pub(in crate::app) oauth_phase: OAuthSetupPhase,
 
     // DnD state

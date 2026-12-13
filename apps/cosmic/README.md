@@ -24,6 +24,7 @@ Built for users who prefer native, privacy-respecting desktop software over webm
 - **Compose / reply / forward** — with attachments, multiple From addresses, quoted text
 - **Drag and drop** — attach files to compose, move messages between folders
 - **Flags & actions** — read/unread, star, archive, trash with optimistic UI
+- **Auto-reply** — the account's vacation response: on or off, the first day away and the day back, subject and text. The reply button in the account's header opens it (only where the server offers one: on Fastmail, a browser sign-in); while it's on, the sidebar says so under the account
 - **JMAP EventSource** — real-time push notifications via SSE (replaces IMAP IDLE)
 - **Keyboard driven** — the terminal client's keys: j/k, archive, delete, star, read, reply, search with `/`; `?` lists them
 - **OS keyring** — credentials stored in gnome-keyring/libsecret, setup dialog on first run

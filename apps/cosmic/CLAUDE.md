@@ -56,6 +56,9 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   │                            (browser sign-in → grant), dialog.rs (the dialog view, by step)
 │   │   ├── types/                 — The app's types by domain: model.rs (AppModel), message.rs (Message),
 │   │   │                            phases.rs, account.rs (AccountState), list.rs, actions.rs
+│   │   ├── vacation.rs            — The auto-reply (#178, core `vacation`): read after each folder
+│   │   │                            sync (`AutoReplyState`, a sidebar line while on); the account
+│   │   │                            header's reply button opens a dialog on core's `VacationForm`
 │   │   ├── sync.rs                — Connection/sync/folder handlers
 │   │   ├── sync_apply/            — Sync results, one file per domain: connection.rs (connect, fail,
 │   │   │                            reconnect), folders.rs (folder lists, refresh), messages.rs
@@ -133,6 +136,12 @@ drafts::push(&client, &cache, &draft_id, &drafts_mailbox) -> Result<Option<Draft
 drafts::discard / drafts::resume / drafts::push_pending (after folders load)
 drafts::outbox::queue / drain / retry / unqueue / list   // Send queues; drains send (#11)
 submit::get_identities(&client) -> Result<Vec<Identity>>
+
+// Auto-reply (#178; app/vacation.rs): None when the account's server doesn't offer one
+vacation::get(&client) -> Result<Option<VacationResponse>, JmapError>
+vacation::set(&client, &VacationResponse) -> Result<(), VacationError>
+VacationForm::new(&v) / form.response(&was)   // local YYYY-MM-DD days
+VacationResponse::summary() -> Option<String>   // while on: "replying until 2027-01-03"
 
 // Push (replaces IMAP IDLE)
 push::watch(&client, &EventSourceConfig, on_change) -> PushStop   // listens again by itself; Reconnect or Poll
