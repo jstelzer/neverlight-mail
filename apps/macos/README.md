@@ -16,6 +16,7 @@ macOS + iOS SwiftUI frontend for [neverlight-mail-core](../../crates/core). Nati
 - **Context menu** — right-click for delete, move, read/star toggle, reply, forward
 - **Keyboard shortcuts** — in the menus: ⌘N compose, ⌘R refresh, ⌥⌘↓ / ⌥⌘↑ next / previous, ⌘⌫ delete (or Delete in the list), ⌘E archive, ⌘U read, ⇧⌘S star, ⇧⌘R reply, ⌥⇧⌘R reply all, ⇧⌘F forward
 - **Transparent caching** — offline-first with cache fallback, background refresh
+- **Auto-reply** — the account's vacation response: on or off, the first day away and the day back, subject and text. The reply button in the account's sidebar header opens it (only where the server offers one: on Fastmail, a browser sign-in); while it's on, a row under the account says so
 - **Auto-mark read** — marks messages read after 5 seconds of viewing
 - **Auto-reconnect** — re-establishes stale JMAP sessions transparently
 - **Account setup** — built-in setup form on first launch, credentials stored in keychain

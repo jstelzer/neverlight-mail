@@ -142,6 +142,12 @@ submit::resolve_sender(&identities, configured, &client.signed_in_as()) -> Optio
 submit::sender_choices(&configured, &identities, &client.signed_in_as()) -> Vec<String>                 // own addresses (replies)
 submit::ordered_senders(&cache.sent_from(..), &configured, &identities, &signed_in_as) -> Vec<String>  // From menu, last sent from first; [0] is a new message's From (#152). FFI ordered_senders(), read on connect and after a drain that sent
 
+// Auto-reply (#178; FFI bridge/vacation.rs, declared in bridge/declarations/vacation.rs):
+// vacation() -> FfiVacation (opaque: vacation_form() -> Option<FfiVacationForm>, None where
+// the server offers none; vacation_summary(); vacation_edited(form) -> FfiVacation, Failed
+// naming a bad day), save_vacation(FfiVacation) -> FfiVacation (what was saved).
+vacation::get / vacation::set, VacationForm (local YYYY-MM-DD days), VacationResponse::summary()
+
 // Push (JMAP EventSource SSE)
 push::watch(&client, &EventSourceConfig, on_change) -> PushStop   // listens again by itself; Reconnect or Poll
 
@@ -182,6 +188,7 @@ Cache calls use the same string IDs: `save_messages(account_id, msgs)` (membersh
 - **Setup flow via core (#128)** — adding an account takes two steps (`SetupView`, `MailState+Setup`): sign in with a token (`ffi_setup_verify`) or the browser (`ffi_setup_verify_oauth` with the grant), which runs core's `setup::verify` (connect, who the server says it is, its addresses, refuse a duplicate) and returns an opaque `FfiVerifiedAccount` holding the credential; then confirm the label and From addresses it suggested and `ffi_setup_save`. Nothing is stored until the save; a wrong URL or token stays on sign-in (`SetupStep`)
 - **Drafts (#10)** — compose saves on the device 1.5 s after an edit to To, Subject, Body or the From menu (prefilled reply/forward text isn't an edit) and pushes to Drafts at most every 30 s. Closing compose any way (Close, Escape, iOS swipe) goes through the sheet's `onDismiss` → `composeDismissed()`, which saves and pushes; Send and Discard clear `composeDraftId` first so nothing is kept. In the Drafts folder, Edit Draft (preview toolbar, context menu) resumes a message. Each account pushes its pending drafts after connecting
 - **Outbox (#11)** — Send saves the draft and queues it (`queue_draft`), then drains. Each account drains after connecting, at the end of every refresh, and at the drain's `next_attempt_at` (`outboxDrainTasks`). While an account's outbox has anything, an Outbox row sits under its folders (`OutboxSidebarRow`); it isn't a `FolderInfo`, so opening it sets `outboxAccount` and clears `selectedFolder`, and the list column shows `OutboxListView` (Retry, Edit, Discard). Edit and Discard unqueue first; a message being sent can't be changed. On iPhone, `compactColumn` brings the list forward. Saving and queueing need the account's session, so an account that never connected can't queue
+- **Auto-reply (#178)** — each account's is read after connecting and at the end of every refresh (`checkAllAutoReplies`, `autoReplyByAccount`: `AutoReplyStatus`). Where the server offers one, the account's sidebar header has a reply button; while it's on, a row under the account shows core's summary. Both open `AutoReplyView` (a sheet on `autoReplySheet`), read afresh. `MailStore.vacations` keeps the `FfiVacation` last read or saved, which a save starts from, so a day left as it was keeps its time. The sheet's dates are `Date`s; `MailStore` turns them into the local `YYYY-MM-DD` days core's form takes
 - **Typed bridge errors** — every bridge call throws `FfiError` (#14): `NeedsSetup`, `TokenNeeded`, `OAuthReauth` (prompt from the case), and `Reconnect` / `RetryLater` / `Resync` / `Failed` / `NeedsCredentials` with a message. Decide from the case, never the text; `FfiError: LocalizedError`, so `errorMessage()` shows it
 
 ## State Machine Invariants

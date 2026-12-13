@@ -18,6 +18,9 @@ struct ContentView: View {
         .sheet(isPresented: $state.needsSetup) {
             SetupView(state: state)
         }
+        .sheet(item: $state.autoReplySheet) { sheet in
+            AutoReplyView(state: state, sheet: sheet)
+        }
         #if os(iOS)
         .sheet(
             isPresented: $state.showSettings,

@@ -19,10 +19,36 @@ struct SidebarView: View {
                             state.openOutbox(account.id)
                         }
                     }
+                    // While its auto-reply is on, say so; it opens the sheet (#178).
+                    if let summary = state.autoReplyByAccount[account.id]?.summary {
+                        Button {
+                            state.requestOpenAutoReply(account.id)
+                        } label: {
+                            Label("Auto-reply \(summary)", systemImage: "arrowshape.turn.up.left")
+                                .foregroundStyle(.secondary)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Change the auto-reply")
+                    }
                 } header: {
-                    Text(account.label)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
+                    HStack {
+                        Text(account.label)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        // Only where the server offers one.
+                        if case .known = state.autoReplyByAccount[account.id] {
+                            Button {
+                                state.requestOpenAutoReply(account.id)
+                            } label: {
+                                Image(systemName: "arrowshape.turn.up.left")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Auto-reply")
+                            .accessibilityLabel("Auto-reply")
+                        }
+                    }
                 }
             }
         }

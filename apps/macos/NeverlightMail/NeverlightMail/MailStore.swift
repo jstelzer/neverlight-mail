@@ -34,6 +34,8 @@ actor MailStore {
     var lifecycleIntentTasks: [MailStoreLifecycleIntent: Task<Void, Never>] = [:]
     var backfillTasks: [String: Task<Void, Never>] = [:]
     var backfillPaused: Bool = false
+    /// Each account's auto-reply as last read or saved: what a save starts from (#178).
+    var vacations: [String: FfiVacation] = [:]
 
     // MARK: - Clear
 
@@ -59,6 +61,7 @@ actor MailStore {
         mutationLane = LaneState()
         flagLane = LaneState()
         backfillPaused = false
+        vacations = [:]
     }
 
     // MARK: - Private Helpers
