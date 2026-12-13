@@ -13,8 +13,11 @@ use super::migrate::{run, use_wal};
 pub(super) type Step = (&'static str, fn(&Transaction) -> rusqlite::Result<()>);
 
 /// Every migration, oldest first. Only ever append: a step's position is its
-/// version. To re-render cached bodies after `html-safe-md` changes its
-/// output, append a step that calls [`invalidate_bodies`].
+/// version. Each step must be idempotent (#197): run again, it finds its work
+/// done and changes nothing (`every_step_can_run_twice`). A step commits
+/// whole, so checking for the first thing it makes is enough. To re-render
+/// cached bodies after `html-safe-md` changes its output, append a step that
+/// calls [`invalidate_bodies`].
 pub(super) const STEPS: &[Step] = &[
     ("baseline", baseline),
     ("drop messages.thread_depth", drop_thread_depth),
@@ -159,18 +162,18 @@ DROP TABLE IF EXISTS backfill_progress;
 fn baseline(tx: &Transaction) -> rusqlite::Result<()> {
     tx.execute_batch(BASELINE)?;
 
-    if !has_table(tx, "_fts_rebuild_v1")? {
+    if !has_table(tx, "main", "_fts_rebuild_v1")? {
         tx.execute_batch("INSERT INTO message_fts(message_fts) VALUES ('rebuild')")?;
     }
     // Bodies cached before render v5 are re-rendered.
-    if !has_table(tx, "_body_cache_v5")? {
+    if !has_table(tx, "main", "_body_cache_v5")? {
         invalidate_bodies(tx)?;
     }
     // Email/changes state is account-global (RFC 8620 §5.2), not per mailbox.
     tx.execute("DELETE FROM sync_state WHERE resource LIKE 'Email:%'", [])?;
 
     // A message can be in several mailboxes; messages.mailbox_id was the first.
-    if !has_table(tx, "message_mailboxes")? {
+    if !has_table(tx, "main", "message_mailboxes")? {
         tx.execute_batch(
             "CREATE TABLE message_mailboxes (
                 account_id TEXT NOT NULL,
@@ -187,7 +190,7 @@ fn baseline(tx: &Transaction) -> rusqlite::Result<()> {
         )?;
     }
     // When a pending op was set, so a stuck one expires.
-    if !has_column(tx, "messages", "pending_op_at")? {
+    if !has_column(tx, "main", "messages", "pending_op_at")? {
         tx.execute_batch(
             "ALTER TABLE messages ADD COLUMN pending_op_at INTEGER;
              UPDATE messages SET pending_op_at = strftime('%s', 'now')
@@ -196,7 +199,7 @@ fn baseline(tx: &Transaction) -> rusqlite::Result<()> {
     }
     // Each folder's parent. Dropping the Mailbox state makes the next sync
     // fetch every mailbox and fill it in.
-    if !has_column(tx, "folders", "parent_id")? {
+    if !has_column(tx, "main", "folders", "parent_id")? {
         tx.execute_batch(
             "ALTER TABLE folders ADD COLUMN parent_id TEXT;
              DELETE FROM sync_state WHERE resource = 'Mailbox';",
@@ -220,6 +223,9 @@ fn baseline(tx: &Transaction) -> rusqlite::Result<()> {
 
 /// Step 2: conversations are flat; nothing reads or writes `thread_depth`.
 fn drop_thread_depth(tx: &Transaction) -> rusqlite::Result<()> {
+    if !has_column(tx, "main", "messages", "thread_depth")? {
+        return Ok(());
+    }
     tx.execute_batch("ALTER TABLE messages DROP COLUMN thread_depth")
 }
 
@@ -227,12 +233,18 @@ fn drop_thread_depth(tx: &Transaction) -> rusqlite::Result<()> {
 /// have none until the server sends them again (any sync or conversation
 /// load that includes them), as `recipient` held only the first To.
 fn add_messages_cc(tx: &Transaction) -> rusqlite::Result<()> {
+    if has_column(tx, "main", "messages", "cc")? {
+        return Ok(());
+    }
     tx.execute_batch("ALTER TABLE messages ADD COLUMN cc TEXT")
 }
 
 /// Step 5: a mailbox's `myRights` as `MailboxRights` bits (#103). NULL, for
 /// folders cached before it, allows all until the next folder sync.
 fn add_folders_rights(tx: &Transaction) -> rusqlite::Result<()> {
+    if has_column(tx, "main", "folders", "rights")? {
+        return Ok(());
+    }
     tx.execute_batch("ALTER TABLE folders ADD COLUMN rights INTEGER")
 }
 
@@ -301,6 +313,9 @@ fn drop_messages_mailbox_id(tx: &Transaction) -> rusqlite::Result<()> {
 /// `server_email_id` is the server copy; it's current when `synced_at` is
 /// at least `updated_at` (both milliseconds since the epoch).
 fn create_drafts(tx: &Transaction) -> rusqlite::Result<()> {
+    if has_table(tx, "drafts", "draft")? {
+        return Ok(());
+    }
     tx.execute_batch(
         "CREATE TABLE drafts.draft (
             draft_id        TEXT PRIMARY KEY,
@@ -332,6 +347,9 @@ fn create_drafts(tx: &Transaction) -> rusqlite::Result<()> {
 /// Drafts step 2: when the attachments were last replaced (ms), so a push
 /// that uploaded them records blob IDs only for the attachments it uploaded.
 fn add_attachments_at(tx: &Transaction) -> rusqlite::Result<()> {
+    if has_column(tx, "drafts", "draft", "attachments_at")? {
+        return Ok(());
+    }
     tx.execute_batch(
         "ALTER TABLE drafts.draft ADD COLUMN attachments_at INTEGER NOT NULL DEFAULT 0",
     )
@@ -340,6 +358,9 @@ fn add_attachments_at(tx: &Transaction) -> rusqlite::Result<()> {
 /// Drafts step 3 (#102): the message a draft replies to or forwards.
 /// `responds_how` is `reply` or `forward`; both are NULL for a new message.
 fn add_responds_to(tx: &Transaction) -> rusqlite::Result<()> {
+    if has_column(tx, "drafts", "draft", "responds_to")? {
+        return Ok(());
+    }
     tx.execute_batch(
         "ALTER TABLE drafts.draft ADD COLUMN responds_to TEXT;
          ALTER TABLE drafts.draft ADD COLUMN responds_how TEXT;",
@@ -352,6 +373,9 @@ fn add_responds_to(tx: &Transaction) -> rusqlite::Result<()> {
 /// draft. `send_attempts` counts failed attempts; times are milliseconds
 /// since the epoch.
 fn add_send_state(tx: &Transaction) -> rusqlite::Result<()> {
+    if has_column(tx, "drafts", "draft", "send_state")? {
+        return Ok(());
+    }
     tx.execute_batch(
         "ALTER TABLE drafts.draft ADD COLUMN send_state TEXT;
          ALTER TABLE drafts.draft ADD COLUMN queued_at INTEGER;
@@ -372,18 +396,28 @@ fn invalidate_bodies(tx: &Transaction) -> rusqlite::Result<()> {
     Ok(())
 }
 
-fn has_table(tx: &Transaction, name: &str) -> rusqlite::Result<bool> {
+/// Whether database `db` (`main` or `drafts`) has the table.
+pub(super) fn has_table(tx: &Transaction, db: &str, name: &str) -> rusqlite::Result<bool> {
     tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1) AS found",
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM \"{db}\".sqlite_master \
+             WHERE type = 'table' AND name = ?1) AS found"
+        ),
         [name],
         |row| row.get("found"),
     )
 }
 
-fn has_column(tx: &Transaction, table: &str, column: &str) -> rusqlite::Result<bool> {
+/// Whether table `table` in database `db` has the column.
+pub(super) fn has_column(
+    tx: &Transaction,
+    db: &str,
+    table: &str,
+    column: &str,
+) -> rusqlite::Result<bool> {
     tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2) AS found",
-        [table, column],
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1, ?2) WHERE name = ?3) AS found",
+        [table, db, column],
         |row| row.get("found"),
     )
 }

@@ -39,6 +39,9 @@ fn recompute(a: &str, m: &str, k: &str) -> String {
 
 /// Cache step 7: the thread list's index, filled from what's cached.
 pub(super) fn add_thread_index(tx: &Transaction) -> rusqlite::Result<()> {
+    if super::schema::has_table(tx, "main", "mailbox_threads")? {
+        return Ok(());
+    }
     tx.execute_batch(&format!(
         "ALTER TABLE message_mailboxes ADD COLUMN thread_key TEXT;
          ALTER TABLE message_mailboxes ADD COLUMN received_at INTEGER;

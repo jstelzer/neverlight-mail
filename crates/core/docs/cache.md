@@ -114,16 +114,31 @@ instead of logged. Step 1 (`baseline`) brings a fresh or pre-versioning cache
 to the old schema, using the old marker tables to skip what was done, then
 drops them. Only ever append a step.
 
+Each step takes the write lock (`BEGIN IMMEDIATE`) before it reads the
+version, so connections opening the same file at once (another handle,
+another process) apply it once: the second waits, then finds it done (#197).
+The switch to WAL retries on `SQLITE_BUSY`, which SQLite returns for that
+lock without waiting. Every step is also idempotent, as a backstop: run
+again, it finds its work done (it checks for the first thing it makes; a
+step commits whole) and changes nothing. `every_step_can_run_twice` holds
+each new step to that.
+
 Foreign keys are off while the steps run, so a step can rebuild a table
 (create the new one, copy, drop the old, rename) without the drop cascading
 to the rows that reference it; each step must pass `foreign_key_check`
 before it commits. Step 6 rebuilt `messages` that way, keeping rowids so
 `message_fts` still matches.
 
-When a migration fails, or the cache comes from a newer app
-(`CacheError::NewerSchema`), `CacheHandle::open` renames the file to
-`cache-<app>.db.broken-<unix time>` and starts an empty cache: everything in
-it can be fetched again.
+When a step can never be applied to the file (`CacheError::cache_cannot_migrate`:
+its schema isn't what the step expects, or the file is damaged),
+`CacheHandle::open` renames it to `cache-<app>.db.broken-<unix time>` and
+starts an empty cache: everything in it can be fetched again. A transient
+failure (a full disk, I/O, a lock held too long) rolls the step back and
+leaves the file intact, so the open fails and the next one tries again.
+
+A cache from a newer app (`CacheError::NewerSchema`) is left alone: that app
+may be running, and would keep writing to a moved file. This run caches in
+memory until it restarts, with the drafts database attached as usual.
 
 ### Drafts (#10)
 

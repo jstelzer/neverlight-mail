@@ -18,6 +18,9 @@ type Reply<T> = oneshot::Sender<Result<T, CacheError>>;
 
 /// The schema step (`schema::DRAFT_STEPS`).
 pub(super) fn create_table(tx: &rusqlite::Transaction) -> rusqlite::Result<()> {
+    if super::schema::has_table(tx, "drafts", "sent_from")? {
+        return Ok(());
+    }
     tx.execute_batch(
         "CREATE TABLE drafts.sent_from (
             account_id TEXT NOT NULL,

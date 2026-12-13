@@ -162,13 +162,16 @@ crates/core/
 │   │                         80-bit SHA-256 fingerprint of the key, checked on both sides)
 │   └── store/
 │       ├── mod.rs               — Re-exports (CacheHandle, flags_to_u8)
-│       ├── schema.rs            — DDL, versioned migrations (user_version, read under each step's IMMEDIATE lock, so concurrent opens migrate once: #197), FTS5
+│       ├── schema.rs            — DDL and the steps (each idempotent: every_step_can_run_twice), FTS5
+│       ├── migrate.rs           — Applying them: user_version read under each step's IMMEDIATE lock, so
+│       │                          concurrent opens migrate once (#197); WAL; setting a cache aside
 │       ├── flags.rs             — Flag encode/decode (compact 2-bit encoding)
 │       ├── commands.rs          — CacheCmd enum
 │       ├── handle/              — CacheHandle async facade. open.rs (open, cache thread, ask);
 │       │                          folders.rs, threads.rs, messages.rs, flags.rs (methods by
 │       │                          domain, one CacheCmd each); tests in *_tests.rs
-│       ├── error.rs             — CacheError (Sqlite with context, Closed, Open, Migration, NewerSchema, Invalid)
+│       ├── error.rs             — CacheError (Sqlite with context, Closed, Open, Migration, NewerSchema, Invalid);
+│       │                          cache_cannot_migrate: only a step the file can never take sets it aside
 │       ├── dispatch.rs          — Background thread run_loop
 │       ├── drafts.rs            — Drafts: CacheHandle methods, DraftCmd, queries (attached drafts db)
 │       ├── draft_sync.rs        — Draft sync bookkeeping: push plan, blobs, server copy, import

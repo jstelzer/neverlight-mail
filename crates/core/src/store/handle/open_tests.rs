@@ -94,3 +94,61 @@ fn migrating_a_cache_twice_at_once_sets_nothing_aside() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[test]
+fn migrating_the_drafts_database_twice_at_once_works() {
+    use crate::engine::store::schema::attach_drafts;
+    // Only the drafts database is shared: each connection has its own
+    // in-memory cache, so nothing else keeps the two apart.
+    for _ in 0..50 {
+        let dir = temp_dir();
+        std::fs::create_dir_all(&dir).expect("dir");
+        let drafts = dir.join("drafts-t.db").to_string_lossy().into_owned();
+        let start = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let opens: Vec<_> = (0..2)
+            .map(|_| {
+                let (drafts, start) = (drafts.clone(), start.clone());
+                std::thread::spawn(move || {
+                    let mut conn = rusqlite::Connection::open_in_memory().expect("open");
+                    conn.execute_batch("PRAGMA busy_timeout = 5000;")
+                        .expect("timeout");
+                    start.wait();
+                    attach_drafts(&mut conn, &drafts)
+                })
+            })
+            .collect();
+        for open in opens {
+            open.join()
+                .expect("thread")
+                .expect("attach and migrate drafts");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn a_cache_that_cant_take_a_step_is_set_aside() {
+    use crate::engine::store::schema::STEPS;
+    let dir = temp_dir();
+    drop(CacheHandle::open_in(&dir, "t").expect("open"));
+    // A damaged schema: the folders table gone, the version before the step
+    // that adds a column to it.
+    let rights = STEPS
+        .iter()
+        .position(|(name, _)| *name == "folders.rights")
+        .expect("the folders.rights step");
+    let conn = rusqlite::Connection::open(dir.join("cache-t.db")).expect("db");
+    conn.execute_batch("DROP TABLE folders").expect("drop");
+    conn.pragma_update(None, "user_version", rights)
+        .expect("version");
+    drop(conn);
+
+    let cache = CacheHandle::open_in(&dir, "t").expect("reopen, fresh");
+    drop(cache);
+    let aside = std::fs::read_dir(&dir)
+        .expect("dir")
+        .filter_map(|e| e.ok())
+        .any(|e| e.file_name().to_string_lossy().contains(".broken-"));
+    assert!(aside, "the damaged cache is set aside");
+    let _ = std::fs::remove_dir_all(&dir);
+}
