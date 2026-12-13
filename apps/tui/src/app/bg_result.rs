@@ -12,6 +12,8 @@ use neverlight_mail_core::push::PushStop;
 use super::*;
 
 pub enum BgResult {
+    /// The original HTML's session (#36): shown, a page, a link, closed.
+    Original(super::original::OriginalUpdate),
     Folders {
         account_idx: usize,
         lane_epoch: u64,

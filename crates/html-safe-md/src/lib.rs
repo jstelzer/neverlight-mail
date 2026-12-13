@@ -32,12 +32,14 @@
 
 mod depth;
 mod original;
+mod original_links;
 mod pipeline;
 mod raw_depth;
 mod reflow;
 mod urls;
 
 pub use original::{OriginalError, prepare_original};
+pub use original_links::original_links;
 
 use std::collections::HashSet;
 

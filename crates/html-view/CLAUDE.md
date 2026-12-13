@@ -5,7 +5,9 @@ client side: `locate` / `search_path` (beside the binary, then the OS's
 install place, macOS: `NeverlightMail.app/Contents/Helpers`, then `PATH`;
 `cfg(target_os)` picks), `Helper` (a child process, stderr to the log, killed
 on drop), `Connection` (the hello and the messages, over any stream: tests
-use `tokio::io::duplex`). `PROTOCOL.md` is the contract the helpers
+use `tokio::io::duplex`); `split` gives a sending half (`Requests`,
+`HelperRequests`, which owns the process) and a reading half (`Events`), so
+one task sends while another reads. `PROTOCOL.md` is the contract the helpers
 implement; `protocol_tests.rs` pins its exact JSON, so a change to the wire
 format fails there first.
 

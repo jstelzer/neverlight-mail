@@ -54,6 +54,16 @@ src/
     │                  Enter fills in `Name <address>, `, Esc hides; `suggestion_key`).
     │                  book.rs: `C`, `ContactsPanel`: the book filtered by core
     │                  `contacts::matches`, Enter writes to one
+    ├── original/    — The original HTML (#36) through the HTML view helper (crates/html-view):
+    │                  `O` the preferred way (core `ViewConfig`, `P` switches), `W` a window,
+    │                  `I` inline. place.rs (tested): what this terminal offers (a desktop
+    │                  session; kitty, iTerm2 or sixel, never halfblocks), the snapshot's
+    │                  width and scale, the crop. session.rs: one showing, a task: core
+    │                  `email::get_original`, `Helper::start`, `Show`, then the app's requests
+    │                  (`Resize`, `Remote`) in and the helper's events out as `BgResult::Original`
+    │                  (snapshots decoded there); dropping `OriginalView` closes it. Inline,
+    │                  the page is one tall image cropped to the scroll (ui/original.rs), a
+    │                  new snapshot when the pane's width changes; links numbered under it
     ├── navigation.rs — Keyboard/mouse handlers, focus cycling, load more at the last row
     ├── search.rs    — FTS5 cache search
     ├── sync.rs      — Folder, thread-page and conversation loading (core `threads`)
@@ -106,6 +116,7 @@ All JMAP and cache calls run via `tokio::spawn`, sending results through `BgResu
 - `Vacation` — an auto-reply read (for the account list, or for the panel) or saved
 - `MaskedEmail` — an account's masked addresses (cached, or fetched), one's state changed, or one made
 - `Contacts` — an account's contacts synced, a lookup for To or Cc, or the book for `C`
+- `Original` — the original's session: shown (its links), a page, a link followed, closed, failed
 - `PushStateChanged` — EventSource state change (triggers refresh)
 - `PushStopped` — the push watcher stopped: reconnect, or poll
 - `PollTick` — while polling: a routine refresh
@@ -183,6 +194,7 @@ EventSource (SSE) replaces IMAP IDLE. Each account's watcher runs core's `push::
 | crossterm | Terminal backend (raw mode, alternate screen, mouse, events) |
 | ratatui-textarea | Multiline text editor for compose body |
 | ratatui-image | Inline image rendering (Sixel, Kitty, iTerm2, halfblocks) |
+| neverlight-mail-html-view | The HTML view helper's protocol and client (the original, #36) |
 | image | Image decoding (PNG, JPEG, GIF, etc.) |
 | tokio | Async runtime |
 | futures | Stream utilities |

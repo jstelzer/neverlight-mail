@@ -75,7 +75,8 @@ pub mod config {
     pub use crate::engine::config::{
         AccountCapabilities, AccountConfig, AccountId, AuthBackend, AuthMethod, ConfigNeedsInput,
         DEFAULT_JMAP_SESSION_URL, FileAccountConfig, HistorySync, LayoutConfig,
-        MultiAccountFileConfig, new_account_id, remove_account, resolve_all_accounts,
+        MultiAccountFileConfig, OriginalPlace, ViewConfig, new_account_id, remove_account,
+        resolve_all_accounts,
     };
 }
 

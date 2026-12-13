@@ -340,6 +340,7 @@ pub fn ffi_fixture_original() -> super::FfiOriginal {
             part("logo@shop.example", "image/png", &[0x89, b'P', b'N', b'G']),
             part(UNICODE, "image/gif", b"GIF89a"),
         ],
+        links: vec![],
     }))
 }
 

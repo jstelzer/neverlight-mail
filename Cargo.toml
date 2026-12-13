@@ -17,4 +17,5 @@ members = [
 neverlight-mail-core = { path = "crates/core" }
 neverlight-mail-oauth = { path = "crates/oauth" }
 neverlight-mail-html-safe-md = { path = "crates/html-safe-md" }
+neverlight-mail-html-view = { path = "crates/html-view" }
 neverlight-mail-test-support = { path = "crates/test-support" }

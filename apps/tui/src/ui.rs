@@ -7,6 +7,7 @@ use crate::compose::{ComposeField, ComposeStep};
 
 mod contacts;
 mod masked_email;
+mod original;
 mod outbox;
 mod vacation;
 
@@ -204,6 +205,9 @@ fn render_messages(frame: &mut Frame, app: &App, area: Rect) {
 }
 
 fn render_body(frame: &mut Frame, app: &mut App, area: Rect) {
+    if original::render(frame, app, area) {
+        return;
+    }
     let text = app
         .body_text
         .as_deref()

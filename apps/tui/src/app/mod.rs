@@ -16,7 +16,9 @@ pub use masked_email::{
     rows as masked_rows, state_label,
 };
 mod navigation;
+mod original;
 mod outbox;
+pub use original::Showing as OriginalShowing;
 pub use outbox::Outbox;
 mod search;
 mod sync;
@@ -163,6 +165,11 @@ pub struct App {
     pub masked_panel: Option<masked_email::MaskedPanel>,
     /// The address book (`C`, #179), while open.
     pub contacts_panel: Option<contacts::ContactsPanel>,
+    /// The original HTML shown (#36), in a window or inline.
+    pub original: Option<original::OriginalView>,
+    pub(super) original_sessions: u64,
+    /// Saved view choices: where `O` shows the original.
+    pub(super) view: neverlight_mail_core::config::ViewConfig,
     pub(super) lane_epochs: LaneEpochs,
     pub(super) lane_tasks: LaneTasks,
     pub(super) account_lane_epochs: AccountLaneEpochs,
@@ -400,6 +407,9 @@ impl App {
             vacation: None,
             masked_panel: None,
             contacts_panel: None,
+            original: None,
+            original_sessions: 0,
+            view: neverlight_mail_core::config::ViewConfig::load(),
             lane_epochs: LaneEpochs::default(),
             lane_tasks: LaneTasks::default(),
             account_lane_epochs: AccountLaneEpochs::default(),

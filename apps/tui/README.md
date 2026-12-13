@@ -230,6 +230,39 @@ On Fastmail, an account signed in with the browser in this version has
 them, and one with an API token if the token was made with the Contacts
 scope. One signed in with the browser before gets them at its next sign-in.
 
+### The original
+
+The reading pane shows a message as safe text. Its original HTML, as the
+sender made it, is shown by the HTML view helper `nl-html-view`, a separate
+program around the system's web engine (the macOS app has it, at
+`NeverlightMail.app/Contents/Helpers`; the TUI finds it there, beside its own
+binary, or on `PATH`). Remote content is blocked until you load it: loading it
+tells the sender you read the message, and when. Without the helper, the
+original isn't offered.
+
+It's shown in a window when there's a desktop session (Wayland or X on Linux;
+a local login on macOS, not ssh), or inline, as an image in the reading pane,
+in terminals that show images (kitty, WezTerm, iTerm2, sixel; not
+half-blocks). The newest message in the open conversation is shown.
+
+| Key            | Action                                                     |
+|----------------|------------------------------------------------------------|
+| `O`            | Show the original, the preferred way (else the other)      |
+| `W`            | Show it in a window                                        |
+| `I`            | Show it inline                                             |
+| `P`            | Switch which way `O` shows it (saved in `view.json`)       |
+| `L`            | Load remote content in the original shown                  |
+
+Inline:
+
+| Key            | Action                                                     |
+|----------------|------------------------------------------------------------|
+| `↑` / `↓`, `k` / `j` | Scroll a line (the mouse wheel scrolls too)          |
+| `PgUp` / `PgDn`, `b` / `Space` | Scroll a page                              |
+| `g` / `G`      | Top / bottom                                               |
+| a number, `Enter` | Open that link (listed under the page) in the browser   |
+| `Esc` / `q`    | Close                                                      |
+
 ### Multi-Account
 
 | Key     | Action              |

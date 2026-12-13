@@ -6,7 +6,7 @@ use std::process::Stdio;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
-use crate::connection::Connection;
+use crate::connection::{Connection, Events, Requests};
 use crate::error::HelperError;
 use crate::protocol::{FromHelper, ModeName, ToHelper};
 
@@ -119,6 +119,44 @@ impl Helper {
     /// Ask it to close and wait for it to exit.
     pub async fn close(mut self) -> Result<(), HelperError> {
         self.connection.send(&ToHelper::Close).await?;
+        self.child.wait().await?;
+        Ok(())
+    }
+
+    /// The two halves, to send from one task and read in another (see
+    /// [`Events`]). The process lives as long as the sending half.
+    pub fn split(self) -> (HelperRequests, Events<BufReader<ChildStdout>>) {
+        let (requests, events) = self.connection.split();
+        (
+            HelperRequests {
+                child: self.child,
+                requests,
+            },
+            events,
+        )
+    }
+}
+
+/// A running helper's sending half. Dropping it kills the process, which
+/// ends its [`Events`].
+#[derive(Debug)]
+pub struct HelperRequests {
+    child: Child,
+    requests: Requests<ChildStdin>,
+}
+
+impl HelperRequests {
+    pub fn offers(&self, mode: ModeName) -> bool {
+        self.requests.offers(mode)
+    }
+
+    pub async fn send(&mut self, message: &ToHelper) -> Result<(), HelperError> {
+        self.requests.send(message).await
+    }
+
+    /// Ask it to close and wait for it to exit.
+    pub async fn close(mut self) -> Result<(), HelperError> {
+        self.requests.send(&ToHelper::Close).await?;
         self.child.wait().await?;
         Ok(())
     }

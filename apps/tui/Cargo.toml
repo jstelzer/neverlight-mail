@@ -11,6 +11,8 @@ repository = "https://github.com/jstelzer/neverlight-mail"
 # Email engine
 neverlight-mail-core.workspace = true
 neverlight-mail-oauth.workspace = true
+# The original HTML, through the HTML view helper (#36)
+neverlight-mail-html-view.workspace = true
 
 # TUI framework
 ratatui = "0.30"
