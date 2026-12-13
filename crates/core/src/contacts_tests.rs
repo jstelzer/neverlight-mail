@@ -456,3 +456,29 @@ fn completing_replaces_the_entry_being_typed() {
         "g@x.example; \"Lovelace, Ada\" <ada@example.com>, "
     );
 }
+
+#[test]
+fn a_contact_matches_by_address_or_a_word_of_its_name() {
+    let ada = Contact {
+        name: "Ada Lovelace".into(),
+        email: "countess@example.org".into(),
+    };
+    for yes in ["", " ", "ada", "LOVE", "count", " Countess@ "] {
+        assert!(matches(&ada, yes), "{yes:?}");
+    }
+    for no in ["velace", "example", "ada lovelace x"] {
+        assert!(!matches(&ada, no), "{no:?}");
+    }
+    let emile = Contact {
+        name: "Émile Zola".into(),
+        email: "ez@example.fr".into(),
+    };
+    assert!(matches(&emile, "émi"));
+}
+
+#[tokio::test]
+async fn contacts_are_offered_where_an_account_lists_them() {
+    let fake = FakeJmap::start().await;
+    assert!(offered(&offering(&fake, &["me"], 500)));
+    assert!(!offered(&offering(&fake, &[], 500)));
+}

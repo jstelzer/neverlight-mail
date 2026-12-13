@@ -38,6 +38,26 @@ impl Contact {
     }
 }
 
+/// Whether the session offers contacts at all: an account lists them.
+pub fn offered(client: &JmapClient) -> bool {
+    !client.capability_accounts().contacts.is_empty()
+}
+
+/// Whether `contact` is one `typed` asks for, as `suggest_contacts` matches
+/// in the cache: its address, or a word of its name, starts with it, case
+/// aside. Blank matches every one. For filtering a list already loaded
+/// (`CacheHandle::contacts`).
+pub fn matches(contact: &Contact, typed: &str) -> bool {
+    let typed = typed.trim().to_lowercase();
+    if typed.is_empty() {
+        return true;
+    }
+    let name = contact.name.to_lowercase();
+    contact.email.to_lowercase().starts_with(&typed)
+        || name.starts_with(&typed)
+        || name.contains(&format!(" {typed}"))
+}
+
 /// What's being typed in a recipient field (To, Cc), to look up: the entry
 /// after the last separator, trimmed. Empty right after one.
 pub fn typing(field: &str) -> &str {

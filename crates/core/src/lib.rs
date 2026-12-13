@@ -195,7 +195,9 @@ pub mod types {
 }
 
 pub mod contacts {
-    pub use crate::engine::contacts::{Contact, ContactsSync, complete, sync, typing};
+    pub use crate::engine::contacts::{
+        Contact, ContactsSync, complete, matches, offered, sync, typing,
+    };
 }
 
 pub mod masked_email {
