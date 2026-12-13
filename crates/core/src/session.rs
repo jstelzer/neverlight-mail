@@ -4,10 +4,10 @@
 //! and construction of `JmapClient` from session data.
 
 use crate::engine::account_identity::ServerIdentity;
+use crate::engine::capabilities::CapabilityAccounts;
 use crate::engine::client::{JmapClient, Renewal};
 use crate::engine::config::AccountConfig;
 use crate::engine::error::ConnectError;
-use crate::engine::vacation::CAP_VACATION;
 
 /// Parsed JMAP Session object (RFC 8620 §2).
 #[derive(Debug, Clone)]
@@ -41,9 +41,9 @@ pub struct JmapSession {
     pub supports_push: bool,
     /// Server advertises `urn:ietf:params:jmap:submission`.
     pub supports_submission: bool,
-    /// The account holding the vacation response (RFC 8621 §8), if the
-    /// server offers one (`vacation_account`).
-    pub vacation_account: Option<String>,
+    /// The accounts holding the vacation response (RFC 8621 §8) and
+    /// Masked Email (#177), where the session offers them.
+    pub(crate) capability_accounts: CapabilityAccounts,
 }
 
 impl JmapSession {
@@ -322,7 +322,7 @@ impl JmapSession {
             .and_then(|v| v.as_u64());
 
         let (supports_push, supports_submission) = detect_capabilities(capabilities, json);
-        let vacation_account = vacation_account(json, account_id);
+        let capability_accounts = CapabilityAccounts::of(json, account_id);
 
         Ok(JmapSession {
             username: json["username"].as_str().unwrap_or_default().to_string(),
@@ -342,7 +342,7 @@ impl JmapSession {
             max_size_attachments_per_email,
             supports_push,
             supports_submission,
-            vacation_account,
+            capability_accounts,
         })
     }
 }
@@ -387,27 +387,6 @@ fn mail_account(json: &serde_json::Value) -> Result<(&String, &serde_json::Value
         .ok_or_else(|| "No accounts in session".to_owned())
 }
 
-/// The account whose vacation response to use: the session's primary
-/// account for the capability, else the mail account if it has it. `None`
-/// when neither does (a server without it, or a session whose credential
-/// doesn't reach it).
-fn vacation_account(json: &serde_json::Value, mail_account: &str) -> Option<String> {
-    let has_it = |id: &str| {
-        json.get("accounts")
-            .and_then(|a| a.get(id))
-            .and_then(|a| a.get("accountCapabilities"))
-            .and_then(|c| c.as_object())
-            .is_some_and(|caps| caps.contains_key(CAP_VACATION))
-    };
-    json.get("primaryAccounts")
-        .and_then(|p| p.get(CAP_VACATION))
-        .and_then(|v| v.as_str())
-        .into_iter()
-        .chain([mail_account])
-        .find(|id| has_it(id))
-        .map(str::to_owned)
-}
-
 impl JmapSession {
     /// A session at `base` (`{base}/api`, `{base}/events`, …) with account
     /// `acct`, push, no submission and no size limits. For tests that run a
@@ -432,7 +411,7 @@ impl JmapSession {
             max_size_attachments_per_email: None,
             supports_push: true,
             supports_submission: false,
-            vacation_account: None,
+            capability_accounts: CapabilityAccounts::default(),
         }
     }
 }

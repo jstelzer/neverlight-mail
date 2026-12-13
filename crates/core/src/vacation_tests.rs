@@ -1,6 +1,7 @@
 use serde_json::json;
 
 use super::*;
+use crate::engine::capabilities::CapabilityAccounts;
 use crate::engine::session::JmapSession;
 use crate::fake_jmap::FakeJmap;
 
@@ -22,7 +23,10 @@ fn on(from: Option<&str>, until: Option<&str>) -> VacationResponse {
 /// account `vac`.
 fn offering(fake: &FakeJmap) -> JmapClient {
     let session = JmapSession {
-        vacation_account: Some("vac".into()),
+        capability_accounts: CapabilityAccounts {
+            vacation: Some("vac".into()),
+            ..CapabilityAccounts::default()
+        },
         ..JmapSession::for_test(fake.base())
     };
     crate::test_http::client(fake.base(), session)

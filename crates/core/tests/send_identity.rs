@@ -45,3 +45,54 @@ async fn the_vacation_response_is_saved_and_read_back() {
 
     assert_eq!(read, away);
 }
+
+/// Masked Email (#177, Fastmail only): the test's own address (made once,
+/// then reused, so runs don't pile up deleted ones) is disabled, then
+/// enabled again, and each change reads back.
+#[tokio::test]
+async fn a_masked_address_is_disabled_and_enabled_again() {
+    use neverlight_mail_core::masked_email::{self, MaskedState, NewMaskedEmail};
+
+    const SITE: &str = "https://test.neverlight.com";
+    let (_session, client) = connect_client().await;
+    let state_of = |id: String| {
+        let client = &client;
+        async move {
+            let all = masked_email::list(client)
+                .await
+                .expect("list")
+                .expect("offered");
+            all.into_iter().find(|m| m.id == id).expect("listed").state
+        }
+    };
+
+    let all = masked_email::list(&client)
+        .await
+        .expect("list")
+        .expect("the server offers no Masked Email");
+    let reusable = all
+        .into_iter()
+        .find(|m| m.for_domain.as_deref() == Some(SITE) && m.state != MaskedState::Deleted);
+    let ours = match reusable {
+        Some(m) => m,
+        None => masked_email::create(
+            &client,
+            &NewMaskedEmail {
+                for_domain: SITE.into(),
+                description: "[neverlight test]".into(),
+                state: MaskedState::Enabled,
+            },
+        )
+        .await
+        .expect("create"),
+    };
+
+    masked_email::set_state(&client, &ours.id, MaskedState::Disabled)
+        .await
+        .expect("disable");
+    assert_eq!(state_of(ours.id.clone()).await, MaskedState::Disabled);
+    masked_email::set_state(&client, &ours.id, MaskedState::Enabled)
+        .await
+        .expect("enable");
+    assert_eq!(state_of(ours.id.clone()).await, MaskedState::Enabled);
+}

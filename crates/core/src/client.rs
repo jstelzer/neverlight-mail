@@ -37,6 +37,7 @@ pub struct JmapResponse {
     pub session_state: Option<String>,
 }
 
+use crate::engine::capabilities::CapabilityAccounts;
 use crate::engine::drafts::AttachmentLimits;
 pub(crate) use crate::engine::error::JmapError;
 use crate::engine::error::MethodErrorKind;
@@ -89,8 +90,8 @@ pub(crate) struct Endpoints {
     /// Who the server says is signed in (RFC 8620 §2 `username`).
     username: String,
     event_source_url: Option<String>,
-    /// The account holding the vacation response, if offered (RFC 8621 §8).
-    vacation_account: Option<String>,
+    /// The accounts holding the vacation response and Masked Email.
+    capability_accounts: CapabilityAccounts,
     using: Vec<String>,
     attachment_limits: AttachmentLimits,
     limits: ServerLimits,
@@ -109,7 +110,7 @@ impl Endpoints {
             download_url: session.download_url.clone(),
             username: session.username.clone(),
             event_source_url: session.event_source_url.clone(),
-            vacation_account: session.vacation_account.clone(),
+            capability_accounts: session.capability_accounts.clone(),
             using: using_capabilities(session.supports_submission),
             attachment_limits: AttachmentLimits::from_session(session),
         }
@@ -199,10 +200,10 @@ impl JmapClient {
         self
     }
 
-    /// The account holding the vacation response, as of the session the
-    /// client last fetched; `None` if the server doesn't offer one.
-    pub(crate) fn vacation_account(&self) -> Option<String> {
-        self.endpoints().vacation_account
+    /// The accounts holding the vacation response and Masked Email, as of
+    /// the session the client last fetched; `None` where not offered.
+    pub(crate) fn capability_accounts(&self) -> CapabilityAccounts {
+        self.endpoints().capability_accounts
     }
 
     /// The server's attachment limits, as of the session the client last

@@ -95,10 +95,18 @@ crates/core/
 │   │                         refresh.rs (RefreshGate: start, queue, throttle,
 │   │                         stuck), push.rs (push_ended; poll every minute without push). Frontends keep the tasks; Swift calls it via the FFI
 │   ├── datefmt.rs          — Display dates in local time (list and full forms)
+│   ├── capabilities.rs     — CapabilityAccounts: the account holding each optional capability
+│   │                         (vacation response, Masked Email): its primaryAccounts entry, else
+│   │                         the mail account, only if that account lists it
+│   ├── masked_email.rs     — Fastmail's Masked Email (#177): list (MaskedEmail/get, whole; no
+│   │                         /changes), set_state (disable: mail to Trash; delete: bounces),
+│   │                         create; sent_to (the masked address a message's To/Cc reached);
+│   │                         access (Offered, SignInAgain for an OAuth account with no stored
+│   │                         scope, #176, else NotOffered); nothing sent when not offered
 │   ├── vacation.rs         — The vacation response (RFC 8621 §8, #178): get / set the account's
 │   │                         auto-reply (AutoReply on/off, a from/until window, subject, plain
 │   │                         text; an HTML-only one reads as its text). The account is the
-│   │                         session's vacation_account; None (nothing sent) when no account
+│   │                         vacation account (CapabilityAccounts); None (nothing sent) when no account
 │   │                         offers it. For the frontends: VacationForm (the dates as local
 │   │                         YYYY-MM-DD days; an untouched day keeps its time) and summary()
 │   │                         (what it does now, in a few words; None while off)
@@ -154,6 +162,8 @@ crates/core/
 │       ├── drafts.rs            — Drafts: CacheHandle methods, DraftCmd, queries (attached drafts db)
 │       ├── draft_sync.rs        — Draft sync bookkeeping: push plan, blobs, server copy, import
 │       ├── outbox.rs            — Outbox queries (#11): queue, claim, due, requeue, fail, unqueue
+│       ├── masked_emails.rs     — Each account's masked addresses (#177), replaced whole on each
+│       │                          save, so a message shows its site offline
 │       ├── sent_from.rs         — Addresses each account sent from, newest first (#152; drafts db,
 │       │                          recorded by drafts::send)
 │       ├── message_queries.rs   — Message CRUD, save/load/prune/delta
