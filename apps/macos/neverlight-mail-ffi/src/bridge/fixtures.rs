@@ -308,3 +308,17 @@ pub fn ffi_fixture_masked_emails() -> super::FfiMaskedList {
         masked("new", MaskedState::Pending, Some("https://new.example"), ""),
     ])
 }
+
+/// Contacts: named, with a name core quotes, and unnamed (#179).
+pub fn ffi_fixture_contacts() -> super::FfiContactList {
+    use neverlight_mail_core::contacts::Contact;
+    let contact = |name: &str, email: &str| Contact {
+        name: name.to_owned(),
+        email: email.to_owned(),
+    };
+    super::FfiContactList::new(vec![
+        contact("Ada Lovelace", "ada@example.com"),
+        contact(UNICODE, "grusse@example.com"),
+        contact("", "nameless@example.com"),
+    ])
+}

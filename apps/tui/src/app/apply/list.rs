@@ -43,6 +43,7 @@ impl App {
                     self.spawn_history_sync(account_idx);
                     self.spawn_check_auto_reply(account_idx);
                     self.spawn_check_masked_email(account_idx);
+                    self.spawn_sync_contacts(account_idx);
                     self.spawn_load_threads();
                 }
             }

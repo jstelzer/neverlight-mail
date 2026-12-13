@@ -61,6 +61,7 @@ impl App {
             BgResult::Attachment(result) => self.apply_attachment(result),
             BgResult::Vacation(result) => self.apply_vacation(result),
             BgResult::MaskedEmail(result) => self.apply_masked_email(result),
+            BgResult::Contacts(result) => self.apply_contacts(result),
             BgResult::PushStateChanged {
                 account_idx,
                 watch_generation,

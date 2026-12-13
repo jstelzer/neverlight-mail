@@ -44,6 +44,12 @@ final class MailState {
     /// Each account's masked addresses (#177), and the sheet on one's.
     var maskedByAccount: [String: MaskedEmailStatus] = [:]
     var maskedEmailSheet: MaskedEmailSheet?
+    /// Accounts whose session offers contacts (#179), the address book
+    /// sheet, and what compose's To or Cc suggests.
+    var contactsOffered: Set<String> = []
+    var contactsSheet: ContactsSheet?
+    var composeSuggestions = ComposeSuggestions()
+    @ObservationIgnored var contactsSyncing: Set<String> = []
     /// Each account's next outbox drain.
     @ObservationIgnored var outboxDrainTasks: [String: Task<Void, Never>] = [:]
     /// The column a compact (iPhone) split view shows; opening the outbox

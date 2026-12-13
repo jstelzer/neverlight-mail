@@ -1,4 +1,5 @@
 mod connect;
+mod contacts;
 mod drafts;
 mod error;
 mod fixtures;
@@ -14,6 +15,7 @@ mod types;
 mod vacation;
 
 pub use connect::*;
+pub use contacts::*;
 pub use drafts::FfiResumedDraft;
 pub use fixtures::*;
 pub use masked_email::*;

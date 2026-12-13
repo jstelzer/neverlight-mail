@@ -23,6 +23,7 @@ Shares the same email engine, config files, and credential resolution as [neverl
 - Compose, reply, reply all, and forward; drafts with attachments; JMAP send
 - Received attachments: list, save, open
 - Auto-reply (vacation response): on or off, dates, subject and text
+- Contacts: To and Cc suggest from the account's address books while you type; `C` lists them (names and addresses) to look one up and write
 - Fastmail Masked Email: a message to a masked address names its site; list them, make one, disable, enable or delete one
 - Body scrolling
 - Messages sorted newest-first
@@ -134,6 +135,7 @@ you trust (your ssh session) and check the fingerprint.
 | `Ctrl-X` | Discard the draft (`y` confirms) |
 | `Tab`    | Next field (To → Cc → Subject → Body → Attachments) |
 | `←` `→` `Delete` | Pick and remove an attachment (Attachments field) |
+| `↑` `↓` `Enter` | In To or Cc, while contacts are suggested: pick one, fill it in (`Esc` hides them) |
 
 ### Outbox
 
@@ -207,6 +209,26 @@ API token if the token was made with the Masked Email scope. An account
 signed in with the browser before this version asked for it: `M` offers a new
 sign-in (Enter), which leaves the screen for the browser, then connects the
 account again. Mail works either way.
+
+### Contacts
+
+Typing in To or Cc lists the contacts whose address, or a word of whose
+name, starts with what you typed; Enter fills in `Name <address>, `. They come
+from every address book the account's server offers (on Fastmail, your own
+and your organization's shared one), synced when its folders load. Only
+names and addresses are kept.
+
+| Key            | Action                                                     |
+|----------------|------------------------------------------------------------|
+| `C`            | The account's contacts                                     |
+| typing         | Search names and addresses                                 |
+| `↑` / `↓`      | Select                                                     |
+| `Enter`        | Write to the selected contact                              |
+| `Esc`          | Close                                                      |
+
+On Fastmail, an account signed in with the browser in this version has
+them, and one with an API token if the token was made with the Contacts
+scope. One signed in with the browser before gets them at its next sign-in.
 
 ### Multi-Account
 

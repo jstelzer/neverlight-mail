@@ -2818,6 +2818,308 @@ extension FfiBodyResult: Vectorizable {
 
 
 
+public func ffi_contact_typing<GenericIntoRustString: IntoRustString>(_ field: GenericIntoRustString) -> RustString {
+    RustString(ptr: __swift_bridge__$ffi_contact_typing({ let rustString = field.intoRustString(); rustString.isOwned = false; return rustString.ptr }()))
+}
+public func ffi_contact_complete<GenericIntoRustString: IntoRustString>(_ field: GenericIntoRustString, _ contact: FfiContact) -> RustString {
+    RustString(ptr: __swift_bridge__$ffi_contact_complete({ let rustString = field.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), contact.intoFfiRepr()))
+}
+public func ffi_contact_recipient(_ contact: FfiContact) -> RustString {
+    RustString(ptr: __swift_bridge__$ffi_contact_recipient(contact.intoFfiRepr()))
+}
+public func ffi_contact_matches<GenericIntoRustString: IntoRustString>(_ contact: FfiContact, _ typed: GenericIntoRustString) -> Bool {
+    __swift_bridge__$ffi_contact_matches(contact.intoFfiRepr(), { let rustString = typed.intoRustString(); rustString.isOwned = false; return rustString.ptr }())
+}
+public func ffi_fixture_contacts() -> FfiContactList {
+    FfiContactList(ptr: __swift_bridge__$ffi_fixture_contacts())
+}
+public enum FfiContactsSync {
+    case NotOffered
+    case Synced
+}
+extension FfiContactsSync {
+    func intoFfiRepr() -> __swift_bridge__$FfiContactsSync {
+        switch self {
+            case FfiContactsSync.NotOffered:
+                return __swift_bridge__$FfiContactsSync(tag: __swift_bridge__$FfiContactsSync$NotOffered)
+            case FfiContactsSync.Synced:
+                return __swift_bridge__$FfiContactsSync(tag: __swift_bridge__$FfiContactsSync$Synced)
+        }
+    }
+}
+extension __swift_bridge__$FfiContactsSync {
+    func intoSwiftRepr() -> FfiContactsSync {
+        switch self.tag {
+            case __swift_bridge__$FfiContactsSync$NotOffered:
+                return FfiContactsSync.NotOffered
+            case __swift_bridge__$FfiContactsSync$Synced:
+                return FfiContactsSync.Synced
+            default:
+                fatalError("Unreachable")
+        }
+    }
+}
+extension __swift_bridge__$Option$FfiContactsSync {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiContactsSync> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiContactsSync>) -> __swift_bridge__$Option$FfiContactsSync {
+        if let v = val {
+            return __swift_bridge__$Option$FfiContactsSync(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiContactsSync(is_some: false, val: __swift_bridge__$FfiContactsSync())
+        }
+    }
+}
+extension FfiContactsSync: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiContactsSync$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiContactsSync$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: Self) {
+        __swift_bridge__$Vec_FfiContactsSync$push(vecPtr, value.intoFfiRepr())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiContactsSync$pop(vecPtr)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiContactsSync$get(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiContactsSync$get_mut(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<Self> {
+        UnsafePointer<Self>(OpaquePointer(__swift_bridge__$Vec_FfiContactsSync$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiContactsSync$len(vecPtr)
+    }
+}
+public struct FfiContact {
+    public var name: RustString
+    public var email: RustString
+
+    public init(name: RustString,email: RustString) {
+        self.name = name
+        self.email = email
+    }
+
+    @inline(__always)
+    func intoFfiRepr() -> __swift_bridge__$FfiContact {
+        { let val = self; return __swift_bridge__$FfiContact(name: { let rustString = val.name.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), email: { let rustString = val.email.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); }()
+    }
+}
+extension __swift_bridge__$FfiContact {
+    @inline(__always)
+    func intoSwiftRepr() -> FfiContact {
+        { let val = self; return FfiContact(name: RustString(ptr: val.name), email: RustString(ptr: val.email)); }()
+    }
+}
+extension __swift_bridge__$Option$FfiContact {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiContact> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiContact>) -> __swift_bridge__$Option$FfiContact {
+        if let v = val {
+            return __swift_bridge__$Option$FfiContact(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiContact(is_some: false, val: __swift_bridge__$FfiContact())
+        }
+    }
+}
+
+
+extension FfiJmapSessionRef {
+    public func contacts_offered() -> Bool {
+        __swift_bridge__$FfiJmapSession$contacts_offered(ptr)
+    }
+
+    public func sync_contacts() async throws -> FfiContactsSync {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiContactsSyncAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$sync_contacts>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiContactsSyncAndFfiError$ResultOk: wrapper.cb(.success(rustFnRetVal.payload.ok.intoSwiftRepr())) case __swift_bridge__$ResultFfiContactsSyncAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiContactsSync, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$sync_contacts(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$sync_contacts(wrapperPtr, onComplete, ptr)
+        })
+    }
+    class CbWrapper$FfiJmapSession$sync_contacts {
+        var cb: (Result<FfiContactsSync, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiContactsSync, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+
+    public func suggest_contacts<GenericIntoRustString: IntoRustString>(_ typed: GenericIntoRustString) async throws -> FfiContactList {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiContactListAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$suggest_contacts>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiContactListAndFfiError$ResultOk: wrapper.cb(.success(FfiContactList(ptr: rustFnRetVal.payload.ok))) case __swift_bridge__$ResultFfiContactListAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiContactList, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$suggest_contacts(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$suggest_contacts(wrapperPtr, onComplete, ptr, { let rustString = typed.intoRustString(); rustString.isOwned = false; return rustString.ptr }())
+        })
+    }
+    class CbWrapper$FfiJmapSession$suggest_contacts {
+        var cb: (Result<FfiContactList, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiContactList, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+
+    public func contacts() async throws -> FfiContactList {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiContactListAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$contacts>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiContactListAndFfiError$ResultOk: wrapper.cb(.success(FfiContactList(ptr: rustFnRetVal.payload.ok))) case __swift_bridge__$ResultFfiContactListAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiContactList, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$contacts(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$contacts(wrapperPtr, onComplete, ptr)
+        })
+    }
+    class CbWrapper$FfiJmapSession$contacts {
+        var cb: (Result<FfiContactList, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiContactList, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+}
+
+public class FfiContactList: FfiContactListRefMut {
+    var isOwned: Bool = true
+
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+
+    deinit {
+        if isOwned {
+            __swift_bridge__$FfiContactList$_free(ptr)
+        }
+    }
+}
+public class FfiContactListRefMut: FfiContactListRef {
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+}
+public class FfiContactListRef {
+    var ptr: UnsafeMutableRawPointer
+
+    public init(ptr: UnsafeMutableRawPointer) {
+        self.ptr = ptr
+    }
+}
+extension FfiContactListRef {
+    public func contact_count() -> UInt {
+        __swift_bridge__$FfiContactList$contact_count(ptr)
+    }
+
+    public func contact_at(_ index: UInt) -> Optional<FfiContact> {
+        __swift_bridge__$FfiContactList$contact_at(ptr, index).intoSwiftRepr()
+    }
+}
+extension FfiContactList: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiContactList$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiContactList$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: FfiContactList) {
+        __swift_bridge__$Vec_FfiContactList$push(vecPtr, {value.isOwned = false; return value.ptr;}())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let pointer = __swift_bridge__$Vec_FfiContactList$pop(vecPtr)
+        if pointer == nil {
+            return nil
+        } else {
+            return (FfiContactList(ptr: pointer!) as! Self)
+        }
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiContactListRef> {
+        let pointer = __swift_bridge__$Vec_FfiContactList$get(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiContactListRef(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiContactListRefMut> {
+        let pointer = __swift_bridge__$Vec_FfiContactList$get_mut(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiContactListRefMut(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<FfiContactListRef> {
+        UnsafePointer<FfiContactListRef>(OpaquePointer(__swift_bridge__$Vec_FfiContactList$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiContactList$len(vecPtr)
+    }
+}
+
+
+
 public func ffi_recipients<GenericIntoRustString: IntoRustString>(_ to: GenericIntoRustString, _ cc: GenericIntoRustString) -> RustVec<RustString> {
     RustVec(ptr: __swift_bridge__$ffi_recipients({ let rustString = to.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { let rustString = cc.intoRustString(); rustString.isOwned = false; return rustString.ptr }()))
 }
