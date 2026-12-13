@@ -23,6 +23,7 @@ Shares the same email engine, config files, and credential resolution as [neverl
 - Compose, reply, reply all, and forward; drafts with attachments; JMAP send
 - Received attachments: list, save, open
 - Auto-reply (vacation response): on or off, dates, subject and text
+- Fastmail Masked Email: a message to a masked address names its site; list them, disable, enable or delete one
 - Body scrolling
 - Messages sorted newest-first
 
@@ -179,7 +180,32 @@ auto-reply is on, the status line says so and the account list marks it
 `↩ away`.
 
 The account's server has to offer it (JMAP's vacation response). On Fastmail,
-an account signed in with the browser has it, one with an API token doesn't.
+an account signed in with the browser has it, and one with an API token if
+the token was made with the Vacation response scope.
+
+### Masked Email
+
+Fastmail's per-site addresses, made by a password manager at sign-up. A
+message sent to one says so under its date: `To: your masked address for
+shop.example.com (on; M)`.
+
+| Key            | Action                                                     |
+|----------------|------------------------------------------------------------|
+| `M`            | List the account's masked addresses, the open message's first |
+| `↑` / `↓`      | Select                                                     |
+| `d`            | Disable: its mail goes straight to Trash                   |
+| `e`            | Enable again                                               |
+| `x` `x`        | Delete: its mail bounces (asks first)                      |
+| `Esc`          | Close                                                      |
+
+The list shows what still receives mail first, then disabled, then deleted
+addresses. It's kept in the cache, so a message names its site offline.
+
+On Fastmail, an account signed in with the browser has it, and one with an
+API token if the token was made with the Masked Email scope. An account
+signed in with the browser before this version asked for it: `M` offers a new
+sign-in (Enter), which leaves the screen for the browser, then connects the
+account again. Mail works either way.
 
 ### Multi-Account
 
