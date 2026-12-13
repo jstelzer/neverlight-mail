@@ -18,6 +18,8 @@ pub(crate) struct Memory {
     pub(crate) tokens: Mutex<HashMap<String, String>>,
     pub(crate) writes: Writes,
     pub(crate) reads_fail: bool,
+    /// Where a renewal takes turns with other processes (`lock_dir`).
+    pub(crate) lock_dir: Option<std::path::PathBuf>,
 }
 
 impl Memory {
@@ -26,6 +28,7 @@ impl Memory {
             tokens: Mutex::new(HashMap::from([(account_id.into(), token.into())])),
             writes: Writes::Work,
             reads_fail: false,
+            lock_dir: None,
         }
     }
 
@@ -56,6 +59,9 @@ impl SecretStore for Memory {
     fn discard(&self, account_id: &str) -> Result<(), String> {
         self.tokens.lock().unwrap().remove(account_id);
         Ok(())
+    }
+    fn lock_dir(&self) -> Option<std::path::PathBuf> {
+        self.lock_dir.clone()
     }
 }
 

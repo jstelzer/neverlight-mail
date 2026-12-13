@@ -130,3 +130,113 @@ async fn an_unreadable_store_sends_nothing() {
         .expect_err("unreadable");
     assert!(matches!(err, ConnectError::TokenStore(_)), "{err}");
 }
+
+// Across processes (#174): two apps on one keyring entry.
+
+fn temp_dir() -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "nm-refresh-{}",
+        crate::drafts::DraftId::new().as_str()
+    ))
+}
+
+/// Another process (holding the account's lock file) is renewing: this
+/// one sends nothing until it's done, then sends what it stored, never the
+/// token it just replaced.
+#[tokio::test]
+async fn a_renewal_waits_for_another_processs_and_sends_its_token() {
+    let dir = temp_dir();
+    let (base, mut bodies) = serve_each(vec![tokens("a3", "r3")]).await;
+    let endpoint = format!("{base}/token");
+    let store = Memory {
+        lock_dir: Some(dir.clone()),
+        ..Memory::holding("shared", "r1")
+    };
+    let other = crate::engine::config::open_lock_file(&lock_path(&dir, "shared")).unwrap();
+    other.lock().unwrap();
+
+    let shared = grant("shared", &endpoint);
+    let (renewed, ()) = tokio::join!(refresh(&shared, &store), async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(
+            bodies.try_recv().is_err(),
+            "nothing sent while the other renews"
+        );
+        store.set("shared", "r2").unwrap(); // what the other process got
+        drop(other);
+    });
+
+    assert_eq!(renewed.expect("renewed").access_token, "a3");
+    assert_eq!(sent(&bodies.recv().await.unwrap()), "r2");
+    assert_eq!(store.stored("shared").as_deref(), Some("r3"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A store someone else writes to after the first read: a sign-in, or a
+/// process that didn't take the lock (an older version).
+struct WrittenElsewhere {
+    inner: Memory,
+    then: &'static str,
+    reads: std::sync::atomic::AtomicUsize,
+}
+
+impl SecretStore for WrittenElsewhere {
+    fn get(&self, key: &str) -> Result<Option<String>, String> {
+        if self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1 {
+            self.inner.set(key, self.then)?;
+        }
+        self.inner.get(key)
+    }
+    fn set(&self, key: &str, secret: &str) -> Result<(), String> {
+        self.inner.set(key, secret)
+    }
+    fn discard(&self, key: &str) -> Result<(), String> {
+        self.inner.discard(key)
+    }
+}
+
+fn written_elsewhere(account: &str) -> WrittenElsewhere {
+    WrittenElsewhere {
+        inner: Memory::holding(account, "r1"),
+        then: "r2",
+        reads: Default::default(),
+    }
+}
+
+fn refused() -> Vec<crate::test_http::Step> {
+    answer("400 Bad Request", r#"{"error":"invalid_grant"}"#)
+}
+
+/// The token was refused as replaced, but a newer one is stored now: that
+/// one is tried, and nothing is discarded for the old one's refusal.
+#[tokio::test]
+async fn a_refusal_never_discards_a_newer_token_stored_meanwhile() {
+    let (base, mut bodies) = serve_each(vec![refused(), tokens("a3", "r3")]).await;
+    let endpoint = format!("{base}/token");
+    let store = written_elsewhere("raced");
+
+    let renewed = refresh(&grant("raced", &endpoint), &store).await;
+
+    assert_eq!(renewed.expect("the newer token works").access_token, "a3");
+    let presented = [
+        sent(&bodies.recv().await.unwrap()),
+        sent(&bodies.recv().await.unwrap()),
+    ];
+    assert_eq!(presented, ["r1", "r2"]);
+    assert_eq!(store.inner.stored("raced").as_deref(), Some("r3"));
+}
+
+/// The newer token refused too: it's dead as well, and discarded.
+#[tokio::test]
+async fn a_newer_token_refused_too_is_discarded() {
+    let (base, _) = serve_each(vec![refused(), refused()]).await;
+    let endpoint = format!("{base}/token");
+    let store = written_elsewhere("both-dead");
+
+    let err = refresh(&grant("both-dead", &endpoint), &store)
+        .await
+        .expect_err("both refused");
+
+    assert_eq!(err.recovery(), Recovery::NeedsCredentials);
+    assert_eq!(store.inner.stored("both-dead"), None);
+}

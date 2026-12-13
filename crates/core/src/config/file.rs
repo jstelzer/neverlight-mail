@@ -237,6 +237,23 @@ pub(crate) fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// Open (or make) an owner-only lock file, its directory made as the
+/// config directory is. Lock it with `File::try_lock`; the OS releases it
+/// when the file is dropped or the process ends, however it ends.
+pub(crate) fn open_lock_file(path: &Path) -> io::Result<fs::File> {
+    if let Some(parent) = path.parent() {
+        private_dir(parent)?;
+    }
+    let mut options = fs::OpenOptions::new();
+    options.create(true).truncate(false).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
 /// Create `dir` (and missing parents) owner-only, and make an existing `dir`
 /// owner-only.
 fn private_dir(dir: &Path) -> io::Result<()> {
