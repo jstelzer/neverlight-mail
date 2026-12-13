@@ -35,8 +35,14 @@ impl CacheHandle {
         let db_file = db_path.join(format!("cache-{app_id}.db"));
         let mut conn = match Self::open_file(&db_file) {
             Ok(conn) => conn,
+            // A newer app's cache, and that app may be running: leave the
+            // file to it, and cache in memory this time.
+            Err(e @ CacheError::NewerSchema { .. }) => {
+                log::error!("{e}; leaving it for the newer app, caching in memory until restart");
+                Self::open_memory()?
+            }
             // Everything in it can be fetched again: keep the file, start empty.
-            Err(e @ (CacheError::Migration { .. } | CacheError::NewerSchema { .. })) => {
+            Err(e) if e.cache_cannot_migrate() => {
                 let aside = move_aside(&db_file)?;
                 log::error!(
                     "{e}; moved the cache to {} and starting fresh",
@@ -44,6 +50,7 @@ impl CacheHandle {
                 );
                 Self::open_file(&db_file)?
             }
+            // Transient (a full disk, I/O, a lock): the file is intact.
             Err(e) => return Err(e),
         };
         let drafts_file = db_path.join(format!("drafts-{app_id}.db"));
@@ -60,11 +67,17 @@ impl CacheHandle {
     /// Open an empty, throwaway cache that lives only as long as the handle.
     /// For tests and for running without a persistent cache.
     pub fn open_in_memory() -> Result<Self, CacheError> {
+        let mut conn = Self::open_memory()?;
+        attach_drafts(&mut conn, ":memory:")?;
+        Self::start(conn)
+    }
+
+    /// An in-memory cache database at the current schema.
+    fn open_memory() -> Result<Connection, CacheError> {
         let mut conn =
             Connection::open_in_memory().map_err(sqlite("Failed to open in-memory cache"))?;
         Self::prepare(&mut conn)?;
-        attach_drafts(&mut conn, ":memory:")?;
-        Self::start(conn)
+        Ok(conn)
     }
 
     /// Pragmas, then the schema migrations.

@@ -32,7 +32,47 @@ pub enum CacheError {
     Invalid(String),
 }
 
+impl CacheError {
+    /// A migration step this cache file can never take: its schema isn't
+    /// what the step expects, or the file is damaged. Retrying won't help,
+    /// so the cache is set aside and started fresh.
+    ///
+    /// Anything else, a full disk, an I/O error, a lock held too long, rolls
+    /// the step back and leaves the file intact: the open fails, and the
+    /// next one tries again. Setting the cache aside for those would throw
+    /// away a good cache.
+    pub(crate) fn cache_cannot_migrate(&self) -> bool {
+        let CacheError::Migration { source, .. } = self else {
+            return false;
+        };
+        let rusqlite::Error::SqliteFailure(failure, _) = source else {
+            // Reading a row the step expected; the schema isn't what it
+            // should be.
+            return true;
+        };
+        use rusqlite::ErrorCode as Code;
+        !matches!(
+            failure.code,
+            Code::DatabaseBusy
+                | Code::DatabaseLocked
+                | Code::OutOfMemory
+                | Code::ReadOnly
+                | Code::OperationInterrupted
+                | Code::SystemIoFailure
+                | Code::DiskFull
+                | Code::CannotOpen
+                | Code::FileLockingProtocolFailed
+                | Code::NoLargeFileSupport
+                | Code::PermissionDenied
+        )
+    }
+}
+
 /// `map_err` for a SQLite call: `.map_err(sqlite("Cache tx error"))`.
 pub(crate) fn sqlite(context: &'static str) -> impl FnOnce(rusqlite::Error) -> CacheError {
     move |source| CacheError::Sqlite { context, source }
 }
+
+#[cfg(test)]
+#[path = "error_tests.rs"]
+mod tests;

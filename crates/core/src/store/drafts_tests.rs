@@ -237,7 +237,7 @@ async fn the_handle_round_trips_a_draft() {
 }
 
 #[tokio::test]
-async fn a_cache_that_cant_be_migrated_is_set_aside_but_drafts_stay() {
+async fn a_newer_apps_cache_is_left_alone_and_drafts_stay() {
     let dir = std::env::temp_dir().join(format!("nm-drafts-{}", DraftId::new().as_str()));
     let d = draft("d1", "a", "Survives");
     {
@@ -258,9 +258,15 @@ async fn a_cache_that_cant_be_migrated_is_set_aside_but_drafts_stay() {
         .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
         .collect();
     assert!(
-        names.iter().any(|n| n.starts_with("cache-t.db.broken-")),
-        "{names:?}"
+        !names.iter().any(|n| n.contains(".broken-")),
+        "a newer app's cache is never set aside: {names:?}"
     );
     drop(cache);
+    let newer = Connection::open(dir.join("cache-t.db")).expect("open cache file");
+    let version: usize = newer
+        .pragma_query_value(None, "user_version", |row| row.get("user_version"))
+        .expect("version");
+    assert_eq!(version, 999, "and left as the newer app wrote it");
+    drop(newer);
     let _ = std::fs::remove_dir_all(&dir);
 }
