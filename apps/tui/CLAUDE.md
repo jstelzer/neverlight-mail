@@ -20,7 +20,8 @@ Shares the same JMAP email engine as [neverlight-mail](../cosmic) (COSMIC deskto
 ```
 src/
 ├── main.rs          — Arguments (`vault create`), terminal setup/restore, picker init, async event loop (tokio::select!)
-├── vault.rs         — A host with no keyring (#151, core `secrets`): the vault's passphrase at start (no echo, crossterm raw mode), `vault create`; one TUI at a time has it open
+├── transfer.rs      — `grant-for <session-url>` (desktop: paste the host's key in raw mode, confirm its fingerprint, browser sign-in for the host, print the sealed grant; stores nothing) and `import-grant` (host: needs the keyring or the vault, shows a one-time key, takes the grant, renews, verifies and saves) (#151, core `setup::transfer`)
+├── vault.rs         — A host with no keyring (#151, core `secrets`): the vault's passphrase at start (no echo, crossterm raw mode), `vault create` (a new passphrase: core's `check_passphrase`, 12+ characters, asked again up to three times); one TUI at a time has it open
 ├── compose.rs       — ComposeState, quote/forward helpers
 ├── setup.rs         — Account setup on core's `SetupModel`: sign in (Enter: the browser; or a username and token), confirm label and From, save
 ├── ui.rs            — Three-pane ratatui layout (thread rows, conversation), compose overlay, inline images

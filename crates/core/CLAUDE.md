@@ -60,7 +60,8 @@ crates/core/
 │   ├── vault.rs            — A host with no keyring (#151): vault.key (an age key under the
 │   │                         passphrase, scrypt) and vault.age (the secrets, encrypted to it). One
 │   │                         process owns it while it runs (vault.lock, held from open to exit): two
-│   │                         using one refresh token would race its rotation. Only the TUI opens it
+│   │                         using one refresh token would race its rotation. Only the TUI opens it. A new
+│   │                         vault's passphrase: MIN_PASSPHRASE (12) characters, no class rules
 │   ├── email/              — Email/query, Email/get, Email/set, Email/changes; junk.rs: moves into
 │   │                         Junk set $junk, out of it (not to Trash) $notjunk (JunkTraining, #104)
 │   ├── mailbox.rs          — Mailbox/get, Mailbox/changes, Mailbox/set
@@ -123,7 +124,10 @@ crates/core/
 │   │                         the token under the old key, #154; a browser account edits only
 │   │                         its label and addresses, SignsIn),
 │   │                         validate.rs (field checks), credentials.rs (what a failed connect
-│   │                         asks of the user)
+│   │                         asks of the user), transfer.rs (#151: a desktop signs in for a host
+│   │                         with no browser and seals the grant to the host's one-time age::pq
+│   │                         key, GrantReceiver / seal_grant; the host renews it on import; an
+│   │                         80-bit SHA-256 fingerprint of the key, checked on both sides)
 │   └── store/
 │       ├── mod.rs               — Re-exports (CacheHandle, flags_to_u8)
 │       ├── schema.rs            — DDL, versioned migrations (user_version), FTS5

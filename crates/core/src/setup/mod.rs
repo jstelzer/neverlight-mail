@@ -15,7 +15,8 @@
 //! `form` holds the fields and the input/output events, `request` what
 //! prompted setup, `model` the state machine, `submit` the Submit action and
 //! the other requests' saves, `validate` checking the fields. `credentials`
-//! decides what a failed connect asks of the user.
+//! decides what a failed connect asks of the user. `transfer` signs in a
+//! host with no browser from a desktop (#151).
 
 mod credentials;
 mod form;
@@ -23,6 +24,7 @@ mod model;
 mod request;
 mod save;
 mod submit;
+mod transfer;
 mod validate;
 mod verify;
 
@@ -32,5 +34,6 @@ pub use model::{SetupModel, SetupStep};
 pub use request::SetupRequest;
 pub use save::{AccountChoices, save_new_account, save_reauth};
 pub use submit::store_token;
+pub use transfer::{GrantReceiver, Received, TransferError, key_fingerprint, seal_grant};
 pub use validate::parse_email_list;
 pub use verify::{Credential, OAuthGrant, SignIn, Verified, VerifyError, verify};
