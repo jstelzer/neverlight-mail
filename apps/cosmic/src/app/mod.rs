@@ -20,7 +20,7 @@ mod vacation;
 mod view;
 mod watch;
 
-pub use contacts::{ContactsMsg, RecipientField, Suggestions};
+pub use contacts::{ContactsMsg, ContactsSyncing, RecipientField, Suggestions};
 pub use drafts::DraftMsg;
 pub use masked_email::{MaskedEmails, MaskedMsg};
 pub use navigation::{KeyHelp, Triage};

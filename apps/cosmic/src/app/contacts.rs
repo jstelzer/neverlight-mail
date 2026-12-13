@@ -29,8 +29,18 @@ impl RecipientField {
     }
 }
 
+/// An account's address book sync. Folder syncs come close together at
+/// startup; each starting its own would fetch every book again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContactsSyncing {
+    Idle,
+    Running,
+}
+
 #[derive(Debug, Clone)]
 pub enum ContactsMsg {
+    /// An account's sync ended (logged already).
+    Synced(String),
     /// The contacts for what was typed in `field`, the `asked`th lookup.
     Found {
         field: RecipientField,
@@ -63,13 +73,18 @@ impl Suggestions {
 impl AppModel {
     /// After an account's folders sync: its address books, in the
     /// background. A failure is logged, and the cached contacts stay.
-    pub(super) fn sync_contacts(&self, account_id: &str) -> Task<Message> {
-        let Some(acct) = self.account_index(account_id).map(|i| &self.accounts[i]) else {
+    pub(super) fn sync_contacts(&mut self, account_id: &str) -> Task<Message> {
+        let Some(idx) = self.account_index(account_id) else {
             return Task::none();
         };
+        let acct = &mut self.accounts[idx];
         let (Some(client), Some(cache)) = (acct.client.clone(), self.cache.clone()) else {
             return Task::none();
         };
+        if acct.contacts == ContactsSyncing::Running {
+            return Task::none();
+        }
+        acct.contacts = ContactsSyncing::Running;
         let account_id = account_id.to_owned();
         cosmic::task::future(async move {
             match contacts::sync(&client, &cache, &account_id).await {
@@ -79,7 +94,7 @@ impl AppModel {
                 }
                 Err(e) => log::warn!("Contacts sync for {account_id} failed: {e}"),
             }
-            Message::Noop
+            Message::Contacts(ContactsMsg::Synced(account_id))
         })
     }
 
@@ -117,6 +132,12 @@ impl AppModel {
 
     pub(super) fn handle_contacts(&mut self, msg: ContactsMsg) -> Task<Message> {
         match msg {
+            ContactsMsg::Synced(account_id) => {
+                if let Some(idx) = self.account_index(&account_id) {
+                    self.accounts[idx].contacts = ContactsSyncing::Idle;
+                }
+                Task::none()
+            }
             ContactsMsg::Found {
                 field,
                 asked,

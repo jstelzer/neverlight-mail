@@ -36,6 +36,8 @@ pub struct AccountState {
     pub auto_reply: crate::app::AutoReplyState,
     /// Its masked addresses (#177): the cache, then the server.
     pub masked: crate::app::MaskedEmails,
+    /// Whether its address books are syncing (#179): one sync at a time.
+    pub contacts: crate::app::ContactsSyncing,
 }
 
 /// How an account learns of changes.
@@ -65,6 +67,7 @@ impl AccountState {
             push: PushMode::Listening,
             auto_reply: crate::app::AutoReplyState::default(),
             masked: crate::app::MaskedEmails::default(),
+            contacts: crate::app::ContactsSyncing::Idle,
         }
     }
 
