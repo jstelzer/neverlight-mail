@@ -1,6 +1,6 @@
 use rusqlite::Connection;
 
-use super::{BASELINE, STEPS, migrate, migrated_in_memory};
+use super::{BASELINE, DRAFT_STEPS, STEPS, Step, migrate, migrated_in_memory};
 use crate::engine::store::migrate::run;
 
 /// The index of the htmd re-render step (#27).
@@ -242,5 +242,59 @@ fn dropping_messages_mailbox_id_keeps_the_mail() {
     assert_eq!(
         count(&conn, "SELECT COUNT(*) AS n FROM message_mailboxes"),
         1
+    );
+}
+
+/// Every object in `db`'s schema, with its SQL.
+fn objects(conn: &Connection, db: &str) -> Vec<(String, String, Option<String>)> {
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT type, name, sql FROM \"{db}\".sqlite_master ORDER BY type, name"
+        ))
+        .expect("prepare");
+    stmt.query_map([], |row| {
+        Ok((row.get("type")?, row.get("name")?, row.get("sql")?))
+    })
+    .expect("query")
+    .collect::<Result<_, _>>()
+    .expect("rows")
+}
+
+/// The steps of `steps` that fail, or change the schema, when applied a
+/// second time to a database that `fresh` returns.
+fn not_idempotent(db: &str, steps: &[Step], fresh: impl Fn() -> Connection) -> Vec<String> {
+    let mut found = Vec::new();
+    for (index, &(name, step)) in steps.iter().enumerate() {
+        let mut conn = fresh();
+        run(&mut conn, db, &steps[..=index]).expect("migrate");
+        let before = objects(&conn, db);
+        let tx = conn.transaction().expect("tx");
+        match step(&tx).and_then(|()| tx.commit()) {
+            Err(e) => found.push(format!("{name}: {e}")),
+            Ok(()) if objects(&conn, db) != before => {
+                found.push(format!("{name}: changed the schema"));
+            }
+            Ok(()) => {}
+        }
+    }
+    found
+}
+
+/// A step that runs again finds its work done (#197): openers are kept
+/// apart by the lock, and this is the backstop if that ever fails.
+#[test]
+fn every_step_can_run_twice() {
+    let cache = not_idempotent("main", STEPS, || {
+        Connection::open_in_memory().expect("open in-memory db")
+    });
+    let drafts = not_idempotent("drafts", DRAFT_STEPS, || {
+        let conn = Connection::open_in_memory().expect("open in-memory db");
+        conn.execute("ATTACH DATABASE ':memory:' AS drafts", [])
+            .expect("attach");
+        conn
+    });
+    assert!(
+        cache.is_empty() && drafts.is_empty(),
+        "{cache:#?}\n{drafts:#?}"
     );
 }
