@@ -5,6 +5,7 @@ use tokio::sync::mpsc;
 
 use super::body_queries;
 use super::commands::{CacheCmd, Queued};
+use super::contacts;
 use super::coverage_queries;
 use super::draft_sync;
 use super::drafts;
@@ -360,6 +361,7 @@ fn run(conn: &Connection, cmd: CacheCmd) {
         CacheCmd::Outbox(cmd) => outbox::run(conn, cmd),
         CacheCmd::SentFrom(cmd) => sent_from::run(conn, cmd),
         CacheCmd::MaskedEmail(cmd) => masked_emails::run(conn, cmd),
+        CacheCmd::Contact(cmd) => contacts::run(conn, cmd),
     }
 }
 

@@ -16,6 +16,7 @@ mod engine {
     pub(crate) mod capabilities;
     pub(crate) mod client;
     pub(crate) mod config;
+    pub(crate) mod contacts;
     pub(crate) mod datefmt;
     pub(crate) mod drafts;
     pub(crate) mod email;
@@ -191,6 +192,12 @@ pub mod threads {
 
 pub mod types {
     pub use crate::engine::types::FlagOp;
+}
+
+pub mod contacts {
+    pub use crate::engine::contacts::{
+        Contact, ContactsSync, complete, matches, offered, sync, typing,
+    };
 }
 
 pub mod masked_email {

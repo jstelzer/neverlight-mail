@@ -27,6 +27,7 @@ pub(super) const STEPS: &[Step] = &[
     ("drop messages.mailbox_id", drop_messages_mailbox_id),
     ("mailbox_threads", super::thread_index::add_thread_index),
     ("masked_emails", super::masked_emails::create_table),
+    ("contacts", super::contacts::create_tables),
 ];
 
 /// The drafts database's migrations (#10), attached as `drafts`. Same rule:

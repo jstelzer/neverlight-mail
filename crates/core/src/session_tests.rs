@@ -1,6 +1,7 @@
 use super::*;
 use serde_json::json;
 
+use crate::engine::contacts::CAP_CONTACTS;
 use crate::engine::masked_email::CAP_MASKED_EMAIL;
 use crate::engine::vacation::CAP_VACATION;
 
@@ -262,4 +263,21 @@ fn masked_email_is_found_like_the_vacation_response() {
     );
     let without = vacation_session(&["urn:ietf:params:jmap:mail", CAP_VACATION], &[], None);
     assert_eq!(without.capability_accounts.masked_email, None);
+}
+
+#[test]
+fn every_account_with_contacts_is_listed_the_primary_first() {
+    // Fastmail: the user's own address book, and the organization's shared
+    // one in an account of its own.
+    let json = serde_json::json!({
+        "primaryAccounts": { CAP_CONTACTS: "u1" },
+        "accounts": {
+            "a0": { "accountCapabilities": { CAP_CONTACTS: {} } },
+            "u1": { "accountCapabilities": { "urn:ietf:params:jmap:mail": {}, CAP_CONTACTS: {} } },
+            "z9": { "accountCapabilities": { "urn:ietf:params:jmap:mail": {} } },
+        },
+    });
+    assert_eq!(CapabilityAccounts::of(&json, "u1").contacts, ["u1", "a0"]);
+    let none = serde_json::json!({ "accounts": { "u1": { "accountCapabilities": {} } } });
+    assert!(CapabilityAccounts::of(&none, "u1").contacts.is_empty());
 }

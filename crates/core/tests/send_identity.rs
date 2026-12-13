@@ -96,3 +96,123 @@ async fn a_masked_address_is_disabled_and_enabled_again() {
         .expect("enable");
     assert_eq!(state_of(ours.id.clone()).await, MaskedState::Enabled);
 }
+
+/// Contacts (#179): two cards made in the account's default address book
+/// are found by name and address after a sync; a change and a removal come
+/// through the next one (`ContactCard/changes`). The cards are removed at
+/// the end. Each run's cards carry their own word, so a server holding an
+/// earlier run's doesn't match.
+#[tokio::test]
+async fn contacts_are_synced_and_suggested() {
+    use neverlight_mail_core::contacts::{self, ContactsSync};
+    use neverlight_mail_test_support::test_cache;
+    use serde_json::{Value, json};
+
+    const CAP: &str = "urn:ietf:params:jmap:contacts";
+    let (_session, client) = connect_client().await;
+    let call = |name: &str, args: Value| {
+        let client = &client;
+        let method = client.method(name, args, "c");
+        async move {
+            let resp = client.call_with(&[CAP], vec![method]).await.expect("call");
+            resp.method_responses.into_iter().next().expect("answer").1
+        }
+    };
+    let books = call("AddressBook/get", json!({})).await;
+    let books = books["list"].as_array().expect("address books");
+    let book = books
+        .iter()
+        .find(|b| b["isDefault"] == json!(true))
+        .or(books.first())
+        .and_then(|b| b["id"].as_str())
+        .expect("an address book")
+        .to_owned();
+    let word = format!(
+        "nltest{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("time")
+            .as_millis()
+    );
+    let new_card = |given: &str, email: String| {
+        json!({
+            "@type": "Card",
+            "version": "1.0",
+            "kind": "individual",
+            "addressBookIds": { &book: true },
+            "name": { "components": [
+                { "kind": "given", "value": given },
+                { "kind": "surname", "value": word },
+            ]},
+            "emails": { "e1": { "address": email } },
+        })
+    };
+    let made = call(
+        "ContactCard/set",
+        json!({ "create": {
+            "ada": new_card("Ada", format!("ada.{word}@example.com")),
+            "grace": new_card("Grace", format!("grace.{word}@example.com")),
+        }}),
+    )
+    .await;
+    let id = |key: &str| {
+        made["created"][key]["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{key} not created: {made}"))
+            .to_owned()
+    };
+    let (ada, grace) = (id("ada"), id("grace"));
+
+    let cache = test_cache();
+    let synced = contacts::sync(&client, &cache, "test").await.expect("sync");
+    assert!(matches!(synced, ContactsSync::Synced { .. }), "{synced:?}");
+    let suggest = |typed: String| {
+        let cache = cache.clone();
+        async move {
+            let mut found: Vec<String> = cache
+                .suggest_contacts("test".into(), typed, 10)
+                .await
+                .expect("suggest")
+                .iter()
+                .map(|c| c.recipient())
+                .collect();
+            found.sort();
+            found
+        }
+    };
+    assert_eq!(
+        suggest(word.clone()).await,
+        [
+            format!("Ada {word} <ada.{word}@example.com>"),
+            format!("Grace {word} <grace.{word}@example.com>"),
+        ]
+    );
+    assert_eq!(
+        suggest(format!("grace.{word}")).await,
+        [format!("Grace {word} <grace.{word}@example.com>")]
+    );
+
+    let changed = call(
+        "ContactCard/set",
+        json!({
+            "update": { &ada: { "emails": { "e1": { "address": format!("countess.{word}@example.com") } } } },
+            "destroy": [&grace],
+        }),
+    )
+    .await;
+    assert!(changed["notUpdated"].is_null(), "{changed}");
+    contacts::sync(&client, &cache, "test")
+        .await
+        .expect("changes");
+    assert_eq!(
+        suggest(word.clone()).await,
+        [format!("Ada {word} <countess.{word}@example.com>")]
+    );
+
+    let gone = call("ContactCard/set", json!({ "destroy": [&ada] })).await;
+    assert!(gone["notDestroyed"].is_null(), "{gone}");
+    contacts::sync(&client, &cache, "test")
+        .await
+        .expect("removal");
+    assert!(suggest(word).await.is_empty());
+}

@@ -97,7 +97,8 @@ crates/core/
 │   ├── datefmt.rs          — Display dates in local time (list and full forms)
 │   ├── capabilities.rs     — CapabilityAccounts: the account holding each optional capability
 │   │                         (vacation response, Masked Email): its primaryAccounts entry, else
-│   │                         the mail account, only if that account lists it
+│   │                         the mail account, only if that account lists it; contacts: every
+│   │                         account listing it, the primary first
 │   ├── masked_email.rs     — Fastmail's Masked Email (#177): list (MaskedEmail/get, whole; no
 │   │                         /changes), set_state (disable: mail to Trash; delete: bounces),
 │   │                         create (`NewMaskedEmail::for_site`: a typed site or URL → its
@@ -106,6 +107,13 @@ crates/core/
 │   │                         list); sent_to (the masked address a message's To/Cc reached);
 │   │                         access (Offered, SignInAgain for an OAuth account with no stored
 │   │                         scope, #176, else NotOffered); nothing sent when not offered
+│   ├── contacts.rs         — Contacts (RFC 9610, #179), read-only: sync every account the session
+│   │                         lists with the capability (Fastmail: the user's own book and the
+│   │                         organization's shared one), ContactCard/query + /get the first time,
+│   │                         /changes after (cannotCalculateChanges: fetched again whole); only
+│   │                         names and addresses are fetched and kept. Contact::recipient gives
+│   │                         `Name <address>`, quoted as address.rs does. Nothing sent when no
+│   │                         account offers it, and what was kept for it is dropped
 │   ├── vacation.rs         — The vacation response (RFC 8621 §8, #178): get / set the account's
 │   │                         auto-reply (AutoReply on/off, a from/until window, subject, plain
 │   │                         text; an HTML-only one reads as its text). The account is the
@@ -167,6 +175,9 @@ crates/core/
 │       ├── outbox.rs            — Outbox queries (#11): queue, claim, due, requeue, fail, unqueue
 │       ├── masked_emails.rs     — Each account's masked addresses (#177), replaced whole on each
 │       │                          save, so a message shows its site offline
+│       ├── contacts.rs          — Each account's contact addresses and each book's /changes state
+│       │                          (#179); suggest_contacts: an address or a word of the name
+│       │                          starting with what's typed (Unicode case), named first
 │       ├── sent_from.rs         — Addresses each account sent from, newest first (#152; drafts db,
 │       │                          recorded by drafts::send)
 │       ├── message_queries.rs   — Message CRUD, save/load/prune/delta
