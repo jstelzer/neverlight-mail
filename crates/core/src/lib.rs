@@ -38,6 +38,7 @@ mod engine {
     pub(crate) mod sync;
     pub(crate) mod threads;
     pub(crate) mod types;
+    pub(crate) mod vacation;
     pub(crate) mod vault;
 }
 
@@ -186,6 +187,12 @@ pub mod threads {
 
 pub mod types {
     pub use crate::engine::types::FlagOp;
+}
+
+pub mod vacation {
+    pub use crate::engine::vacation::{
+        AutoReply, Effect, VacationError, VacationResponse, get, set,
+    };
 }
 
 // Core types, also at the crate root
