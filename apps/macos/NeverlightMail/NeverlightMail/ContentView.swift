@@ -190,6 +190,16 @@ struct MailCommands: Commands {
                 }
                 .keyboardShortcut("r", modifiers: .command)
             }
+            Section {
+                // The selected row's newest email; each card in the
+                // conversation has its own button (#35).
+                Button("Show Original") {
+                    guard let state, let message = state.selectedMessage else { return }
+                    state.showOriginal(message)
+                }
+                .keyboardShortcut("u", modifiers: [.command, .option])
+                .disabled(state?.selectedMessage == nil || (state?.isComposing ?? true))
+            }
         }
 
         CommandGroup(after: .pasteboard) {
