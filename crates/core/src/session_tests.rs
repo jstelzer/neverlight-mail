@@ -193,3 +193,55 @@ fn a_plain_http_test_server_may_name_http_endpoints() {
         Ok(())
     );
 }
+
+/// A session whose mail account `m` and second account `c` carry the
+/// given capabilities, with `primary` as the vacation response's primary.
+fn vacation_session(mail_caps: &[&str], other_caps: &[&str], primary: Option<&str>) -> JmapSession {
+    let caps = |names: &[&str]| -> serde_json::Value {
+        names.iter().map(|n| (n.to_string(), json!({}))).collect()
+    };
+    let mut primaries = json!({ "urn:ietf:params:jmap:mail": "m" });
+    if let Some(p) = primary {
+        primaries[CAP_VACATION] = json!(p);
+    }
+    JmapSession::parse(&json!({
+        "capabilities": { "urn:ietf:params:jmap:core": {}, "urn:ietf:params:jmap:mail": {}, CAP_VACATION: {} },
+        "accounts": {
+            "m": { "isPersonal": true, "accountCapabilities": caps(mail_caps) },
+            "c": { "isPersonal": true, "accountCapabilities": caps(other_caps) },
+        },
+        "primaryAccounts": primaries,
+        "apiUrl": "https://example.com/api",
+        "state": "s",
+    }))
+    .expect("session")
+}
+
+#[test]
+fn the_vacation_response_is_in_its_primary_account() {
+    let session = vacation_session(
+        &["urn:ietf:params:jmap:mail", CAP_VACATION],
+        &[CAP_VACATION],
+        Some("c"),
+    );
+    assert_eq!(session.vacation_account.as_deref(), Some("c"));
+}
+
+#[test]
+fn without_a_primary_the_mail_accounts_vacation_response_is_used() {
+    let session = vacation_session(&["urn:ietf:params:jmap:mail", CAP_VACATION], &[], None);
+    assert_eq!(session.vacation_account.as_deref(), Some("m"));
+}
+
+#[test]
+fn a_primary_without_the_capability_falls_back_to_the_mail_account() {
+    let session = vacation_session(&["urn:ietf:params:jmap:mail", CAP_VACATION], &[], Some("c"));
+    assert_eq!(session.vacation_account.as_deref(), Some("m"));
+}
+
+#[test]
+fn no_account_with_the_capability_means_no_vacation_response() {
+    // Fastmail's API tokens: the session lists none in any account.
+    let session = vacation_session(&["urn:ietf:params:jmap:mail"], &[], None);
+    assert_eq!(session.vacation_account, None);
+}

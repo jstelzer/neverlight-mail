@@ -89,6 +89,8 @@ pub(crate) struct Endpoints {
     /// Who the server says is signed in (RFC 8620 §2 `username`).
     username: String,
     event_source_url: Option<String>,
+    /// The account holding the vacation response, if offered (RFC 8621 §8).
+    vacation_account: Option<String>,
     using: Vec<String>,
     attachment_limits: AttachmentLimits,
     limits: ServerLimits,
@@ -107,6 +109,7 @@ impl Endpoints {
             download_url: session.download_url.clone(),
             username: session.username.clone(),
             event_source_url: session.event_source_url.clone(),
+            vacation_account: session.vacation_account.clone(),
             using: using_capabilities(session.supports_submission),
             attachment_limits: AttachmentLimits::from_session(session),
         }
@@ -194,6 +197,12 @@ impl JmapClient {
     pub(crate) fn with_login(mut self, login: &str) -> Self {
         self.login = Some(login.into());
         self
+    }
+
+    /// The account holding the vacation response, as of the session the
+    /// client last fetched; `None` if the server doesn't offer one.
+    pub(crate) fn vacation_account(&self) -> Option<String> {
+        self.endpoints().vacation_account
     }
 
     /// The server's attachment limits, as of the session the client last

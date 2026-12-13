@@ -85,7 +85,7 @@ just clippy-ffi     # FFI crate clippy -D warnings (macOS; part of `just all`)
 just mac lint       # swift-format check of the Swift sources (macOS; part of `just all`); `just mac fmt` fixes
 just test-ffi       # FFI crate unit tests
 just test-stalwart  # core integration tests (incl. OAuth sign-in) against a throwaway Stalwart over HTTPS (Docker Compose)
-just test-cyrus     # the same suites (minus OAuth) against a throwaway Cyrus, the server Fastmail runs on (Docker Compose)
+just test-cyrus     # the same suites (minus OAuth and the vacation response, off in its image) against a throwaway Cyrus, the server Fastmail runs on (Docker Compose)
 just test-james     # the same suites (minus OAuth and James's known differences) against a throwaway Apache James (Docker Compose; amd64, emulated on Apple silicon)
 just test-interop   # all three, one after the other (what the Interop workflow runs)
 just test-fastmail  # the same suites against Fastmail as two test users (1Password or env tokens; the Fastmail workflow)

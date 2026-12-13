@@ -229,10 +229,12 @@ test-fastmail *args:
     export RUST_TEST_THREADS=1
     # Left out: Fastmail's per-message limit (50 MB) is above the local 25
     # MB cap, so the over-limit refusal can't be the server's; nothing can
-    # sign in on Fastmail's page (OAuth discovery still runs); and Fastmail
-    # shares no mailboxes over JMAP (neither RFC 9670 nor James's extension).
+    # sign in on Fastmail's page (OAuth discovery still runs); Fastmail
+    # shares no mailboxes over JMAP (neither RFC 9670 nor James's extension);
+    # and an API token's session has no vacation response (only a browser
+    # sign-in's does, #176).
     exec crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push_search send_identity threads_paging drafts_sync outbox oauth_signin" \
-        "attachments_over_the_servers_limit_are_refused_before_upload signs_in_then_refreshes denied_consent_ends_the_flow a_mailbox_shared_read_only_refuses_changes" {{args}}
+        "attachments_over_the_servers_limit_are_refused_before_upload signs_in_then_refreshes denied_consent_ends_the_flow a_mailbox_shared_read_only_refuses_changes the_vacation_response_is_saved_and_read_back" {{args}}
 
 # Seed the Fastmail test user alice's inbox with the local servers' seed
 # mail, once (#110): the suites search it, and Fastmail indexes new mail
@@ -465,8 +467,11 @@ test-cyrus *args: cyrus-up
     export NEVERLIGHT_MAIL_TEST_RECIPIENT_TOKEN="any-password"
     # One at a time, as with Stalwart: the tests share alice's newest message.
     export RUST_TEST_THREADS=1
-    # Not oauth_signin: Cyrus takes passwords only. Nothing left out.
-    crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push_search send_identity threads_paging drafts_sync outbox" "" {{args}}
+    # Not oauth_signin: Cyrus takes passwords only. Left out: the test image
+    # turns the vacation response off (jmap_vacation: no, "buggy"), so its
+    # session doesn't offer one.
+    crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push_search send_identity threads_paging drafts_sync outbox" \
+        "the_vacation_response_is_saved_and_read_back" {{args}}
 
 james_dir := "crates/core/tests/james"
 
