@@ -41,4 +41,5 @@ deny = [
     { crate = "neverlight-mail", reason = "oauth depends on no other workspace crate: the dependency flow is html-safe-md, oauth -> core -> the frontends (CLAUDE.md)" },
     { crate = "neverlight-mail-tui", reason = "oauth depends on no other workspace crate: the dependency flow is html-safe-md, oauth -> core -> the frontends (CLAUDE.md)" },
     { crate = "neverlight-mail-ffi", reason = "oauth depends on no other workspace crate: the dependency flow is html-safe-md, oauth -> core -> the frontends (CLAUDE.md)" },
+    { crate = "neverlight-mail-html-view", reason = "oauth doesn't show HTML: html-view (the helper protocol) is used by the frontends only (CLAUDE.md)" },
 ]

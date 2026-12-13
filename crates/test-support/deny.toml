@@ -36,4 +36,5 @@ deny = [
     { crate = "neverlight-mail", reason = "test-support never depends on a frontend: the dependency flow is html-safe-md, oauth -> core -> the frontends (CLAUDE.md)" },
     { crate = "neverlight-mail-tui", reason = "test-support never depends on a frontend: the dependency flow is html-safe-md, oauth -> core -> the frontends (CLAUDE.md)" },
     { crate = "neverlight-mail-ffi", reason = "test-support never depends on a frontend: the dependency flow is html-safe-md, oauth -> core -> the frontends (CLAUDE.md)" },
+    { crate = "neverlight-mail-html-view", reason = "test-support doesn't show HTML: html-view (the helper protocol) is used by the frontends only (CLAUDE.md)" },
 ]

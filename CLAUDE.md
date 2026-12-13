@@ -19,6 +19,7 @@ crates/
   core/                 neverlight-mail-core: headless JMAP engine (sync, cache, send, push, config)
   oauth/                neverlight-mail-oauth: OAuth discovery/registration/PKCE flow
   html-safe-md/         neverlight-mail-html-safe-md: untrusted HTML -> safe markdown; the original HTML made ready for a webview
+  html-view/            neverlight-mail-html-view: the protocol to the HTML view helper (a platform web engine in its own program) and the client side
   test-support/         neverlight-mail-test-support: core's integration-test helpers (dev-dependency)
 apps/
   cosmic/               neverlight-mail: COSMIC desktop client
@@ -28,7 +29,8 @@ apps/
 ```
 
 Dependency flow: `html-safe-md`, `oauth` -> `core` -> the three frontends
-(`oauth` is also used directly by each frontend). `test-support` depends on
+(`oauth` is also used directly by each frontend). `html-view` depends on no
+workspace crate and is used by the frontends only. `test-support` depends on
 `core` and is only `core`'s dev-dependency.
 
 ## Working Rules
@@ -43,7 +45,7 @@ Dependency flow: `html-safe-md`, `oauth` -> `core` -> the three frontends
 - **Crate boundaries are checked** (`just check-architecture`, in `just
   check`). Each member's `deny.toml` lists crates its own dependency tree must
   not contain: UI crates in `core` and `oauth`, HTTP clients in
-  `html-safe-md`, `keyring` and `dirs` in `oauth`, and anything against the
+  `html-safe-md`, web engines in `html-view`, `keyring` and `dirs` in `oauth`, and anything against the
   dependency flow above. A new member needs one. Code rules: HTTP clients only
   through `http_client_builder()`, no sockets in `html-safe-md`, the store
   reads rows by column name, never position (#159), no lint suppression

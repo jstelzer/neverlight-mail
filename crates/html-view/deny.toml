@@ -1,0 +1,65 @@
+# Architecture rules for neverlight-mail-html-view (#32). `just check-architecture` runs
+# `cargo deny check bans` with this file on this crate's manifest, so the graph
+# is this crate's own dependency tree, dev-dependencies included, not the
+# workspace's. Each ban's reason names the rule it enforces; a failure shows it
+# with the path that pulled the crate in. Licenses, advisories and sources are
+# the root deny.toml's (`just check-security`).
+
+[graph]
+all-features = true
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "aarch64-apple-ios",
+    "aarch64-apple-ios-sim",
+]
+
+[bans]
+multiple-versions = "allow"
+deny = [
+    # UI frameworks
+    { crate = "libcosmic", reason = "html-view is the protocol and its client: no GUI or terminal UI crate (the frontends draw)" },
+    { crate = "iced", reason = "html-view is the protocol and its client: no GUI or terminal UI crate (the frontends draw)" },
+    { crate = "iced_core", reason = "html-view is the protocol and its client: no GUI or terminal UI crate (the frontends draw)" },
+    { crate = "iced_runtime", reason = "html-view is the protocol and its client: no GUI or terminal UI crate (the frontends draw)" },
+    { crate = "iced_widget", reason = "html-view is the protocol and its client: no GUI or terminal UI crate (the frontends draw)" },
+    { crate = "iced_winit", reason = "html-view is the protocol and its client: no GUI or terminal UI crate (the frontends draw)" },
+    { crate = "iced_wgpu", reason = "html-view is the protocol and its client: no GUI or terminal UI crate (the frontends draw)" },
+    { crate = "winit", reason = "html-view is the protocol and its client: no GUI or terminal UI crate (the frontends draw)" },
+    { crate = "wgpu", reason = "html-view is the protocol and its client: no GUI or terminal UI crate (the frontends draw)" },
+    { crate = "wgpu-core", reason = "html-view is the protocol and its client: no GUI or terminal UI crate (the frontends draw)" },
+    { crate = "wgpu-hal", reason = "html-view is the protocol and its client: no GUI or terminal UI crate (the frontends draw)" },
+    { crate = "ratatui", reason = "html-view is the protocol and its client: no GUI or terminal UI crate (the frontends draw)" },
+    { crate = "crossterm", reason = "html-view is the protocol and its client: no GUI or terminal UI crate (the frontends draw)" },
+    # HTTP clients and sockets
+    { crate = "reqwest", reason = "html-view makes no network requests: the helper renders a message the client hands it (crates/html-view/README.md)" },
+    { crate = "hyper", reason = "html-view makes no network requests: the helper renders a message the client hands it (crates/html-view/README.md)" },
+    { crate = "h2", reason = "html-view makes no network requests: the helper renders a message the client hands it (crates/html-view/README.md)" },
+    { crate = "ureq", reason = "html-view makes no network requests: the helper renders a message the client hands it (crates/html-view/README.md)" },
+    { crate = "curl", reason = "html-view makes no network requests: the helper renders a message the client hands it (crates/html-view/README.md)" },
+    { crate = "isahc", reason = "html-view makes no network requests: the helper renders a message the client hands it (crates/html-view/README.md)" },
+    { crate = "attohttpc", reason = "html-view makes no network requests: the helper renders a message the client hands it (crates/html-view/README.md)" },
+    { crate = "minreq", reason = "html-view makes no network requests: the helper renders a message the client hands it (crates/html-view/README.md)" },
+    { crate = "surf", reason = "html-view makes no network requests: the helper renders a message the client hands it (crates/html-view/README.md)" },
+    { crate = "socket2", reason = "html-view makes no network requests: the helper renders a message the client hands it (crates/html-view/README.md)" },
+    # Web engines
+    { crate = "webkit2gtk", reason = "html-view never links a web engine: the engine runs in a separate helper program, so its licence (WPE and WebKitGTK are LGPL) stays out of the clients (#36)" },
+    { crate = "webkit2gtk-sys", reason = "html-view never links a web engine: the engine runs in a separate helper program, so its licence (WPE and WebKitGTK are LGPL) stays out of the clients (#36)" },
+    { crate = "webkit6", reason = "html-view never links a web engine: the engine runs in a separate helper program, so its licence (WPE and WebKitGTK are LGPL) stays out of the clients (#36)" },
+    { crate = "webkit6-sys", reason = "html-view never links a web engine: the engine runs in a separate helper program, so its licence (WPE and WebKitGTK are LGPL) stays out of the clients (#36)" },
+    { crate = "javascriptcore-rs", reason = "html-view never links a web engine: the engine runs in a separate helper program, so its licence (WPE and WebKitGTK are LGPL) stays out of the clients (#36)" },
+    { crate = "javascriptcore6", reason = "html-view never links a web engine: the engine runs in a separate helper program, so its licence (WPE and WebKitGTK are LGPL) stays out of the clients (#36)" },
+    { crate = "wry", reason = "html-view never links a web engine: the engine runs in a separate helper program, so its licence (WPE and WebKitGTK are LGPL) stays out of the clients (#36)" },
+    { crate = "tao", reason = "html-view never links a web engine: the engine runs in a separate helper program, so its licence (WPE and WebKitGTK are LGPL) stays out of the clients (#36)" },
+    { crate = "objc2-web-kit", reason = "html-view never links a web engine: the engine runs in a separate helper program, so its licence (WPE and WebKitGTK are LGPL) stays out of the clients (#36)" },
+    { crate = "cef", reason = "html-view never links a web engine: the engine runs in a separate helper program, so its licence (WPE and WebKitGTK are LGPL) stays out of the clients (#36)" },
+    { crate = "servo", reason = "html-view never links a web engine: the engine runs in a separate helper program, so its licence (WPE and WebKitGTK are LGPL) stays out of the clients (#36)" },
+    # Other workspace crates
+    { crate = "neverlight-mail-core", reason = "html-view depends on no other workspace crate: it takes HTML and parts, and the frontends hand it core's (CLAUDE.md)" },
+    { crate = "neverlight-mail-oauth", reason = "html-view depends on no other workspace crate: it takes HTML and parts, and the frontends hand it core's (CLAUDE.md)" },
+    { crate = "neverlight-mail-html-safe-md", reason = "html-view depends on no other workspace crate: it takes HTML and parts, and the frontends hand it core's (CLAUDE.md)" },
+    { crate = "neverlight-mail", reason = "html-view depends on no other workspace crate: it takes HTML and parts, and the frontends hand it core's (CLAUDE.md)" },
+    { crate = "neverlight-mail-tui", reason = "html-view depends on no other workspace crate: it takes HTML and parts, and the frontends hand it core's (CLAUDE.md)" },
+    { crate = "neverlight-mail-ffi", reason = "html-view depends on no other workspace crate: it takes HTML and parts, and the frontends hand it core's (CLAUDE.md)" },
+]

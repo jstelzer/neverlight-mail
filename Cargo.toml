@@ -6,6 +6,7 @@ members = [
     "crates/core",
     "crates/oauth",
     "crates/html-safe-md",
+    "crates/html-view",
     "crates/test-support",
     "apps/cosmic",
     "apps/tui",
