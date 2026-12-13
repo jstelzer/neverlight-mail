@@ -118,6 +118,8 @@ pub struct AppModel {
     pub(in crate::app) compose_attachments: Vec<AttachmentData>,
     pub(in crate::app) compose_error: Option<String>,
     pub(in crate::app) compose_drag_hover: bool,
+    /// What To or Cc suggests from the address book (#179).
+    pub(in crate::app) compose_suggestions: crate::app::Suggestions,
     pub(in crate::app) compose_draft: crate::app::drafts::ComposeDraft,
     /// Each account's outbox, the one open in the list pane, next drains (#11).
     pub(in crate::app) outbox: crate::app::Outbox,
@@ -133,6 +135,8 @@ pub struct AppModel {
     pub(in crate::app) auto_reply: Option<crate::app::vacation::AutoReplyDialog>,
     /// The Masked Email dialog, while open (#177).
     pub(in crate::app) masked_dialog: Option<crate::app::masked_email::MaskedDialog>,
+    /// The address book dialog, while open (#179).
+    pub(in crate::app) contacts_dialog: Option<crate::app::BookDialog>,
     /// Why the re-authorization dialog is open, for its caption.
     pub(in crate::app) reauth_reason: crate::app::masked_email::ReauthReason,
     pub(in crate::app) oauth_phase: OAuthSetupPhase,

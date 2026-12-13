@@ -101,6 +101,7 @@ pub fn view<'a>(
                             .tooltip("Masked Email")
                     }),
                 )
+                .push_maybe(super::contacts::book_button(acct))
                 .push(
                     widget::button::icon(widget::icon::from_name("document-properties-symbolic"))
                         .on_press(Message::AccountEdit(aid_edit))

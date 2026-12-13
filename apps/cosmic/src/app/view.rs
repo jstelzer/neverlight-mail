@@ -137,6 +137,9 @@ impl AppModel {
         if let Some(dialog) = self.masked_email_dialog() {
             return Some(dialog);
         }
+        if let Some(dialog) = self.contacts_book_dialog() {
+            return Some(dialog);
+        }
         if self.key_help == KeyHelp::Shown && !self.compose_phase.is_open() {
             return Some(key_help_dialog());
         }
@@ -150,6 +153,7 @@ impl AppModel {
                     from_selected: self.compose_from,
                     to: &self.compose_to,
                     cc: self.compose_draft.cc(),
+                    suggestions: &self.compose_suggestions,
                     subject: &self.compose_subject,
                     body: &self.compose_body,
                     attachments: &self.compose_attachments,

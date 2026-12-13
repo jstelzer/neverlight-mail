@@ -66,6 +66,13 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   │                            dialog with `ReauthReason::MaskedEmail` for its caption.
 │   │   │                            create.rs: New address (core `NewMaskedEmail::for_site`), listed,
 │   │   │                            highlighted and copied
+│   │   ├── contacts/              — Contacts (#179, core `contacts`): mod.rs, each account's address
+│   │   │                            books synced after its folders (one sync at a time,
+│   │   │                            `ContactsSyncing`); compose's To and Cc suggest while typing
+│   │   │                            (`Suggestions`, a click or Enter fills in `Name <address>, `).
+│   │   │                            book.rs: the address book dialog (sidebar button where the
+│   │   │                            server offers contacts), filtered by core `contacts::matches`;
+│   │   │                            Write opens compose to one
 │   │   ├── sync.rs                — Connection/sync/folder handlers
 │   │   ├── sync_apply/            — Sync results, one file per domain: connection.rs (connect, fail,
 │   │   │                            reconnect), folders.rs (folder lists, refresh), messages.rs
@@ -77,6 +84,7 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │       ├── outbox_list.rs         — An account's outbox in the list pane; the sidebar row's label
 │       ├── message_view.rs        — Conversation pane (one card per email) + row toolbar; a card
 │       │                            sent to a masked address gets a "Masked:" line and Manage…
+│       ├── contacts.rs            — The address book dialog: search, then names and addresses with Write
 │       ├── masked_email.rs        — The Masked Email dialog: New address, the list, or the sign-in offer
 │       └── compose_dialog.rs      — Compose/reply/forward dialog
 ```

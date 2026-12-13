@@ -3,7 +3,7 @@ use cosmic::iced::Length;
 use cosmic::widget;
 use cosmic::widget::text_editor;
 
-use crate::app::{DraftMsg, Message};
+use crate::app::{ContactsMsg, DraftMsg, Message, RecipientField, Suggestions};
 use neverlight_mail_core::models::AttachmentData;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -23,6 +23,7 @@ pub struct ComposeViewState<'a> {
     pub from_selected: usize,
     pub to: &'a str,
     pub cc: &'a str,
+    pub suggestions: &'a Suggestions,
     pub subject: &'a str,
     pub body: &'a text_editor::Content,
     pub attachments: &'a [AttachmentData],
@@ -50,6 +51,7 @@ pub fn view<'a>(state: ComposeViewState<'a>) -> Element<'a, Message> {
         from_selected,
         to,
         cc,
+        suggestions,
         subject,
         body,
         attachments,
@@ -104,14 +106,20 @@ pub fn view<'a>(state: ComposeViewState<'a>) -> Element<'a, Message> {
     controls = controls
         .push(
             widget::text_input("recipient@example.com", to)
+                .id(RecipientField::To.input_id())
                 .label("To")
-                .on_input(Message::ComposeToChanged),
+                .on_input(Message::ComposeToChanged)
+                .on_submit_maybe(choose_first(suggestions, RecipientField::To)),
         )
+        .push(suggested(suggestions, RecipientField::To))
         .push(
             widget::text_input("", cc)
+                .id(RecipientField::Cc.input_id())
                 .label("Cc")
-                .on_input(|v| Message::Draft(DraftMsg::CcChanged(v))),
+                .on_input(|v| Message::Draft(DraftMsg::CcChanged(v)))
+                .on_submit_maybe(choose_first(suggestions, RecipientField::Cc)),
         )
+        .push(suggested(suggestions, RecipientField::Cc))
         .push(
             widget::text_input("Subject", subject)
                 .label("Subject")
@@ -172,4 +180,29 @@ pub fn view<'a>(state: ComposeViewState<'a>) -> Element<'a, Message> {
     }
 
     dialog.into()
+}
+
+/// Enter in a recipient field takes its first suggestion, if it has any.
+fn choose_first(
+    suggestions: &Suggestions,
+    field: RecipientField,
+) -> Option<impl Fn(String) -> Message + use<>> {
+    (!suggestions.under(field).is_empty())
+        .then_some(move |_| Message::Contacts(ContactsMsg::Chose(field, 0)))
+}
+
+/// The contacts matching what's typed in `field` (#179), one button each,
+/// under it; nothing while there are none.
+fn suggested<'a>(suggestions: &'a Suggestions, field: RecipientField) -> Element<'a, Message> {
+    suggestions
+        .under(field)
+        .iter()
+        .enumerate()
+        .fold(widget::Column::new(), |column, (n, contact)| {
+            column.push(
+                widget::button::text(contact.recipient())
+                    .on_press(Message::Contacts(ContactsMsg::Chose(field, n))),
+            )
+        })
+        .into()
 }
