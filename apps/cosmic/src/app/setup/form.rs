@@ -6,6 +6,8 @@ use cosmic::app::Task;
 use neverlight_mail_core::config::{self, AccountConfig};
 use neverlight_mail_core::setup::{self, FieldId, SetupInput, SetupOutcome, SetupTransition};
 
+use crate::app::masked_email::ReauthReason;
+
 use crate::app::{AccountState, AppModel, ConnectionState, Message, OAuthSetupPhase};
 
 impl AppModel {
@@ -66,6 +68,7 @@ impl AppModel {
             }
             SetupTransition::Finished(SetupOutcome::Cancelled) => {
                 self.setup_model = None;
+                self.reauth_reason = ReauthReason::Expired;
                 self.oauth_phase = OAuthSetupPhase::Inactive;
                 if self.accounts.is_empty() {
                     self.status_message = "Not connected — no cached data".into();
@@ -86,6 +89,7 @@ impl AppModel {
                     return Task::none();
                 };
                 self.oauth_phase = OAuthSetupPhase::Inactive;
+                self.reauth_reason = ReauthReason::Expired;
                 let label = account.label.clone();
                 self.finalize_setup(account_id, label, account)
             }

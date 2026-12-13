@@ -141,6 +141,8 @@ pub enum Message {
     Outbox(crate::app::OutboxMsg),
     /// The auto-reply (#178).
     AutoReply(crate::app::AutoReplyMsg),
+    /// Masked Email (#177).
+    MaskedEmail(crate::app::MaskedMsg),
 
     /// EventSource push: server state changed, trigger delta sync.
     PushStateChanged(AccountId),

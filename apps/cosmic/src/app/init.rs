@@ -131,6 +131,8 @@ impl AppModel {
 
             setup_model: None,
             auto_reply: None,
+            masked_dialog: None,
+            reauth_reason: Default::default(),
             setup_password_visible: false,
             confirm_delete_account_id: None,
             oauth_phase: OAuthSetupPhase::Inactive,

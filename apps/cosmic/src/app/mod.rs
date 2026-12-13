@@ -6,6 +6,7 @@ mod compose;
 mod drafts;
 mod init;
 mod layout;
+pub(crate) mod masked_email;
 mod navigation;
 mod outbox;
 mod search;
@@ -19,6 +20,7 @@ mod view;
 mod watch;
 
 pub use drafts::DraftMsg;
+pub use masked_email::{MaskedEmails, MaskedMsg};
 pub use navigation::{KeyHelp, Triage};
 pub use outbox::{Outbox, OutboxMsg};
 pub use types::*;
@@ -85,6 +87,7 @@ impl cosmic::Application for AppModel {
             Message::Draft(m) => self.handle_draft(m),
             Message::Outbox(m) => self.handle_outbox(m),
             Message::AutoReply(m) => self.handle_auto_reply(m),
+            Message::MaskedEmail(m) => self.handle_masked_email(m),
             #[cfg(target_os = "linux")]
             Message::ComposeFileTransfer(_) | Message::ComposeFileTransferResolved(_) => {
                 self.handle_compose(message)

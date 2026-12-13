@@ -195,8 +195,8 @@ pub mod types {
 
 pub mod masked_email {
     pub use crate::engine::masked_email::{
-        MaskedEmail, MaskedEmailAccess, MaskedEmailError, MaskedState, NewMaskedEmail, access,
-        create, list, sent_to, set_state,
+        BadSite, MaskedEmail, MaskedEmailAccess, MaskedEmailError, MaskedState, NewMaskedEmail,
+        access, create, list, sent_to, set_state,
     };
 }
 

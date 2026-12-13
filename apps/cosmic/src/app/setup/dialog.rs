@@ -8,7 +8,8 @@ use cosmic::widget;
 use neverlight_mail_core::config::DEFAULT_JMAP_SESSION_URL;
 use neverlight_mail_core::setup::{FieldId, SetupModel, SetupRequest, SetupStep};
 
-use crate::app::{AppModel, Message, OAuthSetupPhase};
+use crate::app::masked_email::ReauthReason;
+use crate::app::{AppModel, MaskedEmails, MaskedMsg, Message, OAuthSetupPhase};
 
 impl AppModel {
     pub(in crate::app) fn setup_dialog(&self) -> Element<'_, Message> {
@@ -72,9 +73,15 @@ impl AppModel {
             .push(widget::text::body(format!("Account: {}", model.label)))
             .push(widget::text::body(format!("Server: {}", model.jmap_url)))
             .push(widget::text::body(format!("Username: {}", model.username)))
-            .push(widget::text::caption(
-                "Your authorization has expired. Sign in again to reconnect.",
-            ))
+            .push(widget::text::caption(match self.reauth_reason {
+                ReauthReason::Expired => {
+                    "Your authorization has expired. Sign in again to reconnect."
+                }
+                ReauthReason::MaskedEmail => {
+                    "Sign in again to use Masked Email. This account signed in before the app \
+                     asked for it; mail keeps working either way."
+                }
+            }))
             .push(self.browser_button("Sign in with browser"))
             .into()
     }
@@ -162,6 +169,19 @@ impl AppModel {
                  username. To change them, remove the account and add it again.",
             )),
         };
+        // Signed in before the app asked for Masked Email (#177): offer it.
+        let sign_in_again = self
+            .account_index(account_id)
+            .is_some_and(|i| matches!(self.accounts[i].masked, MaskedEmails::SignInAgain));
+        if sign_in_again {
+            column = column
+                .push(widget::text::caption(
+                    "Sign in again to use Masked Email; mail keeps working either way.",
+                ))
+                .push(widget::button::standard("Sign in with browser").on_press(
+                    Message::MaskedEmail(MaskedMsg::SignInAgain(account_id.to_string())),
+                ));
+        }
         column
             .push(addresses_input(model))
             .push(

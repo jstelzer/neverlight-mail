@@ -3,7 +3,9 @@ use cosmic::iced::{ContentFit, Length};
 use cosmic::widget;
 use cosmic::widget::{image, markdown, text_editor};
 
-use crate::app::{ConversationEntry, DraftMsg, Message};
+use crate::app::masked_email::sent_to_line;
+use crate::app::{ConversationEntry, DraftMsg, MaskedMsg, Message};
+use neverlight_mail_core::masked_email::{self, MaskedEmail};
 use neverlight_mail_core::models::{AttachmentData, MessageSummary, ThreadSummary};
 use neverlight_mail_core::reply::ReplyScope;
 
@@ -17,7 +19,15 @@ pub enum FolderKind {
     Other,
 }
 
+/// The open account and its masked addresses (#177), so a message sent to
+/// one can say which site it was made for.
+pub struct Masked<'a> {
+    pub account_id: &'a str,
+    pub list: &'a [MaskedEmail],
+}
+
 pub fn view<'a>(
+    masked: Masked<'a>,
     (selectable, folder): (bool, FolderKind),
     selected: Option<(usize, &'a ThreadSummary)>,
     conversation_state: (
@@ -40,6 +50,7 @@ pub fn view<'a>(
             .into();
     }
     conversation_view(
+        masked,
         conversation,
         conversation_editors,
         (selectable, folder),
@@ -49,6 +60,7 @@ pub fn view<'a>(
 }
 
 fn conversation_view<'a>(
+    masked: Masked<'a>,
     conversation: &'a [ConversationEntry],
     conversation_editors: &'a [text_editor::Content],
     (selectable, folder): (bool, FolderKind),
@@ -70,6 +82,9 @@ fn conversation_view<'a>(
 
         // Header
         card_col = card_col.push(message_header(&entry.summary));
+        if let Some(m) = masked_email::sent_to(masked.list, &entry.summary.to, &entry.summary.cc) {
+            card_col = card_col.push(masked_row(masked.account_id, m));
+        }
 
         // Body
         if entry.loaded {
@@ -231,6 +246,22 @@ fn header_row<'a>(
                 }),
         )
         .push(widget::text::body(value).width(Length::Fill))
+        .into()
+}
+
+/// "Masked: your masked address for shop.example.com (on)", and a button
+/// that opens the dialog on it.
+fn masked_row<'a>(account_id: &str, m: &'a MaskedEmail) -> Element<'a, Message> {
+    widget::Row::new()
+        .spacing(8)
+        .align_y(cosmic::iced::Alignment::Center)
+        .push(header_row("Masked:", sent_to_line(m)))
+        .push(
+            widget::button::text("Manage…").on_press(Message::MaskedEmail(MaskedMsg::Open(
+                account_id.to_owned(),
+                Some(m.id.clone()),
+            ))),
+        )
         .into()
 }
 
