@@ -51,7 +51,7 @@ Requires: Rust toolchain, [just](https://github.com/casey/just), [xcodegen](http
 ### macOS
 
 ```bash
-# Full prep: build Rust FFI → copy bindings → generate Xcode project
+# Full prep: build Rust FFI → generate Xcode project (it links the library in target/)
 just build
 
 # Generate app icon from source image
@@ -78,7 +78,7 @@ rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 **Build and deploy to device:**
 
 ```bash
-# Cross-compile the Rust static library + copy bindings + regenerate Xcode project
+# Cross-compile the Rust static library + regenerate Xcode project
 just build-ios
 ```
 
@@ -114,11 +114,11 @@ A paid Apple Developer account ($99/yr) gives 1-year profiles if the weekly cycl
 
 | Recipe              | What                                                              |
 |---------------------|-------------------------------------------------------------------|
-| `just build`        | Rust FFI (release) → copy lib + bindings → xcodegen (default)     |
+| `just build`        | Rust FFI (release) → xcodegen (default)                           |
 | `just build-debug`  | Same but debug Rust build                                         |
 | `just dev`          | Debug build → xcodegen → launch app                               |
-| `just build-ios`    | Cross-compile for iOS device → copy → xcodegen                    |
-| `just build-ios-sim`| Cross-compile for iOS simulator → copy → xcodegen                 |
+| `just build-ios`    | Cross-compile for iOS device → xcodegen                           |
+| `just build-ios-sim`| Cross-compile for iOS simulator → xcodegen                        |
 | `just icon`         | Generate app icon asset catalog from `images/neverlight-mail.png` |
 | `just xcode-build`  | Headless `xcodebuild` (release)                                   |
 | `just all`          | Full pipeline: build + icon + xcode-build                         |

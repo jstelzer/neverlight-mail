@@ -5,11 +5,12 @@ ffi_dir         := "neverlight-mail-ffi"
 # workspace), or CARGO_TARGET_DIR when set (the Tart CI image's warm build, #49)
 target_dir      := env("CARGO_TARGET_DIR", "../../target")
 xcode_dir       := "NeverlightMail"
-bridge_dest     := xcode_dir / "BridgeImport"
-bridge_dest_ios := xcode_dir / "BridgeImport-iOS"
+# Xcode links the FFI library where cargo builds it (project.yml's
+# FFI_TARGET_DIR: the workspace's target/ by default). Under CARGO_TARGET_DIR
+# (an absolute path), every xcodebuild is told so.
+ffi_target      := if env("CARGO_TARGET_DIR", "") == "" { "" } else { "FFI_TARGET_DIR=" + env("CARGO_TARGET_DIR", "") }
 icon_source     := "images/neverlight-mail.png"
 iconset_dir     := xcode_dir / "NeverlightMail/Assets.xcassets/AppIcon.appiconset"
-lib_name        := "libneverlight_mail_ffi.a"
 # Extra xcodebuild settings for the macOS recipes. Empty locally (sign
 # with your team). CI has no Apple account and no use for the index store:
 # XCODE_SIGNING="CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO"
@@ -19,16 +20,16 @@ bundle_id       := "com.neverlight.mail"
 # Default: full prep (bridge + bindings + xcodegen)
 default: build
 
-# Build everything: Rust FFI (release) → copy lib + bindings → generate Xcode project
-build: bridge copy-lib copy-bindings xcodegen
+# Build everything: Rust FFI (release) → generate Xcode project
+build: bridge xcodegen
     @echo "✓ Ready — open NeverlightMail.xcodeproj and Build & Run"
 
-# Build everything (debug): Rust FFI (debug) → copy lib + bindings → generate Xcode project
-build-debug: bridge-debug copy-lib-debug copy-bindings xcodegen
+# Build everything (debug): Rust FFI (debug) → generate Xcode project
+build-debug: bridge-debug xcodegen
     @echo "✓ Ready (debug) — open NeverlightMail.xcodeproj and Build & Run"
 
-# Fast dev loop: debug build → copy → xcodegen → launch
-dev: bridge-debug copy-lib-debug copy-bindings xcodegen open-debug
+# Fast dev loop: debug build → xcodegen → launch
+dev: bridge-debug xcodegen open-debug
 
 # Build the Rust FFI static library (release) + generate Swift bindings
 bridge:
@@ -47,22 +48,6 @@ bridge-dist:
 bridge-debug:
     cd {{ffi_dir}} && cargo build
 
-# Copy the release static library into BridgeImport
-copy-lib:
-    mkdir -p {{bridge_dest}}
-    cp {{target_dir}}/release/{{lib_name}} {{bridge_dest}}/
-
-# Copy the debug static library into BridgeImport
-copy-lib-debug:
-    mkdir -p {{bridge_dest}}
-    cp {{target_dir}}/debug/{{lib_name}} {{bridge_dest}}/
-
-# Copy generated Swift bindings into the Xcode project
-copy-bindings:
-    mkdir -p {{bridge_dest}}
-    cp {{ffi_dir}}/generated/neverlight-mail-ffi/neverlight-mail-ffi.swift {{bridge_dest}}/
-    cp {{ffi_dir}}/generated/SwiftBridgeCore.swift {{bridge_dest}}/
-
 # Regenerate the Xcode project from project.yml
 xcodegen:
     cd {{xcode_dir}} && xcodegen generate
@@ -77,28 +62,12 @@ bridge-ios:
 bridge-ios-sim:
     cd {{ffi_dir}} && cargo build --release --target aarch64-apple-ios-sim
 
-# Copy the iOS device static library into BridgeImport-iOS
-copy-lib-ios:
-    mkdir -p {{bridge_dest_ios}}
-    cp {{target_dir}}/aarch64-apple-ios/release/{{lib_name}} {{bridge_dest_ios}}/
-
-# Copy the iOS simulator static library into BridgeImport-iOS
-copy-lib-ios-sim:
-    mkdir -p {{bridge_dest_ios}}
-    cp {{target_dir}}/aarch64-apple-ios-sim/release/{{lib_name}} {{bridge_dest_ios}}/
-
-# Copy generated Swift bindings into BridgeImport-iOS
-copy-bindings-ios:
-    mkdir -p {{bridge_dest_ios}}
-    cp {{ffi_dir}}/generated/neverlight-mail-ffi/neverlight-mail-ffi.swift {{bridge_dest_ios}}/
-    cp {{ffi_dir}}/generated/SwiftBridgeCore.swift {{bridge_dest_ios}}/
-
-# Full iOS pipeline (device): cross-compile → copy lib + bindings → xcodegen
-build-ios: bridge-ios copy-lib-ios copy-bindings-ios xcodegen
+# Full iOS pipeline (device): cross-compile → xcodegen
+build-ios: bridge-ios xcodegen
     @echo "✓ iOS ready — open NeverlightMail.xcodeproj, select NeverlightMail-iOS scheme"
 
-# Full iOS pipeline (simulator): cross-compile → copy lib + bindings → xcodegen
-build-ios-sim: bridge-ios-sim copy-lib-ios-sim copy-bindings-ios xcodegen
+# Full iOS pipeline (simulator): cross-compile → xcodegen
+build-ios-sim: bridge-ios-sim xcodegen
     @echo "✓ iOS (sim) ready — open NeverlightMail.xcodeproj, select NeverlightMail-iOS scheme"
 
 # The app's and tests' Swift sources: the files swift-format checks. Generated
@@ -156,7 +125,7 @@ icon:
 # and an App Store Connect API key in ASC_KEY_PATH / ASC_KEY_ID /
 # ASC_ISSUER_ID (CI sets all of this up from repository secrets).
 # Build, sign and notarize the macOS release DMG
-dist-macos version: bridge-dist copy-lib copy-bindings xcodegen
+dist-macos version: bridge-dist xcodegen
     #!/usr/bin/env bash
     set -euo pipefail
     : "${ASC_KEY_PATH:?set ASC_KEY_PATH to the App Store Connect API key (.p8)}"
@@ -175,6 +144,7 @@ dist-macos version: bridge-dist copy-lib copy-bindings xcodegen
     # Hardened runtime and secure timestamps are required for notarization.
     # Apple Silicon only: the Rust FFI library is built for arm64.
     xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        {{ffi_target}} \
         -scheme NeverlightMail \
         -configuration Release \
         -destination 'generic/platform=macOS' \
@@ -276,6 +246,7 @@ testflight version: build-ios
     mkdir -p "${work}"
 
     xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        {{ffi_target}} \
         -scheme NeverlightMail-iOS \
         -configuration Release \
         -destination 'generic/platform=iOS' \
@@ -320,6 +291,7 @@ xcode-build: build
     #!/usr/bin/env bash
     set -euo pipefail
     xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        {{ffi_target}} \
         -scheme NeverlightMail \
         -configuration Release \
         -destination 'platform=macOS,arch=arm64' \
@@ -332,6 +304,7 @@ xcode-build-debug: build-debug
     #!/usr/bin/env bash
     set -euo pipefail
     xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        {{ffi_target}} \
         -scheme NeverlightMail \
         -configuration Debug \
         -destination 'platform=macOS,arch=arm64' \
@@ -344,6 +317,7 @@ xcode-build-ios-sim: build-ios-sim
     #!/usr/bin/env bash
     set -euo pipefail
     xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        {{ffi_target}} \
         -scheme NeverlightMail-iOS \
         -configuration Debug \
         -destination 'generic/platform=iOS Simulator' \
@@ -355,6 +329,7 @@ xcode-build-ios: build-ios
     #!/usr/bin/env bash
     set -euo pipefail
     xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        {{ffi_target}} \
         -scheme NeverlightMail-iOS \
         -configuration Debug \
         -destination 'generic/platform=iOS' \
@@ -366,6 +341,7 @@ xcode-test-debug: build-debug
     #!/usr/bin/env bash
     set -euo pipefail
     xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        {{ffi_target}} \
         -scheme NeverlightMail \
         -destination 'platform=macOS,arch=arm64' \
         -only-testing NeverlightMailTests \
@@ -377,6 +353,7 @@ xcode-test-tsan-debug: build-debug
     #!/usr/bin/env bash
     set -euo pipefail
     xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        {{ffi_target}} \
         -scheme NeverlightMail \
         -destination 'platform=macOS,arch=arm64' \
         -enableThreadSanitizer YES \
@@ -391,6 +368,7 @@ xcode-test-asan-debug: build-debug
     #!/usr/bin/env bash
     set -euo pipefail
     xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        {{ffi_target}} \
         -scheme NeverlightMail \
         -destination 'platform=macOS,arch=arm64' \
         -enableAddressSanitizer YES \
@@ -401,6 +379,7 @@ xcode-test-asan-debug: build-debug
 # Print path to the built .app bundle (release)
 build-dir:
     @xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        {{ffi_target}} \
         -scheme NeverlightMail \
         -configuration Release \
         -showBuildSettings 2>/dev/null \
@@ -409,6 +388,7 @@ build-dir:
 # Print path to the built .app bundle (debug)
 build-dir-debug:
     @xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        {{ffi_target}} \
         -scheme NeverlightMail \
         -configuration Debug \
         -showBuildSettings 2>/dev/null \
@@ -416,6 +396,7 @@ build-dir-debug:
 
 open-build-dir:
     @open "$( xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        {{ffi_target}} \
         -scheme NeverlightMail \
         -configuration Release \
         -showBuildSettings 2>/dev/null \
@@ -429,6 +410,7 @@ quit-running:
 # Launch the built app (release)
 open: xcode-build quit-running
     @open "$( xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        {{ffi_target}} \
         -scheme NeverlightMail \
         -configuration Release \
         -showBuildSettings 2>/dev/null \
@@ -437,6 +419,7 @@ open: xcode-build quit-running
 # Launch the built app (debug)
 open-debug: xcode-build-debug quit-running
     @open "$( xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        {{ffi_target}} \
         -scheme NeverlightMail \
         -configuration Debug \
         -showBuildSettings 2>/dev/null \
@@ -457,6 +440,7 @@ clean-rust:
 # Clean Xcode derived data for this project
 clean-xcode:
     xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        {{ffi_target}} \
         -scheme NeverlightMail \
         clean 2>/dev/null || true
 
@@ -476,6 +460,7 @@ deploy-ios: build-ios
     set -euo pipefail
     echo "→ Building signed iOS app..."
     xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
+        {{ffi_target}} \
         -scheme NeverlightMail-iOS \
         -configuration Release \
         -destination 'generic/platform=iOS' \

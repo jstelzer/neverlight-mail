@@ -12,12 +12,27 @@ targets:
     platform: macOS
     sources:
       - NeverlightMail
-      # Linked through OTHER_LDFLAGS; as a source it would be copied into the bundle.
-      - path: BridgeImport
-        excludes:
-          - "*.a"
+      # Only the header: an old checkout's copies of the library and bindings
+      # may still sit beside it, and must not be compiled or bundled.
+      - path: BridgeImport/bridging-header.h
+      # The FFI's Swift bindings, compiled where the FFI build writes them
+      # (committed, #33); the bridging header includes its C headers there too.
+      - path: ../neverlight-mail-ffi/generated/SwiftBridgeCore.swift
+        group: Bridge
+      - path: ../neverlight-mail-ffi/generated/neverlight-mail-ffi/neverlight-mail-ffi.swift
+        group: Bridge
     settings:
+      # The FFI static library, linked where cargo builds it: the
+      # configuration's profile, so a Debug build can't link a release library
+      # left from another build. FFI_TARGET_DIR is the workspace's target/;
+      # the justfile passes CARGO_TARGET_DIR's when it's set (the Tart image).
+      configs:
+        Debug:
+          FFI_PROFILE: debug
+        Release:
+          FFI_PROFILE: release
       base:
+        FFI_TARGET_DIR: $(PROJECT_DIR)/../../../target
         PRODUCT_BUNDLE_IDENTIFIER: com.neverlight.mail
         # Overridden by `just mac dist-macos` from the release tag.
         MARKETING_VERSION: "0.0.0"
@@ -28,7 +43,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_OBJC_BRIDGING_HEADER: BridgeImport/bridging-header.h
         LIBRARY_SEARCH_PATHS:
-          - $(PROJECT_DIR)/BridgeImport
+          - $(FFI_TARGET_DIR)/$(FFI_PROFILE)
         OTHER_LDFLAGS:
           - -lneverlight_mail_ffi
           - -lresolv
@@ -67,12 +82,20 @@ targets:
     platform: iOS
     sources:
       - NeverlightMail
-      # Linked through OTHER_LDFLAGS; as a source it would be copied into the bundle.
-      - path: BridgeImport-iOS
-        excludes:
-          - "*.a"
+      # Only the header: an old checkout's copies of the library and bindings
+      # may still sit beside it, and must not be compiled or bundled.
+      - path: BridgeImport-iOS/bridging-header.h
+      # The FFI's Swift bindings, compiled where the FFI build writes them
+      # (committed, #33); the bridging header includes its C headers there too.
+      - path: ../neverlight-mail-ffi/generated/SwiftBridgeCore.swift
+        group: Bridge
+      - path: ../neverlight-mail-ffi/generated/neverlight-mail-ffi/neverlight-mail-ffi.swift
+        group: Bridge
     settings:
       base:
+        # The FFI static library, linked where cargo builds it for the SDK
+        # (release only: the iOS recipes build no debug library).
+        FFI_TARGET_DIR: $(PROJECT_DIR)/../../../target
         PRODUCT_BUNDLE_IDENTIFIER: com.neverlight.mail
         # Overridden by the release recipes from the tag and run number.
         MARKETING_VERSION: "0.0.0"
@@ -82,8 +105,8 @@ targets:
         CODE_SIGN_IDENTITY: "Apple Development"
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_OBJC_BRIDGING_HEADER: BridgeImport-iOS/bridging-header.h
-        LIBRARY_SEARCH_PATHS:
-          - $(PROJECT_DIR)/BridgeImport-iOS
+        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(FFI_TARGET_DIR)/aarch64-apple-ios/release
+        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(FFI_TARGET_DIR)/aarch64-apple-ios-sim/release
         OTHER_LDFLAGS:
           - -lneverlight_mail_ffi
           - -lresolv

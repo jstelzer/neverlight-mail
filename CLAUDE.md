@@ -111,7 +111,9 @@ just tui run
   It's for iteration and pre-tag checks: published artifacts still come
   from `release.yml`, which attests them. `just linux-clean` deletes it all.
 - Build output for every crate, including the FFI static lib, lands in
-  the root `target/`. `apps/macos/justfile` reads it via `target_dir`.
+  the root `target/`. The Xcode project links the FFI library there,
+  nothing copied (`project.yml`'s `FFI_TARGET_DIR`; `apps/macos/justfile`
+  passes `CARGO_TARGET_DIR`'s when it's set).
 - The swift-bridge declarations live alone in
   `neverlight-mail-ffi/src/bridge/declarations/`, one bridge per file
   (`mod.rs`, and `outbox.rs`, which reuses `mod.rs`'s types with
