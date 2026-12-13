@@ -70,7 +70,7 @@ pub fn create() -> anyhow::Result<()> {
         anyhow::bail!("No vault made: a passphrase is required");
     };
     let Some(again) = ask("Again: ")? else {
-        anyhow::bail!("No vault made");
+        anyhow::bail!("No vault made: the second passphrase was empty");
     };
     if first != again {
         anyhow::bail!("The passphrases differ; no vault made");
