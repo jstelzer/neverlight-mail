@@ -292,3 +292,15 @@ async fn a_new_address_without_a_site_sends_no_domain() {
     let sent = &fake.args("MaskedEmail/set")[0]["create"]["new"];
     assert!(sent.get("forDomain").is_none(), "{sent}");
 }
+
+#[test]
+fn recipients_are_to_then_cc_addresses_in_order() {
+    assert_eq!(
+        recipients(
+            "Shop <Thin.Pace@fastmail.com>, b@x.example",
+            "\"C, D\" <c@x.example>"
+        ),
+        ["Thin.Pace@fastmail.com", "b@x.example", "c@x.example"]
+    );
+    assert!(recipients("", "").is_empty());
+}

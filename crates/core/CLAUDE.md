@@ -101,7 +101,9 @@ crates/core/
 │   ├── masked_email.rs     — Fastmail's Masked Email (#177): list (MaskedEmail/get, whole; no
 │   │                         /changes), set_state (disable: mail to Trash; delete: bounces),
 │   │                         create (`NewMaskedEmail::for_site`: a typed site or URL → its
-│   │                         origin; a note alone sends no forDomain); sent_to (the masked address a message's To/Cc reached);
+│   │                         origin; a note alone sends no forDomain); recipients (a
+│   │                         message's To and Cc addresses, for an app matching its own
+│   │                         list); sent_to (the masked address a message's To/Cc reached);
 │   │                         access (Offered, SignInAgain for an OAuth account with no stored
 │   │                         scope, #176, else NotOffered); nothing sent when not offered
 │   ├── vacation.rs         — The vacation response (RFC 8621 §8, #178): get / set the account's

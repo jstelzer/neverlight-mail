@@ -48,6 +48,17 @@ struct SidebarView: View {
                             .help("Auto-reply")
                             .accessibilityLabel("Auto-reply")
                         }
+                        // Its masked addresses, or the sign-in that may get them (#177).
+                        if state.maskedByAccount[account.id]?.shown == true {
+                            Button {
+                                state.openMaskedEmails(account.id)
+                            } label: {
+                                Image(systemName: "theatermasks")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Masked Email")
+                            .accessibilityLabel("Masked Email")
+                        }
                     }
                 }
             }

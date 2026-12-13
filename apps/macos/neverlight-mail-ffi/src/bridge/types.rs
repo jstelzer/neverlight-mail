@@ -23,6 +23,8 @@ pub struct FfiJmapSession {
     pub(crate) configured_from: Vec<String>,
     pub(crate) drafts_mailbox_id: Option<String>,
     pub(crate) history_sync: HistorySync,
+    /// Whether it can use Masked Email (#177), decided when it connected.
+    pub(crate) masked_access: neverlight_mail_core::masked_email::MaskedEmailAccess,
     /// Receiver for SSE state-change events from the persistent listener.
     /// Each message is a comma-separated list of changed JMAP types (e.g. "Email,Mailbox").
     /// The push watch's events; `None` once it stopped, and the next

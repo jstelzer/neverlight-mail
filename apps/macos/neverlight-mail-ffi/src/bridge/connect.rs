@@ -70,6 +70,8 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, F
     let folders = mailbox::fetch_all(&client).await.unwrap_or_default();
     let drafts_mailbox_id = mailbox::find_by_role(&folders, "drafts");
 
+    let masked_access = neverlight_mail_core::masked_email::access(&account.auth, &client);
+
     // Watch push (core `push::watch`: it listens again by itself and stops
     // only to reconnect or to poll; wait_for_changes reports the stop).
     let push_rx = super::push::spawn_watch(client.clone());
@@ -84,6 +86,7 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, F
         configured_from: account.email_addresses.clone(),
         drafts_mailbox_id,
         history_sync,
+        masked_access,
         push_rx: tokio::sync::Mutex::new(Some(push_rx)),
     })
 }

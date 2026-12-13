@@ -98,6 +98,7 @@ extension MailState {
         updateApplicationBadge()
         drainAllOutboxes()
         checkAllAutoReplies()
+        checkAllMaskedEmails()
         diagnosticsLastRefreshAt = Date()
         let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(ticket: refreshTicket)
         await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)

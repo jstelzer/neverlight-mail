@@ -297,16 +297,20 @@ fn parse(item: &Value) -> Result<MaskedEmail, JmapError> {
 /// The masked address a message was sent to, if one of its recipients
 /// (`to` and `cc`, as `MessageSummary` holds them) is one of `masked`.
 pub fn sent_to<'a>(masked: &'a [MaskedEmail], to: &str, cc: &str) -> Option<&'a MaskedEmail> {
-    let recipients = parse_unfinished_address_list(to)
+    recipients(to, cc)
         .into_iter()
-        .chain(parse_unfinished_address_list(cc));
-    recipients
-        .filter_map(|r| {
-            masked
-                .iter()
-                .find(|m| m.email.eq_ignore_ascii_case(&r.email))
-        })
-        .next()
+        .find_map(|r| masked.iter().find(|m| m.email.eq_ignore_ascii_case(&r)))
+}
+
+/// A message's recipients' addresses (`to`, then `cc`, as `MessageSummary`
+/// holds them), in order: what `sent_to` compares, ignoring ASCII case, for
+/// an app that holds its list elsewhere (the macOS app's, across the FFI).
+pub fn recipients(to: &str, cc: &str) -> Vec<String> {
+    parse_unfinished_address_list(to)
+        .into_iter()
+        .chain(parse_unfinished_address_list(cc))
+        .map(|r| r.email)
+        .collect()
 }
 
 #[cfg(test)]

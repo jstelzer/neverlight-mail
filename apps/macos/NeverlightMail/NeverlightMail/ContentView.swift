@@ -21,6 +21,9 @@ struct ContentView: View {
         .sheet(item: $state.autoReplySheet) { sheet in
             AutoReplyView(state: state, sheet: sheet)
         }
+        .sheet(item: $state.maskedEmailSheet) { sheet in
+            MaskedEmailView(state: state, sheet: sheet)
+        }
         #if os(iOS)
         .sheet(
             isPresented: $state.showSettings,

@@ -281,3 +281,30 @@ pub fn ffi_fixture_echo_drained(value: super::FfiDrained) -> super::FfiDrained {
 pub fn ffi_fixture_echo_unqueued(value: super::FfiUnqueued) -> super::FfiUnqueued {
     value
 }
+
+/// Masked addresses in each state: one with a site, one with a note only,
+/// one with neither (#177).
+pub fn ffi_fixture_masked_emails() -> super::FfiMaskedList {
+    use neverlight_mail_core::masked_email::{MaskedEmail, MaskedState};
+    let masked = |id: &str, state, for_domain: Option<&str>, description: &str| MaskedEmail {
+        id: id.to_owned(),
+        email: format!("{id}@fastmail.example"),
+        state,
+        for_domain: for_domain.map(str::to_owned),
+        description: description.to_owned(),
+        created_by: String::new(),
+        created_at: None,
+        last_message_at: None,
+    };
+    super::FfiMaskedList::new(vec![
+        masked(
+            "shop",
+            MaskedState::Enabled,
+            Some("https://shop.example"),
+            UNICODE,
+        ),
+        masked("note", MaskedState::Disabled, None, UNICODE),
+        masked("bare", MaskedState::Deleted, None, ""),
+        masked("new", MaskedState::Pending, Some("https://new.example"), ""),
+    ])
+}
