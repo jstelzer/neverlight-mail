@@ -90,6 +90,9 @@ neverlight_mail_html_safe_md::render_email_plain(text_plain: Option<&str>, text_
 
 // Detect junk/stub plain text parts
 neverlight_mail_html_safe_md::is_junk_plain(text: &str) -> bool
+
+// The original HTML, for a renderer that shows it (#35): see below
+neverlight_mail_html_safe_md::prepare_original(html: &str) -> Result<String, OriginalError>
 ```
 
 ### Configuration
@@ -140,6 +143,26 @@ time bound.
 
 A message that gets past it belongs in the corpus: add a fixture.
 
+## The Original HTML
+
+"Show original" (#35) renders the message's own HTML in a locked-down
+webview: WKWebView on macOS/iOS, WPE WebKit on Linux. It blocks every load
+with three layers (content filter, CSP, dead proxy). Each layer has a gap
+of its own (#119): a CSP doesn't cover resource hints, so
+`<link rel=preconnect>` connects to the sender with the CSP alone, and a
+DNS lookup is an open receipt. `prepare_original` closes that before any
+renderer sees the HTML:
+
+- **Every `<link>` but a stylesheet is removed.** An allowlist: a `rel`
+  written with entities, or a hint added to HTML later, is removed too. The
+  stylesheet's own load is still up to the renderer's layers.
+- **`<noscript>` is unwrapped.** The renderers run without JavaScript and show
+  its content; lol_html parses it as raw text, as a browser running scripts
+  would. The rewrite repeats until a pass changes nothing, so nothing hides
+  inside one. A message nested past the limit is `OriginalError::DidNotSettle`,
+  and the frontend shows it safe.
+- **Everything else is passed through byte for byte.**
+
 ## Email Junk Detection
 
 Many emails include both `text/plain` and `text/html`. The plain version is preferred (already safe), but some senders use it as a stub:
@@ -170,6 +193,7 @@ View this email in your browser
 - [`ammonia`](https://crates.io/crates/ammonia) — HTML sanitization
 - [`htmd`](https://crates.io/crates/htmd) — HTML to markdown conversion (Apache-2.0)
 - [`html2text`](https://crates.io/crates/html2text) — HTML to plain text fallback
+- [`lol_html`](https://crates.io/crates/lol_html) — streaming rewriter for the original HTML (BSD-3-Clause)
 
 No UI framework dependencies. Stable Rust. No unsafe.
 

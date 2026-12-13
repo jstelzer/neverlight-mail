@@ -14,6 +14,9 @@ rust-version = "1.85"
 ammonia = "4"
 htmd = "0.7"
 html2text = "0.14"
+# The original HTML (#35): a streaming rewriter that passes every byte it
+# doesn't change through as it was.
+lol_html = "3"
 
 [dev-dependencies]
 # The markdown parser COSMIC renders with (iced's), already in Cargo.lock:

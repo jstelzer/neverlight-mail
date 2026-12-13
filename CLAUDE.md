@@ -18,7 +18,7 @@ docs/code-conventions.md   THE conventions doc (Rust + Swift). You must follow i
 crates/
   core/                 neverlight-mail-core: headless JMAP engine (sync, cache, send, push, config)
   oauth/                neverlight-mail-oauth: OAuth discovery/registration/PKCE flow
-  html-safe-md/         neverlight-mail-html-safe-md: untrusted HTML -> safe markdown
+  html-safe-md/         neverlight-mail-html-safe-md: untrusted HTML -> safe markdown; the original HTML made ready for a webview
   test-support/         neverlight-mail-test-support: core's integration-test helpers (dev-dependency)
 apps/
   cosmic/               neverlight-mail: COSMIC desktop client

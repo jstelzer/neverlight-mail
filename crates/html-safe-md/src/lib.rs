@@ -11,6 +11,10 @@
 //! untrusted HTML → cap (size, nesting) → prep_block_breaks → ammonia (allowlist) → htmd → post_process → safe string
 //! ```
 //!
+//! The original HTML, for a webview that shows it locked down (#35), goes
+//! through [`prepare_original`] first: every `<link>` but a stylesheet
+//! removed, the rest as sent.
+//!
 //! ## Quick Start
 //!
 //! ```rust
@@ -27,10 +31,13 @@
 //! ```
 
 mod depth;
+mod original;
 mod pipeline;
 mod raw_depth;
 mod reflow;
 mod urls;
+
+pub use original::{OriginalError, prepare_original};
 
 use std::collections::HashSet;
 
