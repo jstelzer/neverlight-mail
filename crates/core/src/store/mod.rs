@@ -1,5 +1,6 @@
 mod body_queries;
 mod commands;
+mod contacts;
 mod coverage_queries;
 mod dispatch;
 mod draft_sync;

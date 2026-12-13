@@ -45,6 +45,8 @@ weekly; `just test-interop` runs the same locally.
    Fastmail's own (`https://www.fastmail.com/dev/maskedemail`), so only
    Fastmail runs it. It reuses one address of alice's (for
    `https://test.neverlight.com`), made by the first run.
+9. `contacts_are_synced_and_suggested` (#179): James has no JMAP contacts
+   (RFC 9610), so it's left out there. Stalwart, Cyrus and Fastmail run it.
 
 Fastmail is the production target, so its column comes from `just
 test-fastmail`: the Fastmail workflow (`.github/workflows/fastmail.yml`) runs
@@ -106,6 +108,7 @@ what catch a regression.
 | Revoking a refresh token | | (passwords only) | (passwords only) | Fastmail: revoking it ends the grant, its access token too (a second revoke, of the access token, is a 400) |
 | The vacation response (RFC 8621 §8, #178) | offered; saved and read back as sent | the test image turns it off (`jmap_vacation: no`, "buggy"), yet `primaryAccounts` still names an account for it | offered; saved and read back as sent | Offered only where an account lists the capability (`CapabilityAccounts`), never on `primaryAccounts` alone. Fastmail: a browser sign-in's session has it, and an API token's when created with its scope (#176). Cyrus skips the test |
 | Masked Email (#177) | | | | `MaskedEmail/get` and `/set` under `https://www.fastmail.com/dev/maskedemail`, in the mail account (the test users' tokens, and a browser sign-in granted its scope with `jmap:core`, #176). Checked 2026-12-13 (`just test-fastmail`): `ids: null` lists the account's addresses; an update of `state` alone is accepted and reads back; a create returns at least `id` and `email`. Core offers it only where an account lists the capability, like the vacation response |
+| Contacts (RFC 9610, #179) | `urn:ietf:params:jmap:contacts` on the mail account. Checked 2026-12-13: `ContactCard/set` with `addressBookIds`, a `name` of components and `emails`; `/query`, `/get` with `properties`, `/changes` as core uses them | as Stalwart | not offered | The test users' tokens list it on the mail account (the personal book, `isDefault`) and on a second account holding the organization's shared, read-only Global Address Book. Core syncs every account listing it (`CapabilityAccounts::contacts`, the primary first). A card's name may be components only (no `full`); core joins given names, then surnames |
 | Session URL | `/jmap/session` | `/jmap/` via `/.well-known/jmap` (redirect) | `/jmap/session`; `url.prefix` must be set | Discovery follows `/.well-known/jmap` |
 
 A blank cell means the behaviour wasn't seen or isn't known on that server.

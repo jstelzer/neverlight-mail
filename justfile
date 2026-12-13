@@ -232,7 +232,7 @@ test-fastmail *args:
     # sign in on Fastmail's page, the sealed grant (#151) included (OAuth
     # discovery still runs); and Fastmail shares no mailboxes over JMAP
     # (neither RFC 9670 nor James's extension). The test users' tokens
-    # carry the vacation response's and Masked Email's scopes.
+    # carry the vacation response's, Masked Email's and contacts' scopes.
     exec crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push_search send_identity threads_paging drafts_sync outbox oauth_signin" \
         "attachments_over_the_servers_limit_are_refused_before_upload signs_in_then_refreshes denied_consent_ends_the_flow a_grant_sealed_for_another_host_signs_in_there a_mailbox_shared_read_only_refuses_changes" {{args}}
 
@@ -544,9 +544,9 @@ test-james *args: james-up
     export RUST_TEST_THREADS=1
     # Not oauth_signin: James takes passwords only. Left out: James answers
     # an unknown id with invalidArguments, not notFound (#41); Masked Email
-    # is Fastmail's own (#177).
+    # is Fastmail's own (#177); James has no JMAP contacts (#179).
     crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push_search send_identity threads_paging drafts_sync outbox" \
-        "updating_a_missing_email_is_not_found a_masked_address_is_disabled_and_enabled_again" {{args}}
+        "updating_a_missing_email_is_not_found a_masked_address_is_disabled_and_enabled_again contacts_are_synced_and_suggested" {{args}}
 
 # Release builds remap the build machine's paths (dependency sources under
 # CARGO_HOME, the checkout, the target dir) so no home directory ends up in a

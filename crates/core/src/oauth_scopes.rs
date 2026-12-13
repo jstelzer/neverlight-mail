@@ -8,11 +8,12 @@
 pub const OAUTH_SCOPE: &str = "urn:ietf:params:oauth:scope:mail";
 
 /// Asked for at sign-in beside `OAUTH_SCOPE`, for features (#176): Fastmail's
-/// Masked Email (#177), which it grants only with `jmap:core` too. A server
+/// Masked Email (#177), which it grants only with `jmap:core` too, and
+/// contacts (#179), by its OAuth scope, as Fastmail and Stalwart list it. A server
 /// that won't register them is signed in for mail alone; a feature checks the
 /// session's capabilities, never the scope.
-const OAUTH_OPTIONAL_SCOPES: &str =
-    "urn:ietf:params:jmap:core https://www.fastmail.com/dev/maskedemail";
+const OAUTH_OPTIONAL_SCOPES: &str = "urn:ietf:params:jmap:core https://www.fastmail.com/dev/maskedemail \
+     urn:ietf:params:oauth:scope:contacts";
 
 /// What every frontend's browser sign-in asks for: mail, and the features'
 /// scopes (#176).

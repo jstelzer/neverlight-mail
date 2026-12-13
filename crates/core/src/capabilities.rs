@@ -1,6 +1,8 @@
 //! Which account holds each optional capability a feature needs: the
-//! vacation response (#178) and Fastmail's Masked Email (#177).
+//! vacation response (#178), Fastmail's Masked Email (#177) and contacts
+//! (#179).
 
+use crate::engine::contacts::CAP_CONTACTS;
 use crate::engine::masked_email::CAP_MASKED_EMAIL;
 use crate::engine::vacation::CAP_VACATION;
 
@@ -12,6 +14,10 @@ use crate::engine::vacation::CAP_VACATION;
 pub(crate) struct CapabilityAccounts {
     pub(crate) vacation: Option<String>,
     pub(crate) masked_email: Option<String>,
+    /// Every account listing contacts, the primary one first: on Fastmail
+    /// the user's own and the organization's shared address book. Empty
+    /// when none does.
+    pub(crate) contacts: Vec<String>,
 }
 
 impl CapabilityAccounts {
@@ -20,8 +26,39 @@ impl CapabilityAccounts {
         Self {
             vacation: capability_account(json, CAP_VACATION, mail_account),
             masked_email: capability_account(json, CAP_MASKED_EMAIL, mail_account),
+            contacts: every_account(json, CAP_CONTACTS),
         }
     }
+}
+
+/// Every account listing `cap`: the session's primary account for it
+/// first, then the rest by id, so the order is stable.
+fn every_account(json: &serde_json::Value, cap: &str) -> Vec<String> {
+    let mut ids: Vec<String> = json
+        .get("accounts")
+        .and_then(|a| a.as_object())
+        .map(|accounts| {
+            accounts
+                .iter()
+                .filter(|(_, a)| {
+                    a.get("accountCapabilities")
+                        .and_then(|c| c.as_object())
+                        .is_some_and(|caps| caps.contains_key(cap))
+                })
+                .map(|(id, _)| id.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    ids.sort();
+    let primary = json
+        .get("primaryAccounts")
+        .and_then(|p| p.get(cap))
+        .and_then(|v| v.as_str());
+    if let Some(at) = primary.and_then(|p| ids.iter().position(|id| id == p)) {
+        let first = ids.remove(at);
+        ids.insert(0, first);
+    }
+    ids
 }
 
 /// The account for a capability (the vacation response, Masked Email): the

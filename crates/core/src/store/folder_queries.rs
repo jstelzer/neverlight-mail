@@ -427,6 +427,8 @@ pub(super) fn do_remove_account(conn: &Connection, account_id: &str) -> Result<(
         "folders",
         "sync_state",
         "masked_emails",
+        "contact_addresses",
+        "contact_books",
         "drafts.draft",
         "drafts.sent_from",
     ] {

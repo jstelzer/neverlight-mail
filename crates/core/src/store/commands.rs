@@ -1,3 +1,4 @@
+use super::contacts::ContactCmd;
 use super::draft_sync::DraftSyncCmd;
 use super::drafts::DraftCmd;
 use super::error::CacheError;
@@ -183,6 +184,7 @@ pub(super) enum CacheCmd {
     Outbox(OutboxCmd),
     SentFrom(SentFromCmd),
     MaskedEmail(MaskedEmailCmd),
+    Contact(ContactCmd),
 }
 
 impl CacheCmd {
@@ -222,6 +224,7 @@ impl CacheCmd {
             CacheCmd::Outbox(_) => "Outbox",
             CacheCmd::SentFrom(_) => "SentFrom",
             CacheCmd::MaskedEmail(_) => "MaskedEmail",
+            CacheCmd::Contact(_) => "Contact",
         }
     }
 }
