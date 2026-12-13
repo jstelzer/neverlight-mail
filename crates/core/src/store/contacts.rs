@@ -49,6 +49,7 @@ pub(super) enum ContactCmd {
     Save(String, String, BookChanges, Reply<()>),
     KeepBooks(String, Vec<String>, Reply<()>),
     Suggest(String, String, usize, Reply<Vec<Contact>>),
+    List(String, Reply<Vec<Contact>>),
 }
 
 impl CacheHandle {
@@ -97,6 +98,13 @@ impl CacheHandle {
         self.ask(|reply| CacheCmd::Contact(ContactCmd::Suggest(account_id, typed, limit, reply)))
             .await
     }
+
+    /// Every contact of `account_id`, in the order suggestions come: named
+    /// ones first, by name; one per address. For browsing the address book.
+    pub async fn contacts(&self, account_id: String) -> Result<Vec<Contact>, CacheError> {
+        self.ask(|reply| CacheCmd::Contact(ContactCmd::List(account_id, reply)))
+            .await
+    }
 }
 
 pub(super) fn run(conn: &Connection, cmd: ContactCmd) {
@@ -112,6 +120,9 @@ pub(super) fn run(conn: &Connection, cmd: ContactCmd) {
         }
         ContactCmd::Suggest(account_id, typed, limit, reply) => {
             let _ = reply.send(do_suggest(conn, &account_id, &typed, limit));
+        }
+        ContactCmd::List(account_id, reply) => {
+            let _ = reply.send(do_list(conn, &account_id));
         }
     }
 }
@@ -229,18 +240,40 @@ pub(super) fn do_suggest(
     let starts = format!("{escaped}%");
     let word = format!("% {escaped}%");
     let mut stmt = conn
-        .prepare(
+        .prepare(&format!(
             "SELECT name, email FROM contact_addresses
              WHERE account_id = ?1
                AND (email_key LIKE ?2 ESCAPE '\\'
                     OR name_key LIKE ?2 ESCAPE '\\'
                     OR name_key LIKE ?3 ESCAPE '\\')
-             ORDER BY name_key = '', name_key, position, email_key",
-        )
+             ORDER BY {ORDER}",
+        ))
         .map_err(sqlite(READ))?;
     let rows = stmt
         .query_map(params![account_id, starts, word], row)
         .map_err(sqlite(READ))?;
+    once_each(rows, limit)
+}
+
+pub(super) fn do_list(conn: &Connection, account_id: &str) -> Result<Vec<Contact>, CacheError> {
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT name, email FROM contact_addresses WHERE account_id = ?1 ORDER BY {ORDER}"
+        ))
+        .map_err(sqlite(READ))?;
+    let rows = stmt.query_map([account_id], row).map_err(sqlite(READ))?;
+    once_each(rows, usize::MAX)
+}
+
+/// Named first, by name; a card's addresses in its order.
+const ORDER: &str = "name_key = '', name_key, position, email_key";
+
+/// Up to `limit` contacts from `rows`, the first of each address (case
+/// aside): an address in two cards, or two books, shows once.
+fn once_each(
+    rows: impl Iterator<Item = rusqlite::Result<Contact>>,
+    limit: usize,
+) -> Result<Vec<Contact>, CacheError> {
     let mut found: Vec<Contact> = Vec::new();
     for contact in rows {
         let contact = contact.map_err(sqlite(READ))?;

@@ -210,3 +210,45 @@ fn removing_the_account_removes_its_contacts() {
     assert!(found(&conn, "ada").is_empty());
     assert_eq!(do_state(&conn, "acct", "me").unwrap(), None);
 }
+
+#[test]
+fn the_list_is_every_address_once_named_first() {
+    let conn = migrated_in_memory();
+    save(
+        &conn,
+        "me",
+        Replace::All,
+        vec![
+            card("1", "Grace Hopper", &["grace@navy.example"]),
+            card("2", "", &["nameless@example.com"]),
+            card(
+                "3",
+                "Ada Lovelace",
+                &["ada@example.com", "countess@example.org"],
+            ),
+        ],
+        &[],
+    );
+    save(
+        &conn,
+        "org",
+        Replace::All,
+        vec![card("9", "Ada L.", &["ADA@example.com"])],
+        &[],
+    );
+    let all: Vec<String> = do_list(&conn, "acct")
+        .unwrap()
+        .iter()
+        .map(|c| c.recipient())
+        .collect();
+    assert_eq!(
+        all,
+        [
+            "Ada L. <ADA@example.com>",
+            "Ada Lovelace <countess@example.org>",
+            "Grace Hopper <grace@navy.example>",
+            "nameless@example.com",
+        ]
+    );
+    assert!(do_list(&conn, "other").unwrap().is_empty());
+}
