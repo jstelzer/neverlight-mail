@@ -21,6 +21,7 @@ Built for users who prefer native, privacy-respecting desktop software over webm
 - **SQLite cache** — offline browsing, fast pagination, full-text search (FTS5)
 - **Threading** — JMAP thread IDs, collapsible in the list
 - **HTML mail** — sanitized HTML → markdown → native rich text (no embedded web engine)
+- **Show original** — each message's own HTML, as its sender made it, in a locked-down web view in its own window: remote content blocked until you load it (the sender can then see that you read it), no scripts, links open in your browser. Needs the HTML view helper (WPE WebKit; see the main README's optional runtime dependencies) and a Wayland session; without it, messages are shown as above
 - **Compose / reply / forward** — with attachments, multiple From addresses, quoted text
 - **Drag and drop** — attach files to compose, move messages between folders
 - **Flags & actions** — read/unread, star, archive, trash with optimistic UI
@@ -75,6 +76,7 @@ neverlight-mail/                    COSMIC desktop GUI
 │   │   ├── body.rs                 Body/attachment viewing
 │   │   ├── compose.rs              Compose handlers + quote/forward helpers
 │   │   ├── navigation.rs           Keyboard nav, visibility filtering
+│   │   ├── original.rs             Show original: the HTML view helper's window
 │   │   ├── search.rs               Full-text search handlers
 │   │   ├── setup/                  Setup dialog: messages, browser sign-in, view
 │   │   ├── sync.rs                 Connection, sync, folder handlers
@@ -132,12 +134,14 @@ you type in a field or compose is open.
 | `r`       | Reply                           |
 | `g`       | Reply all                       |
 | `f`       | Forward                         |
+| `O`       | Show the original in a window (the active message, else the newest) |
+| `L`       | Load remote content in the original |
 | `/`       | Search                          |
 | `Escape`  | Clear search, close the key list |
 | `F5`      | Refresh                         |
 | `?`       | List the keys                   |
 
-Message actions (buttons in preview pane): reply, reply all, forward, toggle read, toggle star, archive, trash, copy body, save attachment.
+Message actions (buttons in preview pane): reply, reply all, forward, toggle read, toggle star, archive, trash, copy body, save attachment, and on each message Show original (then Load remote content).
 
 The **connection status pill** at the bottom of the sidebar shows current JMAP state (Connected / Syncing / Error). Click to force a reconnect.
 

@@ -95,10 +95,10 @@ WebKit through PyGObject, and it needs:
   cairo's development files (Arch: `base-devel`, `glib2`, `cairo`).
 
 Put the launcher on your `PATH`, e.g. `ln -s
-"$PWD/apps/html-view-wpe/nl-html-view" ~/.local/bin/`. The terminal client
-finds it there (or beside its own binary) and offers Show original in a
-window on a desktop session, and inline in terminals that draw images, ssh
-included. Without it, messages are shown Safe only, as text.
+"$PWD/apps/html-view-wpe/nl-html-view" ~/.local/bin/`. The COSMIC and
+terminal clients find it there (or beside their own binary). COSMIC shows the
+original in a window; the terminal client in a window on a desktop session,
+or inline in terminals that draw images, ssh included. Without it, messages are shown Safe only, as text.
 
 ## Server interoperability
 

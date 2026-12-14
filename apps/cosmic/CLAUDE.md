@@ -51,6 +51,13 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   ├── layout.rs              — Pane layout persistence
 │   │   ├── navigation.rs          — Keyboard nav, triage keys on the selection (not while a dialog is open),
 │   │   │                            the `?` key list; load more at the last row
+│   │   ├── original.rs            — The original HTML (#36) in the HTML view helper's window
+│   │   │                            (crates/html-view): a card's Show original or `O`; one
+│   │   │                            showing at a time (`OriginalWindow`, dropped: the helper is
+│   │   │                            closed), a `cosmic::task::stream` per showing: core
+│   │   │                            `email::get_original`, `Helper::start`, `Show` in window mode,
+│   │   │                            then `Remote` in (Load remote content, `L`) and links and
+│   │   │                            `closed` out; events read on their own task (select!-safe)
 │   │   ├── search.rs              — FTS search handlers
 │   │   ├── setup/                 — Setup: form.rs (messages to core's model; sign in, finish), oauth.rs
 │   │   │                            (browser sign-in → grant), dialog.rs (the dialog view, by step)
@@ -83,7 +90,9 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │       ├── message_list.rs        — Thread rows + load more + search bar
 │       ├── outbox_list.rs         — An account's outbox in the list pane; the sidebar row's label
 │       ├── message_view.rs        — Conversation pane (one card per email) + row toolbar; a card
-│       │                            sent to a masked address gets a "Masked:" line and Manage…
+│       │                            sent to a masked address gets a "Masked:" line and Manage…;
+│       │                            each loaded card has Show original (and Load remote content
+│       │                            while its window is open)
 │       ├── contacts.rs            — The address book dialog: search, then names and addresses with Write
 │       ├── masked_email.rs        — The Masked Email dialog: New address, the list, or the sign-in offer
 │       └── compose_dialog.rs      — Compose/reply/forward dialog

@@ -61,6 +61,9 @@ impl AppModel {
                             account_id: account.map_or("", |a| a.config.id.as_str()),
                             list: account.map_or(&[], |a| a.masked.list()),
                         },
+                        self.original
+                            .as_ref()
+                            .map(|w| (w.email_id.as_str(), w.remote)),
                         (self.preview_selectable, self.folder_kind()),
                         selected,
                         (

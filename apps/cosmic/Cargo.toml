@@ -11,6 +11,8 @@ description = "A COSMIC desktop email client"
 # Core email engine (JMAP-native)
 neverlight-mail-core.workspace = true
 neverlight-mail-oauth.workspace = true
+# The original HTML (#36): the HTML view helper's protocol and client
+neverlight-mail-html-view.workspace = true
 
 # COSMIC UI framework
 libcosmic = { git = "https://github.com/pop-os/libcosmic.git", rev = "772881a0d21aa7b445e503d3dbe67ab8ceacc2d2", features = [

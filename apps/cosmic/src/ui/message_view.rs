@@ -4,10 +4,11 @@ use cosmic::widget;
 use cosmic::widget::{image, markdown, text_editor};
 
 use crate::app::masked_email::sent_to_line;
-use crate::app::{ConversationEntry, DraftMsg, MaskedMsg, Message};
+use crate::app::{ConversationEntry, DraftMsg, MaskedMsg, Message, OriginalMsg};
 use neverlight_mail_core::masked_email::{self, MaskedEmail};
 use neverlight_mail_core::models::{AttachmentData, MessageSummary, ThreadSummary};
 use neverlight_mail_core::reply::ReplyScope;
+use neverlight_mail_html_view::protocol::RemoteContent;
 
 /// Render the conversation pane: the selected thread's emails as cards,
 /// with an action toolbar for the row.
@@ -26,8 +27,13 @@ pub struct Masked<'a> {
     pub list: &'a [MaskedEmail],
 }
 
+/// The message whose original is in the helper's window (#36), and whether
+/// its remote content is loaded.
+pub type OriginalShown<'a> = Option<(&'a str, RemoteContent)>;
+
 pub fn view<'a>(
     masked: Masked<'a>,
+    original: OriginalShown<'a>,
     (selectable, folder): (bool, FolderKind),
     selected: Option<(usize, &'a ThreadSummary)>,
     conversation_state: (
@@ -51,6 +57,7 @@ pub fn view<'a>(
     }
     conversation_view(
         masked,
+        original,
         conversation,
         conversation_editors,
         (selectable, folder),
@@ -61,6 +68,7 @@ pub fn view<'a>(
 
 fn conversation_view<'a>(
     masked: Masked<'a>,
+    original: OriginalShown<'a>,
     conversation: &'a [ConversationEntry],
     conversation_editors: &'a [text_editor::Content],
     (selectable, folder): (bool, FolderKind),
@@ -122,6 +130,8 @@ fn conversation_view<'a>(
                         card_col.push(widget::container(md).padding([8, 0]).width(Length::Fill));
                 }
             }
+
+            card_col = card_col.push(original_row(&entry.email_id, original));
 
             if !entry.attachments.is_empty() {
                 card_col = card_col.push(attachments_section(
@@ -185,6 +195,34 @@ fn conversation_view<'a>(
         .height(Length::Fill)
         .width(Length::Fill)
         .into()
+}
+
+/// Show original, and while this message's is shown, Load remote content
+/// (or that it's loaded).
+fn original_row<'a>(email_id: &str, original: OriginalShown<'a>) -> Element<'a, Message> {
+    let show = widget::button::text("Show original")
+        .on_press(Message::Original(OriginalMsg::Show(email_id.to_string())));
+    let mut row = widget::Row::new()
+        .spacing(8)
+        .align_y(cosmic::iced::Alignment::Center)
+        .push(show);
+    match original {
+        Some((shown, RemoteContent::Blocked)) if shown == email_id => {
+            row = row
+                .push(widget::text::caption("Remote content is blocked"))
+                .push(
+                    widget::button::text("Load remote content")
+                        .on_press(Message::Original(OriginalMsg::LoadRemote)),
+                );
+        }
+        Some((shown, RemoteContent::Allowed)) if shown == email_id => {
+            row = row.push(widget::text::caption(
+                "Remote content loaded: the sender can see that and when you read it",
+            ));
+        }
+        _ => {}
+    }
+    row.into()
 }
 
 fn toolbar<'a>(
