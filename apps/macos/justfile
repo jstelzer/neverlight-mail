@@ -44,6 +44,12 @@ release_rustflags := "--remap-path-prefix=" + cargo_home + "=/cargo --remap-path
 bridge-dist:
     cd {{ffi_dir}} && RUSTFLAGS="{{release_rustflags}}" cargo build --locked --release
 
+# The terminal client (release, remapped paths like the FFI library) for the
+# release's app, which carries it in Contents/Helpers. Its own cargo run, so
+# feature unification can't change what goes into the FFI library.
+tui-dist:
+    cd {{ffi_dir}} && RUSTFLAGS="{{release_rustflags}}" cargo build --locked --release -p neverlight-mail-tui
+
 # Build the Rust FFI static library (debug) + generate Swift bindings
 bridge-debug:
     cd {{ffi_dir}} && cargo build
@@ -125,7 +131,7 @@ icon:
 # and an App Store Connect API key in ASC_KEY_PATH / ASC_KEY_ID /
 # ASC_ISSUER_ID (CI sets all of this up from repository secrets).
 # Build, sign and notarize the macOS release DMG
-dist-macos version: bridge-dist xcodegen
+dist-macos version: bridge-dist tui-dist xcodegen
     #!/usr/bin/env bash
     set -euo pipefail
     : "${ASC_KEY_PATH:?set ASC_KEY_PATH to the App Store Connect API key (.p8)}"

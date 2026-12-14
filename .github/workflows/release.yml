@@ -395,6 +395,7 @@ jobs:
             echo "sbom_tui=${tarball%.tar.gz}.neverlight-mail-tui.cdx.json"
             echo "sbom_helper=${tarball%.tar.gz}.nl-html-view.cdx.json"
             echo "sbom_mac=${dmg%.dmg}.cdx.json"
+            echo "sbom_mac_tui=${dmg%.dmg}.neverlight-mail-tui.cdx.json"
           } >> "$GITHUB_OUTPUT"
 
       # actions/attest directly (#158): attest-sbom is deprecated, and
@@ -437,6 +438,13 @@ jobs:
         with:
           subject-path: ${{ steps.files.outputs.dmg }}
           sbom-path: ${{ steps.files.outputs.sbom_mac }}
+
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        env:
+          NODE_OPTIONS: --max-http-header-size=32768
+        with:
+          subject-path: ${{ steps.files.outputs.dmg }}
+          sbom-path: ${{ steps.files.outputs.sbom_mac_tui }}
 
   publish:
     name: Publish GitHub Release

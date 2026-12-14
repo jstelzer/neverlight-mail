@@ -28,6 +28,23 @@ Shares the same email engine, config files, and credential resolution as [neverl
 - Body scrolling
 - Messages sorted newest-first
 
+## Installing
+
+- **macOS:** the app's DMG carries it, signed and notarized with the app, in
+  `NeverlightMail.app/Contents/Helpers`. Install the app, then link the client
+  onto your `PATH`:
+
+  ```sh
+  ln -s /Applications/NeverlightMail.app/Contents/Helpers/neverlight-mail-tui ~/.local/bin/
+  ```
+
+  The link follows the app, so updating the app updates the client. The
+  first time it reads a stored token, macOS asks whether to let it use the
+  keychain item.
+- **Linux:** the release tarball's `install.sh` installs it with the COSMIC
+  client.
+- **From source:** `cargo install --locked --path apps/tui` in a checkout.
+
 ## Usage
 
 ```bash

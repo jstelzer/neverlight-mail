@@ -25,9 +25,10 @@
 #     notarized and stapled, accepted by Gatekeeper, its version is VERSION,
 #     no build machine paths; it launches (with an empty home directory, so
 #     it reads no one's config) and stays up.
-#   - the HTML view helper in it (Contents/Helpers/nl-html-view): signed as
-#     itself by the same team with the hardened runtime, no build machine
-#     paths; it says hello in protocol 1.
+#   - in its Contents/Helpers, the HTML view helper and the terminal client:
+#     each signed as itself by the same team with the hardened runtime, no
+#     build machine paths; the helper says hello in protocol 1, the client
+#     runs (its usage).
 set -euo pipefail
 
 version=${1:?usage: verify-artifacts.sh VERSION [DIR]}
@@ -145,6 +146,20 @@ PY
     done
 }
 
+# A program in the app's Contents/Helpers: executable, signed as `identifier`
+# by our Developer ID team with the hardened runtime, no build machine paths.
+check_embedded() {
+    local program=$1 identifier=$2 what=$3 info
+    [ -x "$program" ] || fail "the app has no executable Contents/Helpers/$(basename "$program") ($what)"
+    codesign --verify --strict "$program" 2>"$work/err" || fail "$what's signature doesn't verify: $(cat "$work/err")"
+    info=$(codesign -dv --verbose=2 "$program" 2>&1)
+    grep -qx "Identifier=$identifier" <<<"$info" || fail "$what is signed as $(grep '^Identifier=' <<<"$info"), expected $identifier"
+    grep -qx "TeamIdentifier=$team" <<<"$info" || fail "$what isn't signed by team $team"
+    grep -q "^Authority=Developer ID Application: .* ($team)$" <<<"$info" || fail "$what isn't signed with a Developer ID Application certificate"
+    grep -qE '^CodeDirectory .*flags=0x[0-9a-f]*\(.*runtime' <<<"$info" || fail "$what doesn't have the hardened runtime"
+    check_no_build_paths "$program"
+}
+
 verify_dmg() {
     local dmg=$1 app info
     echo "macOS DMG: $(basename "$dmg")"
@@ -179,24 +194,26 @@ verify_dmg() {
     grep -q '^source=Notarized Developer ID$' "$work/err" || fail "Gatekeeper accepts the app, but not as notarized: $(cat "$work/err")"
     ok "app signed by $team with the hardened runtime, notarized and stapled; Gatekeeper accepts it"
 
-    # The HTML view helper (#36), where crates/html-view's locate() looks:
-    # signed as itself by the same team, hardened, and it speaks the
-    # protocol. Started with nothing from this environment, like the app.
-    local helper="$app/Contents/Helpers/nl-html-view" hello
-    [ -x "$helper" ] || fail "the app has no executable Contents/Helpers/nl-html-view"
-    codesign --verify --strict "$helper" 2>"$work/err" || fail "the helper's signature doesn't verify: $(cat "$work/err")"
-    info=$(codesign -dv --verbose=2 "$helper" 2>&1)
-    grep -qx "Identifier=$bundle_id.html-view" <<<"$info" || fail "the helper is signed as $(grep '^Identifier=' <<<"$info"), expected $bundle_id.html-view"
-    grep -qx "TeamIdentifier=$team" <<<"$info" || fail "the helper isn't signed by team $team"
-    grep -q "^Authority=Developer ID Application: .* ($team)$" <<<"$info" || fail "the helper isn't signed with a Developer ID Application certificate"
-    grep -qE '^CodeDirectory .*flags=0x[0-9a-f]*\(.*runtime' <<<"$info" || fail "the helper doesn't have the hardened runtime"
-    check_no_build_paths "$helper"
+    # The programs the app carries in Contents/Helpers: the HTML view helper
+    # (#36), where crates/html-view's locate() looks, and the terminal
+    # client, which people link onto their PATH. Each is started with nothing
+    # from this environment, like the app.
     mkdir -p "$work/home"
+    local helpers="$app/Contents/Helpers" hello usage
+    check_embedded "$helpers/nl-html-view" "$bundle_id.html-view" "the helper"
     hello=$(echo '{"type":"close"}' | env -i HOME="$work/home" CFFIXED_USER_HOME="$work/home" PATH=/usr/bin:/bin \
-        "$helper" 2>"$work/err" | head -1)
+        "$helpers/nl-html-view" 2>"$work/err" | head -1)
     grep -q '"type":"hello"' <<<"$hello" && grep -q '"protocol":1' <<<"$hello" ||
         fail "the helper doesn't say hello in protocol 1: '$hello' $(cat "$work/err")"
     ok "helper $bundle_id.html-view signed by $team with the hardened runtime, no build paths; it says hello"
+
+    check_embedded "$helpers/neverlight-mail-tui" "$bundle_id.tui" "the terminal client"
+    # An argument it doesn't take: it prints its usage and exits, with no
+    # terminal to draw on and nothing read.
+    usage=$(env -i HOME="$work/home" CFFIXED_USER_HOME="$work/home" PATH=/usr/bin:/bin \
+        "$helpers/neverlight-mail-tui" --verify-artifacts 2>&1 >/dev/null || true)
+    grep -q '^usage: neverlight-mail-tui' <<<"$usage" || fail "the terminal client doesn't run: '$usage'"
+    ok "terminal client $bundle_id.tui signed by $team with the hardened runtime, no build paths; it runs"
 
     local plist="$app/Contents/Info.plist" got
     got=$(plutil -extract CFBundleIdentifier raw "$plist")

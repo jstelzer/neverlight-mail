@@ -51,6 +51,10 @@ through EventSource.
 
 All three share one engine and the same config and credential handling.
 
+The release's Linux tarball installs the COSMIC and terminal clients; the
+macOS DMG holds the app, which carries the terminal client too (link it onto
+your `PATH`: [apps/tui](apps/tui/README.md#installing)).
+
 ## Crates
 
 | Crate | Purpose |
