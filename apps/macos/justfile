@@ -141,7 +141,9 @@ dist-macos version: bridge-dist xcodegen
     rm -rf "${work}" "${dist}/${name}.dmg" "${dist}/${name}.dmg.sha256"
     mkdir -p "${work}"
 
-    # Hardened runtime and secure timestamps are required for notarization.
+    # Hardened runtime and secure timestamps are required for notarization;
+    # they and the identity apply to the helper too. The profile is the
+    # app's alone (project.yml's NL_APP_PROFILE): a tool can't have one.
     # Apple Silicon only: the Rust FFI library is built for arm64.
     xcodebuild -project {{xcode_dir}}/NeverlightMail.xcodeproj \
         {{ffi_target}} \
@@ -153,7 +155,7 @@ dist-macos version: bridge-dist xcodegen
         CODE_SIGN_STYLE=Manual \
         CODE_SIGN_IDENTITY="Developer ID Application" \
         DEVELOPMENT_TEAM="${team}" \
-        PROVISIONING_PROFILE_SPECIFIER="${profile}" \
+        NL_APP_PROFILE="${profile}" \
         ENABLE_HARDENED_RUNTIME=YES \
         OTHER_CODE_SIGN_FLAGS=--timestamp \
         MARKETING_VERSION="${marketing}" \
