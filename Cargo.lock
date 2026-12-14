@@ -4859,6 +4859,7 @@ dependencies = [
  "dirs 6.0.0",
  "env_logger",
  "futures",
+ "image",
  "libcosmic",
  "log",
  "neverlight-mail-core",

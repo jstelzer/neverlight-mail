@@ -51,13 +51,19 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   ├── layout.rs              — Pane layout persistence
 │   │   ├── navigation.rs          — Keyboard nav, triage keys on the selection (not while a dialog is open),
 │   │   │                            the `?` key list; load more at the last row
-│   │   ├── original.rs            — The original HTML (#36) in the HTML view helper's window
-│   │   │                            (crates/html-view): a card's Show original or `O`; one
-│   │   │                            showing at a time (`OriginalWindow`, dropped: the helper is
-│   │   │                            closed), a `cosmic::task::stream` per showing: core
-│   │   │                            `email::get_original`, `Helper::start`, `Show` in window mode,
-│   │   │                            then `Remote` in (Load remote content, `L`) and links and
-│   │   │                            `closed` out; events read on their own task (select!-safe)
+│   │   ├── original.rs            — The original HTML (#36) through the HTML view helper
+│   │   │                            (crates/html-view): a card's Show original or `O` opens the
+│   │   │                            dialog (ui/original.rs): the helper's snapshot, 800 CSS px
+│   │   │                            at 2x, decoded and cut into 2048-row strips off the main
+│   │   │                            loop (`cut`, tested: GPU textures have a size limit), a
+│   │   │                            remote-content banner, the links; Open in a window then
+│   │   │                            shows it in the helper's window, remote as it was (the card
+│   │   │                            offers Load remote content while a window is open). One
+│   │   │                            `Showing` at a time, a `cosmic::task::stream` each: core
+│   │   │                            `email::get_original`, `Helper::start`, `Show`, then
+│   │   │                            `Remote` in and snapshots, links and `closed` out; events
+│   │   │                            read on their own task (select!-safe); dropped: closed.
+│   │   │                            Esc closes the dialog; triage keys don't act under it
 │   │   ├── search.rs              — FTS search handlers
 │   │   ├── setup/                 — Setup: form.rs (messages to core's model; sign in, finish), oauth.rs
 │   │   │                            (browser sign-in → grant), dialog.rs (the dialog view, by step)
@@ -93,6 +99,8 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │       │                            sent to a masked address gets a "Masked:" line and Manage…;
 │       │                            each loaded card has Show original (and Load remote content
 │       │                            while its window is open)
+│       ├── original.rs            — The original's dialog: banner, the page's strips, links,
+│       │                            Close and Open in a window
 │       ├── contacts.rs            — The address book dialog: search, then names and addresses with Write
 │       ├── masked_email.rs        — The Masked Email dialog: New address, the list, or the sign-in offer
 │       └── compose_dialog.rs      — Compose/reply/forward dialog

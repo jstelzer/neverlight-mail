@@ -9,7 +9,7 @@ mod init;
 mod layout;
 pub(crate) mod masked_email;
 mod navigation;
-mod original;
+pub(crate) mod original;
 mod outbox;
 mod search;
 mod setup;
@@ -162,6 +162,11 @@ impl cosmic::Application for AppModel {
 
             // Keyboard navigation
             // Esc closes the list of keys before it clears a search.
+            // Esc closes the original's dialog first.
+            Message::SearchClear if self.original.as_ref().is_some_and(|s| s.in_dialog()) => {
+                self.original = None;
+                Task::none()
+            }
             Message::SearchClear if self.key_help == KeyHelp::Shown => {
                 self.key_help = KeyHelp::Hidden;
                 Task::none()
