@@ -69,12 +69,14 @@ RUN /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain n
 
 # Tools from mise.lock (checksummed), linked onto PATH so the container
 # needs no mise activation and never reads the checkout's mise config.
+# Following links (-L): some tools' bin path is mise's .mise-bins, links to
+# the binaries in the release's own folder (uv, ruff).
 COPY --chown=builder mise.toml mise.lock ./
 RUN mise trust /opt/pins/mise.toml \
     && mise install --locked \
     && for dir in $(mise bin-paths); do \
-        find "${dir}" -maxdepth 1 -type f -perm -u+x -exec ln -s {} /opt/tools/bin/ \; ; \
+        find -L "${dir}" -maxdepth 1 -type f -perm -u+x -exec ln -s {} /opt/tools/bin/ \; ; \
     done \
-    && just --version && jq --version && cargo-deny --version
+    && just --version && jq --version && cargo-deny --version && uv --version && ruff --version
 
 WORKDIR /src
