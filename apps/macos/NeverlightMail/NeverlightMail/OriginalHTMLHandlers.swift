@@ -108,6 +108,10 @@ final class OriginalNavigation: NSObject, WKNavigationDelegate {
         _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error
     ) { done() }
 
+    /// Stops waiting for the load: the snapshot draws a page still loading
+    /// after its deadline as it is.
+    func stopWaiting() { done() }
+
     private func done() {
         isDone = true
         let waiting = finished

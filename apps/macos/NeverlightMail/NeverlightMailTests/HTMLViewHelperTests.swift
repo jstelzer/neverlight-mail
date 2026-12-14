@@ -78,15 +78,42 @@ final class HTMLViewHelperTests: XCTestCase {
         XCTAssertEqual(watcher.seen, [])
     }
 
-    /// The control: allowed, the same message reaches the watcher.
-    func testAllowedReachesTheWatcher() async throws {
+    /// The control: allowed, the same message reaches the watcher, and every
+    /// plain-HTTP URL in it is asked for over HTTPS (#202).
+    func testAllowedReachesTheWatcherOverHTTPSOnly() async throws {
         let watcher = try LoadWatcher()
         let port = try await watcher.start()
         defer { watcher.stop() }
         _ = try await snapshot(OriginalHTMLCorpus.hostile("http://127.0.0.1:\(port)"), remote: "allowed")
         try await Task.sleep(for: .seconds(1))
-        XCTAssertTrue(watcher.seen.contains("GET /img-src"), "\(watcher.seen)")
-        XCTAssertFalse(watcher.seen.contains("GET /js-image"), "\(watcher.seen)")
+        XCTAssertTrue(watcher.seen.contains("TLS"), "\(watcher.seen)")
+        // Nothing in the clear: handshakes, and preconnects that sent nothing.
+        let inTheClear = watcher.seen.filter { !["TLS", "(a connection, no request)"].contains($0) }
+        XCTAssertEqual(inTheClear, [], "\(watcher.seen)")
+    }
+
+    /// Allowed is remote images, media, styles and fonts: scripts, frames,
+    /// objects and a script's image reach nothing.
+    func testAllowedStillLoadsNoScriptFrameOrObject() async throws {
+        let watcher = try LoadWatcher()
+        let port = try await watcher.start()
+        defer { watcher.stop() }
+        _ = try await snapshot(OriginalHTMLCorpus.noImages("http://127.0.0.1:\(port)"), remote: "allowed")
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(watcher.seen, [])
+    }
+
+    /// Allowed: an image whose host takes the connection and never answers.
+    /// The page is drawn anyway, after the load's deadline.
+    func testAHostThatNeverAnswersDoesntHoldTheSnapshot() async throws {
+        let watcher = try LoadWatcher(answers: false)
+        let port = try await watcher.start()
+        defer { watcher.stop() }
+        let clock = ContinuousClock()
+        let started = clock.now
+        _ = try await snapshot(
+            "<p>x</p><img src='http://127.0.0.1:\(port)/img' width=10 height=10>", remote: "allowed")
+        XCTAssertLessThan(clock.now - started, .seconds(30))
     }
 
     func testResizeAndRemoteRenderAgain() async throws {

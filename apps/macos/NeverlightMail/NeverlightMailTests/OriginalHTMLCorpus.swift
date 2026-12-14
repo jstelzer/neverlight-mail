@@ -8,6 +8,22 @@ enum OriginalHTMLCorpus {
     static let png1px = Data(
         base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=")!
 
+    /// What remote content allowed must still never load: scripts (and a
+    /// script's image), frames (and what a frame's document asks for),
+    /// objects and embeds. Nothing else in it is remote.
+    static func noImages(_ u: String) -> String {
+        #"""
+        <!doctype html><html><body><p>x</p>
+        <script src="\#(u)/script-src"></script>
+        <script>new Image().src = "\#(u)/js-image";</script>
+        <iframe src="\#(u)/iframe-src" width="10" height="10"></iframe>
+        <iframe srcdoc="<img src='\#(u)/iframe-srcdoc-img'>" width="10" height="10"></iframe>
+        <object data="\#(u)/object-data" width="10" height="10"></object>
+        <embed src="\#(u)/embed-src" width="10" height="10">
+        </body></html>
+        """#
+    }
+
     static func hostile(_ u: String) -> String {
         #"""
         <!doctype html><html><head>

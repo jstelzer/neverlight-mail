@@ -51,7 +51,10 @@ Show this message, replacing whatever was shown.
     the window closing come back as events.
   - `{"kind":"snapshot","width":800,"scale":2.0}`: no window. Lay the page
     out `width` CSS pixels wide, render its **whole** height at `scale`
-    device pixels per CSS pixel, and send one `snapshot` event.
+    device pixels per CSS pixel, and send one `snapshot` event. A snapshot
+    never waits on the network for long: a page still loading after 10 s is
+    stopped and drawn as it is, and images get 5 s more at most, so a host
+    that takes a connection and never answers can't hold it.
 
 ### `remote`
 
@@ -112,11 +115,16 @@ In both modes:
   load nothing.
 
 `allowed` drops layers 1 and 3 and widens the CSP to remote images, media,
-fonts and styles. Scripts stay off.
+fonts and styles, with `upgrade-insecure-requests`: a plain `http:` URL is
+asked for as `https:`, so nothing from the message travels in the clear, on
+any platform (#202). A host with no HTTPS stays broken. Scripts, frames,
+forms and objects stay off.
 
 A helper proves `blocked` with a leak test: a hostile message pointing every
 vector at a local listener, which must see nothing (macOS:
-`OriginalHTMLLeakTests`).
+`OriginalHTMLLeakTests`). Allowed, the listener sees only TLS handshakes,
+never a request in the clear, and a message whose only remote parts are
+scripts, frames and objects reaches nothing.
 
 ## Command line
 

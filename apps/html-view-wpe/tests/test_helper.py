@@ -66,10 +66,14 @@ class Helper:
 
 
 class LoadWatcher:
-    """A plain-HTTP server on loopback that records each request's first
-    line and refuses it: nothing a message asks for is served."""
+    """A server on loopback that records what each connection asks for and
+    refuses it: nothing a message asks for is served. A plain-HTTP request
+    is recorded as its method and path, a TLS handshake (an upgraded
+    request: its path is encrypted) as `TLS`. With `answer` off it never
+    answers: a host that takes a connection and hangs."""
 
-    def __init__(self) -> None:
+    def __init__(self, answer: bool = True) -> None:
+        self.answer = answer
         self.server = socket.create_server(("127.0.0.1", 0))
         self.port = self.server.getsockname()[1]
         self.seen: list[str] = []
@@ -81,11 +85,25 @@ class LoadWatcher:
                 connection, _ = self.server.accept()
             except OSError:
                 return
-            with connection:
+            # Each on its own: one that never sends must not hold the rest.
+            threading.Thread(target=self._handle, args=(connection,), daemon=True).start()
+
+    def _handle(self, connection: socket.socket) -> None:
+        with connection:
+            if not self.answer:
+                time.sleep(WAIT)
+                return
+            connection.settimeout(5)
+            try:
                 data = connection.recv(65536)
-                first = data.split(b"\r\n", 1)[0].decode(errors="replace")
-                self.seen.append(" ".join(first.split(" ")[:2]) or "(a connection, no request)")
-                connection.sendall(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+            except OSError:
+                data = b""
+            if data.startswith(b"\x16\x03"):
+                self.seen.append("TLS")
+                return
+            first = data.split(b"\r\n", 1)[0].decode(errors="replace")
+            self.seen.append(" ".join(first.split(" ")[:2]) or "(a connection, no request)")
+            connection.sendall(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
 
     def stop(self) -> None:
         self.server.close()
@@ -201,15 +219,43 @@ class HelperTests(unittest.TestCase):
         finally:
             watcher.stop()
 
-    def test_allowed_reaches_the_watcher(self) -> None:
-        """The control: allowed, the same message reaches it."""
+    def test_allowed_reaches_the_watcher_over_https_only(self) -> None:
+        """The control: allowed, the same message reaches it, and every
+        plain-HTTP URL in it is asked for over HTTPS (#202)."""
         watcher = LoadWatcher()
         try:
             self.snapshot(corpus.hostile(f"http://127.0.0.1:{watcher.port}"), remote="allowed")
-            self.assertTrue(any("/img-src" in seen for seen in watcher.seen), watcher.seen)
-            # Never scripts, frames, forms or objects, even allowed.
-            for never in ("/script-src", "/js-image", "/iframe-src", "/object-data"):
-                self.assertFalse(any(never in seen for seen in watcher.seen), watcher.seen)
+            time.sleep(1.5)
+            self.assertIn("TLS", watcher.seen)
+            # Nothing in the clear: handshakes, and preconnects that sent nothing.
+            self.assertLessEqual(
+                set(watcher.seen), {"TLS", "(a connection, no request)"}, watcher.seen
+            )
+        finally:
+            watcher.stop()
+
+    def test_allowed_still_loads_no_script_frame_or_object(self) -> None:
+        """Allowed is remote images, media, styles and fonts: scripts (and a
+        script's image), frames and objects reach nothing."""
+        watcher = LoadWatcher()
+        try:
+            self.snapshot(corpus.no_images(f"http://127.0.0.1:{watcher.port}"), remote="allowed")
+            time.sleep(1.5)
+            self.assertEqual(watcher.seen, [])
+        finally:
+            watcher.stop()
+
+    def test_a_host_that_never_answers_doesnt_hold_the_snapshot(self) -> None:
+        """Allowed: an image whose host takes the connection and never
+        answers. The page is drawn anyway, after the load's deadline."""
+        watcher = LoadWatcher(answer=False)
+        try:
+            started = time.monotonic()
+            self.snapshot(
+                f"<p>x</p><img src='http://127.0.0.1:{watcher.port}/img' width=10 height=10>",
+                remote="allowed",
+            )
+            self.assertLess(time.monotonic() - started, WAIT)
         finally:
             watcher.stop()
 
