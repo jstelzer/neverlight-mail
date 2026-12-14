@@ -6,6 +6,7 @@ import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from enum import Enum, auto
 
 from . import png
 from .view import Engine, Message
@@ -13,6 +14,11 @@ from .wpe import GLib, Headless, WebKit
 
 # The tallest page rendered, in CSS pixels; longer ones are cut off.
 MAX_HEIGHT = 32_000
+# The longest wait for the page to load, in seconds: a page has loaded only
+# when every resource it asked for has, and a host that takes a connection
+# and never answers would hold it forever. Then it's stopped, and drawn with
+# what came.
+LOAD_WAIT = 10
 # The longest wait for a page's images, in seconds.
 IMAGE_WAIT = 5.0
 # How often to look whether they're done, in milliseconds.
@@ -41,12 +47,18 @@ class Rendered:
 type Done = Callable[[Rendered | str], None]
 
 
+class Stage(Enum):
+    LOADING = auto()
+    RENDERING = auto()
+
+
 class Render:
     """One snapshot: lay the message out `width` CSS pixels wide (a view
     `width * scale` device pixels wide at zoom `scale`), one pixel tall so the
     height measured is the content's, then load its images (lazy ones too:
     a one-pixel view never has them in sight), size it to its height, and
-    capture it. `done` gets the PNG, or why not."""
+    capture it. A page still loading after `LOAD_WAIT` is stopped and drawn as
+    it is. `done` gets the PNG, or why not."""
 
     def __init__(
         self,
@@ -63,6 +75,7 @@ class Render:
         self.scale = scale
         self.done = done
         self.finished = False
+        self.stage = Stage.LOADING
         self.view = engine.view(message, on_link, display)
         self.toplevel = self.view.get_wpe_view().get_toplevel()
         self.view.set_zoom_level(scale)
@@ -70,6 +83,7 @@ class Render:
         self.view.connect("load-changed", self._load_changed)
         self.view.connect("load-failed", self._load_failed)
         engine.load(self.view)
+        GLib.timeout_add_seconds(LOAD_WAIT, self._load_deadline)
 
     def _px(self, css: int | float) -> int:
         return max(math.ceil(css * self.scale), 1)
@@ -85,12 +99,26 @@ class Render:
         self.done(result)
 
     def _load_failed(self, _view, _event, uri, error) -> bool:
-        self._finish(f"the message didn't load: {error.message}")
+        if self.stage == Stage.LOADING:
+            self._finish(f"the message didn't load: {error.message}")
         return True
 
     def _load_changed(self, _view, event) -> None:
         if event == WebKit.LoadEvent.FINISHED:
-            self._run(EAGER_IMAGES, lambda _: self._run(HEIGHT, self._measured_first))
+            self._render()
+
+    def _load_deadline(self) -> bool:
+        if self.stage == Stage.LOADING and not self.finished:
+            # Rendering first, so the stop's own failure is ignored.
+            self._render()
+            self.view.stop_loading()
+        return False
+
+    def _render(self) -> None:
+        if self.stage != Stage.LOADING:
+            return
+        self.stage = Stage.RENDERING
+        self._run(EAGER_IMAGES, lambda _: self._run(HEIGHT, self._measured_first))
 
     def _run(self, script: str, then: Callable[[object], None]) -> None:
         def evaluated(view, outcome) -> None:

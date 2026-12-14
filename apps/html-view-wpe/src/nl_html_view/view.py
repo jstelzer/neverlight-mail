@@ -40,12 +40,14 @@ BLOCKED_CSP = (
     "default-src 'none'; img-src cid: data:; media-src cid: data:; style-src 'unsafe-inline'; "
     "font-src data:; form-action 'none'; base-uri 'none'"
 )
-# Remote images, media, styles and fonts too. Still no scripts, frames, forms
+# Remote images, media, styles and fonts too, every one over HTTPS: a plain
+# `http:` URL is asked for as `https:` (upgrade-insecure-requests), so nothing
+# from the message travels in the clear (#202). Still no scripts, frames, forms
 # or objects.
 ALLOWED_CSP = (
     "default-src 'none'; img-src cid: data: http: https:; media-src cid: data: http: https:; "
     "style-src 'unsafe-inline' http: https:; font-src data: http: https:; "
-    "form-action 'none'; base-uri 'none'"
+    "form-action 'none'; base-uri 'none'; upgrade-insecure-requests"
 )
 
 # Nothing listens on the discard port: a load sent through it fails.

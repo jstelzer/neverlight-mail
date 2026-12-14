@@ -38,7 +38,16 @@ enum Snapshot {
         let navigation = OriginalNavigation { _ in }
         view.navigationDelegate = navigation
         view.load(URLRequest(url: OriginalHTML.messageURL))
+        // A page has loaded only when every resource it asked for has, and a
+        // host that takes a connection and never answers would hold it
+        // forever. After `loadWait` it's stopped and drawn with what came.
+        let deadline = Task { @MainActor in
+            try await Task.sleep(for: Self.loadWait)
+            view.stopLoading()
+            navigation.stopWaiting()
+        }
         await navigation.waitUntilLoaded()
+        deadline.cancel()
 
         // Images load before the snapshot: lazy ones now, since a one-pixel
         // view never has them in sight, and then each one loaded or failed
@@ -85,6 +94,9 @@ enum Snapshot {
         guard let png = bitmap.representation(using: .png, properties: [:]) else { throw Failure.noPNG }
         return Rendered(png: png, width: pixelsWide, height: pixelsHigh)
     }
+
+    /// The longest wait for the page to load.
+    static let loadWait: Duration = .seconds(10)
 
     /// The longest wait for a page's images.
     static let imageWait: Duration = .seconds(5)

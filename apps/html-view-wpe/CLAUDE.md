@@ -21,7 +21,8 @@ same locked-down view, the same tests.
   refused but the message's first load, links out), `snapshot.py` (headless:
   a view `width * scale` device pixels wide at zoom `scale`, one pixel tall,
   lazy images made eager, sized to the page, images waited for (5 s at most),
-  measured again, captured), `window.py` (one Wayland window a session; the
+  measured again, captured; a page still loading after `LOAD_WAIT`, 10 s, is
+  stopped and drawn as it is, so a host that never answers can't hold it), `window.py` (one Wayland window a session; the
   WPE view's `closed` signal is the protocol's `closed`), `session.py` (the
   hello, requests read on a thread and run in order on the main loop).
 - **Modes:** `snapshot` always (WPE's headless platform: no display needed,
@@ -32,7 +33,9 @@ same locked-down view, the same tests.
   and PNG, then the helper over its pipes: hello, whole-page snapshots, a
   short page, `cid:` parts, a lazy image far down, scripts not running, the
   leak test (the macOS tests' hostile corpus at a loopback watcher, blocked:
-  no request; allowed: images reach it, scripts, frames and objects never),
+  no request; allowed: only TLS handshakes reach it, never a request in the
+  clear (`upgrade-insecure-requests`, #202), and `no_images`, scripts, frames
+  and objects, reaches nothing), a host that never answers,
   resize and remote, a bad request, the command line.
 - **Shipped** in the Linux release tarball (`just dist-linux`): the launcher,
   `pyproject.toml`, `uv.lock` and `src/nl_html_view/*.py` in

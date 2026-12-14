@@ -59,10 +59,18 @@ final class OriginalHTMLLeakTests: XCTestCase {
         _ = await show(OriginalHTMLCorpus.hostile(host), remote: .allowed)
         XCTAssertTrue(watcher.seen.contains("CONNECT leak.nl-test.invalid:443"), "\(watcher.seen)")
 
+        // Plain HTTP is asked for over HTTPS (#202): the watcher sees only
+        // TLS handshakes from the loopback address, never a request in the clear.
         _ = await show(OriginalHTMLCorpus.hostile(loopback), remote: .allowed)
-        XCTAssertTrue(watcher.seen.contains("GET /img-src"), "\(watcher.seen)")
-        // Allowed is still JavaScript off: the script's image never loads.
-        XCTAssertFalse(watcher.seen.contains("GET /js-image"), "\(watcher.seen)")
+        XCTAssertTrue(watcher.seen.contains("TLS"), "\(watcher.seen)")
+        XCTAssertFalse(watcher.seen.contains { $0.hasPrefix("GET ") }, "\(watcher.seen)")
+    }
+
+    /// Allowed is remote images, media, styles and fonts: scripts (JavaScript
+    /// is off), frames, objects and a script's image reach nothing.
+    func testAllowedStillLoadsNoScriptFrameOrObject() async {
+        _ = await show(OriginalHTMLCorpus.noImages(loopback), remote: .allowed)
+        XCTAssertEqual(watcher.seen, [])
     }
 
     func testScriptsDontRun() async {

@@ -54,11 +54,15 @@ enum OriginalHTML {
         "default-src 'none'; img-src cid: data:; media-src cid: data:; style-src 'unsafe-inline'; "
         + "font-src data:; form-action 'none'; base-uri 'none'"
 
-    /// Remote images, media, styles and fonts too. Still no scripts, frames,
-    /// forms or objects.
+    /// Remote images, media, styles and fonts too, every one over HTTPS: a
+    /// plain `http:` URL is asked for as `https:` (upgrade-insecure-requests),
+    /// so nothing from the message travels in the clear, and ATS, which
+    /// refuses plain HTTP to a host, sees only HTTPS (#202). Still no scripts,
+    /// frames, forms or objects.
     static let allowedCSP =
         "default-src 'none'; img-src cid: data: http: https:; media-src cid: data: http: https:; "
-        + "style-src 'unsafe-inline' http: https:; font-src data: http: https:; form-action 'none'; base-uri 'none'"
+        + "style-src 'unsafe-inline' http: https:; font-src data: http: https:; form-action 'none'; base-uri 'none'; "
+        + "upgrade-insecure-requests"
 
     /// Nothing listens on the discard port: a load sent through it fails.
     static let deadProxy = NWEndpoint.hostPort(host: "127.0.0.1", port: 9)

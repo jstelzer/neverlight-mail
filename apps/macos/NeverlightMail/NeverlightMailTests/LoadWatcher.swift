@@ -3,14 +3,20 @@ import Network
 
 /// A listener on 127.0.0.1 that records what reaches it: each connection's
 /// first request line (`GET /path`, or `CONNECT host:port` when it stands in
-/// for the proxy), or that a connection came with none (a preconnect).
+/// for the proxy), `TLS` for a TLS handshake (an upgraded request, its path
+/// encrypted), or that a connection came with none (a preconnect). Made with
+/// `answers: false`, it takes connections and never answers: a hanging host.
 /// Everything it records is a load the view tried to make (#119).
 final class LoadWatcher: @unchecked Sendable {
     private let lock = NSLock()
     private var lines: [String] = []
     private let listener: NWListener
+    private let answers: Bool
+    /// Held open, unanswered, when it doesn't answer.
+    private var held: [NWConnection] = []
 
-    init() throws {
+    init(answers: Bool = true) throws {
+        self.answers = answers
         let params = NWParameters.tcp
         params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: params)
@@ -37,7 +43,10 @@ final class LoadWatcher: @unchecked Sendable {
         }
     }
 
-    func stop() { listener.cancel() }
+    func stop() {
+        listener.cancel()
+        for connection in lock.withLock({ held }) { connection.cancel() }
+    }
 
     /// As an endpoint, for the view's proxy configuration.
     var endpoint: NWEndpoint {
@@ -51,8 +60,17 @@ final class LoadWatcher: @unchecked Sendable {
 
     private func handle(_ connection: NWConnection) {
         connection.start(queue: .global())
+        guard answers else {
+            lock.withLock { held.append(connection) }
+            return
+        }
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, _, _ in
             guard let self else { return }
+            if let data, data.starts(with: [0x16, 0x03]) {
+                self.record("TLS")
+                connection.cancel()
+                return
+            }
             guard let data, let text = String(data: data, encoding: .utf8),
                 let line = text.split(separator: "\r\n").first
             else {

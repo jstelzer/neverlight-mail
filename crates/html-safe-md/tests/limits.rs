@@ -48,12 +48,22 @@ static MEASURE: Mutex<()> = Mutex::new(());
 /// The stack tokio gives a worker thread, where the apps render.
 const RENDER_STACK: usize = 2 * 1024 * 1024;
 
-/// Both renderers' output for `html`, on a render-sized stack, and the peak
-/// heap above what was live before.
-fn render(html: String) -> (String, String, usize) {
+/// Both renderers' output for `html`, on a render-sized stack.
+struct Rendered {
+    md: String,
+    plain: String,
+    /// The peak heap above what was live before.
+    peak: usize,
+    /// How long the renders took: from once this render had the counters,
+    /// not counting the wait for another test's render to finish.
+    took: Duration,
+}
+
+fn render(html: String) -> Rendered {
     let _one_at_a_time = MEASURE.lock().unwrap_or_else(|e| e.into_inner());
     let base = LIVE.load(Ordering::Relaxed);
     PEAK.store(base, Ordering::Relaxed);
+    let started = Instant::now();
     let (md, plain) = thread::Builder::new()
         .stack_size(RENDER_STACK)
         .spawn(move || {
@@ -65,8 +75,14 @@ fn render(html: String) -> (String, String, usize) {
         .expect("spawn render thread")
         .join()
         .expect("render panicked");
+    let took = started.elapsed();
     let peak = PEAK.load(Ordering::Relaxed).saturating_sub(base);
-    (md, plain, peak)
+    Rendered {
+        md,
+        plain,
+        peak,
+        took,
+    }
 }
 
 fn nested(open: &str, close: &str, depth: usize) -> String {
@@ -88,7 +104,9 @@ fn deep_nesting_renders_on_a_render_threads_stack() {
         ("<a href=\"https://click.example/\">", "</a>"),
         ("<table><tr><td>", "</td></tr></table>"),
     ] {
-        let (md, plain, peak) = render(nested(open, close, 3_000));
+        let Rendered {
+            md, plain, peak, ..
+        } = render(nested(open, close, 3_000));
         eprintln!("{open} x3000: peak {} KiB", peak / 1024);
         assert!(
             md.contains("deepest") && md.contains("after"),
@@ -119,9 +137,9 @@ fn nesting_near_the_input_cap_parses_in_bounded_time() {
         ("<a href=\"https://click.example/\"><div>", ""),
     ] {
         let depth = 500 * 1024 / (open.len() + close.len());
-        let started = Instant::now();
-        let (md, plain, _) = render(nested(open, close, depth));
-        let took = started.elapsed();
+        let Rendered {
+            md, plain, took, ..
+        } = render(nested(open, close, depth));
         eprintln!("{open} x{depth}: {took:?}");
         assert!(took < Duration::from_secs(10), "{open} x{depth}: {took:?}");
         assert!(
@@ -144,7 +162,9 @@ fn input_over_the_cap_is_cut_on_a_char_boundary() {
     // panicked here (#31).
     for pad in 0..4 {
         let html = format!("<p>{}{}</p>", "x".repeat(pad), "é".repeat(300_000));
-        let (md, plain, peak) = render(html);
+        let Rendered {
+            md, plain, peak, ..
+        } = render(html);
         assert!(
             md.starts_with('x') || md.starts_with('é'),
             "pad {pad}: {:?}",
@@ -160,7 +180,9 @@ fn oversized_input_stays_within_memory() {
     // Far over the cap: only the first 512 KB is parsed, by either path.
     let paragraph = "<p>Quarterly results, <b>bold</b> and <a href=\"https://click.example/r\">a link</a>.</p>\n";
     let html = paragraph.repeat(50 * 1024 * 1024 / paragraph.len());
-    let (md, plain, peak) = render(html);
+    let Rendered {
+        md, plain, peak, ..
+    } = render(html);
     eprintln!("50 MiB input: peak {} KiB", peak / 1024);
     assert!(md.contains("Quarterly results") && plain.contains("Quarterly results"));
     assert!(peak < MEMORY_BOUND + 50 * 1024 * 1024, "peak {peak} bytes");
@@ -184,7 +206,7 @@ fn many_tags_and_attributes_stay_within_memory() {
             format!("<p>https://click.example/{}</p>", ")".repeat(400_000)),
         ),
     ] {
-        let (md, _, peak) = render(html);
+        let Rendered { md, peak, .. } = render(html);
         eprintln!("{what}: peak {} KiB, {} bytes out", peak / 1024, md.len());
         assert!(peak < MEMORY_BOUND, "{what}: peak {peak} bytes");
     }
