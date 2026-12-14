@@ -13,6 +13,8 @@ neverlight-mail-core.workspace = true
 neverlight-mail-oauth.workspace = true
 # The original HTML (#36): the HTML view helper's protocol and client
 neverlight-mail-html-view.workspace = true
+# Decoding the original's snapshot into strips (already in libcosmic's tree)
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 # COSMIC UI framework
 libcosmic = { git = "https://github.com/pop-os/libcosmic.git", rev = "772881a0d21aa7b445e503d3dbe67ab8ceacc2d2", features = [

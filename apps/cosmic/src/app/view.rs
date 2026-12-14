@@ -61,9 +61,12 @@ impl AppModel {
                             account_id: account.map_or("", |a| a.config.id.as_str()),
                             list: account.map_or(&[], |a| a.masked.list()),
                         },
+                        // The card's remote line is for the window; the
+                        // dialog has its own banner.
                         self.original
                             .as_ref()
-                            .map(|w| (w.email_id.as_str(), w.remote)),
+                            .filter(|s| !s.in_dialog())
+                            .map(|s| (s.email_id.as_str(), s.remote)),
                         (self.preview_selectable, self.folder_kind()),
                         selected,
                         (
@@ -142,6 +145,18 @@ impl AppModel {
         }
         if let Some(dialog) = self.contacts_book_dialog() {
             return Some(dialog);
+        }
+        if let Some(showing) = &self.original
+            && let crate::app::original::Place::Dialog { page, links } = &showing.place
+        {
+            return Some(crate::ui::original::view(
+                crate::ui::original::DialogState {
+                    subject: &showing.subject,
+                    remote: showing.remote,
+                    page: page.as_ref(),
+                    links,
+                },
+            ));
         }
         if self.key_help == KeyHelp::Shown && !self.compose_phase.is_open() {
             return Some(key_help_dialog());

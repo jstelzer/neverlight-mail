@@ -47,10 +47,10 @@ pub(crate) const KEYS: &[(&str, &str)] = &[
     ("r", "Reply"),
     ("g", "Reply all"),
     ("f", "Forward"),
-    ("O", "Show the original (its HTML) in a window"),
+    ("O", "Show the original (its HTML)"),
     ("L", "Load remote content in the original"),
     ("/", "Search"),
-    ("Esc", "Clear search, close this list"),
+    ("Esc", "Close the original or this list, clear search"),
     ("F5", "Refresh"),
     ("?", "These keys"),
 ];
