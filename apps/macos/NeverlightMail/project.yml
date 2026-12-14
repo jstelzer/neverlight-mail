@@ -74,6 +74,27 @@ targets:
             UTTypeConformsTo:
               - public.data
             UTTypeTagSpecification: {}
+    # The terminal client rides in the release's app too (Contents/Helpers),
+    # signed and notarized with it: `just mac tui-dist` builds it, and an
+    # archive (only `just mac dist-macos` makes one) copies and signs it
+    # before Xcode seals the app; an archive without it fails. Other builds
+    # leave it out. People link it onto their PATH (apps/tui/README.md).
+    postBuildScripts:
+      - name: Embed the terminal client
+        runOnlyWhenInstalling: true
+        inputFiles:
+          - $(FFI_TARGET_DIR)/release/neverlight-mail-tui
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(WRAPPER_NAME)/Contents/Helpers/neverlight-mail-tui
+        script: |
+          set -euo pipefail
+          src="${FFI_TARGET_DIR}/release/neverlight-mail-tui"
+          [ -x "$src" ] || { echo "error: no $src: run \`just mac tui-dist\` before archiving"; exit 1; }
+          dest="${TARGET_BUILD_DIR}/${WRAPPER_NAME}/Contents/Helpers"
+          mkdir -p "$dest"
+          cp -f "$src" "$dest/neverlight-mail-tui"
+          codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY}" --options runtime --timestamp \
+            --identifier com.neverlight.mail.tui "$dest/neverlight-mail-tui"
     # The HTML view helper rides in the app (Contents/Helpers), where the
     # TUI looks for it (crates/html-view, #36).
     dependencies:

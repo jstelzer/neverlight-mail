@@ -631,7 +631,8 @@ dist-linux version:
 # plus the HTML view helper's Python dependencies, which its launcher installs
 # from its uv.lock on first use (<artifact>.nl-html-view.cdx.json, uv's
 # export, a preview feature in uv);
-# macos one for the FFI library linked into the app (<artifact>.cdx.json).
+# macos one for the FFI library linked into the app (<artifact>.cdx.json),
+# and one for the terminal client it carries (<artifact>.neverlight-mail-tui.cdx.json).
 # release.yml attests each against its artifact and publishes them with it.
 # cargo-cyclonedx writes a file into every workspace member; only the shipped
 # ones are kept, the rest removed.
@@ -649,7 +650,7 @@ sbom version platform dir="target/dist":
     macos)
         target=aarch64-apple-darwin
         artifact="NeverlightMail-{{version}}-macos-arm64"
-        keep="apps/macos/neverlight-mail-ffi:"
+        keep="apps/macos/neverlight-mail-ffi: apps/tui:.neverlight-mail-tui"
         ;;
     *) echo "sbom: platform is linux or macos, got {{platform}}" >&2; exit 1 ;;
     esac
