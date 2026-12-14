@@ -55,3 +55,11 @@ same locked-down view, the same tests.
   MPL), and `just sbom … linux` exports it as the tarball's third SBOM
   (`<artifact>.nl-html-view.cdx.json`, uv's CycloneDX export), attested
   with the others.
+- **Licenses:** uv's export has none, so `licenses.toml` holds each
+  dependency's SPDX expression, read from the package's own source at its
+  locked version (deps.dev drops PyGObject's "or later"; its 0BSD part is a
+  bundled header). `tools/licenses.py fill` writes them into the SBOM;
+  `licenses.py check` (in `just check-security`) fails unless the table
+  covers `uv.lock` at its versions, so a new dependency or version gets its
+  license read in the same PR. Its tests run in `just lint-wpe`. Neither
+  file ships in the tarball.
