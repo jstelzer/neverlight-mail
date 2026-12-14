@@ -29,14 +29,28 @@ done
     path
 }
 
+/// Starts the helper at `path`, again while Linux says the script is busy:
+/// another test's spawn, forked while `fake_helper` had the file open for
+/// writing, holds that open until it execs, and an executable open for
+/// writing can't be run ("Text file busy"). Only a test writes a helper.
+async fn start(path: &Path) -> Result<Helper, HelperError> {
+    for _ in 0..50 {
+        match Helper::start(path).await {
+            Err(HelperError::Io(e)) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            started => return started,
+        }
+    }
+    Helper::start(path).await
+}
+
 const HELLO: &str = r#"{"type":"hello","protocol":1,"modes":["snapshot"]}"#;
 
 #[tokio::test]
 async fn a_helper_is_started_talked_to_and_closed() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let mut helper = Helper::start(&fake_helper(dir.path(), HELLO))
-        .await
-        .expect("start");
+    let mut helper = start(&fake_helper(dir.path(), HELLO)).await.expect("start");
     assert_eq!(helper.modes(), [ModeName::Snapshot]);
 
     let show = ToHelper::Show(Show {
@@ -62,7 +76,7 @@ async fn a_helper_is_started_talked_to_and_closed() {
 async fn a_helper_in_another_protocol_is_refused() {
     let dir = tempfile::tempdir().expect("tempdir");
     let other = r#"{"type":"hello","protocol":9,"modes":[]}"#;
-    let started = Helper::start(&fake_helper(dir.path(), other)).await;
+    let started = start(&fake_helper(dir.path(), other)).await;
     assert!(
         matches!(started, Err(HelperError::Version(9))),
         "{started:?}"
@@ -91,9 +105,7 @@ fn the_first_executable_helper_on_the_search_path_is_found() {
 #[tokio::test]
 async fn a_split_helper_sends_from_one_half_and_reads_from_the_other() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let helper = Helper::start(&fake_helper(dir.path(), HELLO))
-        .await
-        .expect("start");
+    let helper = start(&fake_helper(dir.path(), HELLO)).await.expect("start");
     let (mut requests, mut events) = helper.split();
     assert!(requests.offers(ModeName::Snapshot));
     let reader = tokio::spawn(async move { events.recv().await });
