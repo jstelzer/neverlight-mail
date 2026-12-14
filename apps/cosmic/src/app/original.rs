@@ -423,13 +423,15 @@ async fn strips(png: Vec<u8>) -> Update {
 /// wide as the page.
 fn cut(png: &[u8]) -> Result<Page, ::image::ImageError> {
     let page = ::image::load_from_memory_with_format(png, ::image::ImageFormat::Png)?.into_rgba8();
-    let (width, height) = page.dimensions();
-    let strips = (0..height)
-        .step_by(STRIP as usize)
-        .map(|top| {
-            let tall = STRIP.min(height - top);
-            let strip = ::image::imageops::crop_imm(&page, 0, top, width, tall).to_image();
-            image::Handle::from_rgba(width, tall, strip.into_raw())
+    let width = page.width();
+    // A strip is whole rows, so it's a run of the page's bytes: 4 a pixel.
+    let row = width as usize * 4;
+    let strips = page
+        .as_raw()
+        .chunks(row * STRIP as usize)
+        .map(|rows| {
+            let tall = u32::try_from(rows.len() / row).unwrap_or(STRIP);
+            image::Handle::from_rgba(width, tall, rows.to_vec())
         })
         .collect();
     Ok(Page { strips })

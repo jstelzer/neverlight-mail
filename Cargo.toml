@@ -19,3 +19,20 @@ neverlight-mail-oauth = { path = "crates/oauth" }
 neverlight-mail-html-safe-md = { path = "crates/html-safe-md" }
 neverlight-mail-html-view = { path = "crates/html-view" }
 neverlight-mail-test-support = { path = "crates/test-support" }
+
+# Image decoding optimized in debug builds too: COSMIC decodes and cuts the
+# original's snapshot (a 1600x21000 PNG: about 0.7 s more unoptimized), and
+# the TUI decodes its pages. Only these crates; the rest stay
+# quick to build.
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+[profile.dev.package.crc32fast]
+opt-level = 3
+[profile.dev.package.simd-adler32]
+opt-level = 3
