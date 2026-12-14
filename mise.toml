@@ -17,6 +17,11 @@ jq = "1.8.2"
 # (`just check-security`, deny.toml).
 cargo-deny = "0.22.3"
 
+# osv-scanner: advisories for the Linux HTML view helper's Python
+# dependencies, from its uv.lock (`just check-security`; cargo deny reads
+# only Cargo.lock).
+osv-scanner = "2.7.1"
+
 # cargo-cyclonedx: a CycloneDX SBOM of each released binary's Rust
 # dependencies (`just sbom`, release.yml, #28). From its GitHub releases,
 # which tag it cargo-cyclonedx-<version>.

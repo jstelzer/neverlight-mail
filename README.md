@@ -94,11 +94,14 @@ WebKit through PyGObject, and it needs:
 - **What PyGObject builds against:** a C compiler, `pkg-config`, and GLib's and
   cairo's development files (Arch: `base-devel`, `glib2`, `cairo`).
 
-Put the launcher on your `PATH`, e.g. `ln -s
-"$PWD/apps/html-view-wpe/nl-html-view" ~/.local/bin/`. The COSMIC and
-terminal clients find it there (or beside their own binary). COSMIC shows the
-original in a window; the terminal client in a window on a desktop session,
-or inline in terminals that draw images, ssh included. Without it, messages are shown Safe only, as text.
+The Linux release tarball's `install.sh` installs it with the clients: its
+files in `~/.local/share/neverlight-mail/html-view`, and
+`~/.local/bin/nl-html-view` linked to its launcher. From a checkout, link the
+launcher yourself: `ln -s "$PWD/apps/html-view-wpe/nl-html-view"
+~/.local/bin/`. The COSMIC and terminal clients find it there (or beside
+their own binary). COSMIC shows the original in a window; the terminal client
+in a window on a desktop session, or inline in terminals that draw images,
+ssh included. Without it, messages are shown Safe only, as text.
 
 ## Server interoperability
 
@@ -139,8 +142,10 @@ gh attestation verify NeverlightMail-vX.Y.Z-macos-arm64.dmg -R jstelzer/neverlig
 
 It fails if the file was changed after the build, or was built anywhere
 else. Each release also ships CycloneDX SBOMs (`*.cdx.json`) of the Rust
-dependencies, one per binary, each attested against its artifact
-(`--predicate-type https://cyclonedx.org/bom` shows them).
+dependencies, one per binary, and for the Linux tarball one of the HTML view
+helper's Python dependencies (what its launcher installs from its `uv.lock`),
+each attested against its artifact (`--predicate-type
+https://cyclonedx.org/bom` shows them).
 
 The DMG and the app inside it are signed with a Developer ID and notarized by
 Apple; macOS checks both on first launch, and

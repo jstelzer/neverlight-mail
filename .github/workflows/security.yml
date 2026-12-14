@@ -1,7 +1,8 @@
 name: Security
 
 # Dependency checks (deny.toml): RustSec advisories, licenses, bans and
-# sources. Weekly too, since an advisory can land without a code change.
+# sources; and osv-scanner on the Linux HTML view helper's uv.lock
+# (advisories, licenses). Weekly too, since an advisory can land without a code change.
 
 on:
   push:
@@ -36,7 +37,7 @@ jobs:
       - name: Install Rust toolchain
         run: rustup toolchain install && rustc --version
 
-      # Pinned cargo-deny (and just) from mise.toml / mise.lock.
+      # Pinned cargo-deny, osv-scanner (and just) from mise.toml / mise.lock.
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.6

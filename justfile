@@ -185,8 +185,16 @@ tart-export-check:
     fi
     echo "Tart image export matches HEAD"
 
+# The Linux HTML view helper's Python dependencies (apps/html-view-wpe/uv.lock),
+# for osv-scanner in check-security: cargo deny reads only Cargo.lock. Its
+# allowed licenses: deny.toml's, plus the LGPL and MPL the helper exists to
+# keep out of the clients (PyGObject, pycairo; #36). A dependency under any
+# other license fails the check.
+wpe_licenses := "MIT,Apache-2.0,BSD-2-Clause,BSD-3-Clause,ISC,Zlib,0BSD,MPL-1.1,MPL-2.0,LGPL-2.1,LGPL-2.1-only,LGPL-2.1-or-later,LGPL-3.0-only,LGPL-3.0-or-later"
+
 check-security:
     cargo deny --locked check
+    osv-scanner scan source --licenses="{{wpe_licenses}}" -L apps/html-view-wpe/uv.lock
 
 # Clippy for the FFI crate (warnings are errors); part of `apple`
 clippy-ffi:
@@ -594,6 +602,15 @@ dist-linux version:
     done
     install -Dm644 apps/cosmic/LICENSE "${stage}/LICENSE-MIT"
     install -Dm644 apps/cosmic/LICENSE-APACHE "${stage}/LICENSE-APACHE"
+    # The HTML view helper (#36): its sources and lock; install.sh links
+    # bin/nl-html-view to the launcher, which makes its venv with uv.
+    helper="share/neverlight-mail/html-view"
+    install -Dm755 apps/html-view-wpe/nl-html-view "${stage}/${helper}/nl-html-view"
+    install -Dm644 apps/html-view-wpe/pyproject.toml "${stage}/${helper}/pyproject.toml"
+    install -Dm644 apps/html-view-wpe/uv.lock "${stage}/${helper}/uv.lock"
+    for py in apps/html-view-wpe/src/nl_html_view/*.py; do
+        install -Dm644 "${py}" "${stage}/${helper}/src/nl_html_view/$(basename "${py}")"
+    done
     install -Dm755 dist/linux/install.sh "${stage}/install.sh"
     install -Dm644 dist/linux/README "${stage}/README"
 
@@ -607,6 +624,9 @@ dist-linux version:
 # CycloneDX SBOMs of a release artifact's Rust dependencies, in DIR (#28):
 # PLATFORM linux gives one per binary in the tarball
 # (<artifact>.neverlight-mail.cdx.json, <artifact>.neverlight-mail-tui.cdx.json),
+# plus the HTML view helper's Python dependencies, which its launcher installs
+# from its uv.lock on first use (<artifact>.nl-html-view.cdx.json, uv's
+# export, a preview feature in uv);
 # macos one for the FFI library linked into the app (<artifact>.cdx.json).
 # release.yml attests each against its artifact and publishes them with it.
 # cargo-cyclonedx writes a file into every workspace member; only the shipped
@@ -638,6 +658,12 @@ sbom version platform dir="target/dist":
         cp "${entry%%:*}/release-sbom.json" "$out"
         echo "$out"
     done
+    if [ "{{platform}}" = linux ]; then
+        out="{{dir}}/${artifact}.nl-html-view.cdx.json"
+        uv export --project apps/html-view-wpe --frozen --no-dev --quiet \
+            --format cyclonedx1.5 --preview-features sbom-export --output-file "$out" >/dev/null
+        echo "$out"
+    fi
 
 # Inspect the release artifacts for VERSION in DIR before publishing (#29):
 # checksums, the tarball's files and binaries, the DMG's signatures,

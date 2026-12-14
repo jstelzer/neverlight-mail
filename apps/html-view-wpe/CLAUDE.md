@@ -37,8 +37,21 @@ same locked-down view, the same tests.
   clear (`upgrade-insecure-requests`, #202), and `no_images`, scripts, frames
   and objects, reaches nothing), a host that never answers,
   resize and remote, a bad request, the command line.
+- **Shipped** in the Linux release tarball (`just dist-linux`): the launcher,
+  `pyproject.toml`, `uv.lock` and `src/nl_html_view/*.py` in
+  `share/neverlight-mail/html-view/` (no tests, no dotfiles;
+  `dist/verify-artifacts.sh` lists every file, so a new module goes in its
+  spec too). `dist/linux/install.sh` copies them under the prefix and links
+  `bin/nl-html-view` to the launcher (beside the clients, where `locate()`
+  looks first); `--uninstall` removes them and the venv. The launcher writes
+  nothing beside itself, so a root-owned prefix works.
 - **Licenses:** WPE, PyGObject and pycairo are LGPL; only this helper, a
   separate program, loads them. The clients and their `cargo deny` are
   untouched.
 - **Dependencies:** pinned in `pyproject.toml` and `uv.lock`; bump them
   deliberately (`uv lock --upgrade-package`), in their own PR.
+  `just check-security` scans `uv.lock` with osv-scanner (advisories, and
+  licenses against the justfile's `wpe_licenses`: deny.toml's plus LGPL and
+  MPL), and `just sbom … linux` exports it as the tarball's third SBOM
+  (`<artifact>.nl-html-view.cdx.json`, uv's CycloneDX export), attested
+  with the others.
