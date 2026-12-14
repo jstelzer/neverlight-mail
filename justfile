@@ -594,6 +594,15 @@ dist-linux version:
     done
     install -Dm644 apps/cosmic/LICENSE "${stage}/LICENSE-MIT"
     install -Dm644 apps/cosmic/LICENSE-APACHE "${stage}/LICENSE-APACHE"
+    # The HTML view helper (#36): its sources and lock; install.sh links
+    # bin/nl-html-view to the launcher, which makes its venv with uv.
+    helper="share/neverlight-mail/html-view"
+    install -Dm755 apps/html-view-wpe/nl-html-view "${stage}/${helper}/nl-html-view"
+    install -Dm644 apps/html-view-wpe/pyproject.toml "${stage}/${helper}/pyproject.toml"
+    install -Dm644 apps/html-view-wpe/uv.lock "${stage}/${helper}/uv.lock"
+    for py in apps/html-view-wpe/src/nl_html_view/*.py; do
+        install -Dm644 "${py}" "${stage}/${helper}/src/nl_html_view/$(basename "${py}")"
+    done
     install -Dm755 dist/linux/install.sh "${stage}/install.sh"
     install -Dm644 dist/linux/README "${stage}/README"
 

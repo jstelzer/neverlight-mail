@@ -13,6 +13,8 @@
 #   - its .sha256 matches;
 #   - exactly the expected files, owned by root, with the expected modes;
 #     nothing else (no links, no build output, no dotfiles);
+#   - the HTML view helper (share/neverlight-mail/html-view): its launcher, a
+#     shell script that parses, and the Python sources and lock it runs;
 #   - the binaries: ELF for the tarball's architecture, no debug info, no
 #     build machine paths; on a Linux host of that architecture, every shared
 #     library resolves (the README's runtime packages).
@@ -81,6 +83,13 @@ verify_tarball() {
         printf '%s/ 755\n' "$top" "$top/bin" "$top/share" "$top/share/applications" \
             "$top/share/icons" "$top/share/icons/hicolor" "$top/share/metainfo"
         printf '%s 755\n' "$top/bin/neverlight-mail" "$top/bin/neverlight-mail-tui" "$top/install.sh"
+        local helper="$top/share/neverlight-mail/html-view"
+        printf '%s/ 755\n' "$top/share/neverlight-mail" "$helper" "$helper/src" "$helper/src/nl_html_view"
+        printf '%s 755\n' "$helper/nl-html-view"
+        printf '%s 644\n' "$helper/pyproject.toml" "$helper/uv.lock"
+        for py in __init__ __main__ cli png protocol session snapshot view window wpe; do
+            printf '%s 644\n' "$helper/src/nl_html_view/$py.py"
+        done
         printf '%s 644\n' "$top/LICENSE-APACHE" "$top/LICENSE-MIT" "$top/README" \
             "$top/share/applications/$app_id.desktop" "$top/share/metainfo/$app_id.metainfo.xml"
         for size in 16 32 48 64 128 256 512; do
@@ -107,7 +116,10 @@ PY
     fi
     ok "$(wc -l <<<"$actual" | tr -d ' ') entries, as specified: owned by root, modes 755/644"
 
-    tar -xzf "$tarball" -C "$work" "$top/bin"
+    tar -xzf "$tarball" -C "$work" "$top/bin" "$top/share/neverlight-mail"
+    sh -n "$work/$top/share/neverlight-mail/html-view/nl-html-view" ||
+        fail "the HTML view helper's launcher isn't a shell script that parses"
+    ok "share/neverlight-mail/html-view: the HTML view helper's launcher parses"
     local bin elf_arch
     case $arch in
     x86_64) elf_arch="x86-64" ;;

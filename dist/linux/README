@@ -5,8 +5,12 @@ A privacy-first JMAP mail client.
 
   bin/neverlight-mail       COSMIC desktop client
   bin/neverlight-mail-tui   terminal client
+  share/neverlight-mail/html-view
+                            nl-html-view, the HTML view helper: Show
+                            original (a message's own HTML, locked down)
 
-Install into ~/.local (desktop entry and icons included):
+Install into ~/.local (desktop entry, icons and the helper included;
+~/.local/bin is where the XDG Base Directory spec puts your programs):
 
   ./install.sh
 
@@ -19,5 +23,13 @@ Remove with ./install.sh --uninstall (same PREFIX).
 Built on Ubuntu 24.04: needs glibc 2.39 or newer, plus Wayland,
 xkbcommon, fontconfig, freetype, dbus, libinput, libseat and udev
 (present on any desktop install).
+
+Show original is optional. It needs WPE WebKit with the 2.0 API (Arch:
+wpewebkit; not in Ubuntu 24.04) and uv (https://docs.astral.sh/uv/).
+The first time it runs, the helper makes its venv in
+~/.cache/neverlight-mail/nl-html-view with uv, from its uv.lock (fetching
+Python 3.14 if the system has none). Building PyGObject there needs a C
+compiler, pkg-config, and GLib's and cairo's development files (Arch:
+base-devel, glib2, cairo). Without them, messages are shown as text.
 
 Source: https://github.com/jstelzer/neverlight-mail

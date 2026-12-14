@@ -94,11 +94,14 @@ WebKit through PyGObject, and it needs:
 - **What PyGObject builds against:** a C compiler, `pkg-config`, and GLib's and
   cairo's development files (Arch: `base-devel`, `glib2`, `cairo`).
 
-Put the launcher on your `PATH`, e.g. `ln -s
-"$PWD/apps/html-view-wpe/nl-html-view" ~/.local/bin/`. The COSMIC and
-terminal clients find it there (or beside their own binary). COSMIC shows the
-original in a window; the terminal client in a window on a desktop session,
-or inline in terminals that draw images, ssh included. Without it, messages are shown Safe only, as text.
+The Linux release tarball's `install.sh` installs it with the clients: its
+files in `~/.local/share/neverlight-mail/html-view`, and
+`~/.local/bin/nl-html-view` linked to its launcher. From a checkout, link the
+launcher yourself: `ln -s "$PWD/apps/html-view-wpe/nl-html-view"
+~/.local/bin/`. The COSMIC and terminal clients find it there (or beside
+their own binary). COSMIC shows the original in a window; the terminal client
+in a window on a desktop session, or inline in terminals that draw images,
+ssh included. Without it, messages are shown Safe only, as text.
 
 ## Server interoperability
 
