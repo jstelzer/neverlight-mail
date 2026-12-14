@@ -58,6 +58,8 @@ fmt-fix:
 # The Linux HTML view helper (apps/html-view-wpe, #36): ruff lint and format check
 lint-wpe:
     cd apps/html-view-wpe && ruff check . && ruff format --check .
+    # licenses.py's own tests (no WPE needed): the license table (#36)
+    cd apps/html-view-wpe && python3 -m unittest -q tests.test_licenses
 
 # CI's Ubuntu 24.04 has no WPE 2.0 API, so these run on a host that has it
 # (abyss): the protocol and PNG, then the helper over its pipes, the leak test
@@ -189,12 +191,14 @@ tart-export-check:
 # for osv-scanner in check-security: cargo deny reads only Cargo.lock. Its
 # allowed licenses: deny.toml's, plus the LGPL and MPL the helper exists to
 # keep out of the clients (PyGObject, pycairo; #36). A dependency under any
-# other license fails the check.
+# other license fails the check. Then licenses.toml, the licenses read from
+# each package's source, must cover uv.lock at its versions (the SBOM's).
 wpe_licenses := "MIT,Apache-2.0,BSD-2-Clause,BSD-3-Clause,ISC,Zlib,0BSD,MPL-1.1,MPL-2.0,LGPL-2.1,LGPL-2.1-only,LGPL-2.1-or-later,LGPL-3.0-only,LGPL-3.0-or-later"
 
 check-security:
     cargo deny --locked check
     osv-scanner scan source --licenses="{{wpe_licenses}}" -L apps/html-view-wpe/uv.lock
+    python3 apps/html-view-wpe/tools/licenses.py check
 
 # Clippy for the FFI crate (warnings are errors); part of `apple`
 clippy-ffi:
@@ -662,6 +666,8 @@ sbom version platform dir="target/dist":
         out="{{dir}}/${artifact}.nl-html-view.cdx.json"
         uv export --project apps/html-view-wpe --frozen --no-dev --quiet \
             --format cyclonedx1.5 --preview-features sbom-export --output-file "$out" >/dev/null
+        # uv's export has no licenses: apps/html-view-wpe/licenses.toml's.
+        python3 apps/html-view-wpe/tools/licenses.py fill "$out"
         echo "$out"
     fi
 

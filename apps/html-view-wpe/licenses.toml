@@ -1,0 +1,22 @@
+# The licenses of the helper's Python dependencies (uv.lock), as SPDX
+# expressions, each read from the package's own source at that version, not
+# from a database (deps.dev says "LGPL-2.1" for PyGObject, dropping "or
+# later"). `just check-security` fails unless every package in uv.lock is
+# here at its locked version; `just sbom <version> linux` copies them into the
+# helper's SBOM, which uv's export leaves without licenses. A new dependency,
+# or a new version of one, gets its entry (read again) in the same PR.
+
+[pycairo]
+version = "1.29.2"
+license = "LGPL-2.1-only OR MPL-1.1"
+# pyproject.toml's license, COPYING, and each source file's header.
+source = "pyproject.toml, COPYING, cairo/cairomodule.c"
+
+[pygobject]
+version = "3.58.1"
+license = "LGPL-2.1-or-later AND 0BSD"
+# LGPL-2.1-or-later: the source headers ("version 2.1 of the License, or (at
+# your option) any later version"; the PyPI classifier says LGPLv2+).
+# 0BSD: subprojects/pythoncapi-compat, a header compiled into the extension.
+# docs/images' CC BY-SA logo isn't installed.
+source = "gi/*.c headers, COPYING, subprojects/pythoncapi-compat/COPYING"
