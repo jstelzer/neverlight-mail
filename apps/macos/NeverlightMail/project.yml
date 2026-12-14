@@ -40,6 +40,10 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: 38HTR6NG9Q
         CODE_SIGN_IDENTITY: "Apple Development"
+        # The release's profile, from `just mac dist-macos`; empty otherwise.
+        # Named here, not on xcodebuild's command line, where it would reach
+        # nl-html-view too: a tool can't have one.
+        PROVISIONING_PROFILE_SPECIFIER: $(NL_APP_PROFILE)
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_OBJC_BRIDGING_HEADER: BridgeImport/bridging-header.h
         LIBRARY_SEARCH_PATHS:
