@@ -34,6 +34,14 @@ same locked-down view, the same tests.
   leak test (the macOS tests' hostile corpus at a loopback watcher, blocked:
   no request; allowed: images reach it, scripts, frames and objects never),
   resize and remote, a bad request, the command line.
+- **Shipped** in the Linux release tarball (`just dist-linux`): the launcher,
+  `pyproject.toml`, `uv.lock` and `src/nl_html_view/*.py` in
+  `share/neverlight-mail/html-view/` (no tests, no dotfiles;
+  `dist/verify-artifacts.sh` lists every file, so a new module goes in its
+  spec too). `dist/linux/install.sh` copies them under the prefix and links
+  `bin/nl-html-view` to the launcher (beside the clients, where `locate()`
+  looks first); `--uninstall` removes them and the venv. The launcher writes
+  nothing beside itself, so a root-owned prefix works.
 - **Licenses:** WPE, PyGObject and pycairo are LGPL; only this helper, a
   separate program, loads them. The clients and their `cargo deny` are
   untouched.
