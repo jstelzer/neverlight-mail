@@ -69,7 +69,7 @@ workspace crate and is used by the frontends only. `test-support` depends on
   targets aren't listed (Linux doesn't need them); add them with
   `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`.
 - **Tools:** `mise.toml` + `mise.lock` pin `just`, `jq` (the interop
-  recipes), `cargo-deny` (`check-security`), and `uv` and `ruff` (the Linux
+  recipes), `cargo-deny` and `osv-scanner` (`check-security`), and `uv` and `ruff` (the Linux
   HTML view helper), plus (macOS only)
   `xcodegen` and `ripgrep` (the macOS justfile pipes xcodebuild through
   `rg`). The interop recipes also need Docker with Compose. Run `mise install`. Bump with `mise lock --platform
@@ -94,7 +94,7 @@ just test-cyrus     # the same suites (minus OAuth and the vacation response, of
 just test-james     # the same suites (minus OAuth and James's known differences) against a throwaway Apache James (Docker Compose; amd64, emulated on Apple silicon)
 just test-interop   # all three, one after the other (what the Interop workflow runs)
 just test-fastmail  # the same suites against Fastmail as two test users (1Password or env tokens; the Fastmail workflow)
-just check-security # cargo deny: advisories, licenses, bans, sources (deny.toml; needs network)
+just check-security # cargo deny: advisories, licenses, bans, sources (deny.toml); osv-scanner on the Linux HTML view helper's uv.lock (needs network)
 just linux just check   # the Linux checks (COSMIC included) in a container, from macOS too
 just linux-shell    # a shell in it; `just linux <cmd>` runs any command there
 just mac build      # FFI release build -> copy .a + Swift bindings -> xcodegen
@@ -157,7 +157,9 @@ to a PR cancels its running checks.
   with their API tokens as secrets (`NEVERLIGHT_MAIL_ALICE`, `_BOB`), in the
   `fastmail` environment. Not a required check.
 - `.github/workflows/security.yml` (ubuntu-24.04; pushes, PRs, weekly):
-  `just check-security`, and on PRs GitHub's dependency review. `deny.toml`
+  `just check-security` (`cargo deny`, and `osv-scanner` on the Linux HTML
+  view helper's `uv.lock`: advisories, and licenses against the justfile's
+  `wpe_licenses`), and on PRs GitHub's dependency review. `deny.toml`
   is the policy: every exception in it carries its reason. The apps ship as
   MIT OR Apache-2.0, so GPL/LGPL dependencies fail the license check.
 - `.github/workflows/release.yml` (v* tags; a manual dry run from main):

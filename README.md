@@ -139,8 +139,10 @@ gh attestation verify NeverlightMail-vX.Y.Z-macos-arm64.dmg -R jstelzer/neverlig
 
 It fails if the file was changed after the build, or was built anywhere
 else. Each release also ships CycloneDX SBOMs (`*.cdx.json`) of the Rust
-dependencies, one per binary, each attested against its artifact
-(`--predicate-type https://cyclonedx.org/bom` shows them).
+dependencies, one per binary, and for the Linux tarball one of the HTML view
+helper's Python dependencies (what its launcher installs from its `uv.lock`),
+each attested against its artifact (`--predicate-type
+https://cyclonedx.org/bom` shows them).
 
 The DMG and the app inside it are signed with a Developer ID and notarized by
 Apple; macOS checks both on first launch, and

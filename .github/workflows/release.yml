@@ -28,7 +28,8 @@ name: Release
 # Provenance (#28): the signing secrets live in the `release` environment,
 # which only v* tags and main may use (Settings → Environments), so no other
 # branch's workflow can read them, edited or not. Each artifact ships with
-# CycloneDX SBOMs of its Rust dependencies (`just sbom`). The attest job
+# CycloneDX SBOMs of its Rust dependencies, and the tarball one of its HTML
+# view helper's Python dependencies (`just sbom`). The attest job
 # records, in GitHub's attestation store and the public Sigstore log, that
 # this workflow built each artifact at this commit, and which SBOM describes
 # it; `gh attestation verify FILE -R jstelzer/neverlight-mail` checks it. It
@@ -120,7 +121,7 @@ jobs:
       - name: Build tarball
         run: just dist-linux "$VERSION"
 
-      - name: SBOMs (one per binary)
+      - name: SBOMs (one per binary, and the HTML view helper's)
         run: just sbom "$VERSION" linux
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -392,6 +393,7 @@ jobs:
             echo "dmg=$dmg"
             echo "sbom_cosmic=${tarball%.tar.gz}.neverlight-mail.cdx.json"
             echo "sbom_tui=${tarball%.tar.gz}.neverlight-mail-tui.cdx.json"
+            echo "sbom_helper=${tarball%.tar.gz}.nl-html-view.cdx.json"
             echo "sbom_mac=${dmg%.dmg}.cdx.json"
           } >> "$GITHUB_OUTPUT"
 
@@ -421,6 +423,13 @@ jobs:
         with:
           subject-path: ${{ steps.files.outputs.tarball }}
           sbom-path: ${{ steps.files.outputs.sbom_tui }}
+
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        env:
+          NODE_OPTIONS: --max-http-header-size=32768
+        with:
+          subject-path: ${{ steps.files.outputs.tarball }}
+          sbom-path: ${{ steps.files.outputs.sbom_helper }}
 
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         env:

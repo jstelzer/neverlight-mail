@@ -39,3 +39,8 @@ same locked-down view, the same tests.
   untouched.
 - **Dependencies:** pinned in `pyproject.toml` and `uv.lock`; bump them
   deliberately (`uv lock --upgrade-package`), in their own PR.
+  `just check-security` scans `uv.lock` with osv-scanner (advisories, and
+  licenses against the justfile's `wpe_licenses`: deny.toml's plus LGPL and
+  MPL), and `just sbom … linux` exports it as the tarball's third SBOM
+  (`<artifact>.nl-html-view.cdx.json`, uv's CycloneDX export), attested
+  with the others.
