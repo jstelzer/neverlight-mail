@@ -10,8 +10,14 @@ NL_REPO="$NL_HOME/repo.git"
 # The last image build's result (notify.sh; read by image-status.sh).
 NL_STATE="$NL_HOME/image-state"
 # VM size for image builds and jobs. Host: M5 Max, 18 cores, 64 GB.
+# Measured 2026-12-15 (vm_stat in the guest; the rest of its RAM is file
+# cache): a cold image build of main peaks at 13.3 GB used at 12 CPUs (375 s,
+# no compression), a warm `just all` job at 12.8 GB. At 8 CPUs / 12 GB the
+# cold build still passes (422 s, a little compression, no swap). The guest
+# keeps every page it touches, so the host gives up all of this while the
+# runner is on, idle VM included.
 NL_CPU="${NL_CPU:-12}"
-NL_MEMORY_MB="${NL_MEMORY_MB:-32768}"
+NL_MEMORY_MB="${NL_MEMORY_MB:-16384}"
 
 # What goes into an image; see pins.env.
 NL_FINGERPRINT_FILES="ci/tart/pins.env ci/tart/provision.sh rust-toolchain.toml mise.toml mise.lock Cargo.lock"
