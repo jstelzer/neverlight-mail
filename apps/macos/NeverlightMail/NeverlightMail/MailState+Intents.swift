@@ -20,6 +20,7 @@ extension MailState {
         )
         isSearching = false
         searchQuery = ""
+        resetSearchResults()
         Task {
             await store.cancelSearchIntentTask()
             _ = await store.beginSearchGeneration()
@@ -45,14 +46,25 @@ extension MailState {
         Task { await loadMoreThreads() }
     }
 
-    func requestSearch(_ query: String) {
+    /// Typing searches the cache (`.skip`); Return asks the servers too.
+    func requestSearch(_ query: String, servers: SearchServers) {
         let opId = beginOperation("search", ["query": query])
         Task {
             await store.cancelFolderIntentTask()
             await store.scheduleLatestSearchIntent {
-                await self.performSearch(query, opId: opId)
+                await self.performSearch(query, servers: servers, opId: opId)
             }
         }
+    }
+
+    /// The search again in the order now chosen.
+    func requestSearchOrder() {
+        guard isSearching else { return }
+        requestSearch(searchQuery, servers: searchAsked)
+    }
+
+    func requestLoadMoreSearch() {
+        Task { await loadMoreSearch() }
     }
 
     func requestRefresh(force: Bool = false) {

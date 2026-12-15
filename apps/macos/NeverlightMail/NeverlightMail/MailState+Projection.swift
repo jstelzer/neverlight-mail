@@ -215,43 +215,9 @@ extension MailState {
         )
     }
 
-    func reprojectSearchViewportPreservingSelection(opId: String) async {
-        guard isSearching else { return }
-        let query = searchQuery.trimmingCharacters(in: .whitespaces)
-        guard !query.isEmpty else { return }
-        let ticket = await store.beginOperationTicket()
-        do {
-            let results = try await store.search(query: query, accountHint: selectedFolder?.accountId)
-            guard await store.isCurrentOperationTicket(ticket) else {
-                trace(opId, "search-reproject-discard-stale")
-                return
-            }
-            messages = results
-            hasMoreThreads = false
-            if let selected = selectedMessage {
-                if let updated = results.first(where: { $0.id == selected.id }) {
-                    selectedMessage = updated
-                } else {
-                    selectedMessage = nil
-                    clearConversation()
-                }
-            }
-            status = "Search — \(messages.count) result\(messages.count == 1 ? "" : "s")"
-            trace(opId, "search-reprojected", ["count": String(messages.count)])
-        } catch {
-            guard await store.isCurrentOperationTicket(ticket) else {
-                trace(opId, "search-reproject-error-discard-stale")
-                return
-            }
-            status = "Search error: \(errorMessage(error))"
-            mailboxPhase = .error
-            trace(opId, "search-reproject-failed", ["error": errorMessage(error)])
-        }
-    }
-
     func reprojectActiveViewportAfterMailboxChange(opId: String) async {
         if isSearching {
-            await reprojectSearchViewportPreservingSelection(opId: opId)
+            await rerunSearch(opId: opId)
             return
         }
         _ = await projectSelectedMailboxTOC(

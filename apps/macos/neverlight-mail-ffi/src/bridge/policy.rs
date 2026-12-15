@@ -27,7 +27,12 @@ pub fn ffi_respond(recovery: FfiRecovery, doing: FfiDoing) -> FfiResponse {
         FfiDoing::Sync => Doing::Sync,
         FfiDoing::Action => Doing::Action,
     };
-    match policy::respond(recovery, doing) {
+    ffi_response(policy::respond(recovery, doing))
+}
+
+/// Core's response as Swift's.
+pub(super) fn ffi_response(response: Response) -> FfiResponse {
+    match response {
         Response::Reconnect => FfiResponse::Reconnect,
         Response::PromptCredentials => FfiResponse::PromptCredentials,
         Response::Resync => FfiResponse::Resync,

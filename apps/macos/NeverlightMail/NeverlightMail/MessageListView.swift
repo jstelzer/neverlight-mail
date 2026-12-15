@@ -12,7 +12,7 @@ struct MessageListView: View {
                     "Select a folder", systemImage: "tray", description: Text("Choose a folder from the sidebar"))
             } else if state.messages.isEmpty {
                 if state.isSearching {
-                    ContentUnavailableView.search(text: state.searchQuery)
+                    SearchEmptyView(state: state)
                 } else {
                     ContentUnavailableView(
                         "No conversations", systemImage: "envelope", description: Text("This folder is empty"))
@@ -20,7 +20,7 @@ struct MessageListView: View {
             } else {
                 List(selection: $state.selectedMessage) {
                     ForEach(state.messages) { message in
-                        MessageRow(message: message)
+                        MessageRow(message: message, snippet: state.searchSnippets[message.id])
                             .tag(message)
                             .draggable(message)
                             .contextMenu {
@@ -58,6 +58,10 @@ struct MessageListView: View {
                         LoadMoreRow(isLoading: state.isLoadingMoreThreads) {
                             state.requestLoadMoreThreads()
                         }
+                    } else if state.isSearching && state.searchHasMore {
+                        LoadMoreRow(isLoading: state.isLoadingMoreThreads) {
+                            state.requestLoadMoreSearch()
+                        }
                     }
                 }
                 .onChange(of: state.selectedMessage) { _, newMessage in
@@ -77,14 +81,31 @@ struct MessageListView: View {
                 }
             }
         }
-        .searchable(text: $state.searchQuery, prompt: "Search messages")
+        // Typing searches the cache; Return asks the servers (#222).
+        .searchable(text: $state.searchQuery, prompt: "Search: words, from:, in:all…")
+        .searchScopes($state.searchOrder) {
+            ForEach(SearchOrder.allCases) { order in
+                Text(order.label).tag(order)
+            }
+        }
+        .searchSuggestions {
+            if let suggestion = state.searchSuggestion {
+                Label("Did you mean “\(suggestion)”?", systemImage: "text.magnifyingglass")
+                    .searchCompletion(suggestion)
+            }
+        }
         .onSubmit(of: .search) {
-            state.requestSearch(state.searchQuery)
+            state.requestSearch(state.searchQuery, servers: .ask)
         }
         .onChange(of: state.searchQuery) { _, newValue in
-            if newValue.isEmpty && state.isSearching {
-                state.requestSearch("")
+            if !newValue.isEmpty {
+                state.requestSearch(newValue, servers: .skip)
+            } else if state.isSearching {
+                state.requestSearch("", servers: .skip)
             }
+        }
+        .onChange(of: state.searchOrder) {
+            state.requestSearchOrder()
         }
         #if os(iOS)
         .toolbar {
@@ -198,10 +219,35 @@ struct LoadMoreRow: View {
     }
 }
 
+/// A search that found nothing: "did you mean", or what Return does.
+struct SearchEmptyView: View {
+    let state: MailState
+
+    var body: some View {
+        if let suggestion = state.searchSuggestion {
+            ContentUnavailableView {
+                Label("No results for “\(state.searchQuery)”", systemImage: "magnifyingglass")
+            } description: {
+                Text("Did you mean “\(suggestion)”?")
+            } actions: {
+                Button("Search for “\(suggestion)”") {
+                    state.searchQuery = suggestion
+                }
+            }
+        } else if state.mailboxPhase == .searching {
+            ProgressView()
+        } else {
+            ContentUnavailableView.search(text: state.searchQuery)
+        }
+    }
+}
+
 /// A thread row: its newest email's subject, the participants, and how many
 /// emails the conversation has.
 struct MessageRow: View {
     let message: MessageInfo
+    /// What a search row matched (#222); nil in a folder.
+    var snippet: SearchSnippet?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -216,12 +262,23 @@ struct MessageRow: View {
                         .foregroundStyle(.yellow)
                         .font(.caption)
                 }
-                Text(message.subject.isEmpty ? "(No Subject)" : message.subject)
+                subject
                     .fontWeight(message.isRead ? .regular : .semibold)
                     .lineLimit(1)
             }
 
+            if let preview = snippet?.preview {
+                Text(preview)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+
             HStack {
+                if let account = snippet?.account {
+                    Text(account)
+                        .foregroundStyle(.tint)
+                }
                 Text(message.participants)
                 if message.messageCount > 1 {
                     Text("(\(message.messageCount))")
@@ -233,5 +290,12 @@ struct MessageRow: View {
             .foregroundStyle(.secondary)
             .lineLimit(1)
         }
+    }
+
+    private var subject: Text {
+        if let matched = snippet?.subject {
+            return Text(matched)
+        }
+        return Text(message.subject.isEmpty ? "(No Subject)" : message.subject)
     }
 }
