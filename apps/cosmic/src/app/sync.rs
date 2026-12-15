@@ -156,6 +156,8 @@ impl AppModel {
 
             Message::SelectFolder(acct_idx, folder_idx) => {
                 self.outbox.close();
+                // Going to a folder leaves a search.
+                self.leave_search();
                 return self.handle_select_folder(acct_idx, folder_idx);
             }
 

@@ -64,7 +64,13 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   │                            `Remote` in and snapshots, links and `closed` out; events
 │   │   │                            read on their own task (select!-safe); dropped: closed.
 │   │   │                            Esc closes the dialog; triage keys don't act under it
-│   │   ├── search.rs              — FTS search handlers
+│   │   ├── search.rs              — Search (#222, core `search`): `SearchState`; every change of
+│   │   │                            the bar runs the cache's search (and `suggest` when it finds
+│   │   │                            nothing: "Did you mean" under the bar), Enter asks each server
+│   │   │                            (`SearchQuery::accounts`, core `email::search_account`, a task
+│   │   │                            per account once the cache has answered) into core's `Results`;
+│   │   │                            the Sort dropdown (`ORDERS`), "Load more" for the next pages;
+│   │   │                            `OPERATORS` in the `?` list
 │   │   ├── setup/                 — Setup: form.rs (messages to core's model; sign in, finish), oauth.rs
 │   │   │                            (browser sign-in → grant), dialog.rs (the dialog view, by step)
 │   │   ├── types/                 — The app's types by domain: model.rs (AppModel), message.rs (Message),
@@ -93,7 +99,8 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   └── watch.rs               — JMAP EventSource push + event handlers
 │   └── ui/
 │       ├── sidebar.rs             — Folder list + diagnostics panel
-│       ├── message_list.rs        — Thread rows + load more + search bar
+│       ├── message_list.rs        — Thread rows + load more; while searching: the bar, "Did
+│       │                            you mean", Sort, the snippet (matches bold, the preview under)
 │       ├── outbox_list.rs         — An account's outbox in the list pane; the sidebar row's label
 │       ├── message_view.rs        — Conversation pane (one card per email) + row toolbar; a card
 │       │                            sent to a masked address gets a "Masked:" line and Manage…;
@@ -201,7 +208,7 @@ Flag toggles and moves act on a thread row (its emails in the listed mailbox), a
 Async completions carry lane epochs so stale results are dropped instead of mutating current state:
 - **Folder lane:** `ThreadsLoaded { account_id, mailbox_id, load: First | After(cursor), epoch, ... }`
 - **Message lane:** `SyncMessagesComplete { account_id, mailbox_id, epoch, ... }`
-- **Search lane:** `SearchResultsLoaded { query, epoch, ... }`
+- **Search lane:** `SearchCacheLoaded { epoch, .. }` and `SearchServerLoaded { epoch, account_id, .. }`
 - **Flag lane:** per-row latest epoch tracked in `pending_flag_epochs`
 - **Mutation lane:** per-row latest epoch tracked in `pending_move_epochs`
 - **Conversation lane:** `ConversationLoaded` / `ConversationBodyLoaded` carry `body_epoch` and the thread ID
@@ -209,7 +216,7 @@ Async completions carry lane epochs so stale results are dropped instead of muta
 When epoch/context mismatch is detected, the apply is ignored and `stale_apply_drop_count` increments.
 
 Lane operations also use explicit abort handles for supersession:
-- `search_abort` cancels prior in-flight search task when a newer search starts
+- `search.aborts` cancels the cache's and the servers' tasks when a newer search or order starts
 - `folder_abort` cancels superseded cache TOC loads
 - `message_abort` cancels superseded message fetches
 - `body_abort` cancels superseded body fetches

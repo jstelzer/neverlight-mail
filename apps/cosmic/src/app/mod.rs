@@ -11,7 +11,7 @@ pub(crate) mod masked_email;
 mod navigation;
 pub(crate) mod original;
 mod outbox;
-mod search;
+pub(crate) mod search;
 mod setup;
 mod subscriptions;
 mod sync;
@@ -181,7 +181,11 @@ impl cosmic::Application for AppModel {
             Message::SearchActivate
             | Message::SearchQueryChanged(_)
             | Message::SearchExecute
-            | Message::SearchResultsLoaded { .. }
+            | Message::SearchCacheLoaded { .. }
+            | Message::SearchServerLoaded { .. }
+            | Message::SearchOrderChosen(_)
+            | Message::SearchTakeSuggestion
+            | Message::SearchMore
             | Message::SearchClear => self.handle_search(message),
 
             // EventSource push events

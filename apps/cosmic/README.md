@@ -18,7 +18,8 @@ Built for users who prefer native, privacy-respecting desktop software over webm
 
 - **Three-pane layout** — folder sidebar, message list, preview pane
 - **JMAP-native** — built on RFC 8620/8621, no IMAP/SMTP translation layer
-- **SQLite cache** — offline browsing, fast pagination, full-text search (FTS5)
+- **SQLite cache** — offline browsing, fast pagination
+- **Search** — the cache as you type, the server on Enter, merged one row per thread with what matched; operators (`from:`, `in:`, `is:unread`, `before:`…), "Did you mean", newest / oldest / best match; `?` lists the operators
 - **Threading** — JMAP thread IDs, collapsible in the list
 - **HTML mail** — sanitized HTML → markdown → native rich text (no embedded web engine)
 - **Show original** — each message's own HTML, as its sender made it, in a locked-down web view: first in a dialog, a picture of the page under a banner (remote content blocked, with **Load remote content**; once loaded, it says the sender can see that you read it), the message's links listed under it. **Open in a window** goes a step further: a page you can click, in a window of its own, with remote content as you left it. Plain-HTTP remote content is fetched over HTTPS or not at all; no scripts. Needs the HTML view helper (WPE WebKit; see the main README's optional runtime dependencies); the window also needs a Wayland session. Without it, messages are shown as above
@@ -77,13 +78,13 @@ neverlight-mail/                    COSMIC desktop GUI
 │   │   ├── compose.rs              Compose handlers + quote/forward helpers
 │   │   ├── navigation.rs           Keyboard nav, visibility filtering
 │   │   ├── original.rs             Show original: the dialog (a snapshot) or the helper's window
-│   │   ├── search.rs               Full-text search handlers
+│   │   ├── search.rs               Search: cache as you type, servers on Enter, merged
 │   │   ├── setup/                  Setup dialog: messages, browser sign-in, view
 │   │   ├── sync.rs                 Connection, sync, folder handlers
 │   │   └── watch.rs                JMAP EventSource watch stream + event handlers
 │   └── ui/
 │       ├── sidebar.rs              Folder list + diagnostics panel
-│       ├── message_list.rs         Message headers + search bar
+│       ├── message_list.rs         Message headers; search bar, Sort, snippets
 │       ├── message_view.rs         Message body preview pane
 │       └── compose_dialog.rs       Compose/reply/forward dialog
 ```
@@ -137,7 +138,7 @@ you type in a field or compose is open.
 | `O`       | Show the original (the active message, else the newest) |
 | `L`       | Load remote content in the original |
 | `Escape`  | Close the original's dialog |
-| `/`       | Search                          |
+| `/`       | Search (Enter asks the server)  |
 | `Escape`  | Clear search, close the key list |
 | `F5`      | Refresh                         |
 | `?`       | List the keys                   |

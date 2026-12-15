@@ -6,11 +6,13 @@ use cosmic::widget::{markdown, pane_grid, text_editor};
 
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::config::AccountId;
+use neverlight_mail_core::email::SearchPage;
 use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::models::{
     AttachmentData, Folder, MessageSummary, PageEnd, ThreadEmail, ThreadSummary,
 };
 use neverlight_mail_core::policy::{RefreshTicket, RetryTicket, Urgency};
+use neverlight_mail_core::search::Suggestion;
 use neverlight_mail_core::setup::{OAuthGrant, Verified, VerifyError};
 
 use crate::dnd_models::DraggedFiles;
@@ -165,11 +167,22 @@ pub enum Message {
     SearchActivate,
     SearchQueryChanged(String),
     SearchExecute,
-    SearchResultsLoaded {
-        query: String,
+    /// The cache's hits for the query, and "did you mean" if none.
+    SearchCacheLoaded {
         epoch: u64,
-        result: Result<Vec<MessageSummary>, String>,
+        result: Result<(Vec<MessageSummary>, Option<Suggestion>), String>,
     },
+    /// One account's page of the server's search, or its failure.
+    SearchServerLoaded {
+        epoch: u64,
+        account_id: String,
+        result: Result<SearchPage, Failure>,
+    },
+    /// The results' header: the order, by its place in `search::ORDERS`.
+    SearchOrderChosen(usize),
+    SearchTakeSuggestion,
+    /// "Load more" under the results: each server's next page.
+    SearchMore,
     SearchClear,
 
     // Thread-to-folder drag
