@@ -115,7 +115,9 @@ crates/core/
 │   │                         server-only threads interleaved by date; a failed server keeps the
 │   │                         cache's rows, policy::respond says what to do); in:all is the
 │   │                         query's SearchScope (account_search skips an account without the
-│   │                         in: folder; the cache searches every account in one query)
+│   │                         in: folder; the cache searches every account in one query),
+│   │                         suggest.rs (step 5: Suggestion; Damerau-Levenshtein (OSA), 1 for
+│   │                         3-5 characters, 2 beyond, then the word in most messages)
 │   ├── capabilities.rs     — CapabilityAccounts: the account holding each optional capability
 │   │                         (vacation response, Masked Email): its primaryAccounts entry, else
 │   │                         the mail account, only if that account lists it; contacts: every
@@ -213,6 +215,10 @@ crates/core/
 │       ├── search_filter.rs     — A SearchQuery as SQL: one FTS5 query for the included words,
 │       │                          phrases and from: to: cc: subject: (each one quoted string, so
 │       │                          nothing typed is FTS5 syntax), columns for the rest
+│       ├── search_suggest.rs    — "Did you mean" (#222 step 5): a typed word no indexed word starts
+│       │                          with → the closest in fts5vocab (same first letter first, then
+│       │                          all), folded by a temp FTS5 table with the index's tokenizer;
+│       │                          offered only if the corrected search finds something
 │       ├── search_index.rs      — message_fts (#222 step 2): subject, sender, recipient, cc, body;
 │       │                          accents folded, no prefix indexes (measured); RANK (bm25 weights)
 │       ├── thread_queries/      — mod.rs re-exports; list.rs (thread list pages, single rows),

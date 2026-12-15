@@ -82,3 +82,9 @@ fn the_triggers_keep_every_column_current() {
     assert_eq!(matches(&conn, "recipient : heidi"), vec!["e3"]);
     assert!(matches(&conn, "resume").is_empty());
 }
+
+#[test]
+fn the_index_folds_as_suggestions_do() {
+    use super::{CREATE, TOKENIZE};
+    assert!(CREATE.contains(&format!("tokenize = '{TOKENIZE}'")));
+}

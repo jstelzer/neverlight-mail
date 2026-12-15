@@ -103,7 +103,7 @@ impl SearchQuery {
         let mut scope = SearchScope::Account;
         let terms = tokens(input)
             .into_iter()
-            .filter_map(|token| {
+            .filter_map(|(_, token)| {
                 // `in:all` is the scope, not a folder; `-in:all` excludes
                 // nothing it could name, so it's a word like any value an
                 // operator doesn't take.
@@ -143,13 +143,33 @@ impl SearchQuery {
     }
 }
 
+/// A word typed bare where the cache matches it as text: anywhere, or in
+/// `from:` `to:` `cc:` `subject:`. Not a phrase, nor an excluded word.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TypedWord<'a> {
+    /// Where it starts in the input, in bytes.
+    pub(crate) at: usize,
+    pub(crate) value: &'a str,
+}
+
+/// The words in `input` a "did you mean" could correct (#222 step 5).
+pub(crate) fn typed_words(input: &str) -> Vec<TypedWord<'_>> {
+    const FIELDS: [&str; 4] = ["from", "to", "cc", "subject"];
+    tokens(input)
+        .into_iter()
+        .filter(|(_, t)| t.polarity == Polarity::Include && t.form == TextForm::Word)
+        .filter(|(_, t)| t.key.as_deref().is_none_or(|key| FIELDS.contains(&key)))
+        .map(|(at, t)| TypedWord { at, value: t.value })
+        .collect()
+}
+
 /// A piece of the input as typed, before it means anything.
 #[derive(Debug, PartialEq, Eq)]
-struct Token {
+struct Token<'a> {
     polarity: Polarity,
     /// `from` in `from:alice`; `None` for a plain word or phrase.
     key: Option<String>,
-    value: String,
+    value: &'a str,
     form: TextForm,
 }
 
@@ -157,7 +177,8 @@ const KEYS: [&str; 9] = [
     "from", "to", "cc", "subject", "in", "has", "is", "before", "after",
 ];
 
-fn tokens(input: &str) -> Vec<Token> {
+/// The tokens of `input`, each with where its value starts (in bytes).
+fn tokens(input: &str) -> Vec<(usize, Token<'_>)> {
     let mut tokens = Vec::new();
     let mut rest = input.trim_start();
     while !rest.is_empty() {
@@ -168,14 +189,19 @@ fn tokens(input: &str) -> Vec<Token> {
             _ => (Polarity::Include, rest),
         };
         let (token, after) = token(polarity, body);
-        tokens.extend(token);
+        tokens.extend(token.map(|t| (offset(input, t.value), t)));
         rest = after.trim_start();
     }
     tokens
 }
 
+/// Where `part`, a slice of `whole`, starts in it.
+fn offset(whole: &str, part: &str) -> usize {
+    part.as_ptr() as usize - whole.as_ptr() as usize
+}
+
 /// The token at the start of `input`, and what follows it.
-fn token(polarity: Polarity, input: &str) -> (Option<Token>, &str) {
+fn token(polarity: Polarity, input: &str) -> (Option<Token<'_>>, &str) {
     if let Some(quoted) = input.strip_prefix('"') {
         let (value, rest) = until_quote(quoted);
         return (text_token(polarity, None, value, TextForm::Phrase), rest);
@@ -221,7 +247,7 @@ fn text_token(
     key: Option<String>,
     value: &str,
     form: TextForm,
-) -> Option<Token> {
+) -> Option<Token<'_>> {
     let value = value.trim();
     if !value.chars().any(char::is_alphanumeric) {
         return None;
@@ -229,12 +255,12 @@ fn text_token(
     Some(Token {
         polarity,
         key,
-        value: value.to_string(),
+        value,
         form,
     })
 }
 
-fn term(token: Token, tz: &TimeZone) -> Option<Term> {
+fn term(token: Token<'_>, tz: &TimeZone) -> Option<Term> {
     let Token {
         polarity,
         key,
@@ -242,10 +268,13 @@ fn term(token: Token, tz: &TimeZone) -> Option<Term> {
         form,
     } = token;
     let Some(key) = key else {
-        let kind = TermKind::Text(Text { value, form });
+        let kind = TermKind::Text(Text {
+            value: value.to_string(),
+            form,
+        });
         return Some(Term { polarity, kind });
     };
-    let kind = match operator(&key, &value, form, tz) {
+    let kind = match operator(&key, value, form, tz) {
         // is:unread is "not $seen".
         Some(Operator::Unread) => {
             let kind = TermKind::Keyword(Keyword::Seen);
