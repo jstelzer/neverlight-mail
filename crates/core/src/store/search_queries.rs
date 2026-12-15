@@ -1,14 +1,17 @@
 use super::error::{CacheError, sqlite};
 use super::folder_queries::do_load_folders;
 use super::search_filter::local_filter;
+use super::search_index::RANK;
 use rusqlite::Connection;
+use rusqlite::types::Value as SqlValue;
 
 use super::message_queries::row_to_summary;
 use crate::engine::models::MessageSummary;
 use crate::engine::search::SearchQuery;
 
-/// The account's cached messages `query` finds (#222's language), newest
-/// first, at most 200.
+/// The account's cached messages `query` finds (#222's language), at most
+/// 200: by relevance when it has text to match (`search_index::RANK`, the
+/// subject weighted most), the newer first among equals; else newest first.
 pub(super) fn do_search(
     conn: &Connection,
     account_id: &str,
@@ -21,6 +24,20 @@ pub(super) fn do_search(
     let folders = do_load_folders(conn, account_id)?;
     let filter = local_filter(&query, &folders)?;
 
+    let (hits, order) = match filter.matched {
+        Some(_) => (
+            format!(
+                "JOIN (SELECT rowid, {RANK} AS score FROM message_fts
+                       WHERE message_fts MATCH ?) hit ON hit.rowid = m.rowid"
+            ),
+            "hit.score, m.timestamp DESC",
+        ),
+        None => (String::new(), "m.timestamp DESC"),
+    };
+    let rest = match filter.sql.as_str() {
+        "" => String::new(),
+        sql => format!("AND {sql}"),
+    };
     let mut stmt = conn
         .prepare(&format!(
             "SELECT m.email_id, m.subject, m.sender, m.date, m.timestamp,
@@ -30,16 +47,20 @@ pub(super) fn do_search(
                     m.account_id, m.cc,
                     (SELECT GROUP_CONCAT(mm.mailbox_id) FROM message_mailboxes mm
                      WHERE mm.account_id = m.account_id AND mm.email_id = m.email_id) AS mailbox_ids
-             FROM messages m
-             WHERE m.account_id = ? AND {}
-             ORDER BY m.timestamp DESC
-             LIMIT 200",
-            filter.sql
+             FROM messages m {hits}
+             WHERE m.account_id = ? {rest}
+             ORDER BY {order}
+             LIMIT 200"
         ))
         .map_err(sqlite("Search prepare error"))?;
 
-    let params =
-        std::iter::once(rusqlite::types::Value::Text(account_id.to_string())).chain(filter.params);
+    // In the order the statement reads them: the match, the account, the rest.
+    let params = filter
+        .matched
+        .map(SqlValue::Text)
+        .into_iter()
+        .chain(std::iter::once(SqlValue::Text(account_id.to_string())))
+        .chain(filter.params);
     let rows = stmt
         .query_map(rusqlite::params_from_iter(params), row_to_summary)
         .map_err(sqlite("Search query error"))?;

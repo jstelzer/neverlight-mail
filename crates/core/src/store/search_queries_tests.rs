@@ -200,8 +200,49 @@ fn each_operator_narrows_the_search() {
         ("after:2026-03-15", vec!["e-april"]),
     ];
     for (query, expected) in cases {
-        assert_eq!(found(&conn, query), expected, "{query:?}");
+        let mut hits = found(&conn, query);
+        hits.sort();
+        assert_eq!(hits, expected, "{query:?}");
     }
+}
+
+#[test]
+fn without_text_the_newest_comes_first() {
+    let conn = two_invoices();
+    assert_eq!(found(&conn, "after:2026-01-01"), vec!["e-april", "e-march"]);
+}
+
+#[test]
+fn a_subject_match_outranks_a_newer_body_match() {
+    let conn = two_invoices();
+    conn.execute(
+        "UPDATE messages SET body_rendered = 'about the march invoice' \
+         WHERE email_id = 'e-april'",
+        [],
+    )
+    .expect("april's body");
+    // April is newer and has "march" in its body; March has it in the subject.
+    assert_eq!(found(&conn, "march"), vec!["e-march", "e-april"]);
+}
+
+#[test]
+fn to_and_cc_match_words_of_the_address() {
+    let conn = two_invoices();
+    assert_eq!(found(&conn, "to:bob@example.com"), vec!["e-march"]);
+    assert_eq!(found(&conn, "to:bo"), Vec::<String>::new());
+    assert_eq!(found(&conn, "cc:dav"), vec!["e-april"]);
+}
+
+#[test]
+fn accents_typed_or_not_find_each_other() {
+    let conn = two_invoices();
+    conn.execute(
+        "UPDATE messages SET subject = 'Résumé for March' WHERE email_id = 'e-march'",
+        [],
+    )
+    .expect("accented subject");
+    assert_eq!(found(&conn, "resume"), vec!["e-march"]);
+    assert_eq!(found(&conn, "subject:résumé"), vec!["e-march"]);
 }
 
 #[test]
