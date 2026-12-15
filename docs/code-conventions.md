@@ -332,7 +332,7 @@ The extracted function should be testable on its own. If it can't be tested with
 Tests are not optional. New logic gets tests. Changed logic gets updated tests. If a function is pure, it's trivially testable — that's the point.
 
 - Unit tests live in `mod tests`, a child of the module they test: in a sibling `<module>_tests.rs` (`#[cfg(test)] #[path = "<module>_tests.rs"] mod tests;`), or inline at the bottom when they're short. Tests count toward the file-size limit like any other code.
-- Integration tests live in `tests/` split by behavior (`mailbox_query_body`, `flags_move_delete`, `sync_push_search`, `send_identity`) with shared helpers in `crates/test-support` (a dev-dependency, so no dead-code suppression). They gate on env vars (`NEVERLIGHT_MAIL_JMAP_TOKEN`, `NEVERLIGHT_MAIL_USER`).
+- Integration tests live in `tests/` split by behavior (`mailbox_query_body`, `flags_move_delete`, `sync_push`, `search`, `send_identity`) with shared helpers in `crates/test-support` (a dev-dependency, so no dead-code suppression). They gate on env vars (`NEVERLIGHT_MAIL_JMAP_TOKEN`, `NEVERLIGHT_MAIL_USER`).
 - Each test function tests one behavior. Name it after what it asserts: `flags_from_empty_keywords`, `rejects_missing_mail_capability`, `folders_are_isolated_per_account`.
 - Use `assert_eq!` with descriptive messages when the failure isn't obvious from the values alone.
 - Test fixtures (real emails, JSON responses) go in `tests/fixtures/`.

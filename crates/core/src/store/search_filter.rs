@@ -24,9 +24,12 @@ pub(super) struct LocalFilter {
 /// A row the full-text index matches: how an excluded text term is tested.
 const MATCHES: &str = "m.rowid IN (SELECT rowid FROM message_fts WHERE message_fts MATCH ?)";
 
+/// `folders`: each account searched, with its folders. A folder `in:`
+/// names counts in each account that has it, and is an error only if none
+/// does.
 pub(super) fn local_filter(
     query: &SearchQuery,
-    folders: &[Folder],
+    folders: &[(String, Vec<Folder>)],
 ) -> Result<LocalFilter, SearchError> {
     let mut filter = LocalFilter::default();
     let mut matched = Vec::new();
@@ -47,20 +50,7 @@ pub(super) fn local_filter(
         }
         let (sql, params) = match &term.kind {
             TermKind::Text(_) | TermKind::Field(..) => continue,
-            TermKind::Folder(name) => {
-                let ids = mailbox_ids(name, folders)?;
-                let marks = vec!["?"; ids.len()].join(", ");
-                let sql = format!(
-                    "EXISTS (SELECT 1 FROM message_mailboxes mm
-                     WHERE mm.account_id = m.account_id AND mm.email_id = m.email_id
-                       AND mm.mailbox_id IN ({marks}))"
-                );
-                let params = ids
-                    .into_iter()
-                    .map(|id| SqlValue::Text(id.into()))
-                    .collect();
-                (sql, params)
-            }
+            TermKind::Folder(name) => in_folder(name, folders)?,
             TermKind::HasAttachment => ("m.has_attachments = 1".to_string(), vec![]),
             TermKind::Keyword(Keyword::Seen) => ("m.is_read = 1".to_string(), vec![]),
             TermKind::Keyword(Keyword::Flagged) => ("m.is_starred = 1".to_string(), vec![]),
@@ -79,6 +69,38 @@ pub(super) fn local_filter(
         filter.matched = Some(matched.join(" AND "));
     }
     Ok(filter)
+}
+
+/// A message in a folder named `name`, in any account searched that has one.
+/// Mailbox ids are unique only within an account, so each goes with its
+/// account.
+fn in_folder(
+    name: &str,
+    folders: &[(String, Vec<Folder>)],
+) -> Result<(String, Vec<SqlValue>), SearchError> {
+    let mut any = Vec::new();
+    let mut params = Vec::new();
+    for (account_id, account_folders) in folders {
+        let Ok(ids) = mailbox_ids(name, account_folders) else {
+            continue;
+        };
+        any.push(format!(
+            "(mm.account_id = ? AND mm.mailbox_id IN ({}))",
+            vec!["?"; ids.len()].join(", ")
+        ));
+        params.push(SqlValue::Text(account_id.clone()));
+        params.extend(ids.into_iter().map(|id| SqlValue::Text(id.into())));
+    }
+    if any.is_empty() {
+        return Err(SearchError::UnknownFolder(name.to_string()));
+    }
+    let sql = format!(
+        "EXISTS (SELECT 1 FROM message_mailboxes mm
+         WHERE mm.account_id = m.account_id AND mm.email_id = m.email_id
+           AND ({}))",
+        any.join(" OR ")
+    );
+    Ok((sql, params))
 }
 
 /// The index column (`search_index`) an operator searches.
@@ -128,7 +150,7 @@ mod tests {
 
     fn filter(input: &str) -> LocalFilter {
         let query = SearchQuery::parse_in(input, &TimeZone::UTC);
-        local_filter(&query, &[]).expect("filter")
+        local_filter(&query, &[("a".into(), Vec::new())]).expect("filter")
     }
 
     fn matched(input: &str) -> String {

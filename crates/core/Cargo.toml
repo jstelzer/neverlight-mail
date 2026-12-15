@@ -89,7 +89,11 @@ name = "flags_move_delete"
 required-features = ["server-tests"]
 
 [[test]]
-name = "sync_push_search"
+name = "sync_push"
+required-features = ["server-tests"]
+
+[[test]]
+name = "search"
 required-features = ["server-tests"]
 
 [[test]]

@@ -196,3 +196,32 @@ fn nothing_to_search_for_is_empty() {
         );
     }
 }
+
+#[test]
+fn in_all_is_the_scope_not_a_folder() {
+    let query = SearchQuery::parse_in("in:all invoice", &TimeZone::UTC);
+    assert_eq!(query.scope(), SearchScope::AllAccounts);
+    assert_eq!(query.terms, vec![include(TermKind::Text(word("invoice")))]);
+
+    let one = SearchQuery::parse_in("in:inbox invoice", &TimeZone::UTC);
+    assert_eq!(one.scope(), SearchScope::Account);
+    assert_eq!(
+        SearchQuery::parse_in("IN:ALL x", &TimeZone::UTC).scope(),
+        SearchScope::AllAccounts
+    );
+}
+
+#[test]
+fn in_all_with_a_folder_keeps_the_folder() {
+    let query = SearchQuery::parse_in("in:all in:inbox", &TimeZone::UTC);
+    assert_eq!(query.scope(), SearchScope::AllAccounts);
+    assert_eq!(query.terms, vec![include(TermKind::Folder("inbox".into()))]);
+}
+
+#[test]
+fn in_all_alone_is_nothing_to_search_and_minus_in_all_is_a_word() {
+    assert!(SearchQuery::parse_in("in:all", &TimeZone::UTC).is_empty());
+    let query = SearchQuery::parse_in("-in:all", &TimeZone::UTC);
+    assert_eq!(query.scope(), SearchScope::Account);
+    assert_eq!(query.terms, vec![exclude(TermKind::Text(word("in:all")))]);
+}

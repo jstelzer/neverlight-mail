@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::folder::{SearchError, mailbox_ids};
-use super::query::{Field, Keyword, Polarity, SearchQuery, Term, TermKind, TextForm};
+use super::query::{Field, Keyword, Polarity, SearchQuery, SearchScope, Term, TermKind, TextForm};
 use crate::engine::models::Folder;
 
 /// The `filter` of an `Email/query`: a `FilterCondition`, or a
@@ -17,7 +17,29 @@ impl SearchFilter {
     }
 }
 
+/// What to ask one account's server.
+#[derive(Debug, Clone, PartialEq)]
+pub enum AccountSearch {
+    Ask(SearchFilter),
+    /// Nothing: an `in:all` search names a folder this account doesn't
+    /// have, so it has no hits.
+    Skip,
+}
+
 impl SearchQuery {
+    /// The query for one account's server, `folders` being its folders.
+    /// Searching every account (`in:all`), an account without the folder
+    /// `in:` names is skipped; searching one, that's an error.
+    pub fn account_search(&self, folders: &[Folder]) -> Result<AccountSearch, SearchError> {
+        match (self.jmap_filter(folders), self.scope()) {
+            (Ok(filter), _) => Ok(AccountSearch::Ask(filter)),
+            (Err(SearchError::UnknownFolder(_)), SearchScope::AllAccounts) => {
+                Ok(AccountSearch::Skip)
+            }
+            (Err(e), SearchScope::Account) => Err(e),
+        }
+    }
+
     /// The query as an `Email/query` filter: every term must match (`AND`).
     /// `in:` resolves against `folders`, the account's; a folder it doesn't
     /// name is an error rather than a search of nothing.

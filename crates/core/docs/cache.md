@@ -463,7 +463,7 @@ or when the cache holds `max_per_mailbox` of its emails
 | Atomic deltas | `delta_email_batch_removes_and_saves_atomically`, `delta_batch_saves_cross_mailbox_messages` | `message_queries.rs` |
 | Unknown membership (#21) | `an_email_with_unknown_membership_does_not_count` | `thread_queries/list_tests.rs` |
 | No `messages.mailbox_id` (#21) | `dropping_messages_mailbox_id_keeps_the_mail`, `removing_an_emails_first_mailbox_keeps_it_in_the_others` | `schema_tests.rs`, `folder_queries_tests.rs` |
-| A new email's thread (#13) | `a_reply_brings_the_rest_of_an_uncached_thread`; interop `a_reply_to_an_uncached_thread_counts_the_whole_thread` | `sync_tests.rs`, `tests/sync_push_search.rs` |
+| A new email's thread (#13) | `a_reply_brings_the_rest_of_an_uncached_thread`; interop `a_reply_to_an_uncached_thread_counts_the_whole_thread` | `sync_tests.rs`, `tests/sync_push.rs` |
 | Pending ops | `pending_op_preserved_during_sync_upsert`, `clear_pending_op_applies_server_flags`, `revert_pending_op_restores_server_flags`, `expire_pending_ops_reverts_old_ops`, `expire_pending_ops_preserves_fresh_ops`, `update_flags_sets_pending_op_at`, `clear_pending_op_clears_pending_op_at` | `message_queries.rs`, `flag_queries.rs` |
 | Body independence | `upsert_preserves_cached_body` | `message_queries.rs` |
 | Migrations | `a_fresh_cache_gets_every_step`, `a_failing_step_leaves_the_cache_at_the_step_before`, `a_cache_from_a_newer_app_is_refused` | `schema.rs` |

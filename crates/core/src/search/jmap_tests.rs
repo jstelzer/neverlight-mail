@@ -120,3 +120,25 @@ fn an_unknown_folder_is_an_error() {
 fn an_empty_query_filters_nothing() {
     assert_eq!(filter("", &[]), Ok(json!({})));
 }
+
+#[test]
+fn every_account_skips_one_without_the_folder() {
+    let query = SearchQuery::parse_in("in:all in:receipts", &TimeZone::UTC);
+    let has = [folder("mb-r", "Receipts", None)];
+    assert_eq!(
+        query.account_search(&has),
+        Ok(AccountSearch::Ask(SearchFilter(
+            json!({ "inMailbox": "mb-r" })
+        )))
+    );
+    assert_eq!(query.account_search(&[]), Ok(AccountSearch::Skip));
+}
+
+#[test]
+fn one_account_without_the_folder_is_an_error() {
+    let query = SearchQuery::parse_in("in:receipts", &TimeZone::UTC);
+    assert_eq!(
+        query.account_search(&[]),
+        Err(SearchError::UnknownFolder("receipts".into()))
+    );
+}
