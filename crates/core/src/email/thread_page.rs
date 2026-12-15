@@ -187,7 +187,7 @@ pub(crate) async fn fetch_thread_emails(
 }
 
 /// Format unix seconds as an RFC 3339 UTC date (`2026-01-15T10:30:00Z`).
-fn format_utc_date(secs: i64) -> String {
+pub(super) fn format_utc_date(secs: i64) -> String {
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400);
     let (year, month, day) = civil_from_days(days);
