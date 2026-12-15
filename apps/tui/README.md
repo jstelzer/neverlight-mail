@@ -17,7 +17,7 @@ Shares the same email engine, config files, and credential resolution as [neverl
 - SQLite cache for offline reading and instant startup
 - IMAP IDLE for live mailbox updates
 - Message threading with collapsible threads
-- Full-text search (FTS5 via cache)
+- Search: the cache as you type, the server on Enter, merged; operators, snippets, "did you mean"
 - Flag operations (read/unread, star)
 - Trash and archive
 - Compose, reply, reply all, and forward; drafts with attachments; JMAP send
@@ -131,11 +131,36 @@ you trust (your ssh session) and check the fingerprint.
 
 ### Search
 
-| Key     | Action                        |
-|---------|-------------------------------|
-| `/`     | Enter search mode             |
-| `Enter` | Submit search query           |
-| `Esc`   | Cancel search, restore folder |
+The cached mail is searched as you type. Enter also asks the server, so
+mail that was never cached is found; its hits are merged in, one row per
+thread, with what matched shown under each. If the server can't be reached,
+the status line says the results are the cache's only.
+
+| Key     | Action                                                        |
+|---------|---------------------------------------------------------------|
+| `/`     | Type a search (the current one's words kept, to refine)       |
+| `Enter` | Ask the server too, and move to the results                   |
+| `Tab`   | Take the "Did you mean" on the status line                    |
+| `o`     | On the results: newest first, oldest first, best match first  |
+| `Esc`   | Back to the folder                                            |
+
+The last row loads the server's next page. Words match anywhere (a word of
+three or more letters also matches words it starts); everything typed must
+match. Operators narrow:
+
+| Operator                       | Finds                                              |
+|--------------------------------|----------------------------------------------------|
+| `"q3 plan"`                    | These words, in this order                         |
+| `from:` `to:` `cc:` `subject:` | A word or `"phrase"` in that field                 |
+| `in:inbox`                     | A folder, by name, path or role                    |
+| `in:all`                       | Every account (with `in:`, that folder in each)    |
+| `has:attachment`               | Mail with attachments                              |
+| `is:unread` `is:read` `is:starred` |                                                |
+| `before:2026-12-01` `after:…`  | Received before / on or after that day (local)     |
+| `-term`                        | Excludes any of the above                          |
+
+Best match first ranks the cached hits (a word in the subject counts most);
+the server can't rank, so its other hits follow, newest first.
 
 ### Compose
 
@@ -301,7 +326,7 @@ Inline:
 │ Archive  │   From — Subj    │ │  (inline image)    │ │
 │          │                   │ └────────────────────┘ │
 └──────────┴───────────────────┴────────────────────────┘
- Status bar / Search: query_
+ Status bar / /search query_
 ```
 
 ## Architecture

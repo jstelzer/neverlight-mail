@@ -69,7 +69,13 @@ src/
     │                  new snapshot when the pane's width changes; links numbered under it with
     │                  their text (html-safe-md `original_links`), since most are tracker redirects
     ├── navigation.rs — Keyboard/mouse handlers, focus cycling, load more at the last row
-    ├── search.rs    — FTS5 cache search
+    ├── search.rs    — Search (#222, core `search`): `SearchState` (typing or browsing); each
+    │                  keystroke runs the cache's search (and `suggest` when it finds nothing:
+    │                  Tab takes it), Enter asks each server (`SearchQuery::accounts`, core
+    │                  `email::search_account` in a JoinSet) into core's `Results`; `o`: `SearchOrder::next`;
+    │                  the last row asks for more pages. Background reloads leave a search
+    │                  alone (`spawn_load_threads`); moving folder or account leaves it.
+    │                  ui/search.rs: the typing line, the order in the title, snippets
     ├── sync.rs      — Folder, thread-page and conversation loading (core `threads`)
     ├── vacation.rs  — The auto-reply (#178, core `vacation`): `A` opens a panel on core's
     │                  `VacationForm` (on/off, first day away, day back, subject, text);
@@ -114,7 +120,7 @@ All JMAP and cache calls run via `tokio::spawn`, sending results through `BgResu
 - `Conversation` — a thread's emails with bodies
 - `FlagOp` — thread flag confirmation/rollback (carries the pre-op flags)
 - `MoveOp` — thread trash/archive confirmation/rollback (JMAP moves are atomic — no postcondition check)
-- `SearchResults` — FTS5 search results (one row per hit)
+- `Search` — the cache's hits (with "did you mean"), or one server's page or failure
 - `Draft` — draft saves, queues, discards, resumes, pending pushes
 - `Outbox` — drains, the outbox list, Retry / Edit / Discard results
 - `Vacation` — an auto-reply read (for the account list, or for the panel) or saved

@@ -73,7 +73,10 @@ crates/core/
 │   │                         (collapseThreads), SearchSnippet/get in the same request (a server
 │   │                         refusing it is asked again without; Snippet as SnippetPart text,
 │   │                         never markup), pages by receivedAt (SearchFrom / SearchCursor,
-│   │                         newest or oldest; the server can't rank); junk.rs: moves into
+│   │                         newest or oldest; the server can't rank); search_account.rs:
+│   │                         one account's part of a search, for every frontend's task (no
+│   │                         client: Reconnect; folders from the cache if none loaded; in:all
+│   │                         without the folder: an empty page, nothing sent); junk.rs: moves into
 │   │                         Junk set $junk, out of it (not to Trash) $notjunk (JunkTraining, #104)
 │   │                         original.rs: a message's own HTML on demand (#35, get_original), put
 │   │                         through html-safe-md's prepare_original, with the media parts its cid:

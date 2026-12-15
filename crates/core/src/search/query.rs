@@ -133,6 +133,15 @@ impl SearchQuery {
         self.scope
     }
 
+    /// The accounts whose servers it asks: `active`, or under `in:all`
+    /// every one of `accounts`.
+    pub fn accounts<'a>(&self, active: &'a str, accounts: &[&'a str]) -> Vec<&'a str> {
+        match self.scope {
+            SearchScope::Account => vec![active],
+            SearchScope::AllAccounts => accounts.to_vec(),
+        }
+    }
+
     /// Nothing to search for: blank, or only operators still being typed.
     pub fn is_empty(&self) -> bool {
         self.terms.is_empty()

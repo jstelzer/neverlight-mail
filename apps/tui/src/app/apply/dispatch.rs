@@ -53,9 +53,7 @@ impl App {
                 thread,
                 result,
             } => self.apply_move_op(account_id, lane_epoch, destination_name, thread, result),
-            BgResult::SearchResults { lane_epoch, result } => {
-                self.apply_search_results(lane_epoch, result)
-            }
+            BgResult::Search(result) => self.apply_search(result),
             BgResult::Draft(result) => self.apply_draft(result),
             BgResult::Outbox(result) => self.apply_outbox(result),
             BgResult::Attachment(result) => self.apply_attachment(result),

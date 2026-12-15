@@ -101,8 +101,8 @@ pub mod email {
     pub use crate::engine::email::{
         InlinePart, JunkTraining, Original, OriginalBody, OriginalLink, SearchCursor, SearchFrom,
         SearchHit, SearchPage, Snippet, SnippetPart, destroy, get_body, get_original,
-        get_summaries, move_batch, move_to, query_and_get, search, set_flag, set_flags_batch,
-        trash,
+        get_summaries, move_batch, move_to, query_and_get, search, search_account, set_flag,
+        set_flags_batch, trash,
     };
 }
 
