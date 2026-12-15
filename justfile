@@ -820,11 +820,30 @@ tart-install: tart-drain
         exit 1
     fi
     mkdir -p "{{tart_home}}/bin" "{{tart_logs}}" "$(dirname "{{tart_plist}}")"
-    cp ci/tart/lib.sh ci/tart/notify.sh ci/tart/build-image.sh ci/tart/runner.sh "{{tart_home}}/bin/"
+    cp ci/tart/lib.sh ci/tart/notify.sh ci/tart/build-image.sh ci/tart/runner.sh ci/tart/toggle.sh "{{tart_home}}/bin/"
     sed -e "s|__NL_HOME__|{{tart_home}}|" -e "s|__LOGS__|{{tart_logs}}|" \
         ci/tart/com.neverlight.ci-runner.plist > "{{tart_plist}}"
     launchctl bootstrap "gui/$(id -u)" "{{tart_plist}}"
     echo "Runner started. Log: {{tart_logs}}/runner.log"
+
+# Turn the installed runner off (APPLE_RUNNER deleted, service drains; stays
+# off across logins) or on, without waiting for a job (ci/tart/toggle.sh)
+[macos]
+tart-toggle state="toggle":
+    @"{{tart_home}}/bin/toggle.sh" {{state}}
+
+# An app that toggles the runner: ~/Applications/Neverlight CI Runner.app
+# (Spotlight, Dock, or a Shortcuts/Automator step); needs tart-install first
+[macos]
+tart-toggle-app:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    app="$HOME/Applications/Neverlight CI Runner.app"
+    mkdir -p "$HOME/Applications"
+    rm -rf "$app"
+    osacompile -o "$app" -e \
+        'do shell script "\"$HOME/Library/Application Support/neverlight-ci/bin/toggle.sh\" toggle"'
+    echo "Built $app"
 
 # Stop (after any running job) and remove the runner service; images stay
 [macos]
