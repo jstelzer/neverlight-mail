@@ -174,7 +174,10 @@ pub mod setup {
 }
 
 pub mod search {
-    pub use crate::engine::search::{SearchError, SearchFilter, SearchOrder, SearchQuery};
+    pub use crate::engine::search::{
+        AccountSearch, Found, Results, SearchError, SearchFilter, SearchOrder, SearchQuery,
+        SearchRow, SearchScope, ServerStatus,
+    };
 }
 
 pub mod store {

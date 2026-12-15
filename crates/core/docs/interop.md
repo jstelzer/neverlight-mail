@@ -12,7 +12,8 @@ weekly; `just test-interop` runs the same locally.
 |---|---|---|---|---|
 | `mailbox_query_body` | ✅ | ✅ | ✅ | ✅ |
 | `flags_move_delete` | ✅ | ✅ | ✅, 1 left out (1) | ✅, 1 left out (6) |
-| `sync_push_search` | ✅ | ✅ | ✅ | ✅ |
+| `sync_push` | ✅ | ✅ | ✅ | ✅ |
+| `search` | ✅ | ✅ | ✅, 3 left out (10) | ✅ |
 | `threads_paging` | ✅ | ✅ | ✅ | ✅ |
 | `send_identity` | ✅, 1 left out (8) | ✅, 2 left out (7, 8) | ✅, 1 left out (8) | ✅ |
 | `drafts_sync` (real send) | ✅, 1 left out (5) | ✅ | ✅ | ✅ (3), 1 left out (5) |
@@ -47,6 +48,10 @@ weekly; `just test-interop` runs the same locally.
    `https://test.neverlight.com`), made by the first run.
 9. `contacts_are_synced_and_suggested` (#179): James has no JMAP contacts
    (RFC 9610), so it's left out there. Stalwart, Cyrus and Fastmail run it.
+10. `a_thread_is_one_hit` and `pages_follow_on_in_either_order`: the memory
+   build ignores `collapseThreads`, so every matching email is a hit.
+   `an_excluded_keyword_narrows_the_search`: its `notKeyword` stops
+   excluding late in the full run (see "How the servers differ"; #222).
 
 Fastmail is the production target, so its column comes from `just
 test-fastmail`: the Fastmail workflow (`.github/workflows/fastmail.yml`) runs

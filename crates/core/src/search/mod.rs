@@ -5,10 +5,12 @@ mod folder;
 mod jmap;
 mod order;
 mod query;
+mod results;
 
 pub use folder::SearchError;
 pub(crate) use folder::mailbox_ids;
-pub use jmap::SearchFilter;
+pub use jmap::{AccountSearch, SearchFilter};
 pub use order::SearchOrder;
-pub use query::SearchQuery;
 pub(crate) use query::{Field, Keyword, Polarity, TermKind, Text, TextForm};
+pub use query::{SearchQuery, SearchScope};
+pub use results::{Found, Results, SearchRow, ServerStatus};

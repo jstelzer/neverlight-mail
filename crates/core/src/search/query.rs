@@ -4,7 +4,9 @@
 //!
 //! Words and `"quoted phrases"` match anywhere; operators narrow:
 //! `from:`, `to:`, `cc:`, `subject:` (a word or a quoted phrase),
-//! `in:<folder>` (its name, path or role), `has:attachment`, `is:unread`,
+//! `in:<folder>` (its name, path or role), `in:all` (every account, not a
+//! folder; with another `in:`, that folder in each account that has it),
+//! `has:attachment`, `is:unread`,
 //! `is:read`, `is:starred` (or `is:flagged`), `before:` and `after:` (a day,
 //! `YYYY-MM-DD` or `YYYY/MM/DD`, in local time). A leading `-` excludes
 //! any of them. Everything must match. An operator with a value it doesn't
@@ -15,10 +17,22 @@ use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 
-/// A parsed search: its terms, all of which must match.
+/// A parsed search: its terms, all of which must match, and the accounts
+/// it searches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchQuery {
     terms: Vec<Term>,
+    scope: SearchScope,
+}
+
+/// Which accounts a search covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SearchScope {
+    /// The account the search was started in.
+    #[default]
+    Account,
+    /// Every account (`in:all`).
+    AllAccounts,
 }
 
 /// One condition, and whether a message must match it or must not.
@@ -86,11 +100,37 @@ impl SearchQuery {
     }
 
     pub(crate) fn parse_in(input: &str, tz: &TimeZone) -> SearchQuery {
+        let mut scope = SearchScope::Account;
         let terms = tokens(input)
             .into_iter()
-            .filter_map(|token| term(token, tz))
+            .filter_map(|token| {
+                // `in:all` is the scope, not a folder; `-in:all` excludes
+                // nothing it could name, so it's a word like any value an
+                // operator doesn't take.
+                if token.key.as_deref() == Some("in") && token.value.eq_ignore_ascii_case("all") {
+                    return match token.polarity {
+                        Polarity::Include => {
+                            scope = SearchScope::AllAccounts;
+                            None
+                        }
+                        Polarity::Exclude => Some(Term {
+                            polarity: Polarity::Exclude,
+                            kind: TermKind::Text(Text {
+                                value: format!("in:{}", token.value),
+                                form: token.form,
+                            }),
+                        }),
+                    };
+                }
+                term(token, tz)
+            })
             .collect();
-        SearchQuery { terms }
+        SearchQuery { terms, scope }
+    }
+
+    /// The accounts it searches.
+    pub fn scope(&self) -> SearchScope {
+        self.scope
     }
 
     /// Nothing to search for: blank, or only operators still being typed.

@@ -300,3 +300,53 @@ fn an_unknown_folder_fails_the_search() {
     assert!(matches!(err, CacheError::Search(_)), "{err:?}");
     assert_eq!(err.to_string(), "No folder named \"receipts\"");
 }
+
+// -- in:all --
+
+/// Accounts a and b, each with an inbox and a message in it; b's inbox
+/// has the id a uses for its archive, as JMAP ids are per account.
+fn two_accounts() -> Connection {
+    let conn = setup_conn();
+    do_save_folders(
+        &conn,
+        "a",
+        &[
+            folder("mb-1", "Inbox", Some("inbox")),
+            folder("mb-2", "Archive", None),
+        ],
+    )
+    .expect("a's folders");
+    do_save_folders(&conn, "b", &[folder("mb-2", "Inbox", Some("inbox"))]).expect("b's folders");
+    let mut a_inbox = sample_message("a-1", "mb-1", "budget in a's inbox");
+    a_inbox.timestamp = 300;
+    let mut a_archive = sample_message("a-2", "mb-2", "budget in a's archive");
+    a_archive.timestamp = 200;
+    let mut b_inbox = sample_message("b-1", "mb-2", "budget in b's inbox");
+    b_inbox.timestamp = 100;
+    do_save_messages(&conn, "a", &[a_inbox, a_archive]).expect("a's mail");
+    do_save_messages(&conn, "b", &[b_inbox]).expect("b's mail");
+    conn
+}
+
+#[test]
+fn in_all_searches_every_account() {
+    let conn = two_accounts();
+    assert_eq!(found(&conn, "budget"), vec!["a-1", "a-2"]);
+    assert_eq!(found(&conn, "in:all budget"), vec!["a-1", "a-2", "b-1"]);
+}
+
+#[test]
+fn in_all_with_a_folder_takes_each_accounts_own() {
+    let conn = two_accounts();
+    // b's inbox is mb-2, which in a is the archive: a's archive stays out.
+    assert_eq!(found(&conn, "in:all in:inbox budget"), vec!["a-1", "b-1"]);
+    assert_eq!(found(&conn, "in:all in:archive"), vec!["a-2"]);
+}
+
+#[test]
+fn in_all_fails_only_if_no_account_has_the_folder() {
+    let conn = two_accounts();
+    let err = do_search(&conn, "a", "in:all in:receipts", SearchOrder::Newest)
+        .expect_err("no account has it");
+    assert_eq!(err.to_string(), "No folder named \"receipts\"");
+}

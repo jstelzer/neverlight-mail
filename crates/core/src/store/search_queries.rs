@@ -7,10 +7,11 @@ use rusqlite::types::Value as SqlValue;
 
 use super::message_queries::row_to_summary;
 use crate::engine::models::MessageSummary;
-use crate::engine::search::{SearchOrder, SearchQuery};
+use crate::engine::search::{SearchOrder, SearchQuery, SearchScope};
 
-/// The account's cached messages `query` finds (#222's language), at most
-/// 200, in `order`.
+/// The cached messages `query` finds (#222's language), at most 200, in
+/// `order`: the account's, or under `in:all` every account's, ranked
+/// together.
 pub(super) fn do_search(
     conn: &Connection,
     account_id: &str,
@@ -21,7 +22,14 @@ pub(super) fn do_search(
     if query.is_empty() {
         return Ok(Vec::new());
     }
-    let folders = do_load_folders(conn, account_id)?;
+    let accounts = match query.scope() {
+        SearchScope::Account => vec![account_id.to_string()],
+        SearchScope::AllAccounts => cached_accounts(conn)?,
+    };
+    let folders = accounts
+        .iter()
+        .map(|id| Ok((id.clone(), do_load_folders(conn, id)?)))
+        .collect::<Result<Vec<_>, CacheError>>()?;
     let filter = local_filter(&query, &folders)?;
 
     // The rows the text matches; scored only when they're ranked, as bm25
@@ -42,6 +50,7 @@ pub(super) fn do_search(
         ),
         (None, _) => (String::new(), by_date(order)),
     };
+    let account_marks = vec!["?"; accounts.len()].join(", ");
     let rest = match filter.sql.as_str() {
         "" => String::new(),
         sql => format!("AND {sql}"),
@@ -56,18 +65,19 @@ pub(super) fn do_search(
                     (SELECT GROUP_CONCAT(mm.mailbox_id) FROM message_mailboxes mm
                      WHERE mm.account_id = m.account_id AND mm.email_id = m.email_id) AS mailbox_ids
              FROM messages m {hits}
-             WHERE m.account_id = ? {rest}
+             WHERE m.account_id IN ({account_marks}) {rest}
              ORDER BY {order}
              LIMIT 200"
         ))
         .map_err(sqlite("Search prepare error"))?;
 
-    // In the order the statement reads them: the match, the account, the rest.
+    // In the order the statement reads them: the match, the accounts, the
+    // rest.
     let params = filter
         .matched
         .map(SqlValue::Text)
         .into_iter()
-        .chain(std::iter::once(SqlValue::Text(account_id.to_string())))
+        .chain(accounts.into_iter().map(SqlValue::Text))
         .chain(filter.params);
     let rows = stmt
         .query_map(rusqlite::params_from_iter(params), row_to_summary)
@@ -78,6 +88,19 @@ pub(super) fn do_search(
         results.push(row.map_err(sqlite("Search row error"))?);
     }
     Ok(results)
+}
+
+/// Every account with folders in the cache.
+fn cached_accounts(conn: &Connection) -> Result<Vec<String>, CacheError> {
+    let mut stmt = conn
+        .prepare("SELECT DISTINCT account_id FROM folders ORDER BY account_id")
+        .map_err(sqlite("Search accounts prepare error"))?;
+    let accounts = stmt
+        .query_map([], |row| row.get("account_id"))
+        .map_err(sqlite("Search accounts query error"))?
+        .collect::<Result<Vec<String>, _>>()
+        .map_err(sqlite("Search accounts row error"))?;
+    Ok(accounts)
 }
 
 /// `ORDER BY` for a date order; with nothing to rank, `Relevance` is newest

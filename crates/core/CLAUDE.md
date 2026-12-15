@@ -109,7 +109,13 @@ crates/core/
 │   │                         (a local day), -term; an operator value it doesn't take is a
 │   │                         word), jmap.rs (jmap_filter: the Email/query filter), folder.rs
 │   │                         (in: by name, path or role; SearchError::UnknownFolder), order.rs
-│   │                         (SearchOrder: Newest by default, Oldest, Relevance; only the cache ranks)
+│   │                         (SearchOrder: Newest by default, Oldest, Relevance; only the cache ranks),
+│   │                         results.rs (step 4, Results: synchronous, fed by each frontend's
+│   │                         tasks; one row per thread per account, Found::Cache/Server/Both;
+│   │                         server-only threads interleaved by date; a failed server keeps the
+│   │                         cache's rows, policy::respond says what to do); in:all is the
+│   │                         query's SearchScope (account_search skips an account without the
+│   │                         in: folder; the cache searches every account in one query)
 │   ├── capabilities.rs     — CapabilityAccounts: the account holding each optional capability
 │   │                         (vacation response, Masked Email): its primaryAccounts entry, else
 │   │                         the mail account, only if that account lists it; contacts: every
@@ -219,7 +225,9 @@ crates/core/
 ├── tests/
 │   ├── mailbox_query_body.rs    — Session, mailbox, query, body tests
 │   ├── flags_move_delete.rs     — Flag ops, move/trash, mailbox CRUD
-│   ├── sync_push_search.rs      — Delta sync, SSE push, search, capabilities
+│   ├── sync_push.rs             — Delta sync, SSE push, capabilities
+│   ├── search.rs                — The server's search (#222): threads, operators, snippets,
+│   │                              paging; cache and server hits merged (Results)
 │   ├── send_identity.rs         — Identity fetch
 │   ├── drafts_sync.rs           — Draft push, resume elsewhere, discard, send to Sent
 │   ├── outbox.rs                — Queue offline, wait, send on reconnecting (#11)
