@@ -1,4 +1,5 @@
 use crate::engine::models::AttachmentData;
+use crate::engine::search::SearchOrder;
 use crate::engine::store::CacheHandle;
 use crate::engine::store::test_support::{ACCOUNT, email, folder};
 
@@ -121,7 +122,7 @@ async fn search_finds_a_saved_message_by_subject() {
         .await
         .expect("save");
     let found = cache
-        .search(ACCOUNT.into(), "invoice".into())
+        .search(ACCOUNT.into(), "invoice".into(), SearchOrder::Newest)
         .await
         .expect("search");
     let ids: Vec<&str> = found.iter().map(|m| m.email_id.as_str()).collect();

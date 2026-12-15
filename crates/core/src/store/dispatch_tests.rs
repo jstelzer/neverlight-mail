@@ -18,6 +18,7 @@ use crate::engine::drafts::DraftId;
 use crate::engine::models::{
     CoverageEnd, CoverageMark, FetchedThreadPage, ThreadCursor, ThreadPageRequest,
 };
+use crate::engine::search::SearchOrder;
 use crate::engine::store::CacheHandle;
 
 /// The mailbox sizes measured: filled to the first, measured, then to the
@@ -174,7 +175,10 @@ async fn scenario(
             while !stop.get() {
                 // Two words: each in about a fifth of the bodies.
                 let query = format!("{} {}", words.word(), words.word());
-                cache.search(ACCOUNT.into(), query).await.expect("search");
+                cache
+                    .search(ACCOUNT.into(), query, SearchOrder::Newest)
+                    .await
+                    .expect("search");
             }
         }));
     }
@@ -255,7 +259,10 @@ async fn alone(cache: &CacheHandle, size: usize) {
     for _ in 0..20 {
         let query = format!("{} {}", words.word(), words.word());
         let t = Instant::now();
-        cache.search(ACCOUNT.into(), query).await.expect("search");
+        cache
+            .search(ACCOUNT.into(), query, SearchOrder::Newest)
+            .await
+            .expect("search");
         times.push(t.elapsed());
     }
     times.sort();

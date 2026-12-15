@@ -173,7 +173,7 @@ pub mod setup {
 }
 
 pub mod search {
-    pub use crate::engine::search::{SearchError, SearchFilter, SearchQuery};
+    pub use crate::engine::search::{SearchError, SearchFilter, SearchOrder, SearchQuery};
 }
 
 pub mod store {

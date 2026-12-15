@@ -1,3 +1,5 @@
+use neverlight_mail_core::search::SearchOrder;
+
 use super::{App, BgResult, Lane, Phase};
 
 impl App {
@@ -10,7 +12,7 @@ impl App {
         let tx = self.bg_tx.clone();
         let handle = tokio::spawn(async move {
             let result = cache
-                .search(account_id, query)
+                .search(account_id, query, SearchOrder::Newest)
                 .await
                 .map_err(|e| e.to_string());
             let _ = tx.send(BgResult::SearchResults { lane_epoch, result });

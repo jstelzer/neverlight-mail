@@ -3,6 +3,7 @@ use cosmic::widget;
 use futures::future::{AbortHandle, Abortable};
 
 use neverlight_mail_core::models::ThreadSummary;
+use neverlight_mail_core::search::SearchOrder;
 
 use super::{AppModel, ComposePhase, ListEnd, Message, Phase, SearchPhase};
 
@@ -50,8 +51,11 @@ impl AppModel {
                     let (abort_handle, abort_reg) = AbortHandle::new_pair();
                     self.search_abort = Some(abort_handle);
                     return cosmic::task::future(async move {
-                        match Abortable::new(cache.search(account_id, query.clone()), abort_reg)
-                            .await
+                        match Abortable::new(
+                            cache.search(account_id, query.clone(), SearchOrder::Newest),
+                            abort_reg,
+                        )
+                        .await
                         {
                             Ok(result) => Message::SearchResultsLoaded {
                                 query,

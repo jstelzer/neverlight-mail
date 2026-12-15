@@ -8,14 +8,20 @@ use crate::engine::search::{
     Field, Keyword, Polarity, SearchError, SearchQuery, TermKind, Text, TextForm, mailbox_ids,
 };
 
-/// The conditions, ANDed, with their parameters in order (`?`).
+/// A search as SQL.
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct LocalFilter {
+    /// Every included text term (words, phrases, from: to: cc: subject:) as
+    /// one FTS5 query, ANDed: the rows it matches are the ones ranked
+    /// (`search_index::RANK`). `None` when the search has no text to match.
+    pub(super) matched: Option<String>,
+    /// The other conditions, ANDed (empty for none), with their parameters
+    /// in order (`?`).
     pub(super) sql: String,
     pub(super) params: Vec<SqlValue>,
 }
 
-/// A row the full-text index matches.
+/// A row the full-text index matches: how an excluded text term is tested.
 const MATCHES: &str = "m.rowid IN (SELECT rowid FROM message_fts WHERE message_fts MATCH ?)";
 
 pub(super) fn local_filter(
@@ -23,18 +29,24 @@ pub(super) fn local_filter(
     folders: &[Folder],
 ) -> Result<LocalFilter, SearchError> {
     let mut filter = LocalFilter::default();
+    let mut matched = Vec::new();
     for term in query.terms() {
+        let text_query = match &term.kind {
+            TermKind::Text(text) => Some(fts(None, text)),
+            TermKind::Field(field, text) => Some(fts(Some(column(*field)), text)),
+            _ => None,
+        };
+        if let Some(text_query) = text_query {
+            match term.polarity {
+                Polarity::Include => matched.push(text_query),
+                Polarity::Exclude => {
+                    filter.and(Polarity::Exclude, MATCHES, vec![SqlValue::Text(text_query)])
+                }
+            }
+            continue;
+        }
         let (sql, params) = match &term.kind {
-            TermKind::Text(text) => (MATCHES.to_string(), vec![fts(None, text)]),
-            TermKind::Field(Field::From, text) => {
-                (MATCHES.to_string(), vec![fts(Some("sender"), text)])
-            }
-            TermKind::Field(Field::Subject, text) => {
-                (MATCHES.to_string(), vec![fts(Some("subject"), text)])
-            }
-            // Not in the index yet: a substring of the header.
-            TermKind::Field(Field::To, text) => contains("m.recipient", text),
-            TermKind::Field(Field::Cc, text) => contains("m.cc", text),
+            TermKind::Text(_) | TermKind::Field(..) => continue,
             TermKind::Folder(name) => {
                 let ids = mailbox_ids(name, folders)?;
                 let marks = vec!["?"; ids.len()].join(", ");
@@ -63,7 +75,20 @@ pub(super) fn local_filter(
         };
         filter.and(term.polarity, &sql, params);
     }
+    if !matched.is_empty() {
+        filter.matched = Some(matched.join(" AND "));
+    }
     Ok(filter)
+}
+
+/// The index column (`search_index`) an operator searches.
+fn column(field: Field) -> &'static str {
+    match field {
+        Field::From => "sender",
+        Field::To => "recipient",
+        Field::Cc => "cc",
+        Field::Subject => "subject",
+    }
 }
 
 impl LocalFilter {
@@ -83,30 +108,16 @@ impl LocalFilter {
 /// quoted string, so nothing typed is read as FTS5 syntax; a word of three
 /// or more characters also matches words it starts (`inv` finds
 /// "Invoice"), a phrase only itself.
-fn fts(column: Option<&str>, text: &Text) -> SqlValue {
+fn fts(column: Option<&str>, text: &Text) -> String {
     let quoted = format!("\"{}\"", text.value.replace('"', "\"\""));
     let prefix = match text.form {
         TextForm::Word if text.value.chars().count() >= 3 => "*",
         TextForm::Word | TextForm::Phrase => "",
     };
-    let query = match column {
+    match column {
         Some(column) => format!("{column} : {quoted}{prefix}"),
         None => format!("{quoted}{prefix}"),
-    };
-    SqlValue::Text(query)
-}
-
-/// `column` holds `text` anywhere (ASCII case ignored, as `LIKE` does).
-fn contains(column: &str, text: &Text) -> (String, Vec<SqlValue>) {
-    let escaped = text
-        .value
-        .replace('\\', "\\\\")
-        .replace('%', "\\%")
-        .replace('_', "\\_");
-    (
-        format!("IFNULL({column}, '') LIKE ? ESCAPE '\\'"),
-        vec![SqlValue::Text(format!("%{escaped}%"))],
-    )
+    }
 }
 
 #[cfg(test)]
@@ -120,50 +131,52 @@ mod tests {
         local_filter(&query, &[]).expect("filter")
     }
 
-    fn text(value: &str) -> SqlValue {
-        SqlValue::Text(value.into())
+    fn matched(input: &str) -> String {
+        filter(input).matched.expect("text to match")
     }
 
     #[test]
     fn words_match_by_prefix_from_three_characters() {
-        assert_eq!(
-            filter("in inv").params,
-            vec![text("\"in\""), text("\"inv\"*")]
-        );
+        assert_eq!(matched("in inv"), "\"in\" AND \"inv\"*");
     }
 
     #[test]
     fn a_phrase_matches_only_itself() {
-        assert_eq!(filter("\"q3 plan\"").params, vec![text("\"q3 plan\"")]);
+        assert_eq!(matched("\"q3 plan\""), "\"q3 plan\"");
     }
 
     #[test]
     fn fts_syntax_typed_is_searched_as_text() {
+        assert_eq!(matched("a\"b OR NEAR(x)"), "\"a\" AND \"b OR NEAR(x)\"");
+    }
+
+    #[test]
+    fn each_operator_searches_its_index_column() {
         assert_eq!(
-            filter("a\"b OR NEAR(x)").params,
-            vec![text("\"a\""), text("\"b OR NEAR(x)\"")]
+            matched("from:alice to:bob cc:dave subject:\"q3 plan\""),
+            "sender : \"alice\"* AND recipient : \"bob\"* AND cc : \"dave\"* \
+             AND subject : \"q3 plan\""
         );
     }
 
     #[test]
-    fn from_and_subject_search_their_index_columns() {
-        assert_eq!(
-            filter("from:alice subject:\"q3 plan\"").params,
-            vec![text("sender : \"alice\"*"), text("subject : \"q3 plan\"")]
-        );
+    fn without_text_nothing_is_matched() {
+        let filter = filter("is:starred");
+        assert_eq!(filter.matched, None);
+        assert_eq!(filter.sql, "(m.is_starred = 1)");
     }
 
     #[test]
-    fn to_escapes_like_wildcards() {
-        assert_eq!(filter("to:a_b%c").params, vec![text("%a\\_b\\%c%")]);
-    }
-
-    #[test]
-    fn an_excluded_term_is_negated() {
-        let filter = filter("budget -is:starred");
+    fn an_excluded_term_is_negated_and_not_ranked() {
+        let filter = filter("budget -from:alice -is:starred");
+        assert_eq!(filter.matched.as_deref(), Some("\"budget\"*"));
         assert_eq!(
             filter.sql,
-            format!("({MATCHES}) AND NOT (m.is_starred = 1)")
+            format!("NOT ({MATCHES}) AND NOT (m.is_starred = 1)")
+        );
+        assert_eq!(
+            filter.params,
+            vec![SqlValue::Text("sender : \"alice\"*".into())]
         );
     }
 }

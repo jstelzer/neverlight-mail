@@ -2,6 +2,7 @@ use rusqlite::Connection;
 
 use super::*;
 use crate::engine::models::Folder;
+use crate::engine::search::SearchOrder;
 use crate::engine::store::folder_queries::do_save_folders;
 use crate::engine::store::message_queries::{do_remove_message, do_save_messages};
 use crate::engine::store::schema::migrated_in_memory;
@@ -39,7 +40,8 @@ fn fts_finds_updated_subject() {
     )
     .expect("save");
 
-    let hits_before = do_search(&conn, "a", "original").expect("search before");
+    let hits_before =
+        do_search(&conn, "a", "original", SearchOrder::Newest).expect("search before");
     assert_eq!(hits_before.len(), 1);
 
     // Update subject via upsert
@@ -47,13 +49,13 @@ fn fts_finds_updated_subject() {
     updated.timestamp = 200;
     do_save_messages(&conn, "a", &[updated]).expect("upsert");
 
-    let hits_old = do_search(&conn, "a", "original").expect("search old");
+    let hits_old = do_search(&conn, "a", "original", SearchOrder::Newest).expect("search old");
     assert!(
         hits_old.is_empty(),
         "old subject should not match after update"
     );
 
-    let hits_new = do_search(&conn, "a", "completely").expect("search new");
+    let hits_new = do_search(&conn, "a", "completely", SearchOrder::Newest).expect("search new");
     assert_eq!(hits_new.len(), 1, "new subject should match after update");
 }
 
@@ -69,12 +71,13 @@ fn fts_removes_deleted_message() {
     )
     .expect("save");
 
-    let hits_before = do_search(&conn, "a", "findable").expect("search before");
+    let hits_before =
+        do_search(&conn, "a", "findable", SearchOrder::Newest).expect("search before");
     assert_eq!(hits_before.len(), 1);
 
     do_remove_message(&conn, "a", "e1").expect("remove");
 
-    let hits_after = do_search(&conn, "a", "findable").expect("search after");
+    let hits_after = do_search(&conn, "a", "findable", SearchOrder::Newest).expect("search after");
     assert!(hits_after.is_empty(), "FTS should not find deleted message");
 }
 
@@ -91,15 +94,15 @@ fn search_prefix_matching() {
     .expect("save");
 
     // Short prefix (< 3 chars) should not get wildcard expansion
-    let _hits_short = do_search(&conn, "a", "in").expect("search short");
+    let _hits_short = do_search(&conn, "a", "in", SearchOrder::Newest).expect("search short");
     // FTS5 behavior: "in" won't match "Invoice" without wildcard
     // This is expected — short tokens are kept as-is
 
     // 3+ char prefix should match via wildcard expansion
-    let hits_prefix = do_search(&conn, "a", "inv").expect("search prefix");
+    let hits_prefix = do_search(&conn, "a", "inv", SearchOrder::Newest).expect("search prefix");
     assert_eq!(hits_prefix.len(), 1, "prefix 'inv' should match 'Invoice'");
 
-    let hits_full = do_search(&conn, "a", "invoice").expect("search full");
+    let hits_full = do_search(&conn, "a", "invoice", SearchOrder::Newest).expect("search full");
     assert_eq!(hits_full.len(), 1);
 }
 
@@ -122,7 +125,7 @@ fn search_results_are_isolated_per_account() {
     )
     .expect("save b");
 
-    let hits_a = do_search(&conn, "a", "unique_needle").expect("search a");
+    let hits_a = do_search(&conn, "a", "unique_needle", SearchOrder::Newest).expect("search a");
     assert_eq!(
         hits_a.len(),
         1,
@@ -130,7 +133,7 @@ fn search_results_are_isolated_per_account() {
     );
     assert_eq!(hits_a[0].email_id, "e1");
 
-    let hits_b = do_search(&conn, "b", "unique_needle").expect("search b");
+    let hits_b = do_search(&conn, "b", "unique_needle", SearchOrder::Newest).expect("search b");
     assert_eq!(
         hits_b.len(),
         1,
@@ -176,9 +179,13 @@ fn two_invoices() -> Connection {
     conn
 }
 
-fn found(conn: &Connection, query: &str) -> Vec<String> {
-    let hits = do_search(conn, "a", query).expect("search");
+fn found_in(conn: &Connection, query: &str, order: SearchOrder) -> Vec<String> {
+    let hits = do_search(conn, "a", query, order).expect("search");
     hits.into_iter().map(|m| m.email_id).collect()
+}
+
+fn found(conn: &Connection, query: &str) -> Vec<String> {
+    found_in(conn, query, SearchOrder::Newest)
 }
 
 #[test]
@@ -205,6 +212,71 @@ fn each_operator_narrows_the_search() {
 }
 
 #[test]
+fn newest_and_oldest_order_by_date() {
+    let conn = two_invoices();
+    assert_eq!(found(&conn, "invoice"), vec!["e-april", "e-march"]);
+    assert_eq!(
+        found_in(&conn, "invoice", SearchOrder::Oldest),
+        vec!["e-march", "e-april"]
+    );
+    assert_eq!(
+        found_in(&conn, "after:2026-01-01", SearchOrder::Oldest),
+        vec!["e-march", "e-april"]
+    );
+}
+
+/// April is newer and has "march" in its body; March has it in the subject.
+fn march_in_aprils_body() -> Connection {
+    let conn = two_invoices();
+    conn.execute(
+        "UPDATE messages SET body_rendered = 'about the march invoice' \
+         WHERE email_id = 'e-april'",
+        [],
+    )
+    .expect("april's body");
+    conn
+}
+
+#[test]
+fn relevance_puts_a_subject_match_above_a_newer_body_match() {
+    let conn = march_in_aprils_body();
+    assert_eq!(
+        found_in(&conn, "march", SearchOrder::Relevance),
+        vec!["e-march", "e-april"]
+    );
+    assert_eq!(found(&conn, "march"), vec!["e-april", "e-march"]);
+}
+
+#[test]
+fn relevance_without_text_is_newest_first() {
+    let conn = two_invoices();
+    assert_eq!(
+        found_in(&conn, "after:2026-01-01", SearchOrder::Relevance),
+        vec!["e-april", "e-march"]
+    );
+}
+
+#[test]
+fn to_and_cc_match_words_of_the_address() {
+    let conn = two_invoices();
+    assert_eq!(found(&conn, "to:bob@example.com"), vec!["e-march"]);
+    assert_eq!(found(&conn, "to:bo"), Vec::<String>::new());
+    assert_eq!(found(&conn, "cc:dav"), vec!["e-april"]);
+}
+
+#[test]
+fn accents_typed_or_not_find_each_other() {
+    let conn = two_invoices();
+    conn.execute(
+        "UPDATE messages SET subject = 'Résumé for March' WHERE email_id = 'e-march'",
+        [],
+    )
+    .expect("accented subject");
+    assert_eq!(found(&conn, "resume"), vec!["e-march"]);
+    assert_eq!(found(&conn, "subject:résumé"), vec!["e-march"]);
+}
+
+#[test]
 fn a_minus_excludes() {
     let conn = two_invoices();
     assert_eq!(found(&conn, "invoice -from:alice"), vec!["e-april"]);
@@ -223,7 +295,8 @@ fn a_phrase_matches_its_words_in_order() {
 #[test]
 fn an_unknown_folder_fails_the_search() {
     let conn = two_invoices();
-    let err = do_search(&conn, "a", "in:receipts").expect_err("no such folder");
+    let err =
+        do_search(&conn, "a", "in:receipts", SearchOrder::Newest).expect_err("no such folder");
     assert!(matches!(err, CacheError::Search(_)), "{err:?}");
     assert_eq!(err.to_string(), "No folder named \"receipts\"");
 }

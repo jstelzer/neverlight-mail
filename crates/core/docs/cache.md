@@ -254,8 +254,18 @@ it's the server's to rebuild.
 
 ### `message_fts`
 
-FTS5 over `(subject, sender, body_rendered)`, kept in step with `messages`
-by triggers. `do_search` filters by `account_id`.
+FTS5 over `(subject, sender, recipient, cc, body_rendered)` (#222 step 2,
+`store/search_index.rs`), kept in step with `messages` by triggers. A body is
+indexed once it's been fetched. The tokenizer folds accents
+(`unicode61 remove_diacritics 2`: "resume" finds "résumé"). There are no
+prefix indexes: they cost more than they save (`search_index.rs`). `do_search` filters by `account_id` and orders by
+the caller's `SearchOrder`: newest first (the default), oldest first, or
+relevance, which ranks by `bm25()` with the subject weighted most, then the
+sender, the recipients and the body, the newer first among equals (a search
+with no text, only `is:`, `in:` or dates, has nothing to rank and comes
+newest first). bm25 normalizes by the whole row's length, so of two equally
+good matches the shorter message comes first. Only the cache can rank: JMAP
+sorts by properties, not relevance.
 
 ## Coverage
 
@@ -457,7 +467,7 @@ or when the cache holds `max_per_mailbox` of its emails
 | Pending ops | `pending_op_preserved_during_sync_upsert`, `clear_pending_op_applies_server_flags`, `revert_pending_op_restores_server_flags`, `expire_pending_ops_reverts_old_ops`, `expire_pending_ops_preserves_fresh_ops`, `update_flags_sets_pending_op_at`, `clear_pending_op_clears_pending_op_at` | `message_queries.rs`, `flag_queries.rs` |
 | Body independence | `upsert_preserves_cached_body` | `message_queries.rs` |
 | Migrations | `a_fresh_cache_gets_every_step`, `a_failing_step_leaves_the_cache_at_the_step_before`, `a_cache_from_a_newer_app_is_refused` | `schema.rs` |
-| FTS | `fts_triggers_work`, `fts_finds_updated_subject`, `fts_removes_deleted_message`, `search_prefix_matching` | `schema.rs`, `search_queries.rs` |
+| FTS | `fts_triggers_work`, `fts_finds_updated_subject`, `fts_removes_deleted_message`, `search_prefix_matching`, `the_step_indexes_what_was_cached`, `accents_are_folded_both_ways`, `the_triggers_keep_every_column_current`, `a_subject_match_outranks_a_newer_body_match` | `schema.rs`, `search_index.rs`, `search_queries.rs` |
 | Folder cascade | `folder_removal_cascades_to_messages_and_attachments`, `remove_folders_by_id_cascades`, `remove_folders_by_id_does_not_affect_others`, `upsert_folders_does_not_delete_unmentioned`, `save_folders_updates_existing_mailbox_when_path_changes` | `message_queries.rs`, `folder_queries.rs` |
 | Folder order, state | `load_folders_sorts_inbox_first_then_by_sort_order_then_alpha`, `state_get_set_round_trip`, `an_unversioned_cache_keeps_its_data_and_loses_its_markers`, `bodies_from_an_older_render_are_dropped` | `folder_queries.rs`, `schema.rs` |
 | Flag round-trip | `flag_encoding_round_trips_all_combinations` | `flag_queries.rs` |

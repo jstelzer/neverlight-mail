@@ -104,7 +104,8 @@ crates/core/
 │   │                         subject: in: has:attachment is:unread/read/starred before:/after:
 │   │                         (a local day), -term; an operator value it doesn't take is a
 │   │                         word), jmap.rs (jmap_filter: the Email/query filter), folder.rs
-│   │                         (in: by name, path or role; SearchError::UnknownFolder)
+│   │                         (in: by name, path or role; SearchError::UnknownFolder), order.rs
+│   │                         (SearchOrder: Newest by default, Oldest, Relevance; only the cache ranks)
 │   ├── capabilities.rs     — CapabilityAccounts: the account holding each optional capability
 │   │                         (vacation response, Masked Email): its primaryAccounts entry, else
 │   │                         the mail account, only if that account lists it; contacts: every
@@ -197,10 +198,13 @@ crates/core/
 │       ├── message_queries.rs   — Message CRUD, save/load/prune/delta
 │       ├── body_queries.rs      — Body cache load/save
 │       ├── flag_queries.rs      — Flag ops, pending-op expiry
-│       ├── search_queries.rs    — The cache's search (a SearchQuery, newest first, 200)
-│       ├── search_filter.rs     — A SearchQuery as SQL: FTS5 for words, from: and subject: (each
-│       │                          one quoted string, so nothing typed is FTS5 syntax), LIKE for
-│       │                          to:/cc: until the index has them, columns for the rest
+│       ├── search_queries.rs    — The cache's search (a SearchQuery, in a SearchOrder: newest,
+│       │                          oldest, or relevance by bm25; 200)
+│       ├── search_filter.rs     — A SearchQuery as SQL: one FTS5 query for the included words,
+│       │                          phrases and from: to: cc: subject: (each one quoted string, so
+│       │                          nothing typed is FTS5 syntax), columns for the rest
+│       ├── search_index.rs      — message_fts (#222 step 2): subject, sender, recipient, cc, body;
+│       │                          accents folded, no prefix indexes (measured); RANK (bm25 weights)
 │       ├── thread_queries/      — mod.rs re-exports; list.rs (thread list pages, single rows),
 │       │                          conversation.rs (load/save a conversation), members.rs (a
 │       │                          thread's cached emails, what counts toward it); tests in *_tests.rs

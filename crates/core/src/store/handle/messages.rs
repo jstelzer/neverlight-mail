@@ -5,6 +5,7 @@ use crate::engine::store::CacheHandle;
 use crate::engine::store::error::CacheError;
 
 use crate::engine::models::{AttachmentData, MessageSummary};
+use crate::engine::search::SearchOrder;
 use crate::engine::store::commands::CacheCmd;
 
 impl CacheHandle {
@@ -100,14 +101,17 @@ impl CacheHandle {
         .await
     }
 
+    /// The account's cached messages `query` finds, at most 200, in `order`.
     pub async fn search(
         &self,
         account_id: String,
         query: String,
+        order: SearchOrder,
     ) -> Result<Vec<MessageSummary>, CacheError> {
         self.ask(|reply| CacheCmd::Search {
             account_id,
             query,
+            order,
             reply,
         })
         .await

@@ -153,9 +153,10 @@ fn run(conn: &Connection, cmd: CacheCmd) {
         CacheCmd::Search {
             account_id,
             query,
+            order,
             reply,
         } => {
-            let _ = reply.send(search_queries::do_search(conn, &account_id, &query));
+            let _ = reply.send(search_queries::do_search(conn, &account_id, &query, order));
         }
         CacheCmd::LoadThreads {
             account_id,
