@@ -15,6 +15,7 @@ extension FfiMaskedList: @unchecked Sendable {}
 extension FfiContactList: @unchecked Sendable {}
 extension FfiOriginal: @unchecked Sendable {}
 extension FfiVerifiedAccount: @unchecked Sendable {}
+extension FfiSearch: @unchecked Sendable {}
 
 // Transparent structs containing RustString (a class) need explicit Sendable
 // so they can cross async boundaries in generated swift-bridge wrappers.
@@ -45,6 +46,8 @@ extension FfiAutoReply: @unchecked Sendable {}
 extension FfiMaskedAccess: @unchecked Sendable {}
 extension FfiMaskedState: @unchecked Sendable {}
 extension FfiContactsSync: @unchecked Sendable {}
+extension FfiSearchOrder: @unchecked Sendable {}
+extension FfiServerState: @unchecked Sendable {}
 
 // Every bridge call throws FfiError. Its text is the description, so
 // errorMessage() and localizedDescription show it; decide from the case.

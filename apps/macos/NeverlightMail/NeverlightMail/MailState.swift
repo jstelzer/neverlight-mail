@@ -63,7 +63,19 @@ final class MailState {
     var selectedMessage: MessageInfo?
     var isLoadingBody: Bool = false
     var searchQuery: String = ""
+    /// The list shows a search (#222), until it's cleared.
     var isSearching: Bool = false
+    var searchOrder: SearchOrder = .newest
+    /// What each search row matched, by message id.
+    var searchSnippets: [String: SearchSnippet] = [:]
+    /// "Did you mean", when the cache found nothing.
+    var searchSuggestion: String?
+    /// A server has another page of the search.
+    var searchHasMore: Bool = false
+    @ObservationIgnored var currentSearch: FfiSearch?
+    /// The account the search started in; its rows carry no account label.
+    @ObservationIgnored var searchedFrom: String?
+    @ObservationIgnored var searchAsked: SearchServers = .skip
     var mailboxPhase: MailboxPhase = .idle
     var status: String = "Ready"
     var isConnecting: Bool = false

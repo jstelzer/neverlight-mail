@@ -1,7 +1,7 @@
 //! The swift-bridge declarations, alone so the lint expectation in `bridge/mod.rs`
 //! covers only bridges and their glue. One bridge per file: this one, `outbox.rs`
 //! (#11), `policy.rs` (#17), `setup.rs` (#128), `vacation.rs` (#178), `masked_email.rs` (#177), `contacts.rs` (#179) and
-//! `original.rs` (#35),
+//! `original.rs` (#35) and `search.rs` (#222),
 //! which reuse its types
 //! (`already_declared`).
 
@@ -12,6 +12,7 @@ mod masked_email;
 mod original;
 mod outbox;
 mod policy;
+mod search;
 mod setup;
 mod vacation;
 pub(super) use contacts::{FfiContact, FfiContactsSync};
@@ -20,6 +21,9 @@ pub(super) use original::FfiOriginalKind;
 pub(super) use outbox::{FfiDrained, FfiOutboxItem, FfiSendState, FfiUnqueued};
 pub(super) use policy::{
     FfiDoing, FfiFinish, FfiRecovery, FfiRefreshDecision, FfiResponse, FfiRetry, FfiUrgency,
+};
+pub(super) use search::{
+    FfiFound, FfiSearchOrder, FfiSearchRow, FfiServerState, FfiSnippetKind, FfiSnippetPart,
 };
 pub(super) use setup::{FfiOAuthGrant, FfiSavedAccount};
 pub(super) use vacation::{FfiAutoReply, FfiVacationForm};
@@ -336,8 +340,6 @@ pub(super) mod ffi {
         async fn fetch_body(&self, email_id: String) -> Result<FfiBodyResult, FfiError>;
 
         async fn load_cached_folders(&self) -> Result<FfiFolderList, FfiError>;
-
-        async fn search(&self, query: String) -> Result<FfiMessageList, FfiError>;
 
         async fn set_thread_flag(
             &self,

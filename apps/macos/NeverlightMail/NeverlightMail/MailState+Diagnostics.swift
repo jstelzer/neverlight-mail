@@ -67,6 +67,7 @@ extension MailState {
         await store.invalidateOperationGenerations()
         await store.resetRefreshLane()
         isSearching = false
+        resetSearchResults()
         await projectRefreshLaneDiagnostics()
         messageActionGate.reset()
     }

@@ -197,18 +197,6 @@ extension MailStore {
         return Self.convertConversation(result)
     }
 
-    func search(query: String, accountHint: String?) async throws -> [MessageInfo] {
-        let session: FfiJmapSession?
-        if let accountHint {
-            session = sessions[accountHint]
-        } else {
-            session = sessions.values.first
-        }
-        guard let session else { throw MailStoreError.noSession }
-        let result = try await session.search(query)
-        return Self.convertMessages(result)
-    }
-
     /// Who a reply to `message` goes to (core `reply::recipients`). `nil`
     /// without a session for its account.
     func replyRecipients(_ message: MessageInfo, scope: ReplyScope) -> (to: String, cc: String)? {

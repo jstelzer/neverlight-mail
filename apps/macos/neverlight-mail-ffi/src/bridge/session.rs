@@ -1,8 +1,7 @@
 use neverlight_mail_core::backfill::BackfillStep;
 use neverlight_mail_core::config::HistorySync;
 use neverlight_mail_core::error::JmapError;
-use neverlight_mail_core::models::{MessageSummary, ThreadCursor, ThreadSummary};
-use neverlight_mail_core::search::{SearchOrder, SearchQuery};
+use neverlight_mail_core::models::{ThreadCursor, ThreadSummary};
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::{FlagOp, backfill, email, mailbox, rights, submit, sync, threads};
 
@@ -216,33 +215,6 @@ impl FfiJmapSession {
     pub async fn load_cached_folders(&self) -> Result<FfiFolderList, FfiError> {
         let folders = self.cache()?.load_folders(self.account_id.clone()).await?;
         Ok(FfiFolderList::new(folders))
-    }
-
-    /// The server's search for `query`, in #222's language; `in:` names one
-    /// of the account's folders (the cached ones, else the server's).
-    pub async fn search(&self, query: String) -> Result<FfiMessageList, FfiError> {
-        let query = SearchQuery::parse(&query);
-        if query.is_empty() {
-            return Ok(FfiMessageList::new(Vec::new(), String::new()));
-        }
-        let folders = match &self.cache {
-            Some(cache) => cache.load_folders(self.account_id.clone()).await?,
-            None => mailbox::fetch_all(&self.client).await?,
-        };
-        let filter = query.jmap_filter(&folders)?;
-        // One hit per thread, newest first; snippets and paging reach Swift
-        // in #222's step 6.
-        let start = email::SearchFrom::Start(SearchOrder::Newest);
-        let page = email::search(&self.client, &filter, &start, 200).await?;
-        let results = page
-            .hits
-            .into_iter()
-            .map(|hit| MessageSummary {
-                account_id: self.account_id.clone(),
-                ..hit.email
-            })
-            .collect();
-        Ok(FfiMessageList::new(results, String::new()))
     }
 
     pub fn sender_address(&self) -> String {

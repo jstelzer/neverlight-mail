@@ -353,3 +353,48 @@ pub fn ffi_fixture_original_unshowable() -> super::FfiOriginal {
         "the message's HTML nests <noscript> too deeply".to_owned(),
     ))
 }
+
+/// A search's rows (#222): two cached, a server's hit with snippets and
+/// another page, another account's server failed.
+pub fn ffi_fixture_search() -> super::FfiSearch {
+    use neverlight_mail_core::email::{SearchFrom, SearchHit, SearchPage, Snippet, SnippetPart};
+    use neverlight_mail_core::error::Recovery;
+    use neverlight_mail_core::search::{Results, SearchOrder, SearchQuery};
+
+    let at = |email_id: &str, thread: &str, timestamp: i64| MessageSummary {
+        thread_id: Some(thread.to_owned()),
+        timestamp,
+        ..message(email_id, UNICODE)
+    };
+    let mut results = Results::new(
+        SearchOrder::Newest,
+        vec![at("e2", "t2", 200), at("e1", "t1", 100)],
+    );
+    results.asking("acct");
+    results.asking("other");
+    results.server_page(
+        "acct",
+        SearchPage {
+            hits: vec![SearchHit {
+                email: at("e3", "t3", 300),
+                snippet: Some(Snippet {
+                    subject: Some(vec![
+                        SnippetPart::Text("the ".to_owned()),
+                        SnippetPart::Match(UNICODE.to_owned()),
+                    ]),
+                    preview: Some(vec![SnippetPart::Match("key".to_owned())]),
+                }),
+            }],
+            total: None,
+            next: Some(SearchFrom::Start(SearchOrder::Newest)),
+        },
+    );
+    results.server_failed("other", Recovery::NeedsCredentials);
+    super::FfiSearch::new(
+        SearchQuery::parse("in:all key"),
+        SearchOrder::Newest,
+        "acct".to_owned(),
+        results,
+        Some("keys".to_owned()),
+    )
+}

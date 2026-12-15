@@ -11,7 +11,7 @@ macOS + iOS SwiftUI frontend for [neverlight-mail-core](../../crates/core). Nati
 - **Message browsing** — newest-first, read/star indicators, thread indentation
 - **Message body** — markdown rendering with full MIME parsing
 - **Inline attachments** — image previews, save-to-disk for all types
-- **Full-text search** — SQLite FTS5 across subject, sender, body
+- **Search** — typing searches the cache (subject, sender, To, Cc, body); Return asks each server too, and its hits merge in, one row per conversation, with what matched in bold. Operators: `from:` `to:` `cc:` `subject:` `in:` (`in:all`: every account) `is:unread` `is:read` `is:starred` `has:attachment` `before:` `after:` (a local day), `-` to exclude, quotes for a phrase. The scope bar picks the order (Newest, Oldest, Best Match). When nothing matches, it offers a corrected search ("did you mean")
 - **Drag and drop** — drag messages onto folders to move
 - **Context menu** — right-click for delete, move, read/star toggle, reply, forward
 - **Keyboard shortcuts** — in the menus: ⌘N compose, ⌘R refresh, ⌥⌘↓ / ⌥⌘↑ next / previous, ⌘⌫ delete (or Delete in the list), ⌘E archive, ⌘U read, ⇧⌘S star, ⇧⌘R reply, ⌥⇧⌘R reply all, ⇧⌘F forward
@@ -136,7 +136,7 @@ The bridge exposes these operations to Swift:
 |-------------|-----------------------------------------------------------------------|
 | **Setup**   | `ffi_setup_verify`, `ffi_setup_verify_oauth`, `ffi_setup_save`, `ffi_store_token` |
 | **Connect** | `ffi_resolve_accounts`, `ffi_connect_account`                         |
-| **Read**    | `fetch_folders`, `fetch_messages`, `fetch_body`, `search`             |
+| **Read**    | `fetch_folders`, `fetch_messages`, `fetch_body`, `search_cache`, `search_server` |
 | **Cache**   | `load_cached_folders`, `load_cached_messages`                         |
 | **Mutate**  | `move_message`, `set_flag`                                            |
 | **Send**    | `send_message`, `send_message_with_attachments`                       |

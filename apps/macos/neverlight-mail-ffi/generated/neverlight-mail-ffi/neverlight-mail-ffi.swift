@@ -1612,31 +1612,6 @@ extension FfiJmapSessionRef {
         }
     }
 
-    public func search<GenericIntoRustString: IntoRustString>(_ query: GenericIntoRustString) async throws -> FfiMessageList {
-        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiMessageListAndFfiError) {
-            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$search>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
-            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiMessageListAndFfiError$ResultOk: wrapper.cb(.success(FfiMessageList(ptr: rustFnRetVal.payload.ok))) case __swift_bridge__$ResultFfiMessageListAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
-        }
-
-        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiMessageList, Error>) in
-            let callback = { rustFnRetVal in
-                continuation.resume(with: rustFnRetVal)
-            }
-
-            let wrapper = CbWrapper$FfiJmapSession$search(cb: callback)
-            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
-
-            __swift_bridge__$FfiJmapSession$search(wrapperPtr, onComplete, ptr, { let rustString = query.intoRustString(); rustString.isOwned = false; return rustString.ptr }())
-        })
-    }
-    class CbWrapper$FfiJmapSession$search {
-        var cb: (Result<FfiMessageList, Error>) -> ()
-    
-        public init(cb: @escaping (Result<FfiMessageList, Error>) -> ()) {
-            self.cb = cb
-        }
-    }
-
     public func set_thread_flag<GenericIntoRustString: IntoRustString>(_ mailbox_id: GenericIntoRustString, _ thread_id: GenericIntoRustString, _ latest_email_id: GenericIntoRustString, _ flag: GenericIntoRustString, _ value: Bool) async throws -> () {
         func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultVoidAndFfiError) {
             let wrapper = Unmanaged<CbWrapper$FfiJmapSession$set_thread_flag>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
@@ -5002,6 +4977,689 @@ extension FfiSyncRetry: Vectorizable {
 
     public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
         __swift_bridge__$Vec_FfiSyncRetry$len(vecPtr)
+    }
+}
+
+
+
+public func ffi_fixture_search() -> FfiSearch {
+    FfiSearch(ptr: __swift_bridge__$ffi_fixture_search())
+}
+public enum FfiSearchOrder {
+    case Newest
+    case Oldest
+    case Relevance
+}
+extension FfiSearchOrder {
+    func intoFfiRepr() -> __swift_bridge__$FfiSearchOrder {
+        switch self {
+            case FfiSearchOrder.Newest:
+                return __swift_bridge__$FfiSearchOrder(tag: __swift_bridge__$FfiSearchOrder$Newest)
+            case FfiSearchOrder.Oldest:
+                return __swift_bridge__$FfiSearchOrder(tag: __swift_bridge__$FfiSearchOrder$Oldest)
+            case FfiSearchOrder.Relevance:
+                return __swift_bridge__$FfiSearchOrder(tag: __swift_bridge__$FfiSearchOrder$Relevance)
+        }
+    }
+}
+extension __swift_bridge__$FfiSearchOrder {
+    func intoSwiftRepr() -> FfiSearchOrder {
+        switch self.tag {
+            case __swift_bridge__$FfiSearchOrder$Newest:
+                return FfiSearchOrder.Newest
+            case __swift_bridge__$FfiSearchOrder$Oldest:
+                return FfiSearchOrder.Oldest
+            case __swift_bridge__$FfiSearchOrder$Relevance:
+                return FfiSearchOrder.Relevance
+            default:
+                fatalError("Unreachable")
+        }
+    }
+}
+extension __swift_bridge__$Option$FfiSearchOrder {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiSearchOrder> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiSearchOrder>) -> __swift_bridge__$Option$FfiSearchOrder {
+        if let v = val {
+            return __swift_bridge__$Option$FfiSearchOrder(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiSearchOrder(is_some: false, val: __swift_bridge__$FfiSearchOrder())
+        }
+    }
+}
+extension FfiSearchOrder: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiSearchOrder$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiSearchOrder$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: Self) {
+        __swift_bridge__$Vec_FfiSearchOrder$push(vecPtr, value.intoFfiRepr())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiSearchOrder$pop(vecPtr)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiSearchOrder$get(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiSearchOrder$get_mut(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<Self> {
+        UnsafePointer<Self>(OpaquePointer(__swift_bridge__$Vec_FfiSearchOrder$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiSearchOrder$len(vecPtr)
+    }
+}
+public enum FfiFound {
+    case Cache
+    case Server
+    case Both
+}
+extension FfiFound {
+    func intoFfiRepr() -> __swift_bridge__$FfiFound {
+        switch self {
+            case FfiFound.Cache:
+                return __swift_bridge__$FfiFound(tag: __swift_bridge__$FfiFound$Cache)
+            case FfiFound.Server:
+                return __swift_bridge__$FfiFound(tag: __swift_bridge__$FfiFound$Server)
+            case FfiFound.Both:
+                return __swift_bridge__$FfiFound(tag: __swift_bridge__$FfiFound$Both)
+        }
+    }
+}
+extension __swift_bridge__$FfiFound {
+    func intoSwiftRepr() -> FfiFound {
+        switch self.tag {
+            case __swift_bridge__$FfiFound$Cache:
+                return FfiFound.Cache
+            case __swift_bridge__$FfiFound$Server:
+                return FfiFound.Server
+            case __swift_bridge__$FfiFound$Both:
+                return FfiFound.Both
+            default:
+                fatalError("Unreachable")
+        }
+    }
+}
+extension __swift_bridge__$Option$FfiFound {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiFound> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiFound>) -> __swift_bridge__$Option$FfiFound {
+        if let v = val {
+            return __swift_bridge__$Option$FfiFound(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiFound(is_some: false, val: __swift_bridge__$FfiFound())
+        }
+    }
+}
+extension FfiFound: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiFound$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiFound$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: Self) {
+        __swift_bridge__$Vec_FfiFound$push(vecPtr, value.intoFfiRepr())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiFound$pop(vecPtr)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiFound$get(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiFound$get_mut(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<Self> {
+        UnsafePointer<Self>(OpaquePointer(__swift_bridge__$Vec_FfiFound$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiFound$len(vecPtr)
+    }
+}
+public enum FfiServerState {
+    case NotAsked
+    case Asking
+    case Answered
+}
+extension FfiServerState {
+    func intoFfiRepr() -> __swift_bridge__$FfiServerState {
+        switch self {
+            case FfiServerState.NotAsked:
+                return __swift_bridge__$FfiServerState(tag: __swift_bridge__$FfiServerState$NotAsked)
+            case FfiServerState.Asking:
+                return __swift_bridge__$FfiServerState(tag: __swift_bridge__$FfiServerState$Asking)
+            case FfiServerState.Answered:
+                return __swift_bridge__$FfiServerState(tag: __swift_bridge__$FfiServerState$Answered)
+        }
+    }
+}
+extension __swift_bridge__$FfiServerState {
+    func intoSwiftRepr() -> FfiServerState {
+        switch self.tag {
+            case __swift_bridge__$FfiServerState$NotAsked:
+                return FfiServerState.NotAsked
+            case __swift_bridge__$FfiServerState$Asking:
+                return FfiServerState.Asking
+            case __swift_bridge__$FfiServerState$Answered:
+                return FfiServerState.Answered
+            default:
+                fatalError("Unreachable")
+        }
+    }
+}
+extension __swift_bridge__$Option$FfiServerState {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiServerState> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiServerState>) -> __swift_bridge__$Option$FfiServerState {
+        if let v = val {
+            return __swift_bridge__$Option$FfiServerState(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiServerState(is_some: false, val: __swift_bridge__$FfiServerState())
+        }
+    }
+}
+extension FfiServerState: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiServerState$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiServerState$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: Self) {
+        __swift_bridge__$Vec_FfiServerState$push(vecPtr, value.intoFfiRepr())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiServerState$pop(vecPtr)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiServerState$get(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiServerState$get_mut(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<Self> {
+        UnsafePointer<Self>(OpaquePointer(__swift_bridge__$Vec_FfiServerState$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiServerState$len(vecPtr)
+    }
+}
+public enum FfiSnippetKind {
+    case Text
+    case Match
+}
+extension FfiSnippetKind {
+    func intoFfiRepr() -> __swift_bridge__$FfiSnippetKind {
+        switch self {
+            case FfiSnippetKind.Text:
+                return __swift_bridge__$FfiSnippetKind(tag: __swift_bridge__$FfiSnippetKind$Text)
+            case FfiSnippetKind.Match:
+                return __swift_bridge__$FfiSnippetKind(tag: __swift_bridge__$FfiSnippetKind$Match)
+        }
+    }
+}
+extension __swift_bridge__$FfiSnippetKind {
+    func intoSwiftRepr() -> FfiSnippetKind {
+        switch self.tag {
+            case __swift_bridge__$FfiSnippetKind$Text:
+                return FfiSnippetKind.Text
+            case __swift_bridge__$FfiSnippetKind$Match:
+                return FfiSnippetKind.Match
+            default:
+                fatalError("Unreachable")
+        }
+    }
+}
+extension __swift_bridge__$Option$FfiSnippetKind {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiSnippetKind> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiSnippetKind>) -> __swift_bridge__$Option$FfiSnippetKind {
+        if let v = val {
+            return __swift_bridge__$Option$FfiSnippetKind(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiSnippetKind(is_some: false, val: __swift_bridge__$FfiSnippetKind())
+        }
+    }
+}
+extension FfiSnippetKind: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiSnippetKind$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiSnippetKind$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: Self) {
+        __swift_bridge__$Vec_FfiSnippetKind$push(vecPtr, value.intoFfiRepr())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiSnippetKind$pop(vecPtr)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiSnippetKind$get(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiSnippetKind$get_mut(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<Self> {
+        UnsafePointer<Self>(OpaquePointer(__swift_bridge__$Vec_FfiSnippetKind$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiSnippetKind$len(vecPtr)
+    }
+}
+public struct FfiSnippetPart {
+    public var text: RustString
+    public var kind: FfiSnippetKind
+
+    public init(text: RustString,kind: FfiSnippetKind) {
+        self.text = text
+        self.kind = kind
+    }
+
+    @inline(__always)
+    func intoFfiRepr() -> __swift_bridge__$FfiSnippetPart {
+        { let val = self; return __swift_bridge__$FfiSnippetPart(text: { let rustString = val.text.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), kind: val.kind.intoFfiRepr()); }()
+    }
+}
+extension __swift_bridge__$FfiSnippetPart {
+    @inline(__always)
+    func intoSwiftRepr() -> FfiSnippetPart {
+        { let val = self; return FfiSnippetPart(text: RustString(ptr: val.text), kind: val.kind.intoSwiftRepr()); }()
+    }
+}
+extension __swift_bridge__$Option$FfiSnippetPart {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiSnippetPart> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiSnippetPart>) -> __swift_bridge__$Option$FfiSnippetPart {
+        if let v = val {
+            return __swift_bridge__$Option$FfiSnippetPart(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiSnippetPart(is_some: false, val: __swift_bridge__$FfiSnippetPart())
+        }
+    }
+}
+public struct FfiSearchRow {
+    public var found: FfiFound
+    public var subject_parts: UInt
+    public var preview_parts: UInt
+
+    public init(found: FfiFound,subject_parts: UInt,preview_parts: UInt) {
+        self.found = found
+        self.subject_parts = subject_parts
+        self.preview_parts = preview_parts
+    }
+
+    @inline(__always)
+    func intoFfiRepr() -> __swift_bridge__$FfiSearchRow {
+        { let val = self; return __swift_bridge__$FfiSearchRow(found: val.found.intoFfiRepr(), subject_parts: val.subject_parts, preview_parts: val.preview_parts); }()
+    }
+}
+extension __swift_bridge__$FfiSearchRow {
+    @inline(__always)
+    func intoSwiftRepr() -> FfiSearchRow {
+        { let val = self; return FfiSearchRow(found: val.found.intoSwiftRepr(), subject_parts: val.subject_parts, preview_parts: val.preview_parts); }()
+    }
+}
+extension __swift_bridge__$Option$FfiSearchRow {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiSearchRow> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiSearchRow>) -> __swift_bridge__$Option$FfiSearchRow {
+        if let v = val {
+            return __swift_bridge__$Option$FfiSearchRow(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiSearchRow(is_some: false, val: __swift_bridge__$FfiSearchRow())
+        }
+    }
+}
+
+
+
+
+extension FfiJmapSessionRef {
+    public func search_cache<GenericIntoRustString: IntoRustString>(_ query: GenericIntoRustString, _ order: FfiSearchOrder) async throws -> FfiSearch {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiSearchAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$search_cache>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiSearchAndFfiError$ResultOk: wrapper.cb(.success(FfiSearch(ptr: rustFnRetVal.payload.ok))) case __swift_bridge__$ResultFfiSearchAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiSearch, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$search_cache(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$search_cache(wrapperPtr, onComplete, ptr, { let rustString = query.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), order.intoFfiRepr())
+        })
+    }
+    class CbWrapper$FfiJmapSession$search_cache {
+        var cb: (Result<FfiSearch, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiSearch, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+
+    public func search_server(_ search: FfiSearch) async throws -> FfiServerState {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiServerStateAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$search_server>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiServerStateAndFfiError$ResultOk: wrapper.cb(.success(rustFnRetVal.payload.ok.intoSwiftRepr())) case __swift_bridge__$ResultFfiServerStateAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiServerState, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$search_server(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$search_server(wrapperPtr, onComplete, ptr, {search.isOwned = false; return search.ptr;}())
+        })
+    }
+    class CbWrapper$FfiJmapSession$search_server {
+        var cb: (Result<FfiServerState, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiServerState, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+}
+
+public class FfiSearch: FfiSearchRefMut {
+    var isOwned: Bool = true
+
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+
+    deinit {
+        if isOwned {
+            __swift_bridge__$FfiSearch$_free(ptr)
+        }
+    }
+}
+public class FfiSearchRefMut: FfiSearchRef {
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+}
+public class FfiSearchRef {
+    var ptr: UnsafeMutableRawPointer
+
+    public init(ptr: UnsafeMutableRawPointer) {
+        self.ptr = ptr
+    }
+}
+extension FfiSearchRef {
+    public func handle() -> FfiSearch {
+        FfiSearch(ptr: __swift_bridge__$FfiSearch$handle(ptr))
+    }
+
+    public func accounts_to_ask<GenericIntoRustString: IntoRustString>(_ accounts: RustVec<GenericIntoRustString>) -> RustVec<RustString> {
+        RustVec(ptr: __swift_bridge__$FfiSearch$accounts_to_ask(ptr, { let val = accounts; val.isOwned = false; return val.ptr }()))
+    }
+
+    public func more_accounts() -> RustVec<RustString> {
+        RustVec(ptr: __swift_bridge__$FfiSearch$more_accounts(ptr))
+    }
+
+    public func suggestion() -> RustString {
+        RustString(ptr: __swift_bridge__$FfiSearch$suggestion(ptr))
+    }
+
+    public func server_state() -> FfiServerState {
+        __swift_bridge__$FfiSearch$server_state(ptr).intoSwiftRepr()
+    }
+
+    public func failure_count() -> UInt {
+        __swift_bridge__$FfiSearch$failure_count(ptr)
+    }
+
+    public func failure_account_at(_ index: UInt) -> RustString {
+        RustString(ptr: __swift_bridge__$FfiSearch$failure_account_at(ptr, index))
+    }
+
+    public func failure_response_at(_ index: UInt) -> FfiResponse {
+        __swift_bridge__$FfiSearch$failure_response_at(ptr, index).intoSwiftRepr()
+    }
+
+    public func rows() -> FfiSearchRows {
+        FfiSearchRows(ptr: __swift_bridge__$FfiSearch$rows(ptr))
+    }
+}
+extension FfiSearch: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiSearch$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiSearch$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: FfiSearch) {
+        __swift_bridge__$Vec_FfiSearch$push(vecPtr, {value.isOwned = false; return value.ptr;}())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let pointer = __swift_bridge__$Vec_FfiSearch$pop(vecPtr)
+        if pointer == nil {
+            return nil
+        } else {
+            return (FfiSearch(ptr: pointer!) as! Self)
+        }
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiSearchRef> {
+        let pointer = __swift_bridge__$Vec_FfiSearch$get(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiSearchRef(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiSearchRefMut> {
+        let pointer = __swift_bridge__$Vec_FfiSearch$get_mut(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiSearchRefMut(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<FfiSearchRef> {
+        UnsafePointer<FfiSearchRef>(OpaquePointer(__swift_bridge__$Vec_FfiSearch$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiSearch$len(vecPtr)
+    }
+}
+
+
+public class FfiSearchRows: FfiSearchRowsRefMut {
+    var isOwned: Bool = true
+
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+
+    deinit {
+        if isOwned {
+            __swift_bridge__$FfiSearchRows$_free(ptr)
+        }
+    }
+}
+public class FfiSearchRowsRefMut: FfiSearchRowsRef {
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+}
+public class FfiSearchRowsRef {
+    var ptr: UnsafeMutableRawPointer
+
+    public init(ptr: UnsafeMutableRawPointer) {
+        self.ptr = ptr
+    }
+}
+extension FfiSearchRowsRef {
+    public func row_count() -> UInt {
+        __swift_bridge__$FfiSearchRows$row_count(ptr)
+    }
+
+    public func emails() -> FfiMessageList {
+        FfiMessageList(ptr: __swift_bridge__$FfiSearchRows$emails(ptr))
+    }
+
+    public func row_at(_ index: UInt) -> Optional<FfiSearchRow> {
+        __swift_bridge__$FfiSearchRows$row_at(ptr, index).intoSwiftRepr()
+    }
+
+    public func subject_part_at(_ index: UInt, _ part: UInt) -> Optional<FfiSnippetPart> {
+        __swift_bridge__$FfiSearchRows$subject_part_at(ptr, index, part).intoSwiftRepr()
+    }
+
+    public func preview_part_at(_ index: UInt, _ part: UInt) -> Optional<FfiSnippetPart> {
+        __swift_bridge__$FfiSearchRows$preview_part_at(ptr, index, part).intoSwiftRepr()
+    }
+}
+extension FfiSearchRows: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiSearchRows$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiSearchRows$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: FfiSearchRows) {
+        __swift_bridge__$Vec_FfiSearchRows$push(vecPtr, {value.isOwned = false; return value.ptr;}())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let pointer = __swift_bridge__$Vec_FfiSearchRows$pop(vecPtr)
+        if pointer == nil {
+            return nil
+        } else {
+            return (FfiSearchRows(ptr: pointer!) as! Self)
+        }
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiSearchRowsRef> {
+        let pointer = __swift_bridge__$Vec_FfiSearchRows$get(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiSearchRowsRef(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiSearchRowsRefMut> {
+        let pointer = __swift_bridge__$Vec_FfiSearchRows$get_mut(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiSearchRowsRefMut(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<FfiSearchRowsRef> {
+        UnsafePointer<FfiSearchRowsRef>(OpaquePointer(__swift_bridge__$Vec_FfiSearchRows$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiSearchRows$len(vecPtr)
     }
 }
 

@@ -110,24 +110,6 @@ extension MailStore {
         return result
     }
 
-    /// Search hits, newest first, one per email.
-    nonisolated static func convertMessages(_ list: FfiMessageList) -> [MessageInfo] {
-        var byKey: [String: MessageInfo] = [:]
-        for i in 0..<list.message_count() {
-            guard let m = list.message_at(i) else { continue }
-            let message = messageInfo(m)
-            let dedupeKey = "\(message.accountId):\(message.emailId)"
-            if let existing = byKey[dedupeKey], existing.timestamp > message.timestamp {
-                continue
-            }
-            byKey[dedupeKey] = message
-        }
-        return byKey.values.sorted { lhs, rhs in
-            if lhs.timestamp != rhs.timestamp { return lhs.timestamp > rhs.timestamp }
-            return lhs.emailId > rhs.emailId
-        }
-    }
-
     /// A conversation's emails, oldest first (as the engine returns them).
     nonisolated static func convertConversation(_ list: FfiMessageList) -> [MessageInfo] {
         (0..<list.message_count()).compactMap { i in
