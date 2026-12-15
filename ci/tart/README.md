@@ -103,8 +103,17 @@ dependency's `build.rs`) never touches the host.
 - `just tart-check`: fails unless everything is current: softnet ready,
   main's image built, tokens accepted and unexpired (a warning 14 days
   ahead), every pin the newest upstream.
-- Mac going offline: delete the `APPLE_RUNNER` variable, or Apple checks
-  wait for it. Set it again when it's back.
+- Off and on: `just tart-toggle [on|off|toggle|status]`, or the app
+  `just tart-toggle-app` builds (`~/Applications/Neverlight CI Runner.app`;
+  each launch toggles and shows a notification). Both run the installed
+  `toggle.sh`. Off deletes `APPLE_RUNNER`, so new Apple jobs go to GitHub's
+  runners, then drains the service without waiting: an idle VM stops at
+  once, a running job finishes first. It stays off across logins. On starts
+  the service and sets `APPLE_RUNNER` again. The variable goes through your
+  `gh` login; if that fails, the notification says to change it by hand.
+  `just tart-install` turns the service on but leaves the variable as it is.
+- Mac going offline: turn the runner off (above), or Apple checks wait for
+  it.
 - `just tart-install` (rerun) and `just tart-uninstall` drain the service
   first: an idle VM stops at once, a running job finishes, then the service
   stops. Ctrl-C while it waits leaves the service taking no new jobs until
