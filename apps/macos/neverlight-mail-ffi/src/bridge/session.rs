@@ -2,6 +2,7 @@ use neverlight_mail_core::backfill::BackfillStep;
 use neverlight_mail_core::config::HistorySync;
 use neverlight_mail_core::error::JmapError;
 use neverlight_mail_core::models::{ThreadCursor, ThreadSummary};
+use neverlight_mail_core::search::SearchQuery;
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::{FlagOp, backfill, email, mailbox, rights, submit, sync, threads};
 
@@ -217,11 +218,18 @@ impl FfiJmapSession {
         Ok(FfiFolderList::new(folders))
     }
 
+    /// The server's search for `query`, in #222's language; `in:` names one
+    /// of the account's folders (the cached ones, else the server's).
     pub async fn search(&self, query: String) -> Result<FfiMessageList, FfiError> {
-        let filter = email::SearchFilter {
-            text: Some(query),
-            ..Default::default()
+        let query = SearchQuery::parse(&query);
+        if query.is_empty() {
+            return Ok(FfiMessageList::new(Vec::new(), String::new()));
+        }
+        let folders = match &self.cache {
+            Some(cache) => cache.load_folders(self.account_id.clone()).await?,
+            None => mailbox::fetch_all(&self.client).await?,
         };
+        let filter = query.jmap_filter(&folders)?;
         let (mut results, _) = email::search(&self.client, &filter, 200).await?;
         for m in &mut results {
             m.account_id = self.account_id.clone();

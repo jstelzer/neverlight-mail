@@ -68,7 +68,8 @@ crates/core/
 │   │                         process owns it while it runs (vault.lock, held from open to exit): two
 │   │                         using one refresh token would race its rotation. Only the TUI opens it. A new
 │   │                         vault's passphrase: MIN_PASSPHRASE (12) characters, no class rules
-│   ├── email/              — Email/query, Email/get, Email/set, Email/changes; junk.rs: moves into
+│   ├── email/              — Email/query, Email/get, Email/set, Email/changes, search (a
+│   │                         SearchFilter); junk.rs: moves into
 │   │                         Junk set $junk, out of it (not to Trash) $notjunk (JunkTraining, #104)
 │   │                         original.rs: a message's own HTML on demand (#35, get_original), put
 │   │                         through html-safe-md's prepare_original, with the media parts its cid:
@@ -98,6 +99,12 @@ crates/core/
 │   │                         refresh.rs (RefreshGate: start, queue, throttle,
 │   │                         stuck), push.rs (push_ended; poll every minute without push). Frontends keep the tasks; Swift calls it via the FFI
 │   ├── datefmt.rs          — Display dates in local time (list and full forms)
+│   ├── search/             — The search language (#222), parsed once for both searches:
+│   │                         query.rs (SearchQuery::parse: words, "phrases", from: to: cc:
+│   │                         subject: in: has:attachment is:unread/read/starred before:/after:
+│   │                         (a local day), -term; an operator value it doesn't take is a
+│   │                         word), jmap.rs (jmap_filter: the Email/query filter), folder.rs
+│   │                         (in: by name, path or role; SearchError::UnknownFolder)
 │   ├── capabilities.rs     — CapabilityAccounts: the account holding each optional capability
 │   │                         (vacation response, Masked Email): its primaryAccounts entry, else
 │   │                         the mail account, only if that account lists it; contacts: every
@@ -190,7 +197,10 @@ crates/core/
 │       ├── message_queries.rs   — Message CRUD, save/load/prune/delta
 │       ├── body_queries.rs      — Body cache load/save
 │       ├── flag_queries.rs      — Flag ops, pending-op expiry
-│       ├── search_queries.rs    — FTS search
+│       ├── search_queries.rs    — The cache's search (a SearchQuery, newest first, 200)
+│       ├── search_filter.rs     — A SearchQuery as SQL: FTS5 for words, from: and subject: (each
+│       │                          one quoted string, so nothing typed is FTS5 syntax), LIKE for
+│       │                          to:/cc: until the index has them, columns for the rest
 │       ├── thread_queries/      — mod.rs re-exports; list.rs (thread list pages, single rows),
 │       │                          conversation.rs (load/save a conversation), members.rs (a
 │       │                          thread's cached emails, what counts toward it); tests in *_tests.rs

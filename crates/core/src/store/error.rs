@@ -30,6 +30,9 @@ pub enum CacheError {
     /// Stored data, or a request, that the cache can't make sense of.
     #[error("{0}")]
     Invalid(String),
+    /// A search that can't run as typed (#222): `in:` named no folder.
+    #[error(transparent)]
+    Search(#[from] crate::engine::search::SearchError),
 }
 
 impl CacheError {

@@ -15,6 +15,7 @@ mod message_queries;
 mod migrate;
 mod outbox;
 mod schema;
+mod search_filter;
 mod search_queries;
 mod sent_from;
 #[cfg(test)]

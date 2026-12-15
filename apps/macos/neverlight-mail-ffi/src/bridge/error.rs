@@ -3,6 +3,7 @@
 use neverlight_mail_core::config::ConfigNeedsInput;
 use neverlight_mail_core::drafts::SendError;
 use neverlight_mail_core::error::{ConnectError, Failure, JmapError, Recovery};
+use neverlight_mail_core::search::SearchError;
 use neverlight_mail_core::store::CacheError;
 
 use super::ffi::FfiError;
@@ -58,6 +59,15 @@ impl From<SendError> for FfiError {
 
 impl From<CacheError> for FfiError {
     fn from(e: CacheError) -> Self {
+        FfiError::Failed {
+            message: e.to_string(),
+        }
+    }
+}
+
+/// A search that can't run as typed (#222).
+impl From<SearchError> for FfiError {
+    fn from(e: SearchError) -> Self {
         FfiError::Failed {
             message: e.to_string(),
         }

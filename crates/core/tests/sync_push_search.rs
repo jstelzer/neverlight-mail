@@ -1,6 +1,7 @@
 //! Integration tests: delta sync, EventSource push, server-side search, capabilities.
 
 use neverlight_mail_core::client::JmapClient;
+use neverlight_mail_core::search::SearchQuery;
 use neverlight_mail_core::{email, mailbox, push, sync};
 use neverlight_mail_test_support::{connect_client, session_url, test_cache};
 use serde_json::json;
@@ -222,10 +223,9 @@ async fn server_advertises_push_and_submission() {
 async fn search_by_text() {
     let (_session, client) = connect_client().await;
 
-    let filter = email::SearchFilter {
-        text: Some("neverlight-mail-core".into()),
-        ..Default::default()
-    };
+    let filter = SearchQuery::parse("neverlight-mail-core")
+        .jmap_filter(&[])
+        .expect("filter");
     let (messages, query_result) = email::search(&client, &filter, 10)
         .await
         .expect("search failed");
@@ -251,13 +251,9 @@ async fn search_with_mailbox_filter() {
     let (_session, client) = connect_client().await;
 
     let folders = mailbox::fetch_all(&client).await.expect("fetch_all");
-    let inbox_id = mailbox::find_by_role(&folders, "inbox").expect("no inbox");
-
-    let filter = email::SearchFilter {
-        in_mailbox: Some(inbox_id.clone()),
-        text: Some("test".into()),
-        ..Default::default()
-    };
+    let filter = SearchQuery::parse("in:inbox test")
+        .jmap_filter(&folders)
+        .expect("filter");
 
     let (messages, query_result) = email::search(&client, &filter, 5)
         .await
