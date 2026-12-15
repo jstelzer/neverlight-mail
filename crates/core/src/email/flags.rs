@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use crate::engine::client::{JmapClient, JmapError};
 use crate::engine::models::MessageSummary;
+use crate::engine::search::SearchFilter;
 use crate::engine::types::FlagOp;
 
 use super::junk::{JunkTraining, move_patch};
@@ -146,61 +147,8 @@ pub async fn destroy(client: &JmapClient, email_ids: &[String]) -> Result<(), Jm
 // Search
 // ---------------------------------------------------------------------------
 
-/// Search filter for Email/query (RFC 8621 §4.4.1).
-///
-/// Fields are ANDed together. Only non-None fields are included in the filter.
-#[derive(Debug, Default)]
-pub struct SearchFilter {
-    /// Full-text search across subject, body, from, to, etc.
-    pub text: Option<String>,
-    /// Search in subject only.
-    pub subject: Option<String>,
-    /// Search in from addresses.
-    pub from: Option<String>,
-    /// Search in to addresses.
-    pub to: Option<String>,
-    /// Restrict to a specific mailbox.
-    pub in_mailbox: Option<String>,
-    /// Only emails with attachments.
-    pub has_attachment: Option<bool>,
-    /// Emails received after this date (RFC 3339).
-    pub after: Option<String>,
-    /// Emails received before this date (RFC 3339).
-    pub before: Option<String>,
-}
-
-impl SearchFilter {
-    fn to_json(&self) -> Value {
-        let mut filter = serde_json::Map::new();
-        if let Some(ref text) = self.text {
-            filter.insert("text".into(), Value::String(text.clone()));
-        }
-        if let Some(ref subject) = self.subject {
-            filter.insert("subject".into(), Value::String(subject.clone()));
-        }
-        if let Some(ref from) = self.from {
-            filter.insert("from".into(), Value::String(from.clone()));
-        }
-        if let Some(ref to) = self.to {
-            filter.insert("to".into(), Value::String(to.clone()));
-        }
-        if let Some(ref mailbox_id) = self.in_mailbox {
-            filter.insert("inMailbox".into(), Value::String(mailbox_id.clone()));
-        }
-        if let Some(has) = self.has_attachment {
-            filter.insert("hasAttachment".into(), Value::Bool(has));
-        }
-        if let Some(ref after) = self.after {
-            filter.insert("after".into(), Value::String(after.clone()));
-        }
-        if let Some(ref before) = self.before {
-            filter.insert("before".into(), Value::String(before.clone()));
-        }
-        Value::Object(filter)
-    }
-}
-
-/// Server-side search: Email/query with filters, then Email/get for results.
+/// Server-side search: Email/query with a search's filter
+/// (`SearchQuery::jmap_filter`, #222), then Email/get for results.
 ///
 /// Returns matched messages with full summary data. Uses result references
 /// to batch query+get in a single HTTP request.
@@ -212,7 +160,7 @@ pub async fn search(
     let query_call = client.method(
         "Email/query",
         serde_json::json!({
-            "filter": filter.to_json(),
+            "filter": filter.json(),
             "sort": [{ "property": "receivedAt", "isAscending": false }],
             "limit": limit,
             "calculateTotal": true,
@@ -357,54 +305,5 @@ mod tests {
                 ..
             }
         ));
-    }
-
-    #[test]
-    fn search_filter_text_only() {
-        let filter = SearchFilter {
-            text: Some("invoice".into()),
-            ..Default::default()
-        };
-        let json = filter.to_json();
-        assert_eq!(json["text"], "invoice");
-        assert!(json.get("from").is_none());
-        assert!(json.get("inMailbox").is_none());
-    }
-
-    #[test]
-    fn search_filter_combined() {
-        let filter = SearchFilter {
-            from: Some("alice@example.com".into()),
-            subject: Some("quarterly report".into()),
-            has_attachment: Some(true),
-            in_mailbox: Some("mb-inbox".into()),
-            ..Default::default()
-        };
-        let json = filter.to_json();
-        assert_eq!(json["from"], "alice@example.com");
-        assert_eq!(json["subject"], "quarterly report");
-        assert_eq!(json["hasAttachment"], true);
-        assert_eq!(json["inMailbox"], "mb-inbox");
-        assert!(json.get("text").is_none());
-    }
-
-    #[test]
-    fn search_filter_date_range() {
-        let filter = SearchFilter {
-            after: Some("2026-01-01T00:00:00Z".into()),
-            before: Some("2026-02-01T00:00:00Z".into()),
-            ..Default::default()
-        };
-        let json = filter.to_json();
-        assert_eq!(json["after"], "2026-01-01T00:00:00Z");
-        assert_eq!(json["before"], "2026-02-01T00:00:00Z");
-    }
-
-    #[test]
-    fn search_filter_empty() {
-        let filter = SearchFilter::default();
-        let json = filter.to_json();
-        let obj = json.as_object().unwrap();
-        assert!(obj.is_empty(), "default filter should produce empty object");
     }
 }

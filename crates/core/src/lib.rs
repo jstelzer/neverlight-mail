@@ -34,6 +34,7 @@ mod engine {
     pub(crate) mod push;
     pub(crate) mod reply;
     pub(crate) mod rights;
+    pub(crate) mod search;
     pub(crate) mod secrets;
     pub(crate) mod session;
     pub(crate) mod setup;
@@ -98,9 +99,9 @@ pub mod drafts {
 
 pub mod email {
     pub use crate::engine::email::{
-        InlinePart, JunkTraining, Original, OriginalBody, OriginalLink, SearchFilter, destroy,
-        get_body, get_original, get_summaries, move_batch, move_to, query_and_get, search,
-        set_flag, set_flags_batch, trash,
+        InlinePart, JunkTraining, Original, OriginalBody, OriginalLink, destroy, get_body,
+        get_original, get_summaries, move_batch, move_to, query_and_get, search, set_flag,
+        set_flags_batch, trash,
     };
 }
 
@@ -169,6 +170,10 @@ pub mod setup {
         needs_input_after_connect_error, parse_email_list, save_new_account, save_reauth,
         seal_grant, store_token, verify,
     };
+}
+
+pub mod search {
+    pub use crate::engine::search::{SearchError, SearchFilter, SearchQuery};
 }
 
 pub mod store {

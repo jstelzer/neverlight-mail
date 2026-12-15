@@ -1,38 +1,28 @@
 use super::error::{CacheError, sqlite};
+use super::folder_queries::do_load_folders;
+use super::search_filter::local_filter;
 use rusqlite::Connection;
 
 use super::message_queries::row_to_summary;
 use crate::engine::models::MessageSummary;
+use crate::engine::search::SearchQuery;
 
+/// The account's cached messages `query` finds (#222's language), newest
+/// first, at most 200.
 pub(super) fn do_search(
     conn: &Connection,
     account_id: &str,
     query: &str,
 ) -> Result<Vec<MessageSummary>, CacheError> {
-    let query = query.trim();
+    let query = SearchQuery::parse(query);
     if query.is_empty() {
         return Ok(Vec::new());
     }
-
-    let fts_query: String = if query.contains('"') {
-        query.to_string()
-    } else {
-        query
-            .split_whitespace()
-            .map(|token| {
-                let is_plain = token.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-                if !is_plain || token.len() < 3 || token.ends_with('*') {
-                    token.to_string()
-                } else {
-                    format!("{token}*")
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
+    let folders = do_load_folders(conn, account_id)?;
+    let filter = local_filter(&query, &folders)?;
 
     let mut stmt = conn
-        .prepare(
+        .prepare(&format!(
             "SELECT m.email_id, m.subject, m.sender, m.date, m.timestamp,
                     m.is_read, m.is_starred, m.has_attachments, m.thread_id,
                     m.flags_server, m.flags_local, m.pending_op,
@@ -41,15 +31,17 @@ pub(super) fn do_search(
                     (SELECT GROUP_CONCAT(mm.mailbox_id) FROM message_mailboxes mm
                      WHERE mm.account_id = m.account_id AND mm.email_id = m.email_id) AS mailbox_ids
              FROM messages m
-             WHERE m.account_id = ?2
-               AND m.rowid IN (SELECT rowid FROM message_fts WHERE message_fts MATCH ?1)
+             WHERE m.account_id = ? AND {}
              ORDER BY m.timestamp DESC
              LIMIT 200",
-        )
+            filter.sql
+        ))
         .map_err(sqlite("Search prepare error"))?;
 
+    let params =
+        std::iter::once(rusqlite::types::Value::Text(account_id.to_string())).chain(filter.params);
     let rows = stmt
-        .query_map(rusqlite::params![&fts_query, account_id], row_to_summary)
+        .query_map(rusqlite::params_from_iter(params), row_to_summary)
         .map_err(sqlite("Search query error"))?;
 
     let mut results = Vec::new();
@@ -60,145 +52,5 @@ pub(super) fn do_search(
 }
 
 #[cfg(test)]
-mod tests {
-    use rusqlite::Connection;
-
-    use super::*;
-    use crate::engine::models::Folder;
-    use crate::engine::store::folder_queries::do_save_folders;
-    use crate::engine::store::message_queries::{do_remove_message, do_save_messages};
-    use crate::engine::store::schema::migrated_in_memory;
-    use crate::engine::store::test_support::sample_message;
-
-    fn setup_conn() -> Connection {
-        migrated_in_memory()
-    }
-
-    fn sample_folder(mailbox_id: &str) -> Folder {
-        Folder {
-            parent_id: None,
-            rights: Default::default(),
-            name: "INBOX".into(),
-            path: "INBOX".into(),
-            unread_count: 0,
-            total_count: 0,
-            mailbox_id: mailbox_id.to_string(),
-            role: Some("inbox".into()),
-            sort_order: 0,
-        }
-    }
-
-    // -- FTS tests --
-
-    #[test]
-    fn fts_finds_updated_subject() {
-        let conn = setup_conn();
-        do_save_folders(&conn, "a", &[sample_folder("mb1")]).expect("save folder");
-
-        do_save_messages(
-            &conn,
-            "a",
-            &[sample_message("e1", "mb1", "original subject")],
-        )
-        .expect("save");
-
-        let hits_before = do_search(&conn, "a", "original").expect("search before");
-        assert_eq!(hits_before.len(), 1);
-
-        // Update subject via upsert
-        let mut updated = sample_message("e1", "mb1", "completely different");
-        updated.timestamp = 200;
-        do_save_messages(&conn, "a", &[updated]).expect("upsert");
-
-        let hits_old = do_search(&conn, "a", "original").expect("search old");
-        assert!(
-            hits_old.is_empty(),
-            "old subject should not match after update"
-        );
-
-        let hits_new = do_search(&conn, "a", "completely").expect("search new");
-        assert_eq!(hits_new.len(), 1, "new subject should match after update");
-    }
-
-    #[test]
-    fn fts_removes_deleted_message() {
-        let conn = setup_conn();
-        do_save_folders(&conn, "a", &[sample_folder("mb1")]).expect("save folder");
-
-        do_save_messages(
-            &conn,
-            "a",
-            &[sample_message("e1", "mb1", "findable subject")],
-        )
-        .expect("save");
-
-        let hits_before = do_search(&conn, "a", "findable").expect("search before");
-        assert_eq!(hits_before.len(), 1);
-
-        do_remove_message(&conn, "a", "e1").expect("remove");
-
-        let hits_after = do_search(&conn, "a", "findable").expect("search after");
-        assert!(hits_after.is_empty(), "FTS should not find deleted message");
-    }
-
-    #[test]
-    fn search_prefix_matching() {
-        let conn = setup_conn();
-        do_save_folders(&conn, "a", &[sample_folder("mb1")]).expect("save folder");
-
-        do_save_messages(
-            &conn,
-            "a",
-            &[sample_message("e1", "mb1", "Invoice from Acme Corp")],
-        )
-        .expect("save");
-
-        // Short prefix (< 3 chars) should not get wildcard expansion
-        let _hits_short = do_search(&conn, "a", "in").expect("search short");
-        // FTS5 behavior: "in" won't match "Invoice" without wildcard
-        // This is expected — short tokens are kept as-is
-
-        // 3+ char prefix should match via wildcard expansion
-        let hits_prefix = do_search(&conn, "a", "inv").expect("search prefix");
-        assert_eq!(hits_prefix.len(), 1, "prefix 'inv' should match 'Invoice'");
-
-        let hits_full = do_search(&conn, "a", "invoice").expect("search full");
-        assert_eq!(hits_full.len(), 1);
-    }
-
-    #[test]
-    fn search_results_are_isolated_per_account() {
-        let conn = setup_conn();
-        do_save_folders(&conn, "a", &[sample_folder("mb1")]).expect("save folder a");
-        do_save_folders(&conn, "b", &[sample_folder("mb1")]).expect("save folder b");
-
-        do_save_messages(
-            &conn,
-            "a",
-            &[sample_message("e1", "mb1", "unique_needle_subject")],
-        )
-        .expect("save a");
-        do_save_messages(
-            &conn,
-            "b",
-            &[sample_message("e2", "mb1", "unique_needle_subject")],
-        )
-        .expect("save b");
-
-        let hits_a = do_search(&conn, "a", "unique_needle").expect("search a");
-        assert_eq!(
-            hits_a.len(),
-            1,
-            "search in account a should return only a's message"
-        );
-        assert_eq!(hits_a[0].email_id, "e1");
-
-        let hits_b = do_search(&conn, "b", "unique_needle").expect("search b");
-        assert_eq!(
-            hits_b.len(),
-            1,
-            "search in account b should return only b's message"
-        );
-        assert_eq!(hits_b[0].email_id, "e2");
-    }
-}
+#[path = "search_queries_tests.rs"]
+mod tests;
