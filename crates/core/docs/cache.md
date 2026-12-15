@@ -258,11 +258,14 @@ FTS5 over `(subject, sender, recipient, cc, body_rendered)` (#222 step 2,
 `store/search_index.rs`), kept in step with `messages` by triggers. A body is
 indexed once it's been fetched. The tokenizer folds accents
 (`unicode61 remove_diacritics 2`: "resume" finds "résumé"). There are no
-prefix indexes: they cost more than they save (`search_index.rs`). `do_search` filters by `account_id` and ranks
-by `bm25()` with the subject weighted most, then the sender, the recipients
-and the body; the newer first among equals. A search with no text (only
-`is:`, `in:`, dates) is newest first. bm25 normalizes by the whole row's
-length, so of two equally good matches the shorter message comes first.
+prefix indexes: they cost more than they save (`search_index.rs`). `do_search` filters by `account_id` and orders by
+the caller's `SearchOrder`: newest first (the default), oldest first, or
+relevance, which ranks by `bm25()` with the subject weighted most, then the
+sender, the recipients and the body, the newer first among equals (a search
+with no text, only `is:`, `in:` or dates, has nothing to rank and comes
+newest first). bm25 normalizes by the whole row's length, so of two equally
+good matches the shorter message comes first. Only the cache can rank: JMAP
+sorts by properties, not relevance.
 
 ## Coverage
 

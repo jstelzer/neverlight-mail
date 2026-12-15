@@ -7,15 +7,15 @@ use rusqlite::types::Value as SqlValue;
 
 use super::message_queries::row_to_summary;
 use crate::engine::models::MessageSummary;
-use crate::engine::search::SearchQuery;
+use crate::engine::search::{SearchOrder, SearchQuery};
 
 /// The account's cached messages `query` finds (#222's language), at most
-/// 200: by relevance when it has text to match (`search_index::RANK`, the
-/// subject weighted most), the newer first among equals; else newest first.
+/// 200, in `order`.
 pub(super) fn do_search(
     conn: &Connection,
     account_id: &str,
     query: &str,
+    order: SearchOrder,
 ) -> Result<Vec<MessageSummary>, CacheError> {
     let query = SearchQuery::parse(query);
     if query.is_empty() {
@@ -24,15 +24,23 @@ pub(super) fn do_search(
     let folders = do_load_folders(conn, account_id)?;
     let filter = local_filter(&query, &folders)?;
 
-    let (hits, order) = match filter.matched {
-        Some(_) => (
+    // The rows the text matches; scored only when they're ranked, as bm25
+    // costs more than the match.
+    let (hits, order) = match (&filter.matched, order) {
+        (Some(_), SearchOrder::Relevance) => (
             format!(
                 "JOIN (SELECT rowid, {RANK} AS score FROM message_fts
                        WHERE message_fts MATCH ?) hit ON hit.rowid = m.rowid"
             ),
             "hit.score, m.timestamp DESC",
         ),
-        None => (String::new(), "m.timestamp DESC"),
+        (Some(_), SearchOrder::Newest | SearchOrder::Oldest) => (
+            "JOIN (SELECT rowid FROM message_fts WHERE message_fts MATCH ?) hit
+                 ON hit.rowid = m.rowid"
+                .to_string(),
+            by_date(order),
+        ),
+        (None, _) => (String::new(), by_date(order)),
     };
     let rest = match filter.sql.as_str() {
         "" => String::new(),
@@ -70,6 +78,15 @@ pub(super) fn do_search(
         results.push(row.map_err(sqlite("Search row error"))?);
     }
     Ok(results)
+}
+
+/// `ORDER BY` for a date order; with nothing to rank, `Relevance` is newest
+/// first.
+fn by_date(order: SearchOrder) -> &'static str {
+    match order {
+        SearchOrder::Oldest => "m.timestamp ASC",
+        SearchOrder::Newest | SearchOrder::Relevance => "m.timestamp DESC",
+    }
 }
 
 #[cfg(test)]

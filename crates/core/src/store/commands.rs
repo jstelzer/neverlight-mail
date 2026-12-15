@@ -9,6 +9,8 @@ use std::time::Instant;
 
 use tokio::sync::oneshot;
 
+use crate::engine::search::SearchOrder;
+
 use crate::engine::models::{
     AttachmentData, CachedThreadPage, Coverage, FetchedThreadPage, Folder, MessageSummary,
     ThreadCursor, ThreadPageRequest, ThreadSummary,
@@ -74,6 +76,7 @@ pub(super) enum CacheCmd {
     Search {
         account_id: String,
         query: String,
+        order: SearchOrder,
         reply: oneshot::Sender<Result<Vec<MessageSummary>, CacheError>>,
     },
     LoadThreads {
