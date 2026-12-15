@@ -92,6 +92,9 @@ what catch a regression.
 | `Email/query` `total` with `calculateTotal` | present | present | omitted (seen on the distributed build) | `QueryResult.total` is `Option<u32>`: missing is unknown, not zero |
 | Unknown id in `Email/set` | `notFound` | `notFound` (as Fastmail) | `invalidArguments` | Classified as the server said (`SetErrorKind`); not papered over (#41) |
 | `subject` filter with text after `[` | matches | matches | memory build: no match | None. The delivery check lists the recipient's inbox instead of searching |
+| `collapseThreads` in `Email/query` | one email per thread | one email per thread | memory build: ignored, every matching email is a hit | None (#222). Its thread and paging search cases are skipped there |
+| `notKeyword` filter condition | applied | applied | memory build: applied on a fresh server, after any one suite and after another keyword changes, but after the full sequence of suites `subject:cabin -is:starred` finds the starred message (cause not found) | None (#222). `an_excluded_keyword_narrows_the_search` is skipped there |
+| `SearchSnippet/get` | marks matches | marks matches | marks matches | A server refusing it is asked again without snippets (`email::search`) |
 | A new message in full-text search | | | | Fastmail: from about a second to over 30 s; `search_by_text` waits up to 2 minutes |
 | `canCalculateChanges` | | | `false` | Full resync on `cannotCalculateChanges` |
 | `primaryAccounts` in the session | set | set | set (memory); empty (distributed) | Read first (#101); else the personal account with the mail capability |

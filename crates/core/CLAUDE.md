@@ -68,8 +68,12 @@ crates/core/
 │   │                         process owns it while it runs (vault.lock, held from open to exit): two
 │   │                         using one refresh token would race its rotation. Only the TUI opens it. A new
 │   │                         vault's passphrase: MIN_PASSPHRASE (12) characters, no class rules
-│   ├── email/              — Email/query, Email/get, Email/set, Email/changes, search (a
-│   │                         SearchFilter); junk.rs: moves into
+│   ├── email/              — Email/query, Email/get, Email/set, Email/changes;
+│   │                         search.rs (#222 step 3): the server's search, one hit per thread
+│   │                         (collapseThreads), SearchSnippet/get in the same request (a server
+│   │                         refusing it is asked again without; Snippet as SnippetPart text,
+│   │                         never markup), pages by receivedAt (SearchFrom / SearchCursor,
+│   │                         newest or oldest; the server can't rank); junk.rs: moves into
 │   │                         Junk set $junk, out of it (not to Trash) $notjunk (JunkTraining, #104)
 │   │                         original.rs: a message's own HTML on demand (#35, get_original), put
 │   │                         through html-safe-md's prepare_original, with the media parts its cid:

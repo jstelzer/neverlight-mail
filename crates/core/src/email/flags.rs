@@ -3,12 +3,9 @@
 use serde_json::Value;
 
 use crate::engine::client::{JmapClient, JmapError};
-use crate::engine::models::MessageSummary;
-use crate::engine::search::SearchFilter;
 use crate::engine::types::FlagOp;
 
 use super::junk::{JunkTraining, move_patch};
-use super::query::{QueryResult, SUMMARY_PROPERTIES, parse_email_list, parse_query_result};
 
 // ---------------------------------------------------------------------------
 // Flag operations (Email/set keyword patches)
@@ -141,59 +138,6 @@ pub async fn destroy(client: &JmapClient, email_ids: &[String]) -> Result<(), Jm
         |chunk| serde_json::json!({ "destroy": chunk }),
     )
     .await
-}
-
-// ---------------------------------------------------------------------------
-// Search
-// ---------------------------------------------------------------------------
-
-/// Server-side search: Email/query with a search's filter
-/// (`SearchQuery::jmap_filter`, #222), then Email/get for results.
-///
-/// Returns matched messages with full summary data. Uses result references
-/// to batch query+get in a single HTTP request.
-pub async fn search(
-    client: &JmapClient,
-    filter: &SearchFilter,
-    limit: u32,
-) -> Result<(Vec<MessageSummary>, QueryResult), JmapError> {
-    let query_call = client.method(
-        "Email/query",
-        serde_json::json!({
-            "filter": filter.json(),
-            "sort": [{ "property": "receivedAt", "isAscending": false }],
-            "limit": limit,
-            "calculateTotal": true,
-        }),
-        "sq0",
-    );
-
-    let get_call = client.method(
-        "Email/get",
-        serde_json::json!({
-            "#ids": JmapClient::result_ref("sq0", "Email/query", "/ids"),
-            "properties": SUMMARY_PROPERTIES,
-        }),
-        "sg0",
-    );
-
-    let resp = client.call(vec![query_call, get_call]).await?;
-
-    let query_resp = resp
-        .method_responses
-        .iter()
-        .find(|mc| mc.2 == "sq0")
-        .ok_or_else(|| JmapError::Protocol("Missing search query response".into()))?;
-    let query_result = parse_query_result(&query_resp.1)?;
-
-    let get_resp = resp
-        .method_responses
-        .iter()
-        .find(|mc| mc.2 == "sg0")
-        .ok_or_else(|| JmapError::Protocol("Missing search get response".into()))?;
-    let messages = parse_email_list(&get_resp.1)?;
-
-    Ok((messages, query_result))
 }
 
 /// The `Email/set` response to `call_id`: an error for the first email

@@ -1,7 +1,8 @@
 //! Integration tests: delta sync, EventSource push, server-side search, capabilities.
 
 use neverlight_mail_core::client::JmapClient;
-use neverlight_mail_core::search::SearchQuery;
+use neverlight_mail_core::email::{SearchFrom, SearchPage, SnippetPart};
+use neverlight_mail_core::search::{SearchOrder, SearchQuery};
 use neverlight_mail_core::{email, mailbox, push, sync};
 use neverlight_mail_test_support::{connect_client, session_url, test_cache};
 use serde_json::json;
@@ -214,6 +215,21 @@ async fn server_advertises_push_and_submission() {
     }
 }
 
+/// The search, first page, newest first, in the account's folders.
+async fn search(client: &JmapClient, query: &str, order: SearchOrder, limit: u32) -> SearchPage {
+    let folders = mailbox::fetch_all(client).await.expect("fetch_all");
+    let filter = SearchQuery::parse(query)
+        .jmap_filter(&folders)
+        .expect("filter");
+    email::search(client, &filter, &SearchFrom::Start(order), limit)
+        .await
+        .unwrap_or_else(|e| panic!("search {query:?}: {e}"))
+}
+
+fn subjects(page: &SearchPage) -> Vec<&str> {
+    page.hits.iter().map(|h| h.email.subject.as_str()).collect()
+}
+
 /// Full-text search finds the seed's release-notes message by a word in it.
 /// The seed, not a message made here: Fastmail's index has taken minutes to
 /// find a new message, and every server's seed is indexed before the suites
@@ -222,26 +238,18 @@ async fn server_advertises_push_and_submission() {
 #[tokio::test]
 async fn search_by_text() {
     let (_session, client) = connect_client().await;
-
-    let filter = SearchQuery::parse("neverlight-mail-core")
-        .jmap_filter(&[])
-        .expect("filter");
-    let (messages, query_result) = email::search(&client, &filter, 10)
-        .await
-        .expect("search failed");
+    let page = search(&client, "neverlight-mail-core", SearchOrder::Newest, 10).await;
 
     assert!(
-        messages
-            .iter()
-            .any(|m| m.subject == "neverlight-mail-core release notes"),
+        subjects(&page).contains(&"neverlight-mail-core release notes"),
         "the seed's release notes weren't found (is the inbox seeded?): {:?}",
-        messages.iter().map(|m| &m.subject).collect::<Vec<_>>()
+        subjects(&page)
     );
-    if let Some(total) = query_result.total {
+    if let Some(total) = page.total {
         assert!(
-            total as usize >= messages.len(),
-            "total {total} should cover the {} messages returned",
-            messages.len()
+            total as usize >= page.hits.len(),
+            "total {total} should cover the {} hits returned",
+            page.hits.len()
         );
     }
 }
@@ -249,23 +257,120 @@ async fn search_by_text() {
 #[tokio::test]
 async fn search_with_mailbox_filter() {
     let (_session, client) = connect_client().await;
+    let page = search(&client, "in:inbox cabin", SearchOrder::Newest, 5).await;
+    assert_eq!(subjects(&page), vec!["Keys for the cabin"]);
+}
 
+/// The seed's lunch thread has three emails; the search gives it once, as
+/// its newest (#222 step 3: `collapseThreads`).
+#[tokio::test]
+async fn a_thread_is_one_hit() {
+    let (_session, client) = connect_client().await;
+    let page = search(&client, "subject:lunch", SearchOrder::Newest, 10).await;
+    assert_eq!(
+        page.hits.len(),
+        1,
+        "one hit for the lunch thread: {:?}",
+        subjects(&page)
+    );
+    assert_eq!(page.hits[0].email.subject, "Re: Lunch on Friday?");
+}
+
+/// Operators narrow the server's search as they do the cache's.
+#[tokio::test]
+async fn operators_narrow_the_search() {
+    let (_session, client) = connect_client().await;
+    let cases = [
+        ("from:bob cabin", vec!["Keys for the cabin"]),
+        ("from:alice cabin", vec![]),
+        ("subject:cabin is:starred", vec!["Keys for the cabin"]),
+        ("pot -from:bob", vec![]),
+    ];
+    for (query, expected) in cases {
+        let page = search(&client, query, SearchOrder::Newest, 10).await;
+        assert_eq!(subjects(&page), expected, "{query:?}");
+    }
+}
+
+/// `-is:starred` is a `notKeyword` condition: the starred cabin message
+/// drops out.
+#[tokio::test]
+async fn an_excluded_keyword_narrows_the_search() {
+    let (_session, client) = connect_client().await;
+    let page = search(
+        &client,
+        "subject:cabin -is:starred",
+        SearchOrder::Newest,
+        10,
+    )
+    .await;
+    assert_eq!(subjects(&page), Vec::<&str>::new());
+}
+
+/// The snippet marks what matched (RFC 8621 §5), as text, never markup.
+#[tokio::test]
+async fn a_hit_says_what_matched() {
+    let (_session, client) = connect_client().await;
+    let page = search(&client, "cabin", SearchOrder::Newest, 10).await;
+    let hit = page
+        .hits
+        .iter()
+        .find(|h| h.email.subject == "Keys for the cabin")
+        .expect("the cabin message");
+    let snippet = hit.snippet.as_ref().expect("a snippet for the hit");
+    let subject = snippet.subject.as_ref().expect("the subject matched");
+    let matches: Vec<String> = subject
+        .iter()
+        .filter_map(|part| match part {
+            SnippetPart::Match(text) => Some(text.to_lowercase()),
+            SnippetPart::Text(_) => None,
+        })
+        .collect();
+    assert_eq!(matches, vec!["cabin"], "{subject:?}");
+}
+
+/// Pages follow on without gaps or repeats, either way round: the seed's
+/// three threads from Bob, one page each.
+#[tokio::test]
+async fn pages_follow_on_in_either_order() {
+    let (_session, client) = connect_client().await;
     let folders = mailbox::fetch_all(&client).await.expect("fetch_all");
-    let filter = SearchQuery::parse("in:inbox test")
+    let filter = SearchQuery::parse("from:bob after:2026-11-30 before:2026-12-05")
         .jmap_filter(&folders)
         .expect("filter");
-
-    let (messages, query_result) = email::search(&client, &filter, 5)
-        .await
-        .expect("search failed");
-
-    eprintln!(
-        "Search 'test' in inbox: {} total, {} returned",
-        query_result
-            .total
-            .map_or("unknown".to_string(), |n| n.to_string()),
-        messages.len()
-    );
+    // A thread stands in by its first email in the order: Bob's reply
+    // newest first, his first message oldest first.
+    let cases = [
+        (
+            SearchOrder::Newest,
+            [
+                "Keys for the cabin",
+                "neverlight-mail-core release notes",
+                "Re: Lunch on Friday?",
+            ],
+        ),
+        (
+            SearchOrder::Oldest,
+            [
+                "Lunch on Friday?",
+                "neverlight-mail-core release notes",
+                "Keys for the cabin",
+            ],
+        ),
+    ];
+    for (order, expected) in cases {
+        let mut from = SearchFrom::Start(order);
+        let mut seen = Vec::new();
+        for _ in 0..5 {
+            let page = email::search(&client, &filter, &from, 1)
+                .await
+                .expect("a page");
+            seen.extend(page.hits.iter().map(|h| h.email.subject.clone()));
+            let Some(next) = page.next else { break };
+            from = next;
+        }
+        assert_eq!(seen, expected, "{order:?}");
+    }
 }
 
 /// A reply to a thread whose earlier email the cache never saw: delta sync

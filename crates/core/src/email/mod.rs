@@ -7,11 +7,13 @@ mod flags;
 mod junk;
 mod original;
 mod query;
+mod search;
 mod thread_page;
 
 pub use body::get_body;
-pub use flags::{destroy, move_batch, move_to, search, set_flag, set_flags_batch, trash};
+pub use flags::{destroy, move_batch, move_to, set_flag, set_flags_batch, trash};
 pub use junk::JunkTraining;
 pub use original::{InlinePart, Original, OriginalBody, OriginalLink, get_original};
 pub use query::{get_summaries, query_and_get};
+pub use search::{SearchCursor, SearchFrom, SearchHit, SearchPage, Snippet, SnippetPart, search};
 pub(crate) use thread_page::{fetch_thread_emails, fetch_thread_page, thread_email_ids};

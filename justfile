@@ -541,9 +541,10 @@ james-down:
 # The core integration tests against a fresh James server, as alice, minus
 # what James is known to do differently (crates/core/docs/interop.md): no
 # OAuth sign-in (passwords only); an unknown email id is invalidArguments, not
-# notFound (#41); and delivery to bob isn't checked, because the memory
-# build's search can't find the test's `[neverlight test]` subject (the send
-# and the Sent copy still are). The server is removed afterwards.
+# notFound (#41); delivery to bob isn't checked, because the memory build's
+# search can't find the test's `[neverlight test]` subject (the send and the
+# Sent copy still are); its search ignores collapseThreads, and notKeyword
+# fails late in the run (#222). The server is removed afterwards.
 # The core integration tests against a fresh James server
 test-james *args: james-up
     #!/usr/bin/env bash
@@ -568,9 +569,12 @@ test-james *args: james-up
     export RUST_TEST_THREADS=1
     # Not oauth_signin: James takes passwords only. Left out: James answers
     # an unknown id with invalidArguments, not notFound (#41); Masked Email
-    # is Fastmail's own (#177); James has no JMAP contacts (#179).
+    # is Fastmail's own (#177); James has no JMAP contacts (#179); the
+    # memory build's search ignores collapseThreads (every email is a hit,
+    # so the thread and paging cases, #222), and after the full sequence of
+    # suites a notKeyword condition stops excluding (crates/core/docs/interop.md).
     crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push_search send_identity threads_paging drafts_sync outbox" \
-        "updating_a_missing_email_is_not_found a_masked_address_is_disabled_and_enabled_again contacts_are_synced_and_suggested" {{args}}
+        "updating_a_missing_email_is_not_found a_masked_address_is_disabled_and_enabled_again contacts_are_synced_and_suggested a_thread_is_one_hit pages_follow_on_in_either_order an_excluded_keyword_narrows_the_search" {{args}}
 
 # Release builds remap the build machine's paths (dependency sources under
 # CARGO_HOME, the checkout, the target dir) so no home directory ends up in a
