@@ -9,6 +9,7 @@ mod contacts;
 mod masked_email;
 mod original;
 mod outbox;
+mod search;
 mod vacation;
 
 pub fn render(frame: &mut Frame, app: &mut App) {
@@ -167,8 +168,37 @@ fn render_messages(frame: &mut Frame, app: &App, area: Rect) {
         outbox::render(frame, app, area, border_style);
         return;
     }
-    let mut items: Vec<ListItem> = app
-        .threads
+    let search_rows = app
+        .search
+        .as_ref()
+        .filter(|s| s.results.is_some())
+        .map(|s| (search::title(s), search::items(app, s)));
+    let (title, mut items) = match search_rows {
+        Some(found) => found,
+        None => (" Conversations ".to_string(), thread_items(app)),
+    };
+    if app.list_end == ListEnd::LoadingMore {
+        items.push(ListItem::new("  Loading more…").style(Style::default().fg(Color::DarkGray)));
+    }
+
+    let list = List::new(items)
+        .block(
+            Block::default()
+                .title(title)
+                .borders(Borders::ALL)
+                .border_style(border_style),
+        )
+        .highlight_style(Style::default().bg(Color::DarkGray).bold())
+        .highlight_symbol("▸ ");
+
+    let mut state = ListState::default();
+    state.select(Some(app.selected_thread));
+    frame.render_stateful_widget(list, area, &mut state);
+}
+
+/// A folder's rows: one line per thread.
+fn thread_items(app: &App) -> Vec<ListItem<'static>> {
+    app.threads
         .iter()
         .map(|t| {
             let marker = if t.unread_count > 0 { "● " } else { "  " };
@@ -184,24 +214,7 @@ fn render_messages(frame: &mut Frame, app: &App, area: Rect) {
                 t.latest.subject
             ))
         })
-        .collect();
-    if app.list_end == ListEnd::LoadingMore {
-        items.push(ListItem::new("  Loading more…").style(Style::default().fg(Color::DarkGray)));
-    }
-
-    let list = List::new(items)
-        .block(
-            Block::default()
-                .title(" Conversations ")
-                .borders(Borders::ALL)
-                .border_style(border_style),
-        )
-        .highlight_style(Style::default().bg(Color::DarkGray).bold())
-        .highlight_symbol("▸ ");
-
-    let mut state = ListState::default();
-    state.select(Some(app.selected_thread));
-    frame.render_stateful_widget(list, area, &mut state);
+        .collect()
 }
 
 fn render_body(frame: &mut Frame, app: &mut App, area: Rect) {
@@ -472,11 +485,7 @@ fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
 }
 
 fn render_status(frame: &mut Frame, app: &App, area: Rect) {
-    if app.search_active {
-        let search_line = format!("/{}_", app.search_query);
-        let status = Paragraph::new(search_line).style(Style::default().fg(Color::Cyan).bold());
-        frame.render_widget(status, area);
-    } else {
+    if !search::render_status(frame, app, area) {
         let status = Paragraph::new(app.status.as_str()).style(Style::default().fg(Color::Yellow));
         frame.render_widget(status, area);
         // The active account's auto-reply, while on, at the right (#178).

@@ -3,9 +3,7 @@
 
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::error::Failure;
-use neverlight_mail_core::models::{
-    Folder, MessageSummary, PageEnd, ThreadCursor, ThreadEmail, ThreadSummary,
-};
+use neverlight_mail_core::models::{Folder, PageEnd, ThreadCursor, ThreadEmail, ThreadSummary};
 use neverlight_mail_core::policy::{RefreshTicket, RetryTicket};
 use neverlight_mail_core::push::PushStop;
 
@@ -61,10 +59,8 @@ pub enum BgResult {
         thread: Box<Option<(usize, ThreadSummary)>>,
         result: Result<(), Failure>,
     },
-    SearchResults {
-        lane_epoch: u64,
-        result: Result<Vec<MessageSummary>, String>,
-    },
+    /// The cache's or a server's search hits (#222).
+    Search(search::SearchResult),
     /// Drafts: saves, queues, discards, resumes (#10).
     Draft(drafts::DraftResult),
     /// The outbox: drains, its list, its actions (#11).

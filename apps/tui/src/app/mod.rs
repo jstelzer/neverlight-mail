@@ -21,6 +21,7 @@ mod outbox;
 pub use original::Showing as OriginalShowing;
 pub use outbox::Outbox;
 mod search;
+pub use search::{SearchMode, SearchState, order_label};
 mod sync;
 mod vacation;
 pub use vacation::{Field, PANEL_KEYS, PanelStep, VacationPanel};
@@ -135,8 +136,8 @@ pub struct App {
     pub focus: Focus,
     pub status: String,
     pub phase: Phase,
-    pub search_active: bool,
-    pub search_query: String,
+    /// The search being typed or looked at (#222).
+    pub search: Option<search::SearchState>,
     pub compose: Option<ComposeState>,
     /// The active account's outbox and each account's next drain (#11).
     pub outbox: Outbox,
@@ -286,7 +287,7 @@ impl App {
         self.active().client.clone()
     }
 
-    pub(super) fn active_account_id(&self) -> String {
+    pub(crate) fn active_account_id(&self) -> String {
         self.active().config.id.clone()
     }
 
@@ -389,8 +390,7 @@ impl App {
             focus: Focus::Folders,
             status: "Starting…".into(),
             phase: Phase::Loading,
-            search_active: false,
-            search_query: String::new(),
+            search: None,
             compose: None,
             outbox: Outbox::default(),
             bg_rx,

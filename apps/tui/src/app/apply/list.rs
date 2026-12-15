@@ -1,5 +1,5 @@
-//! The folder list and the thread list: folders, list pages (first and more),
-//! and search results, each applied only if still current.
+//! The folder list and the thread list: folders and list pages (first and
+//! more), each applied only if still current.
 
 use std::sync::atomic::Ordering;
 
@@ -170,31 +170,6 @@ impl App {
                 self.list_end = ListEnd::End;
                 self.status = format!("Load more failed: {e}");
                 self.handle_failure(account_idx, &e, Doing::Sync);
-            }
-        }
-    }
-
-    pub(super) fn apply_search_results(
-        &mut self,
-        lane_epoch: u64,
-        result: Result<Vec<neverlight_mail_core::models::MessageSummary>, String>,
-    ) {
-        if lane_epoch != self.lane_epoch(Lane::Search) {
-            return;
-        }
-        match result {
-            Ok(mut msgs) => {
-                msgs.sort_by_key(|m| std::cmp::Reverse(m.timestamp));
-                self.phase = Phase::Idle;
-                self.status = format!("Search: {} results", msgs.len());
-                self.threads = msgs.into_iter().map(ThreadSummary::single).collect();
-                self.list_end = ListEnd::End;
-                self.selected_thread = 0;
-                self.close_conversation();
-            }
-            Err(e) => {
-                self.phase = Phase::Error;
-                self.status = format!("Search error: {e}");
             }
         }
     }

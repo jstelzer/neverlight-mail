@@ -73,6 +73,11 @@ impl App {
     /// once, then delta sync and the authoritative first page. A refresh of
     /// the same folder keeps as many rows as are already loaded.
     pub(super) fn spawn_load_threads(&mut self) {
+        // Search results stay until the user leaves them (a refresh
+        // reloads the folder underneath only once they do).
+        if self.search.is_some() {
+            return;
+        }
         if self.in_outbox() {
             self.open_outbox();
             return;

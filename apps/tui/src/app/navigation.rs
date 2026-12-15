@@ -6,7 +6,7 @@ use crate::compose::ComposeMode;
 
 use neverlight_mail_core::config::OriginalPlace;
 
-use super::{App, AppEvent, Focus, Phase, original};
+use super::{App, AppEvent, Focus, Phase, SearchMode, original};
 
 impl App {
     /// Move the list selection by one row; reaching the last row loads
@@ -21,7 +21,10 @@ impl App {
         };
         self.selected_thread = next;
         if next + 1 == self.threads.len() {
-            self.spawn_load_more();
+            match self.search {
+                Some(_) => self.search_more(),
+                None => self.spawn_load_more(),
+            }
         }
     }
 
@@ -30,6 +33,7 @@ impl App {
             Focus::Folders => {
                 if self.selected_folder > 0 {
                     self.selected_folder -= 1;
+                    self.leave_search();
                     self.spawn_load_threads();
                 }
             }
@@ -45,6 +49,7 @@ impl App {
             Focus::Folders => {
                 if self.selected_folder + 1 < self.folder_rows() {
                     self.selected_folder += 1;
+                    self.leave_search();
                     self.spawn_load_threads();
                 }
             }
@@ -57,7 +62,10 @@ impl App {
 
     fn select(&mut self) {
         match self.focus {
-            Focus::Folders => self.spawn_load_threads(),
+            Focus::Folders => {
+                self.leave_search();
+                self.spawn_load_threads();
+            }
             Focus::Messages => self.spawn_open_conversation(),
             Focus::Body => {}
         }
@@ -68,7 +76,11 @@ impl App {
         if self.compose.is_some() {
             return self.handle_compose_key(key);
         }
-        if self.search_active {
+        if self
+            .search
+            .as_ref()
+            .is_some_and(|s| s.mode == SearchMode::Typing)
+        {
             return self.handle_search_key(key.code);
         }
         if self.vacation.is_some() {
@@ -112,11 +124,11 @@ impl App {
             KeyCode::Char('R') => self.toggle_read(),
             KeyCode::Char('d') => self.move_to_folder("trash"),
             KeyCode::Char('a') => self.move_to_folder("archive"),
-            KeyCode::Char('/') => {
-                self.search_active = true;
-                self.search_query.clear();
-                self.status = "Search: ".into();
-            }
+            KeyCode::Char('/') => self.start_search(),
+            // On search results: Esc goes back to the folder, `o` changes
+            // the order.
+            KeyCode::Esc if self.search.is_some() => self.exit_search(),
+            KeyCode::Char('o') if self.search.is_some() => self.next_search_order(),
             KeyCode::Char('c') => self.start_compose(ComposeMode::New),
             KeyCode::Char('r') => self.start_compose(ComposeMode::Reply(ReplyScope::Sender)),
             // `g`roup reply, as in mutt (`R` toggles read).
@@ -150,6 +162,7 @@ impl App {
                     if self.active().folders.is_empty() {
                         self.spawn_load_folders();
                     } else {
+                        self.leave_search();
                         self.spawn_load_threads();
                     }
                     self.phase = Phase::Loading;
@@ -176,26 +189,20 @@ impl App {
     }
 
     pub(super) fn handle_search_key(&mut self, key: KeyCode) -> AppEvent {
+        let Some(search) = &mut self.search else {
+            return AppEvent::Continue;
+        };
         match key {
             KeyCode::Esc => self.exit_search(),
-            KeyCode::Enter => {
-                if self.search_query.is_empty() {
-                    self.exit_search();
-                } else {
-                    self.phase = Phase::Searching;
-                    self.status = format!("Searching: {}…", self.search_query);
-                    self.spawn_search();
-                    // Exit search input mode so user can navigate results
-                    self.search_active = false;
-                }
-            }
+            KeyCode::Enter => self.submit_search(),
+            KeyCode::Tab => self.take_suggestion(),
             KeyCode::Backspace => {
-                self.search_query.pop();
-                self.status = format!("Search: {}", self.search_query);
+                search.query.pop();
+                self.search_typed();
             }
             KeyCode::Char(c) => {
-                self.search_query.push(c);
-                self.status = format!("Search: {}", self.search_query);
+                search.query.push(c);
+                self.search_typed();
             }
             _ => {}
         }
@@ -203,7 +210,11 @@ impl App {
     }
 
     pub fn handle_mouse(&mut self, kind: MouseEventKind, col: u16, row: u16) {
-        if self.compose.is_some() || self.search_active {
+        let typing = self
+            .search
+            .as_ref()
+            .is_some_and(|s| s.mode == SearchMode::Typing);
+        if self.compose.is_some() || typing {
             return;
         }
 
@@ -220,6 +231,7 @@ impl App {
                     let local_row = row.saturating_sub(lr.folders.y + 1) as usize;
                     if local_row < self.folder_rows() && local_row != self.selected_folder {
                         self.selected_folder = local_row;
+                        self.leave_search();
                         self.spawn_load_threads();
                     }
                 } else if in_rect(&lr.messages.clone()) {
@@ -247,6 +259,7 @@ impl App {
                 } else if in_rect(&lr.folders.clone()) {
                     if self.selected_folder > 0 {
                         self.selected_folder -= 1;
+                        self.leave_search();
                         self.spawn_load_threads();
                     }
                 } else if in_rect(&lr.messages.clone()) {
@@ -261,6 +274,7 @@ impl App {
                 } else if in_rect(&lr.folders.clone()) {
                     if self.selected_folder + 1 < self.folder_rows() {
                         self.selected_folder += 1;
+                        self.leave_search();
                         self.spawn_load_threads();
                     }
                 } else if in_rect(&lr.messages.clone()) {
