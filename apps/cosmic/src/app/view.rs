@@ -46,8 +46,7 @@ impl AppModel {
                             threads: &self.threads,
                             selected: self.selected_thread,
                             list_end: &self.list_end,
-                            search_active: self.search_phase.is_active(),
-                            search_query: &self.search_query,
+                            search: self.search_list(),
                         })
                     }
                 },
@@ -194,6 +193,17 @@ fn key_help_dialog<'a>() -> Element<'a, Message> {
                 .spacing(12)
                 .push(widget::text::body(*key).width(Length::Fixed(110.0)))
                 .push(widget::text::body(*action)),
+        );
+    }
+    keys = keys
+        .push(widget::space().height(8))
+        .push(widget::text::heading("Search"));
+    for (operator, finds) in super::search::OPERATORS {
+        keys = keys.push(
+            widget::Row::new()
+                .spacing(12)
+                .push(widget::text::body(*operator).width(Length::Fixed(190.0)))
+                .push(widget::text::body(*finds)),
         );
     }
     widget::dialog()

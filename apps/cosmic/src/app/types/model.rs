@@ -61,7 +61,6 @@ pub struct AppModel {
     /// Latest move operation epoch per row (stale completions are dropped).
     pub(in crate::app) pending_move_epochs: HashMap<ThreadIdentity, u64>,
     /// Abort handles for true in-flight cancellation of superseded lane operations.
-    pub(in crate::app) search_abort: Option<AbortHandle>,
     pub(in crate::app) folder_abort: Option<AbortHandle>,
     pub(in crate::app) message_abort: Option<AbortHandle>,
     pub(in crate::app) body_abort: Option<AbortHandle>,
@@ -72,7 +71,6 @@ pub struct AppModel {
     /// Monotonic epochs by lane.
     pub(in crate::app) folder_epoch: u64,
     pub(in crate::app) message_epoch: u64,
-    pub(in crate::app) search_epoch: u64,
     pub(in crate::app) refresh_epoch: u64,
     pub(in crate::app) mutation_epoch: u64,
     pub(in crate::app) flag_epoch: u64,
@@ -101,7 +99,8 @@ pub struct AppModel {
 
     // Search state
     pub(in crate::app) search_phase: SearchPhase,
-    pub(in crate::app) search_query: String,
+    /// The query, its order, the merged results (#222).
+    pub(in crate::app) search: crate::app::search::SearchState,
 
     // Compose dialog state
     pub(in crate::app) compose_phase: ComposePhase,

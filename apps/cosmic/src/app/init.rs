@@ -78,7 +78,6 @@ impl AppModel {
             pending_move_restore: HashMap::new(),
             pending_flag_epochs: HashMap::new(),
             pending_move_epochs: HashMap::new(),
-            search_abort: None,
             folder_abort: None,
             message_abort: None,
             body_abort: None,
@@ -87,7 +86,6 @@ impl AppModel {
             phase: Phase::Loading,
             folder_epoch: 0,
             message_epoch: 0,
-            search_epoch: 0,
             refresh_epoch: 0,
             mutation_epoch: 0,
             flag_epoch: 0,
@@ -108,7 +106,7 @@ impl AppModel {
             last_refresh_at: None,
 
             search_phase: SearchPhase::Inactive,
-            search_query: String::new(),
+            search: Default::default(),
 
             compose_phase: ComposePhase::Closed,
             compose_mode: ComposeMode::New,
