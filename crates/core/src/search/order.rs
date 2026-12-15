@@ -13,3 +13,39 @@ pub enum SearchOrder {
     /// `is:`, `in:`, dates) has nothing to rank and comes newest first.
     Relevance,
 }
+
+impl SearchOrder {
+    /// The order after this one, for a results header that cycles: newest,
+    /// oldest, best match, newest again.
+    pub fn next(self) -> SearchOrder {
+        match self {
+            SearchOrder::Newest => SearchOrder::Oldest,
+            SearchOrder::Oldest => SearchOrder::Relevance,
+            SearchOrder::Relevance => SearchOrder::Newest,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_order_cycles() {
+        let mut order = SearchOrder::default();
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            seen.push(order);
+            order = order.next();
+        }
+        assert_eq!(
+            seen,
+            vec![
+                SearchOrder::Newest,
+                SearchOrder::Oldest,
+                SearchOrder::Relevance
+            ]
+        );
+        assert_eq!(order, SearchOrder::Newest);
+    }
+}

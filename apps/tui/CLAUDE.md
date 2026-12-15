@@ -71,8 +71,8 @@ src/
     ├── navigation.rs — Keyboard/mouse handlers, focus cycling, load more at the last row
     ├── search.rs    — Search (#222, core `search`): `SearchState` (typing or browsing); each
     │                  keystroke runs the cache's search (and `suggest` when it finds nothing:
-    │                  Tab takes it), Enter asks each server (`account_search`, `email::search`,
-    │                  a JoinSet per account) into core's `Results`; `o` cycles `SearchOrder`;
+    │                  Tab takes it), Enter asks each server (`SearchQuery::accounts`, core
+    │                  `email::search_account` in a JoinSet) into core's `Results`; `o`: `SearchOrder::next`;
     │                  the last row asks for more pages. Background reloads leave a search
     │                  alone (`spawn_load_threads`); moving folder or account leaves it.
     │                  ui/search.rs: the typing line, the order in the title, snippets

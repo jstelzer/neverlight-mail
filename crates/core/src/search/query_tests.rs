@@ -225,3 +225,12 @@ fn in_all_alone_is_nothing_to_search_and_minus_in_all_is_a_word() {
     assert_eq!(query.scope(), SearchScope::Account);
     assert_eq!(query.terms, vec![exclude(TermKind::Text(word("in:all")))]);
 }
+
+#[test]
+fn in_all_asks_every_account() {
+    let accounts = ["a", "b"];
+    let one = SearchQuery::parse_in("budget", &TimeZone::UTC);
+    assert_eq!(one.accounts("b", &accounts), vec!["b"]);
+    let all = SearchQuery::parse_in("in:all budget", &TimeZone::UTC);
+    assert_eq!(all.accounts("b", &accounts), vec!["a", "b"]);
+}

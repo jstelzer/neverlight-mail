@@ -5,25 +5,6 @@ fn label(id: &str) -> String {
 }
 
 #[test]
-fn the_order_cycles() {
-    let mut order = SearchOrder::default();
-    let mut seen = Vec::new();
-    for _ in 0..3 {
-        seen.push(order);
-        order = next_order(order);
-    }
-    assert_eq!(
-        seen,
-        vec![
-            SearchOrder::Newest,
-            SearchOrder::Oldest,
-            SearchOrder::Relevance
-        ]
-    );
-    assert_eq!(order, SearchOrder::Newest);
-}
-
-#[test]
 fn the_status_says_where_the_servers_are() {
     assert_eq!(
         summary(1, &ServerStatus::NotAsked, label),

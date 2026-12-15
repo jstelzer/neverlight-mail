@@ -8,6 +8,7 @@ mod junk;
 mod original;
 mod query;
 mod search;
+mod search_account;
 mod thread_page;
 
 pub use body::get_body;
@@ -16,4 +17,5 @@ pub use junk::JunkTraining;
 pub use original::{InlinePart, Original, OriginalBody, OriginalLink, get_original};
 pub use query::{get_summaries, query_and_get};
 pub use search::{SearchCursor, SearchFrom, SearchHit, SearchPage, Snippet, SnippetPart, search};
+pub use search_account::search_account;
 pub(crate) use thread_page::{fetch_thread_emails, fetch_thread_page, thread_email_ids};

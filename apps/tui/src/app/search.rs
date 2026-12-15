@@ -12,12 +12,10 @@
 
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::email::{self, SearchFrom, SearchPage};
-use neverlight_mail_core::error::{Failure, Recovery};
+use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::models::{Folder, MessageSummary, ThreadSummary};
 use neverlight_mail_core::policy::Response;
-use neverlight_mail_core::search::{
-    AccountSearch, Results, SearchOrder, SearchQuery, SearchScope, ServerStatus, Suggestion,
-};
+use neverlight_mail_core::search::{Results, SearchOrder, SearchQuery, ServerStatus, Suggestion};
 use neverlight_mail_core::store::CacheHandle;
 use tokio::task::JoinSet;
 
@@ -59,11 +57,12 @@ pub enum SearchResult {
     },
 }
 
-/// One account's server, as a search task needs it.
+/// One account's server, as a search task needs it (core
+/// `email::search_account`).
 struct Asking {
     account_id: String,
     client: Option<JmapClient>,
-    /// Its folders, if loaded; else the task reads the cache's.
+    /// Its folders, if loaded; else core reads the cache's.
     folders: Vec<Folder>,
     from: SearchFrom,
 }
@@ -121,7 +120,7 @@ impl App {
         let Some(search) = &mut self.search else {
             return;
         };
-        search.order = next_order(search.order);
+        search.order = search.order.next();
         self.run_search(Servers::Ask);
     }
 
@@ -223,13 +222,12 @@ impl App {
     /// The servers `query` asks: the active account's, or under `in:all`
     /// every account's.
     fn servers_for(&self, query: &SearchQuery, from: &SearchFrom) -> Vec<Asking> {
-        let accounts: Vec<String> = match query.scope() {
-            SearchScope::Account => vec![self.active_account_id()],
-            SearchScope::AllAccounts => self.accounts.iter().map(|a| a.config.id.clone()).collect(),
-        };
-        accounts
+        let active = self.active_account_id();
+        let every: Vec<&str> = self.accounts.iter().map(|a| a.config.id.as_str()).collect();
+        query
+            .accounts(&active, &every)
             .into_iter()
-            .filter_map(|id| self.asking(id, from.clone()))
+            .filter_map(|id| self.asking(id.to_string(), from.clone()))
             .collect()
     }
 
@@ -343,7 +341,16 @@ async fn ask_servers(
         let cache = cache.clone();
         let query = query.clone();
         tasks.spawn(async move {
-            let result = ask_server(&cache, &query, &one).await;
+            let result = email::search_account(
+                one.client.as_ref(),
+                &cache,
+                &one.account_id,
+                &one.folders,
+                &query,
+                &one.from,
+                PAGE,
+            )
+            .await;
             (one.account_id, result)
         });
     }
@@ -353,54 +360,6 @@ async fn ask_servers(
             account_id,
             result,
         }));
-    }
-}
-
-async fn ask_server(
-    cache: &CacheHandle,
-    query: &SearchQuery,
-    one: &Asking,
-) -> Result<SearchPage, Failure> {
-    let Some(client) = &one.client else {
-        return Err(Failure {
-            recovery: Recovery::Reconnect,
-            message: "not connected".into(),
-        });
-    };
-    let folders = match one.folders.is_empty() {
-        true => cache
-            .load_folders(one.account_id.clone())
-            .await
-            .unwrap_or_default(),
-        false => one.folders.clone(),
-    };
-    let filter = match query.account_search(&folders) {
-        Ok(AccountSearch::Ask(filter)) => filter,
-        // `in:all` with a folder this account doesn't have: no hits.
-        Ok(AccountSearch::Skip) => {
-            return Ok(SearchPage {
-                hits: Vec::new(),
-                total: Some(0),
-                next: None,
-            });
-        }
-        Err(e) => {
-            return Err(Failure {
-                recovery: Recovery::Permanent,
-                message: e.to_string(),
-            });
-        }
-    };
-    email::search(client, &filter, &one.from, PAGE)
-        .await
-        .map_err(Failure::from)
-}
-
-fn next_order(order: SearchOrder) -> SearchOrder {
-    match order {
-        SearchOrder::Newest => SearchOrder::Oldest,
-        SearchOrder::Oldest => SearchOrder::Relevance,
-        SearchOrder::Relevance => SearchOrder::Newest,
     }
 }
 
