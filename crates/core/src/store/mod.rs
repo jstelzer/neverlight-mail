@@ -18,6 +18,7 @@ mod schema;
 mod search_filter;
 mod search_index;
 mod search_queries;
+mod search_suggest;
 mod sent_from;
 #[cfg(test)]
 mod test_support;

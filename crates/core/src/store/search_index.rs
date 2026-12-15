@@ -20,6 +20,10 @@ use super::schema::has_column;
 /// subject counts most, then the sender, the recipients, the body.
 pub(super) const RANK: &str = "bm25(message_fts, 10.0, 4.0, 2.0, 2.0, 1.0)";
 
+/// The index's tokenizer: "did you mean" folds a typed word with the same
+/// one (`search_suggest`).
+pub(super) const TOKENIZE: &str = "unicode61 remove_diacritics 2";
+
 const CREATE: &str = "
 CREATE VIRTUAL TABLE message_fts USING fts5(
     subject, sender, recipient, cc, body_rendered,

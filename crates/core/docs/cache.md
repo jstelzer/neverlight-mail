@@ -267,6 +267,17 @@ newest first). bm25 normalizes by the whole row's length, so of two equally
 good matches the shorter message comes first. Only the cache can rank: JMAP
 sorts by properties, not relevance.
 
+"Did you mean" (#222 step 5, `search_suggest.rs`) reads the index's words
+through `fts5vocab` (a temp table on the cache's connection; nothing is
+added to the file). A word typed bare that no indexed word starts with is
+folded by a temp FTS5 table with the same tokenizer, then compared with the
+indexed words sharing its first letter (2-3 ms at 135,000 words), else with
+all of them (57 ms). The closest by Damerau-Levenshtein wins (1 edit for 3
+to 5 characters, 2 beyond), then the one in most messages. The suggestion is
+the whole search with those words replaced, and it's offered only if it
+finds something in the account. The vocabulary spans every account, so
+that check is what keeps another account's words out.
+
 ## Coverage
 
 **Invariant**: for a covered mailbox, the cache holds every thread that has

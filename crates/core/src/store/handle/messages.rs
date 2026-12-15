@@ -5,7 +5,7 @@ use crate::engine::store::CacheHandle;
 use crate::engine::store::error::CacheError;
 
 use crate::engine::models::{AttachmentData, MessageSummary};
-use crate::engine::search::SearchOrder;
+use crate::engine::search::{SearchOrder, Suggestion};
 use crate::engine::store::commands::CacheCmd;
 
 impl CacheHandle {
@@ -112,6 +112,22 @@ impl CacheHandle {
             account_id,
             query,
             order,
+            reply,
+        })
+        .await
+    }
+
+    /// "Did you mean" for a search that found nothing (#222 step 5): the
+    /// search with its words that no indexed word starts with replaced by
+    /// the closest that does, if that finds something in the account.
+    pub async fn suggest(
+        &self,
+        account_id: String,
+        query: String,
+    ) -> Result<Option<Suggestion>, CacheError> {
+        self.ask(|reply| CacheCmd::Suggest {
+            account_id,
+            query,
             reply,
         })
         .await

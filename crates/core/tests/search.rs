@@ -205,3 +205,36 @@ async fn cache_and_server_hits_merge() {
         ServerStatus::Answered { failed, .. } if failed.is_empty()
     ));
 }
+
+/// "Did you mean" (#222 step 5): a misspelled word in a search of the
+/// cached inbox gets the indexed word it was meant to be.
+#[tokio::test]
+async fn a_misspelled_word_gets_a_suggestion() {
+    let (_session, client) = connect_client().await;
+    let cache = test_cache();
+    let account = client.account_id.clone();
+    let folders = sync::sync_mailboxes(&client, &cache, &account)
+        .await
+        .expect("mailboxes");
+    let inbox = mailbox::find_by_role(&folders, "inbox").expect("no inbox");
+    threads::threads_page(&client, &cache, &account, &inbox, None, 100)
+        .await
+        .expect("the inbox, cached");
+
+    let found = cache
+        .search(account.clone(), "keys cabni".into(), SearchOrder::Newest)
+        .await
+        .expect("cache search");
+    assert!(found.is_empty(), "the misspelling finds nothing");
+    let suggestion = cache
+        .suggest(account.clone(), "keys cabni".into())
+        .await
+        .expect("suggest")
+        .expect("a suggestion");
+    assert_eq!(suggestion.query, "keys cabin");
+    let found = cache
+        .search(account, suggestion.query, SearchOrder::Newest)
+        .await
+        .expect("cache search");
+    assert!(found.iter().any(|m| m.subject == "Keys for the cabin"));
+}

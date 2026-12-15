@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use tokio::sync::oneshot;
 
-use crate::engine::search::SearchOrder;
+use crate::engine::search::{SearchOrder, Suggestion};
 
 use crate::engine::models::{
     AttachmentData, CachedThreadPage, Coverage, FetchedThreadPage, Folder, MessageSummary,
@@ -78,6 +78,11 @@ pub(super) enum CacheCmd {
         query: String,
         order: SearchOrder,
         reply: oneshot::Sender<Result<Vec<MessageSummary>, CacheError>>,
+    },
+    Suggest {
+        account_id: String,
+        query: String,
+        reply: oneshot::Sender<Result<Option<Suggestion>, CacheError>>,
     },
     LoadThreads {
         account_id: String,
@@ -205,6 +210,7 @@ impl CacheCmd {
             CacheCmd::RemoveMessage { .. } => "RemoveMessage",
             CacheCmd::CachedEmailIds { .. } => "CachedEmailIds",
             CacheCmd::Search { .. } => "Search",
+            CacheCmd::Suggest { .. } => "Suggest",
             CacheCmd::LoadThreads { .. } => "LoadThreads",
             CacheCmd::GetCoverage { .. } => "GetCoverage",
             CacheCmd::SaveThreadPage { .. } => "SaveThreadPage",

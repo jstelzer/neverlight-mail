@@ -15,6 +15,7 @@ use super::masked_emails;
 use super::message_queries;
 use super::outbox;
 use super::search_queries;
+use super::search_suggest;
 use super::sent_from;
 use super::thread_queries;
 
@@ -157,6 +158,13 @@ fn run(conn: &Connection, cmd: CacheCmd) {
             reply,
         } => {
             let _ = reply.send(search_queries::do_search(conn, &account_id, &query, order));
+        }
+        CacheCmd::Suggest {
+            account_id,
+            query,
+            reply,
+        } => {
+            let _ = reply.send(search_suggest::do_suggest(conn, &account_id, &query));
         }
         CacheCmd::LoadThreads {
             account_id,
