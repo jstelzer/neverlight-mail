@@ -52,7 +52,7 @@ jobs:
 
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.12.6
+          version: 2026.12.8
 
       # Restores the interop job's cache (same build); never saves its own.
       - uses: Swatinem/rust-cache@49a0bdc70d2e1b713ca9e2869b211fcce03d3c1c # v2
