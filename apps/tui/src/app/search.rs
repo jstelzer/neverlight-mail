@@ -154,9 +154,6 @@ impl App {
         if let Some(search) = &mut self.search {
             search.asked = asked;
         }
-        // A folder load already sent would replace the results when it
-        // came back (#238): starting the lane makes it stale.
-        self.start_lane(Lane::Folder);
         let lane_epoch = self.start_lane(Lane::Search);
         if parsed.is_empty() {
             if let Some(search) = &mut self.search {

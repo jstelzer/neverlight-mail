@@ -130,3 +130,70 @@ async fn a_folder_load_sent_before_a_search_leaves_its_results() {
     let listed: Vec<&str> = app.threads.iter().map(|t| t.thread_id.as_str()).collect();
     assert_eq!(listed, vec!["t1"]);
 }
+
+/// A refresh running, as `request_refresh` starts one.
+fn refresh_running(app: &mut App) {
+    use neverlight_mail_core::policy::{RefreshDecision, Urgency};
+    let decision = app
+        .refresh_gate
+        .request(Urgency::Forced, std::time::Instant::now());
+    assert!(
+        matches!(decision, RefreshDecision::Start(_)),
+        "{decision:?}"
+    );
+}
+
+fn searching(app: &mut App, query: &str) {
+    app.start_search();
+    if let Some(search) = &mut app.search {
+        search.query = query.into();
+    }
+    app.search_typed();
+}
+
+#[tokio::test]
+async fn typing_a_search_leaves_the_refresh_running() {
+    // #238 without cancelling the lane: it also runs the sync.
+    let mut app = app(vec![("a", vec![folder("mb-1", "Inbox", Some("inbox"))])]);
+    let sync = tokio::spawn(std::future::pending::<()>());
+    app.register_lane_task(Lane::Folder, sync);
+    let epoch = app.lane_epoch(Lane::Folder);
+    searching(&mut app, "budget");
+
+    assert_eq!(app.lane_epoch(Lane::Folder), epoch);
+    assert!(app.lane_tasks.folder.iter().all(|t| !t.is_finished()));
+}
+
+#[tokio::test]
+async fn a_refresh_whose_page_lands_in_a_search_ends() {
+    let mut app = app(vec![("a", vec![folder("mb-1", "Inbox", Some("inbox"))])]);
+    refresh_running(&mut app);
+    let sent = app.lane_epoch(Lane::Folder);
+    searching(&mut app, "budget");
+
+    app.apply(BgResult::Threads {
+        account_idx: 0,
+        lane_epoch: sent,
+        folder_idx: 0,
+        mailbox_id: "mb-1".into(),
+        source: ThreadsSource::Synced,
+        result: Ok((Vec::new(), PageEnd::End)),
+    });
+    assert_eq!(app.refresh_gate.running(), None);
+}
+
+#[tokio::test]
+async fn a_refresh_whose_folders_land_in_a_search_ends() {
+    let mut app = app(vec![("a", vec![folder("mb-1", "Inbox", Some("inbox"))])]);
+    refresh_running(&mut app);
+    let sent = app.lane_epoch(Lane::Folder);
+    searching(&mut app, "budget");
+
+    app.apply(BgResult::Folders {
+        account_idx: 0,
+        lane_epoch: sent,
+        result: Ok(vec![folder("mb-1", "Inbox", Some("inbox"))]),
+    });
+    assert_eq!(app.refresh_gate.running(), None);
+    assert!(app.search.is_some(), "the search is still up");
+}
