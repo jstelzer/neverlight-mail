@@ -7,9 +7,9 @@ use rusqlite::Connection;
 
 use super::members::{counts_toward_conversation, excluded_mailboxes, load_members};
 use crate::engine::models::MessageSummary;
-use crate::engine::store::email_base::{EmailBase, Saved, still_at};
 use crate::engine::store::error::{CacheError, sqlite};
 use crate::engine::store::message_queries::save_messages_in_tx;
+use crate::engine::store::state_base::{Saved, StateBase, still_at};
 
 /// A thread's cached emails for the conversation view, oldest first. Trash
 /// and Junk are left out unless the viewed mailbox is one of them.
@@ -42,12 +42,12 @@ pub(in crate::engine::store) fn do_save_conversation(
     account_id: &str,
     thread_id: &str,
     messages: &[MessageSummary],
-    base: &EmailBase,
+    base: &StateBase,
 ) -> Result<Saved, CacheError> {
     let tx = conn
         .unchecked_transaction()
         .map_err(sqlite("Cache tx error"))?;
-    if !still_at(&tx, account_id, base)? {
+    if !still_at(&tx, account_id, "Email", base)? {
         return Ok(Saved::Stale);
     }
 

@@ -2,11 +2,11 @@ use rusqlite::Connection;
 
 use super::super::accounts::do_remove_account;
 use super::super::coverage_queries::do_reset_coverage;
-use super::super::email_base::EmailBase;
 use super::super::folder_queries::do_remove_folders_by_id;
 use super::super::message_queries::{do_delta_email_batch, do_remove_message, do_save_messages};
 use super::super::migrate::run;
 use super::super::schema::STEPS;
+use super::super::state_base::StateBase;
 use super::super::test_support::{ACCOUNT, email, setup_conn};
 use super::super::thread_queries::{FIRST_PAGE, PAGE_AFTER, do_save_conversation};
 
@@ -88,7 +88,7 @@ fn the_index_follows_every_write() {
         ACCOUNT,
         &["c1".to_string()],
         &[email("e1", "ta", &["inbox"], 500)],
-        &EmailBase::current(&conn, ACCOUNT),
+        &StateBase::current(&conn, ACCOUNT, "Email"),
         "s1",
     )
     .expect("delta");
@@ -102,7 +102,7 @@ fn the_index_follows_every_write() {
         ACCOUNT,
         "ta",
         &[email("a1", "ta", &["inbox"], 100)],
-        &EmailBase::current(&conn, ACCOUNT),
+        &StateBase::current(&conn, ACCOUNT, "Email"),
     )
     .expect("conversation");
     holds(&conn, "saving a conversation that lost an email");

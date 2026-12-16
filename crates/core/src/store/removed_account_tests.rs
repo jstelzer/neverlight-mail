@@ -7,6 +7,7 @@ use crate::engine::store::folder_queries::{
     do_get_state, do_load_folders, do_save_folders, do_save_folders_and_set_state,
 };
 use crate::engine::store::schema::migrated_in_memory;
+use crate::engine::store::state_base::StateBase;
 
 fn inbox() -> Folder {
     Folder {
@@ -66,12 +67,12 @@ fn a_write_for_a_removed_account_is_refused_and_others_go_on() {
     do_save_folders(&conn, "a", &[inbox()]).expect("save a");
     do_remove_account(&conn, "a").expect("remove a");
 
-    let late = do_save_folders_and_set_state(&conn, "a", &[inbox()], "Mailbox", "m2");
+    let late = do_save_folders_and_set_state(&conn, "a", &[inbox()], &StateBase(None), "m2");
     assert!(matches!(late, Err(CacheError::AccountRemoved)), "{late:?}");
     assert!(do_load_folders(&conn, "a").expect("a").is_empty());
     assert_eq!(do_get_state(&conn, "a", "Mailbox").expect("state"), None);
 
-    do_save_folders_and_set_state(&conn, "b", &[inbox()], "Mailbox", "m1").expect("save b");
+    do_save_folders_and_set_state(&conn, "b", &[inbox()], &StateBase(None), "m1").expect("save b");
     assert_eq!(do_load_folders(&conn, "b").expect("b").len(), 1);
     // Removing another account, or the same one again, keeps both refused.
     do_remove_account(&conn, "b").expect("remove b");

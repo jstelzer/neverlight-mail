@@ -230,3 +230,46 @@ mod new_threads {
         );
     }
 }
+
+/// A parent renamed (#271): Mailbox/changes reports only the parent, but
+/// every subfolder's path changes with it. The delta keeps the whole
+/// listing it fetched to build paths, so the child's path follows.
+#[tokio::test]
+async fn a_renamed_parent_takes_its_subfolders_paths_with_it() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use crate::fake_jmap::FakeJmap;
+
+    let fake = FakeJmap::start().await;
+    let listed = Arc::new(AtomicUsize::new(0));
+    fake.on("Mailbox/get", move |_| {
+        let (state, parent) = match listed.fetch_add(1, Ordering::SeqCst) {
+            0 => ("m1", "Old"),
+            _ => ("m2", "New"),
+        };
+        serde_json::json!({ "state": state, "list": [
+            { "id": "p", "name": parent, "role": null, "parentId": null, "sortOrder": 0,
+              "totalEmails": 0, "unreadEmails": 0, "myRights": {} },
+            { "id": "c", "name": "Child", "role": null, "parentId": "p", "sortOrder": 0,
+              "totalEmails": 0, "unreadEmails": 0, "myRights": {} },
+        ] })
+    });
+    fake.on("Mailbox/changes", |_| {
+        serde_json::json!({ "oldState": "m1", "newState": "m2", "created": [],
+            "updated": ["p"], "destroyed": [], "hasMoreChanges": false })
+    });
+    let cache = CacheHandle::open_in_memory().expect("cache");
+    sync_mailboxes(&fake.client(), &cache, "a")
+        .await
+        .expect("full");
+
+    sync_mailboxes(&fake.client(), &cache, "a")
+        .await
+        .expect("delta");
+
+    let cached = cache.load_folders("a".into()).await.expect("load");
+    let mut paths: Vec<&str> = cached.iter().map(|f| f.path.as_str()).collect();
+    paths.sort();
+    assert_eq!(paths, ["New", "New/Child"]);
+}

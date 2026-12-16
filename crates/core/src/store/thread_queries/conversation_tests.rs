@@ -51,7 +51,7 @@ fn saving_conversation_removes_emails_the_server_dropped() {
         ACCOUNT,
         "t1",
         &server,
-        &EmailBase::current(&conn, ACCOUNT),
+        &StateBase::current(&conn, ACCOUNT, "Email"),
     )
     .expect("save");
 
@@ -79,7 +79,7 @@ fn empty_server_thread_clears_the_conversation() {
         ACCOUNT,
         "t1",
         &[],
-        &EmailBase::current(&conn, ACCOUNT),
+        &StateBase::current(&conn, ACCOUNT, "Email"),
     )
     .expect("save");
     assert!(

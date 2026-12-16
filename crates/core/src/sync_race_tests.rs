@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
 
-use super::sync_email_changes;
+use super::{sync_email_changes, sync_mailboxes};
 use crate::engine::models::Folder;
 use crate::engine::rights::MailboxRights;
 use crate::engine::store::CacheHandle;
@@ -243,5 +243,69 @@ async fn a_sync_that_saw_less_doesnt_undo_one_that_saw_more() {
     assert!(
         cached_m1(&cache).await.is_starred,
         "the star the cache's state vouches for is lost"
+    );
+}
+
+/// The inbox, as `Mailbox/get` lists it at `state`, named `name`.
+fn mailboxes(state: &str, name: &str) -> Value {
+    json!({ "state": state, "list": [{ "id": "inbox", "name": name, "role": "inbox",
+             "parentId": null, "sortOrder": 0, "totalEmails": 0, "unreadEmails": 0,
+             "myRights": {} }] })
+}
+
+/// The folder sync (tla/Mailboxes.tla): a full listing read before a rename
+/// lands after one read after it, and a sync that started from the newer
+/// state finds nothing new. The older listing mustn't stand under the newer
+/// state, or the folder keeps its old name until it changes again.
+#[tokio::test]
+async fn a_folder_listing_read_before_a_rename_doesnt_undo_it() {
+    let fake = FakeJmap::start().await;
+    // Answered in the order the server answers them: the first sync's
+    // (held, so answered last) was the server's listing before the rename.
+    let listed = Arc::new(AtomicUsize::new(0));
+    fake.on("Mailbox/get", move |_| {
+        match listed.fetch_add(1, Ordering::SeqCst) {
+            0 => mailboxes("m2", "Renamed"),
+            _ => mailboxes("m1", "Inbox"),
+        }
+    });
+    fake.on("Mailbox/changes", |_| {
+        json!({ "oldState": "m2", "newState": "m2", "created": [], "updated": [],
+                "destroyed": [], "hasMoreChanges": false })
+    });
+    let cache = CacheHandle::open_in_memory().expect("cache");
+
+    let first_get = fake.hold("Mailbox/get");
+    let first = tokio::spawn({
+        let (client, cache) = (fake.client(), cache.clone());
+        async move { sync_mailboxes(&client, &cache, ACCOUNT).await }
+    });
+    first_get.arrived().await;
+    sync_mailboxes(&fake.client(), &cache, ACCOUNT)
+        .await
+        .expect("second sync");
+    let third_changes = fake.hold("Mailbox/changes");
+    let third = tokio::spawn({
+        let (client, cache) = (fake.client(), cache.clone());
+        async move { sync_mailboxes(&client, &cache, ACCOUNT).await }
+    });
+    third_changes.arrived().await;
+
+    first_get.release();
+    let _ = first.await.expect("join");
+    third_changes.release();
+    let _ = third.await.expect("join");
+
+    let state = cache
+        .get_state(ACCOUNT.into(), "Mailbox".into())
+        .await
+        .expect("state");
+    assert_eq!(state.as_deref(), Some("m2"));
+    let folders = cache.load_folders(ACCOUNT.into()).await.expect("folders");
+    let names: Vec<&str> = folders.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["Renamed"],
+        "the rename the state vouches for is lost"
     );
 }

@@ -234,28 +234,6 @@ struct RawMailbox {
     rights: MailboxRights,
 }
 
-/// Fetch specific mailboxes by ID.
-///
-/// Sends `Mailbox/get` with an explicit `ids` list. Used by delta sync to
-/// fetch only created/updated mailboxes instead of the full set.
-pub(crate) async fn fetch_by_ids(
-    client: &JmapClient,
-    ids: &[String],
-) -> Result<Vec<Folder>, JmapError> {
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    // Path reconstruction needs the full ancestor chain. Fetch the full mailbox
-    // list, build paths once, then keep only the requested IDs.
-    let id_set: std::collections::HashSet<&str> = ids.iter().map(|id| id.as_str()).collect();
-    let all = fetch_all(client).await?;
-    Ok(all
-        .into_iter()
-        .filter(|folder| id_set.contains(folder.mailbox_id.as_str()))
-        .collect())
-}
-
 /// Find the mailbox ID for a given role (e.g. "inbox", "drafts", "trash").
 pub fn find_by_role(folders: &[Folder], role: &str) -> Option<String> {
     folders

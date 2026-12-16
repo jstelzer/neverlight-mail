@@ -6,8 +6,8 @@
 use super::error::{CacheError, sqlite};
 use rusqlite::{Connection, Transaction};
 
-use super::email_base::{EmailBase, Saved, still_at};
 use super::message_queries::save_messages_in_tx;
+use super::state_base::{Saved, StateBase, still_at};
 use crate::engine::models::{
     Coverage, CoverageEnd, CoverageMark, FetchedThreadPage, ThreadPageRequest,
 };
@@ -118,7 +118,7 @@ pub(super) fn do_save_thread_page(
     mailbox_id: &str,
     request: ThreadPageRequest,
     page: &FetchedThreadPage,
-    base: &EmailBase,
+    base: &StateBase,
 ) -> Result<Saved, CacheError> {
     let existing = do_get_coverage(conn, account_id, mailbox_id)?;
     let (oldest, end) = next_coverage(existing, request, page)?;
@@ -126,7 +126,7 @@ pub(super) fn do_save_thread_page(
     let tx = conn
         .unchecked_transaction()
         .map_err(sqlite("Cache tx error"))?;
-    if !still_at(&tx, account_id, base)? {
+    if !still_at(&tx, account_id, "Email", base)? {
         return Ok(Saved::Stale);
     }
 
@@ -251,7 +251,7 @@ mod tests {
             "inbox",
             ThreadPageRequest::Head,
             &p,
-            &EmailBase::current(&conn, ACCOUNT),
+            &StateBase::current(&conn, ACCOUNT, "Email"),
         )
         .expect("save");
 
@@ -271,7 +271,7 @@ mod tests {
             "inbox",
             ThreadPageRequest::Head,
             &p,
-            &EmailBase::current(&conn, ACCOUNT),
+            &StateBase::current(&conn, ACCOUNT, "Email"),
         )
         .expect("save");
         assert_eq!(
@@ -294,7 +294,7 @@ mod tests {
             "inbox",
             ThreadPageRequest::Head,
             &head,
-            &EmailBase::current(&conn, ACCOUNT),
+            &StateBase::current(&conn, ACCOUNT, "Email"),
         )
         .expect("head");
 
@@ -309,7 +309,7 @@ mod tests {
             "inbox",
             ThreadPageRequest::OlderThan(200),
             &older,
-            &EmailBase::current(&conn, ACCOUNT),
+            &StateBase::current(&conn, ACCOUNT, "Email"),
         )
         .expect("older");
 
@@ -329,7 +329,7 @@ mod tests {
             "inbox",
             ThreadPageRequest::Head,
             &head,
-            &EmailBase::current(&conn, ACCOUNT),
+            &StateBase::current(&conn, ACCOUNT, "Email"),
         )
         .expect("head");
 
@@ -341,7 +341,7 @@ mod tests {
             "inbox",
             ThreadPageRequest::OlderThan(100),
             &again,
-            &EmailBase::current(&conn, ACCOUNT),
+            &StateBase::current(&conn, ACCOUNT, "Email"),
         )
         .expect("again");
 
@@ -361,7 +361,7 @@ mod tests {
             "inbox",
             ThreadPageRequest::OlderThan(100),
             &p,
-            &EmailBase::current(&conn, ACCOUNT),
+            &StateBase::current(&conn, ACCOUNT, "Email"),
         );
         assert!(result.is_err());
     }
@@ -376,7 +376,7 @@ mod tests {
             "inbox",
             ThreadPageRequest::Head,
             &p,
-            &EmailBase::current(&conn, ACCOUNT),
+            &StateBase::current(&conn, ACCOUNT, "Email"),
         )
         .expect("save");
         assert_eq!(
@@ -391,7 +391,7 @@ mod tests {
             "sent",
             ThreadPageRequest::Head,
             &p,
-            &EmailBase::current(&conn, ACCOUNT),
+            &StateBase::current(&conn, ACCOUNT, "Email"),
         )
         .expect("save");
         assert_eq!(
@@ -417,7 +417,7 @@ mod tests {
             "inbox",
             ThreadPageRequest::Head,
             &p,
-            &EmailBase::current(&conn, ACCOUNT),
+            &StateBase::current(&conn, ACCOUNT, "Email"),
         )
         .expect("save");
 
@@ -441,7 +441,7 @@ mod tests {
             "inbox",
             ThreadPageRequest::Head,
             &p,
-            &EmailBase::current(&conn, ACCOUNT),
+            &StateBase::current(&conn, ACCOUNT, "Email"),
         )
         .expect("save");
 

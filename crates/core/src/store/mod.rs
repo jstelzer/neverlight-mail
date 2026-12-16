@@ -6,7 +6,6 @@ mod coverage_queries;
 mod dispatch;
 mod draft_sync;
 mod drafts;
-mod email_base;
 mod error;
 mod flag_queries;
 mod flags;
@@ -22,13 +21,14 @@ mod search_index;
 mod search_queries;
 mod search_suggest;
 mod sent_from;
+mod state_base;
 #[cfg(test)]
 mod test_support;
 mod thread_index;
 mod thread_queries;
 
-pub(crate) use email_base::{EmailBase, Saved};
 pub use error::CacheError;
 pub(crate) use flags::flags_to_u8;
 pub use handle::CacheHandle;
 pub use outbox::Unqueued;
+pub(crate) use state_base::{Saved, StateBase};

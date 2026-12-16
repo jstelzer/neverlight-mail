@@ -8,7 +8,7 @@
 (* saves the batch and its newState in one transaction), threads.rs       *)
 (* (fetch_page and load_conversation: Email/get, then save_thread_page or *)
 (* save_conversation; a page seeds the Email state only when there's      *)
-(* none) and store/email_base.rs (#269: each of those saves is written    *)
+(* none) and store/state_base.rs (#269: each of those saves is written    *)
 (* only if the Email state is still the one its request was based on).    *)
 (* Each request and each cache write is one step; a process can die       *)
 (* between any two, and the server can change between any two.            *)

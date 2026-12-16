@@ -3,9 +3,9 @@
 use rusqlite::Connection;
 
 use super::coverage_queries::do_save_thread_page;
-use super::email_base::EmailBase;
 use super::folder_queries::do_save_folders;
 use super::schema::migrated_in_memory;
+use super::state_base::StateBase;
 use crate::engine::models::{
     CoverageEnd, CoverageMark, FetchedThreadPage, Folder, MessageSummary, ThreadPageRequest,
 };
@@ -115,7 +115,7 @@ pub(super) fn save_head(
         mailbox,
         ThreadPageRequest::Head,
         &page,
-        &EmailBase::current(conn, ACCOUNT),
+        &StateBase::current(conn, ACCOUNT, "Email"),
     )
     .expect("save head");
 }

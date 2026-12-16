@@ -428,10 +428,15 @@ A frontend refresh is `sync_email_changes`, then the first page.
 
 ### Mailbox changes (`sync::sync_mailboxes`)
 
-`Mailbox/changes` since the `Mailbox` state: created/updated folders are
-fetched by ID and upserted; destroyed ones are removed (with membership,
-coverage and orphaned emails). No state, or `cannotCalculateChanges`: a full
-`Mailbox/get` and a full folder save.
+`Mailbox/changes` since the `Mailbox` state. Nothing changed: only the state
+moves. Anything changed: a full `Mailbox/get` and a full folder save with the
+delta's `newState` (#271): paths are built from every mailbox's parents, so a
+renamed parent's subfolders change path though only the parent is reported,
+and destroyed folders are pruned (with membership, coverage and orphaned
+emails). The listing may be newer than `newState`; the cache is then ahead and
+the next sync brings the rest. No state, or `cannotCalculateChanges`: the same
+full fetch and save, with the `Mailbox/get` state. Each write lands only if
+the `Mailbox` state is still the one the sync started from (invariant 13).
 
 ### History sync (`backfill`, opt-in)
 
@@ -466,16 +471,6 @@ or when the cache holds `max_per_mailbox` of its emails
 6. **State seeding**: a page save sets the `Email` state only if none exists.
 7. **Atomic deltas**: a delta batch's removals, saves and state are one
    transaction.
-13. **The state never vouches for a lost change** (#269, `tla/Sync.tla`):
-    every cached email is at least as new as it was at the stored `Email`
-    state. A delta batch, a thread page and a conversation are each written
-    only if the `Email` state is still the one their request was based on
-    (`store/email_base.rs`, checked inside the writing transaction); a
-    stale one writes nothing (`Saved::Stale`). Otherwise an older reply
-    landing after a sync, or a sync that saw less committing after one that
-    saw more, would put back an older copy under a newer state, and the next
-    sync would start past the change. A stale page or conversation is
-    fetched again; a stale batch's sync carries on from the stored state.
 8. **Pending-op preservation**: a sync never overwrites `flags_local`,
    `is_read`/`is_starred` or the op on an email with a pending op.
 9. **Body independence**: bodies are keyed by `(account_id, email_id)` and
@@ -486,6 +481,19 @@ or when the cache holds `max_per_mailbox` of its emails
     still in other mailboxes stay.
 12. **Flag round-trip**: `flags_to_u8` / `flags_from_u8` are lossless over
     all four combinations.
+13. **The state never vouches for a lost change** (#269, #271;
+    `tla/Sync.tla`, `tla/Mailboxes.tla`): every cached email and folder is
+    at least as new as it was at the stored `Email` / `Mailbox` state. Each
+    write of server data lands only if its type's state is still the one
+    its request was based on (`store/state_base.rs`, checked inside the
+    writing transaction); a stale one writes nothing (`Saved::Stale`):
+    `Email`: a delta batch, a thread page, a conversation; `Mailbox`: a
+    folder listing and a delta's state alone. Otherwise an older answer
+    landing after a newer one would put back older data under a newer
+    state, and the next sync would start past the change. A stale page or
+    conversation is fetched again; a stale email batch's sync carries on
+    from the stored state; a stale folder sync returns the cache's folders,
+    which the sync that got there first wrote.
 
 ## Known Simplifications
 
@@ -509,7 +517,8 @@ or when the cache holds `max_per_mailbox` of its emails
 | Reset recovery | `reset_coverage_forgets_coverage_membership_and_state_but_keeps_messages` | `coverage_queries.rs` |
 | State seeding | `page_save_seeds_but_never_replaces_email_state` | `coverage_queries.rs` |
 | Atomic deltas | `delta_email_batch_removes_and_saves_atomically`, `delta_batch_saves_cross_mailbox_messages` | `message_queries.rs` |
-| No lost change (#269) | `a_conversation_fetched_before_a_change_doesnt_undo_it`, `a_page_fetched_before_a_change_doesnt_undo_it`, `a_sync_that_saw_less_doesnt_undo_one_that_saw_more` | `sync_race_tests.rs` |
+| No lost change (#269, #271) | `a_conversation_fetched_before_a_change_doesnt_undo_it`, `a_page_fetched_before_a_change_doesnt_undo_it`, `a_sync_that_saw_less_doesnt_undo_one_that_saw_more`, `a_folder_listing_read_before_a_rename_doesnt_undo_it` | `sync_race_tests.rs` |
+| Subfolder paths (#271) | `a_renamed_parent_takes_its_subfolders_paths_with_it` | `sync_tests.rs` |
 | Unknown membership (#21) | `an_email_with_unknown_membership_does_not_count` | `thread_queries/list_tests.rs` |
 | No `messages.mailbox_id` (#21) | `dropping_messages_mailbox_id_keeps_the_mail`, `removing_an_emails_first_mailbox_keeps_it_in_the_others` | `schema_tests.rs`, `folder_queries_tests.rs` |
 | A new email's thread (#13) | `a_reply_brings_the_rest_of_an_uncached_thread`; interop `a_reply_to_an_uncached_thread_counts_the_whole_thread` | `sync_tests.rs`, `tests/sync_push.rs` |

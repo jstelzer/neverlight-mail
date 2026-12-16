@@ -3,6 +3,7 @@
 use super::error::{CacheError, sqlite};
 use rusqlite::Connection;
 
+use super::state_base::{Saved, StateBase, still_at};
 use crate::engine::models::Folder;
 use crate::engine::rights::MailboxRights;
 
@@ -102,50 +103,44 @@ pub(super) fn do_save_folders(
     Ok(())
 }
 
-/// Atomic: save folders + set sync state in one transaction.
+/// Atomic: save folders + set the Mailbox state in one transaction; only if
+/// it's still `since` (#271).
 pub(super) fn do_save_folders_and_set_state(
     conn: &Connection,
     account_id: &str,
     folders: &[Folder],
-    resource: &str,
+    since: &StateBase,
     state: &str,
-) -> Result<(), CacheError> {
+) -> Result<Saved, CacheError> {
     let tx = conn
         .unchecked_transaction()
         .map_err(sqlite("Cache tx error"))?;
+    if !still_at(&tx, account_id, "Mailbox", since)? {
+        return Ok(Saved::Stale);
+    }
     save_folders_in_tx(&tx, account_id, folders)?;
-    set_state_in_tx(&tx, account_id, resource, state)?;
+    set_state_in_tx(&tx, account_id, "Mailbox", state)?;
     tx.commit().map_err(sqlite("Cache commit error"))?;
-    Ok(())
+    Ok(Saved::Written)
 }
 
-/// Atomic: upsert + remove folders + set sync state in one transaction.
-pub(super) fn do_delta_folders_and_set_state(
+/// Set `resource`'s state, nothing else; only if it's still `since` (#271).
+pub(super) fn do_advance_state(
     conn: &Connection,
     account_id: &str,
-    upsert: &[Folder],
-    remove_ids: &[String],
     resource: &str,
+    since: &StateBase,
     state: &str,
-) -> Result<(), CacheError> {
+) -> Result<Saved, CacheError> {
     let tx = conn
         .unchecked_transaction()
         .map_err(sqlite("Cache tx error"))?;
-
-    // Remove destroyed folders (cascade to messages + attachments) before
-    // upserting: a folder deleted and recreated under its old name arrives
-    // as one destroyed id and one created id with the same path.
-    if !remove_ids.is_empty() {
-        remove_folders_in_tx(&tx, account_id, remove_ids)?;
+    if !still_at(&tx, account_id, resource, since)? {
+        return Ok(Saved::Stale);
     }
-
-    upsert_folders_in_tx(&tx, account_id, upsert)?;
-
-    // Set state
     set_state_in_tx(&tx, account_id, resource, state)?;
-
     tx.commit().map_err(sqlite("Cache commit error"))?;
-    Ok(())
+    Ok(Saved::Written)
 }
 
 /// Set sync state within an existing transaction.
@@ -202,63 +197,6 @@ fn upsert_folders_in_tx(
         .map_err(sqlite("Cache upsert error"))?;
     }
     drop(stmt);
-    Ok(())
-}
-
-/// Remove folders by ID within an existing transaction (cascade).
-fn remove_folders_in_tx(
-    tx: &rusqlite::Transaction<'_>,
-    account_id: &str,
-    mailbox_ids: &[String],
-) -> Result<(), CacheError> {
-    if mailbox_ids.is_empty() {
-        return Ok(());
-    }
-
-    let placeholders: String = (0..mailbox_ids.len())
-        .map(|i| format!("?{}", i + 2))
-        .collect::<Vec<_>>()
-        .join(",");
-
-    let mut params: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
-    params.push(Box::new(account_id.to_string()));
-    for id in mailbox_ids {
-        params.push(Box::new(id.clone()));
-    }
-    let param_refs: Vec<&dyn rusqlite::types::ToSql> = params.iter().map(|p| p.as_ref()).collect();
-
-    // Cascade: junction rows → orphaned messages/attachments → folders
-    let sql = format!(
-        "DELETE FROM mailbox_coverage WHERE account_id = ?1 AND mailbox_id IN ({placeholders})"
-    );
-    tx.execute(&sql, param_refs.as_slice())
-        .map_err(sqlite("Cache coverage cascade error"))?;
-    let sql = format!(
-        "DELETE FROM message_mailboxes WHERE account_id = ?1 AND mailbox_id IN ({placeholders})"
-    );
-    tx.execute(&sql, param_refs.as_slice())
-        .map_err(sqlite("Cache junction cascade error"))?;
-
-    tx.execute(
-        "DELETE FROM attachments WHERE account_id = ?1 AND email_id NOT IN (
-            SELECT email_id FROM message_mailboxes WHERE account_id = ?1
-        )",
-        [account_id],
-    )
-    .map_err(sqlite("Cache cascade error"))?;
-    tx.execute(
-        "DELETE FROM messages WHERE account_id = ?1 AND email_id NOT IN (
-            SELECT email_id FROM message_mailboxes WHERE account_id = ?1
-        )",
-        [account_id],
-    )
-    .map_err(sqlite("Cache cascade error"))?;
-
-    let sql =
-        format!("DELETE FROM folders WHERE account_id = ?1 AND mailbox_id IN ({placeholders})");
-    tx.execute(&sql, param_refs.as_slice())
-        .map_err(sqlite("Cache delete error"))?;
-
     Ok(())
 }
 

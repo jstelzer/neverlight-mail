@@ -76,12 +76,12 @@ fn a_mailboxs_rights_load_back_and_the_next_save_replaces_them() {
         read_only
     );
 
-    // Granted later: the delta path updates them too.
+    // Granted later: the next listing updates them.
     let granted = Folder {
         rights: MailboxRights::ALL,
         ..shared
     };
-    do_delta_folders_and_set_state(&conn, "a", &[granted], &[], "Mailbox", "s2").expect("delta");
+    do_save_folders(&conn, "a", &[granted]).expect("save again");
     assert_eq!(
         do_load_folders(&conn, "a").expect("load")[0].rights,
         MailboxRights::ALL
@@ -396,16 +396,8 @@ fn a_folder_recreated_under_its_old_name_replaces_it() {
     let conn = setup_conn();
     do_save_folders(&conn, "a", &[sample_folder_named("mb1", "Projects")]).expect("save");
 
-    // Delta: destroyed mb1, created mb9.
-    do_delta_folders_and_set_state(
-        &conn,
-        "a",
-        &[sample_folder_named("mb9", "Projects")],
-        &["mb1".to_string()],
-        "Mailbox",
-        "s2",
-    )
-    .expect("delta");
+    // Deleted and recreated: the listing has mb9 under the same name.
+    do_save_folders(&conn, "a", &[sample_folder_named("mb9", "Projects")]).expect("resync");
     let folders = do_load_folders(&conn, "a").expect("load");
     assert_eq!(folders.len(), 1);
     assert_eq!(folders[0].mailbox_id, "mb9");

@@ -6,6 +6,7 @@ use crate::engine::store::error::CacheError;
 
 use crate::engine::models::Folder;
 use crate::engine::store::commands::CacheCmd;
+use crate::engine::store::{Saved, StateBase};
 
 impl CacheHandle {
     pub async fn save_folders(
@@ -87,38 +88,39 @@ impl CacheHandle {
         .await
     }
 
-    /// Atomic: save folders + set sync state in one transaction.
-    pub async fn save_folders_and_set_state(
+    /// Atomic: the server's whole folder list replaces the cache's (absent
+    /// folders pruned) and the `Mailbox` state becomes `state`; only if it's
+    /// still `since` (#271).
+    pub(crate) async fn save_folders_and_set_state(
         &self,
         account_id: String,
         folders: Vec<Folder>,
-        resource: String,
+        since: StateBase,
         state: String,
-    ) -> Result<(), CacheError> {
+    ) -> Result<Saved, CacheError> {
         self.ask(|reply| CacheCmd::SaveFoldersAndSetState {
             account_id,
             folders,
-            resource,
+            since,
             state,
             reply,
         })
         .await
     }
 
-    /// Atomic: upsert + remove folders + set sync state.
-    pub async fn delta_folders_and_set_state(
+    /// The `resource` state becomes `state`, nothing else written; only if
+    /// it's still `since` (#271: a delta that found no changes).
+    pub(crate) async fn advance_state(
         &self,
         account_id: String,
-        upsert: Vec<Folder>,
-        remove_ids: Vec<String>,
         resource: String,
+        since: StateBase,
         state: String,
-    ) -> Result<(), CacheError> {
-        self.ask(|reply| CacheCmd::DeltaFoldersAndSetState {
+    ) -> Result<Saved, CacheError> {
+        self.ask(|reply| CacheCmd::AdvanceState {
             account_id,
-            upsert,
-            remove_ids,
             resource,
+            since,
             state,
             reply,
         })
