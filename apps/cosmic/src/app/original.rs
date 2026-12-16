@@ -176,9 +176,18 @@ impl AppModel {
         match update {
             Update::Shown { links } => match &mut showing.place {
                 Place::Dialog { links: shown, .. } => *shown = links,
+                // What's enforced: Open in a window carries remote content
+                // on from the dialog (#255).
                 Place::Window => {
-                    self.status_message =
-                        "The original is in its window; remote content is blocked".into();
+                    self.status_message = match showing.remote {
+                        RemoteContent::Blocked => {
+                            "The original is in its window; remote content is blocked"
+                        }
+                        RemoteContent::Allowed => {
+                            "The original is in its window, remote content loaded: the sender can see that and when you read it"
+                        }
+                    }
+                    .into();
                 }
             },
             Update::Page(page) => {
