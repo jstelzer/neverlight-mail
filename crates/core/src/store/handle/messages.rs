@@ -7,7 +7,7 @@ use crate::engine::store::error::CacheError;
 use crate::engine::models::{AttachmentData, MessageSummary};
 use crate::engine::search::{SearchOrder, Suggestion};
 use crate::engine::store::commands::CacheCmd;
-use crate::engine::store::{EmailBase, Saved};
+use crate::engine::store::{Saved, StateBase};
 
 impl CacheHandle {
     pub async fn save_messages(
@@ -89,7 +89,7 @@ impl CacheHandle {
         account_id: String,
         remove_ids: Vec<String>,
         messages: Vec<MessageSummary>,
-        since: EmailBase,
+        since: StateBase,
         state: String,
     ) -> Result<Saved, CacheError> {
         self.ask(|reply| CacheCmd::DeltaEmailBatch {

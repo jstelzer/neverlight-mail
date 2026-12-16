@@ -307,7 +307,7 @@ fn delta_email_batch_removes_and_saves_atomically() {
         "a",
         &["e1".to_string()],
         &[new_msg],
-        &EmailBase::current(&conn, "a"),
+        &StateBase::current(&conn, "a", "Email"),
         "s99",
     )
     .expect("delta batch");
@@ -352,7 +352,7 @@ fn delta_batch_saves_cross_mailbox_messages() {
         "a",
         &[],
         &[sent_msg],
-        &EmailBase::current(&conn, "a"),
+        &StateBase::current(&conn, "a", "Email"),
         "s6",
     )
     .expect("delta batch");

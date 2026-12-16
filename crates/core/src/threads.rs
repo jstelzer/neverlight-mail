@@ -12,7 +12,7 @@ use crate::engine::models::{
     ThreadPage, ThreadPageRequest, ThreadSummary,
 };
 use crate::engine::rights;
-use crate::engine::store::{self, CacheHandle, EmailBase, Saved};
+use crate::engine::store::{self, CacheHandle, Saved, StateBase};
 use crate::engine::types::FlagOp;
 
 /// Threads per page of a mailbox's list. Frontends use this for the first
@@ -129,11 +129,11 @@ pub(crate) async fn fetch_page(
 }
 
 /// The cache's Email state now, for a save of what's fetched next (#269).
-async fn email_base(cache: &CacheHandle, account_id: &str) -> Result<EmailBase, JmapError> {
+async fn email_base(cache: &CacheHandle, account_id: &str) -> Result<StateBase, JmapError> {
     let state = cache
         .get_state(account_id.to_string(), "Email".to_string())
         .await?;
-    Ok(EmailBase(state))
+    Ok(StateBase(state))
 }
 
 /// Stamp `account_id` and drop emails in no mailbox, which the cache can't

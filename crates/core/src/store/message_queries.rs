@@ -1,8 +1,8 @@
 use super::error::{CacheError, sqlite};
 use rusqlite::Connection;
 
-use super::email_base::{EmailBase, Saved, still_at};
 use super::flags::{flags_from_u8, flags_to_u8};
+use super::state_base::{Saved, StateBase, still_at};
 use crate::engine::models::MessageSummary;
 
 /// Shared row-to-struct mapping for `do_load_messages`, `do_search` and
@@ -209,14 +209,14 @@ pub(super) fn do_delta_email_batch(
     account_id: &str,
     remove_ids: &[String],
     messages: &[MessageSummary],
-    since: &EmailBase,
+    since: &StateBase,
     state: &str,
 ) -> Result<Saved, CacheError> {
     let tx = conn
         .unchecked_transaction()
         .map_err(sqlite("Cache tx error"))?;
     // Another sync moved the state since this batch's sinceState (#269).
-    if !still_at(&tx, account_id, since)? {
+    if !still_at(&tx, account_id, "Email", since)? {
         return Ok(Saved::Stale);
     }
 

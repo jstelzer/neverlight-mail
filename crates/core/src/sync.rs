@@ -9,7 +9,7 @@ use crate::engine::client::{JmapClient, JmapError};
 use crate::engine::email;
 use crate::engine::mailbox;
 use crate::engine::models::{Folder, MessageSummary};
-use crate::engine::store::{CacheHandle, EmailBase, Saved};
+use crate::engine::store::{CacheHandle, Saved, StateBase};
 use crate::engine::types::State;
 
 /// Result of a delta sync operation.
@@ -22,10 +22,12 @@ pub(crate) struct SyncResult {
     pub has_more_changes: bool,
 }
 
-/// Sync mailboxes: fetch changes since `since_state`.
+/// Sync mailboxes: fetch changes since the cache's `Mailbox` state, or every
+/// mailbox when there's none. Returns the cache's folders after.
 ///
-/// If `since_state` is None, performs a full fetch.
-/// Returns the new state and lists of changed/destroyed mailbox IDs.
+/// Every write lands only if the `Mailbox` state is still the one read here
+/// (#271, `tla/Mailboxes.tla`): another sync that got there first has
+/// written what the cache returns.
 pub async fn sync_mailboxes(
     client: &JmapClient,
     cache: &CacheHandle,
@@ -41,8 +43,8 @@ pub async fn sync_mailboxes(
         since_state.as_deref().unwrap_or("(none)")
     );
     let folders = match since_state {
-        Some(state) => sync_mailboxes_delta(client, cache, account_id, &state).await?,
-        None => sync_mailboxes_full(client, cache, account_id).await?,
+        Some(state) => sync_mailboxes_delta(client, cache, account_id, state).await?,
+        None => sync_mailboxes_full(client, cache, account_id, StateBase(None)).await?,
     };
 
     log::debug!("sync_mailboxes: done, {} folders", folders.len());
@@ -53,6 +55,7 @@ async fn sync_mailboxes_full(
     client: &JmapClient,
     cache: &CacheHandle,
     account_id: &str,
+    since: StateBase,
 ) -> Result<Vec<Folder>, JmapError> {
     log::info!(
         "sync_mailboxes_full: fetching all mailboxes for {}",
@@ -87,40 +90,45 @@ async fn sync_mailboxes_full(
 
     let folders = mailbox::parse_mailboxes_from_list(list)?;
 
-    // Persist folders + state atomically
-    cache
+    let saved = cache
         .save_folders_and_set_state(
             account_id.to_string(),
             folders.clone(),
-            "Mailbox".to_string(),
+            since,
             state.to_string(),
         )
         .await?;
+    match saved {
+        Saved::Written => Ok(folders),
+        Saved::Stale => overtaken(cache, account_id).await,
+    }
+}
 
-    Ok(folders)
+/// Another sync wrote the folders while this one fetched (#271): its
+/// listing may be older than theirs, so the cache's are the answer.
+async fn overtaken(cache: &CacheHandle, account_id: &str) -> Result<Vec<Folder>, JmapError> {
+    log::info!("Mailbox sync for {account_id}: another sync got there first");
+    Ok(cache.load_folders(account_id.to_string()).await?)
 }
 
 async fn sync_mailboxes_delta(
     client: &JmapClient,
     cache: &CacheHandle,
     account_id: &str,
-    since_state: &str,
+    since_state: String,
 ) -> Result<Vec<Folder>, JmapError> {
-    log::debug!(
-        "sync_mailboxes_delta: since_state={} for {}",
-        since_state,
-        account_id
-    );
+    log::debug!("sync_mailboxes_delta: since_state={since_state} for {account_id}");
     let call = client.method(
         "Mailbox/changes",
         serde_json::json!({ "sinceState": since_state }),
         "mc0",
     );
+    let since = StateBase(Some(since_state));
 
     let resp = match client.call(vec![call]).await {
         Err(e) if e.is_cannot_calculate_changes() => {
             log::info!("Mailbox cannotCalculateChanges — full resync");
-            return sync_mailboxes_full(client, cache, account_id).await;
+            return sync_mailboxes_full(client, cache, account_id, since).await;
         }
         other => other?,
     };
@@ -133,53 +141,34 @@ async fn sync_mailboxes_delta(
     let changes = parse_changes_response(&mc.1)?;
 
     if changes.created.is_empty() && changes.updated.is_empty() && changes.destroyed.is_empty() {
-        // No changes — just update state and return cached folders
+        // Nothing changed: only the state moves.
         cache
-            .set_state(
+            .advance_state(
                 account_id.to_string(),
                 "Mailbox".to_string(),
-                changes.new_state.0.clone(),
+                since,
+                changes.new_state.0,
             )
             .await?;
-        let folders = cache.load_folders(account_id.to_string()).await?;
-        return Ok(folders);
+        return Ok(cache.load_folders(account_id.to_string()).await?);
     }
 
-    // Fetch only created + updated mailboxes by ID
-    let fetch_ids: Vec<String> = changes
-        .created
-        .iter()
-        .chain(changes.updated.iter())
-        .cloned()
-        .collect();
-
-    let mut upsert = Vec::new();
-    if !fetch_ids.is_empty() {
-        let fetched = mailbox::fetch_by_ids(client, &fetch_ids).await?;
-        upsert = fetched;
-    }
-
-    if !changes.destroyed.is_empty() {
-        log::info!(
-            "Mailbox delta: removing {} destroyed folders",
-            changes.destroyed.len()
-        );
-    }
-
-    // Atomic: upsert + remove + set state in one transaction
+    // Something changed: save the whole list, as a full sync does (#271).
+    // Paths are built from every mailbox's parents, so a renamed parent
+    // changes its subfolders' paths though only the parent is reported;
+    // destroyed folders are pruned. The list may be newer than newState:
+    // the cache is then ahead, and the next sync brings the rest.
+    log::info!(
+        "Mailbox delta for {account_id}: {} created, {} updated, {} destroyed",
+        changes.created.len(),
+        changes.updated.len(),
+        changes.destroyed.len()
+    );
+    let folders = mailbox::fetch_all(client).await?;
     cache
-        .delta_folders_and_set_state(
-            account_id.to_string(),
-            upsert,
-            changes.destroyed,
-            "Mailbox".to_string(),
-            changes.new_state.0.clone(),
-        )
+        .save_folders_and_set_state(account_id.to_string(), folders, since, changes.new_state.0)
         .await?;
-
-    // Return full folder list from cache
-    let folders = cache.load_folders(account_id.to_string()).await?;
-    Ok(folders)
+    Ok(cache.load_folders(account_id.to_string()).await?)
 }
 
 /// Outcome of catching up on account-global `Email/changes`.
@@ -264,7 +253,7 @@ pub async fn sync_email_changes(
                 account_id.to_string(),
                 changes.destroyed,
                 fetched,
-                EmailBase(Some(since_state)),
+                StateBase(Some(since_state)),
                 changes.new_state.0.clone(),
             )
             .await?;

@@ -1,11 +1,11 @@
 use super::contacts::ContactCmd;
 use super::draft_sync::DraftSyncCmd;
 use super::drafts::DraftCmd;
-use super::email_base::{EmailBase, Saved};
 use super::error::CacheError;
 use super::masked_emails::MaskedEmailCmd;
 use super::outbox::OutboxCmd;
 use super::sent_from::SentFromCmd;
+use super::state_base::{Saved, StateBase};
 use std::time::Instant;
 
 use tokio::sync::oneshot;
@@ -102,7 +102,7 @@ pub(super) enum CacheCmd {
         mailbox_id: String,
         request: ThreadPageRequest,
         page: FetchedThreadPage,
-        base: EmailBase,
+        base: StateBase,
         reply: oneshot::Sender<Result<Saved, CacheError>>,
     },
     ResetCoverage {
@@ -119,7 +119,7 @@ pub(super) enum CacheCmd {
         account_id: String,
         thread_id: String,
         messages: Vec<MessageSummary>,
-        base: EmailBase,
+        base: StateBase,
         reply: oneshot::Sender<Result<Saved, CacheError>>,
     },
     LoadThreadRow {
@@ -158,29 +158,28 @@ pub(super) enum CacheCmd {
         mailbox_id: String,
         reply: oneshot::Sender<Result<u32, CacheError>>,
     },
-    /// Atomic: save folders + set sync state in one transaction.
+    /// Atomic: save folders + set the Mailbox state, if it's still `since`.
     SaveFoldersAndSetState {
         account_id: String,
         folders: Vec<Folder>,
-        resource: String,
+        since: StateBase,
         state: String,
-        reply: oneshot::Sender<Result<(), CacheError>>,
+        reply: oneshot::Sender<Result<Saved, CacheError>>,
     },
-    /// Atomic: upsert + remove folders + set sync state in one transaction.
-    DeltaFoldersAndSetState {
+    /// Set a state, if it's still `since`.
+    AdvanceState {
         account_id: String,
-        upsert: Vec<Folder>,
-        remove_ids: Vec<String>,
         resource: String,
+        since: StateBase,
         state: String,
-        reply: oneshot::Sender<Result<(), CacheError>>,
+        reply: oneshot::Sender<Result<Saved, CacheError>>,
     },
     /// Atomic: remove destroyed + save created/updated + set state in one tx.
     DeltaEmailBatch {
         account_id: String,
         remove_ids: Vec<String>,
         messages: Vec<MessageSummary>,
-        since: EmailBase,
+        since: StateBase,
         state: String,
         reply: oneshot::Sender<Result<Saved, CacheError>>,
     },
@@ -228,7 +227,7 @@ impl CacheCmd {
             CacheCmd::SetState { .. } => "SetState",
             CacheCmd::CountMailboxEmails { .. } => "CountMailboxEmails",
             CacheCmd::SaveFoldersAndSetState { .. } => "SaveFoldersAndSetState",
-            CacheCmd::DeltaFoldersAndSetState { .. } => "DeltaFoldersAndSetState",
+            CacheCmd::AdvanceState { .. } => "AdvanceState",
             CacheCmd::DeltaEmailBatch { .. } => "DeltaEmailBatch",
             CacheCmd::ExpirePendingOps { .. } => "ExpirePendingOps",
             CacheCmd::Drafts(_) => "Drafts",

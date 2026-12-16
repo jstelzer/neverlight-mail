@@ -9,7 +9,7 @@ use crate::engine::models::{
     ThreadSummary,
 };
 use crate::engine::store::commands::CacheCmd;
-use crate::engine::store::{EmailBase, Saved};
+use crate::engine::store::{Saved, StateBase};
 
 impl CacheHandle {
     /// One page of a mailbox's thread list, continuing strictly after `after`.
@@ -52,7 +52,7 @@ impl CacheHandle {
         mailbox_id: String,
         request: ThreadPageRequest,
         page: FetchedThreadPage,
-        base: EmailBase,
+        base: StateBase,
     ) -> Result<Saved, CacheError> {
         self.ask(|reply| CacheCmd::SaveThreadPage {
             account_id,
@@ -96,7 +96,7 @@ impl CacheHandle {
         account_id: String,
         thread_id: String,
         messages: Vec<MessageSummary>,
-        base: EmailBase,
+        base: StateBase,
     ) -> Result<Saved, CacheError> {
         self.ask(|reply| CacheCmd::SaveConversation {
             account_id,

@@ -1,5 +1,5 @@
-use crate::engine::store::CacheHandle;
 use crate::engine::store::test_support::{ACCOUNT, folder};
+use crate::engine::store::{CacheHandle, Saved, StateBase};
 
 fn cache() -> CacheHandle {
     CacheHandle::open_in_memory().expect("open cache")
@@ -66,25 +66,26 @@ async fn sync_state_is_set_directly_and_by_the_folder_batches() {
         .save_folders_and_set_state(
             ACCOUNT.into(),
             vec![folder("inbox", Some("inbox"))],
-            "Mailbox".into(),
+            StateBase(None),
             "m1".into(),
         )
         .await
         .expect("save and set");
     assert_eq!(state("Mailbox").await.expect("get").as_deref(), Some("m1"));
 
-    cache
-        .delta_folders_and_set_state(
+    // Saved on an older state (#271): nothing written.
+    let saved = cache
+        .save_folders_and_set_state(
             ACCOUNT.into(),
             vec![folder("sent", Some("sent"))],
-            vec!["inbox".into()],
-            "Mailbox".into(),
-            "m2".into(),
+            StateBase(None),
+            "m0".into(),
         )
         .await
-        .expect("delta and set");
-    assert_eq!(mailbox_ids(&cache).await, ["sent"]);
-    assert_eq!(state("Mailbox").await.expect("get").as_deref(), Some("m2"));
+        .expect("stale save");
+    assert_eq!(saved, Saved::Stale);
+    assert_eq!(mailbox_ids(&cache).await, ["inbox"]);
+    assert_eq!(state("Mailbox").await.expect("get").as_deref(), Some("m1"));
 }
 
 #[tokio::test]
@@ -94,7 +95,7 @@ async fn removing_an_account_clears_its_folders_and_state() {
         .save_folders_and_set_state(
             ACCOUNT.into(),
             vec![folder("inbox", Some("inbox"))],
-            "Mailbox".into(),
+            StateBase(None),
             "m1".into(),
         )
         .await

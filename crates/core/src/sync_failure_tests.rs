@@ -9,7 +9,7 @@ use super::{EmailChanges, sync_email_changes, sync_mailboxes};
 use crate::engine::error::Recovery;
 use crate::engine::models::{Coverage, Folder};
 use crate::engine::rights::MailboxRights;
-use crate::engine::store::CacheHandle;
+use crate::engine::store::{CacheHandle, StateBase};
 use crate::fake_jmap::{FakeJmap, Fault};
 
 const ACCOUNT: &str = "a";
@@ -318,7 +318,7 @@ async fn mailbox_changes_it_cant_calculate_fetch_every_mailbox() {
         .save_folders_and_set_state(
             ACCOUNT.into(),
             vec![folder("inbox"), folder("gone")],
-            "Mailbox".into(),
+            StateBase(None),
             "m1".into(),
         )
         .await
@@ -356,7 +356,7 @@ async fn a_full_mailbox_fetch_that_fails_keeps_the_folders() {
         .save_folders_and_set_state(
             ACCOUNT.into(),
             vec![folder("inbox"), folder("archive")],
-            "Mailbox".into(),
+            StateBase(None),
             "m1".into(),
         )
         .await

@@ -313,7 +313,7 @@ fn run(conn: &Connection, cmd: CacheCmd) {
         CacheCmd::SaveFoldersAndSetState {
             account_id,
             folders,
-            resource,
+            since,
             state,
             reply,
         } => {
@@ -321,24 +321,22 @@ fn run(conn: &Connection, cmd: CacheCmd) {
                 conn,
                 &account_id,
                 &folders,
-                &resource,
+                &since,
                 &state,
             ));
         }
-        CacheCmd::DeltaFoldersAndSetState {
+        CacheCmd::AdvanceState {
             account_id,
-            upsert,
-            remove_ids,
             resource,
+            since,
             state,
             reply,
         } => {
-            let _ = reply.send(folder_queries::do_delta_folders_and_set_state(
+            let _ = reply.send(folder_queries::do_advance_state(
                 conn,
                 &account_id,
-                &upsert,
-                &remove_ids,
                 &resource,
+                &since,
                 &state,
             ));
         }
