@@ -316,4 +316,56 @@ mod stream {
             "{stop:?}"
         );
     }
+
+    /// #257: changes made while the stream was down aren't replayed (RFC
+    /// 8620 §7.3 asks for nothing on a new connection without
+    /// Last-Event-ID), so a reopened stream must still tell the frontend.
+    #[tokio::test]
+    async fn a_reopened_stream_tells_the_frontend_to_look() {
+        let head = || {
+            Step::text(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\
+                 Cache-Control: no-cache\r\nConnection: close\r\n\r\n",
+            )
+        };
+        // A change, then the stream closes; reopened, nothing is pushed.
+        let (base, _) = test_http::serve_each(vec![
+            vec![head(), event("state", &state("s1"))],
+            vec![head(), Step::Wait(Duration::from_secs(30))],
+        ])
+        .await;
+        let client = test_http::client(&base, JmapSession::for_test(&base));
+
+        let (told, mut heard) = tokio::sync::mpsc::unbounded_channel();
+        let watching = tokio::spawn(async move {
+            super::super::watch(&client, &EventSourceConfig::default(), |change| {
+                let _ = told.send(change);
+            })
+            .await
+        });
+        let mut changes = Vec::new();
+        let _ = tokio::time::timeout(Duration::from_secs(5), async {
+            while let Some(change) = heard.recv().await {
+                changes.push(change);
+                if changes.len() == 2 {
+                    break;
+                }
+            }
+        })
+        .await;
+        watching.abort();
+
+        assert_eq!(
+            changes.len(),
+            2,
+            "the reopened stream said nothing: {changes:?}"
+        );
+        assert_eq!(
+            changes[0].changed.get("Email").map(String::as_str),
+            Some("s1")
+        );
+        assert_eq!(changes[0].cause, super::super::ChangeCause::Pushed);
+        assert_eq!(changes[1].cause, super::super::ChangeCause::Reopened);
+        assert!(changes[1].changed.is_empty());
+    }
 }

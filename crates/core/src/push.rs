@@ -63,6 +63,35 @@ pub struct StateChange {
     /// Map of type name → new state token.
     /// e.g. { "Email" → "s42", "Mailbox" → "s15" }
     pub changed: HashMap<String, String>,
+    pub cause: ChangeCause,
+}
+
+/// Why `watch` reports a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangeCause {
+    /// The server pushed it: `changed` says what.
+    Pushed,
+    /// The stream was opened again (#257). What changed while it was down
+    /// isn't pushed (RFC 8620 §7.3 sends missed changes only for a
+    /// `Last-Event-ID`), so anything may have: `changed` is empty, and the
+    /// frontend refreshes everything.
+    Reopened,
+}
+
+impl StateChange {
+    fn reopened() -> Self {
+        Self {
+            changed: HashMap::new(),
+            cause: ChangeCause::Reopened,
+        }
+    }
+}
+
+/// What a stream says, as `listen_heard` reports it.
+enum Heard {
+    /// It's open: a `200` and its headers.
+    Opened,
+    Changed(StateChange),
 }
 
 /// Configuration for EventSource connection.
@@ -172,7 +201,10 @@ pub(crate) fn parse_state_change(data: &str, account_id: &str) -> Option<StateCh
     if map.is_empty() {
         None
     } else {
-        Some(StateChange { changed: map })
+        Some(StateChange {
+            changed: map,
+            cause: ChangeCause::Pushed,
+        })
     }
 }
 
@@ -236,6 +268,20 @@ pub async fn listen(
     config: &EventSourceConfig,
     mut on_change: impl FnMut(StateChange),
 ) -> Result<(), PushError> {
+    listen_heard(client, config, |heard| {
+        if let Heard::Changed(change) = heard {
+            on_change(change);
+        }
+    })
+    .await
+}
+
+/// [`listen`], also saying when the stream is open.
+async fn listen_heard(
+    client: &JmapClient,
+    config: &EventSourceConfig,
+    mut on_heard: impl FnMut(Heard),
+) -> Result<(), PushError> {
     let Some(template) = client.event_source_url() else {
         return Err(PushError::Unsupported);
     };
@@ -258,6 +304,7 @@ pub async fn listen(
     }
 
     log::debug!("EventSource connected, streaming events");
+    on_heard(Heard::Opened);
 
     // Stream SSE events as they arrive (long-lived connection).
     // reqwest::Response::chunk() reads the next chunk from the response body
@@ -293,7 +340,7 @@ pub async fn listen(
 
             if let Some(change) = parse_state_change(&parsed.data, &client.account_id) {
                 log::debug!("EventSource: state change received");
-                on_change(change);
+                on_heard(Heard::Changed(change));
                 if config.close_after == CloseAfter::FirstState {
                     return Ok(());
                 }
@@ -309,17 +356,31 @@ pub async fn listen(
 /// ends (`policy::push_ended`: at once after a clean close, with backoff
 /// after a drop), and return only when the frontend must act. All three
 /// frontends run this, so they all treat a dropped stream the same way.
+///
+/// Each time the stream opens again, `on_change` gets a
+/// `ChangeCause::Reopened` change (#257): nothing replays what changed
+/// while it was down. It comes once the new stream is open, so a change
+/// after the frontend's refresh is still pushed.
 pub async fn watch(
     client: &JmapClient,
     config: &EventSourceConfig,
     mut on_change: impl FnMut(StateChange),
 ) -> PushStop {
     let mut failures: u32 = 0;
+    let mut opened_before = false;
     loop {
         let mut delivered = false;
-        let result = listen(client, config, |change| {
-            delivered = true;
-            on_change(change);
+        let result = listen_heard(client, config, |heard| match heard {
+            Heard::Opened => {
+                if opened_before {
+                    on_change(StateChange::reopened());
+                }
+                opened_before = true;
+            }
+            Heard::Changed(change) => {
+                delivered = true;
+                on_change(change);
+            }
         })
         .await;
         // A stream that delivered a change was working: start counting again.

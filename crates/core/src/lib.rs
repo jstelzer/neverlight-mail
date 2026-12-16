@@ -146,7 +146,8 @@ pub mod policy {
 
 pub mod push {
     pub use crate::engine::push::{
-        EventSourceConfig, PushStop, build_event_source_url, listen, watch,
+        ChangeCause, EventSourceConfig, PushStop, StateChange, build_event_source_url, listen,
+        watch,
     };
 }
 
