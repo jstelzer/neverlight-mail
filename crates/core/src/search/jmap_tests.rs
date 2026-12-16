@@ -142,3 +142,38 @@ fn one_account_without_the_folder_is_an_error() {
         Err(SearchError::UnknownFolder("receipts".into()))
     );
 }
+
+#[test]
+fn excluding_a_folder_the_account_lacks_is_dropped() {
+    // None of the account's mail is in a folder it doesn't have (#239).
+    let query = SearchQuery::parse_in("in:all -in:receipts invoice", &TimeZone::UTC);
+    assert_eq!(
+        query.account_search(&[]),
+        Ok(AccountSearch::Ask(SearchFilter(
+            json!({ "text": "invoice" })
+        )))
+    );
+    let query = SearchQuery::parse_in("-in:receipts invoice", &TimeZone::UTC);
+    assert_eq!(
+        query.account_search(&[]),
+        Ok(AccountSearch::Ask(SearchFilter(
+            json!({ "text": "invoice" })
+        )))
+    );
+    assert_eq!(filter("-in:receipts", &[]), Ok(json!({})));
+}
+
+#[test]
+fn excluding_a_folder_the_account_has_is_a_not() {
+    let has = [folder("mb-r", "Receipts", None)];
+    assert_eq!(
+        filter("-in:receipts invoice", &has),
+        Ok(json!({
+            "operator": "AND",
+            "conditions": [
+                { "operator": "NOT", "conditions": [{ "inMailbox": "mb-r" }] },
+                { "text": "invoice" },
+            ],
+        }))
+    );
+}

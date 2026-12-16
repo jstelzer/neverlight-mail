@@ -21,15 +21,16 @@ impl SearchFilter {
 #[derive(Debug, Clone, PartialEq)]
 pub enum AccountSearch {
     Ask(SearchFilter),
-    /// Nothing: an `in:all` search names a folder this account doesn't
-    /// have, so it has no hits.
+    /// Nothing: an `in:all` search is only in a folder this account
+    /// doesn't have, so it has no hits.
     Skip,
 }
 
 impl SearchQuery {
     /// The query for one account's server, `folders` being its folders.
     /// Searching every account (`in:all`), an account without the folder
-    /// `in:` names is skipped; searching one, that's an error.
+    /// `in:` names is skipped; searching one, that's an error. `-in:` a
+    /// folder the account doesn't have excludes nothing (#239).
     pub fn account_search(&self, folders: &[Folder]) -> Result<AccountSearch, SearchError> {
         match (self.jmap_filter(folders), self.scope()) {
             (Ok(filter), _) => Ok(AccountSearch::Ask(filter)),
@@ -42,13 +43,15 @@ impl SearchQuery {
 
     /// The query as an `Email/query` filter: every term must match (`AND`).
     /// `in:` resolves against `folders`, the account's; a folder it doesn't
-    /// name is an error rather than a search of nothing.
+    /// name is an error rather than a search of nothing. `-in:` such a
+    /// folder is dropped: none of the account's mail is in it.
     pub fn jmap_filter(&self, folders: &[Folder]) -> Result<SearchFilter, SearchError> {
-        let mut conditions = self
-            .terms()
-            .iter()
-            .map(|term| condition(term, folders))
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut conditions = Vec::new();
+        for term in self.terms() {
+            if let Some(condition) = condition(term, folders)? {
+                conditions.push(condition);
+            }
+        }
         let filter = match conditions.len() {
             0 => json!({}),
             1 => conditions.remove(0),
@@ -58,14 +61,15 @@ impl SearchQuery {
     }
 }
 
-fn condition(term: &Term, folders: &[Folder]) -> Result<Value, SearchError> {
+/// `term` as a condition, or `None` when it matches every message.
+fn condition(term: &Term, folders: &[Folder]) -> Result<Option<Value>, SearchError> {
     let include = term.polarity == Polarity::Include;
     let positive = match &term.kind {
         // These two say "not" themselves.
-        TermKind::HasAttachment => return Ok(json!({ "hasAttachment": include })),
+        TermKind::HasAttachment => return Ok(Some(json!({ "hasAttachment": include }))),
         TermKind::Keyword(keyword) => {
             let property = if include { "hasKeyword" } else { "notKeyword" };
-            return Ok(json!({ property: keyword_name(*keyword) }));
+            return Ok(Some(json!({ property: keyword_name(*keyword) })));
         }
         // A phrase goes in quotes, as the servers' text search takes one.
         TermKind::Text(text) => match text.form {
@@ -74,7 +78,12 @@ fn condition(term: &Term, folders: &[Folder]) -> Result<Value, SearchError> {
         },
         TermKind::Field(field, text) => json!({ field_property(*field): text.value }),
         TermKind::Folder(name) => {
-            let mut ids: Vec<Value> = mailbox_ids(name, folders)?
+            let found = match (mailbox_ids(name, folders), term.polarity) {
+                (Ok(found), _) => found,
+                (Err(SearchError::UnknownFolder(_)), Polarity::Exclude) => return Ok(None),
+                (Err(e), Polarity::Include) => return Err(e),
+            };
+            let mut ids: Vec<Value> = found
                 .into_iter()
                 .map(|id| json!({ "inMailbox": id }))
                 .collect();
@@ -86,10 +95,10 @@ fn condition(term: &Term, folders: &[Folder]) -> Result<Value, SearchError> {
         TermKind::Before(at) => json!({ "before": at.to_string() }),
         TermKind::After(at) => json!({ "after": at.to_string() }),
     };
-    Ok(match term.polarity {
+    Ok(Some(match term.polarity {
         Polarity::Include => positive,
         Polarity::Exclude => operator("NOT", vec![positive]),
-    })
+    }))
 }
 
 fn operator(name: &str, conditions: Vec<Value>) -> Value {
