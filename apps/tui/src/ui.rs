@@ -172,22 +172,21 @@ fn render_messages(frame: &mut Frame, app: &App, area: Rect) {
         .search
         .as_ref()
         .filter(|s| s.results.is_some())
-        .map(|s| (search::title(s), search::items(app, s)));
-    let (title, mut items) = match search_rows {
+        .map(|s| search::listing(app, s));
+    let (title, mut items, coverage) = match search_rows {
         Some(found) => found,
-        None => (" Conversations ".to_string(), thread_items(app)),
+        None => (" Conversations ".to_string(), thread_items(app), None),
     };
     if app.list_end == ListEnd::LoadingMore {
         items.push(ListItem::new("  Loading more…").style(Style::default().fg(Color::DarkGray)));
     }
 
+    let block = Block::default()
+        .title(title)
+        .borders(Borders::ALL)
+        .border_style(border_style);
     let list = List::new(items)
-        .block(
-            Block::default()
-                .title(title)
-                .borders(Borders::ALL)
-                .border_style(border_style),
-        )
+        .block(search::with_coverage(block, coverage))
         .highlight_style(Style::default().bg(Color::DarkGray).bold())
         .highlight_symbol("▸ ");
 

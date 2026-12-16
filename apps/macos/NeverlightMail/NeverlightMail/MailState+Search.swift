@@ -87,6 +87,7 @@ extension MailState {
         searchSnippets = projection.snippets
         searchSuggestion = projection.suggestion
         searchHasMore = projection.more
+        searchCoverage = MailStore.searchCoverage(projection.state, rows: projection.messages.count)
         hasMoreThreads = false
         if let selected = selectedMessage {
             if let updated = messages.first(where: { $0.id == selected.id }) {
@@ -144,5 +145,6 @@ extension MailState {
         searchSnippets = [:]
         searchSuggestion = nil
         searchHasMore = false
+        searchCoverage = nil
     }
 }

@@ -74,6 +74,8 @@ pub(crate) struct SearchList<'a> {
     pub(crate) rows: Vec<(&'a SearchRow, Option<&'a str>)>,
     /// A server has another page.
     pub(crate) more: bool,
+    /// What the rows cover, until a server answers (#233).
+    pub(crate) coverage: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,7 +162,7 @@ impl AppModel {
             return None;
         }
         let active = self.active_account_id();
-        let rows = self
+        let rows: Vec<_> = self
             .search
             .results
             .iter()
@@ -172,15 +174,16 @@ impl AppModel {
                 (row, label)
             })
             .collect();
-        let more = self.search.results.as_ref().is_some_and(|r| {
-            matches!(r.server_status(), ServerStatus::Answered { more: true, .. })
-        });
+        let status = self.search.results.as_ref().map(|r| r.server_status());
+        let more = matches!(status, Some(ServerStatus::Answered { more: true, .. }));
+        let coverage = status.and_then(|status| coverage(&status, rows.len()));
         Some(SearchList {
             query: &self.search.query,
             order: self.search.order,
             suggestion: self.search.suggestion.as_ref().map(|s| s.query.as_str()),
             rows,
             more,
+            coverage,
         })
     }
 
@@ -396,6 +399,23 @@ impl AppModel {
         self.status_message = summary(self.threads.len(), &status, |id| {
             self.search_label(id).unwrap_or(id).to_string()
         });
+    }
+}
+
+/// Under the search bar until a server answers: the rows come from this
+/// device, whose bodies are only those of mail that was opened (#233). Once
+/// every server asked has answered, nothing; a failed one is on the status
+/// line.
+fn coverage(status: &ServerStatus, rows: usize) -> Option<&'static str> {
+    match (status, rows) {
+        (ServerStatus::NotAsked, 0) => {
+            Some("No matches on this device. Enter searches the server.")
+        }
+        (ServerStatus::NotAsked, _) => {
+            Some("From this device: bodies only of mail you've opened. Enter searches the server.")
+        }
+        (ServerStatus::Asking, _) => Some("Searching the server…"),
+        (ServerStatus::Answered { .. }, _) => None,
     }
 }
 
