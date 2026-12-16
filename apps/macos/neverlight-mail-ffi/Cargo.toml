@@ -15,5 +15,9 @@ neverlight-mail-oauth.workspace = true
 swift-bridge = { version = "0.1.59", features = ["async"] }
 tokio = { version = "1", features = ["time", "sync"] }
 
+[dev-dependencies]
+# #[tokio::test] for the push tests.
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+
 [build-dependencies]
 swift-bridge-build = "0.1.59"

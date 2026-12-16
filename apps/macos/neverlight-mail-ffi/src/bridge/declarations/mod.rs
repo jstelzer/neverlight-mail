@@ -1,7 +1,7 @@
 //! The swift-bridge declarations, alone so the lint expectation in `bridge/mod.rs`
 //! covers only bridges and their glue. One bridge per file: this one, `outbox.rs`
 //! (#11), `policy.rs` (#17), `setup.rs` (#128), `vacation.rs` (#178), `masked_email.rs` (#177), `contacts.rs` (#179) and
-//! `original.rs` (#35) and `search.rs` (#222),
+//! `original.rs` (#35), `search.rs` (#222) and `push.rs` (#253),
 //! which reuse its types
 //! (`already_declared`).
 
@@ -12,6 +12,7 @@ mod masked_email;
 mod original;
 mod outbox;
 mod policy;
+mod push;
 mod search;
 mod setup;
 mod vacation;
@@ -22,6 +23,7 @@ pub(super) use outbox::{FfiDrained, FfiOutboxItem, FfiSendState, FfiUnqueued};
 pub(super) use policy::{
     FfiDoing, FfiFinish, FfiRecovery, FfiRefreshDecision, FfiResponse, FfiRetry, FfiUrgency,
 };
+pub(super) use push::{FfiPushChange, FfiPushKind};
 pub(super) use search::{
     FfiFound, FfiSearchOrder, FfiSearchRow, FfiServerState, FfiSnippetKind, FfiSnippetPart,
 };
@@ -375,7 +377,6 @@ pub(super) mod ffi {
             reply_to: String,
             scope: FfiReplyScope,
         ) -> FfiReplyRecipients;
-        async fn wait_for_changes(&self) -> Result<String, FfiError>;
 
         async fn save_draft(&self, draft: FfiDraft) -> Result<(), FfiError>;
         fn attachment_refusal(

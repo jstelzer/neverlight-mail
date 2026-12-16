@@ -59,11 +59,30 @@ struct MailStoreUnreadDelta: Sendable {
     let totalInboxUnread: Int
 }
 
-/// An account's push watch stopped (core `push::watch`, #17): `error`
-/// says whether to reconnect or poll.
-struct PushStopped: Error {
+/// One account's unhandled push (#17, #253, #254), from one wait over
+/// every account's. Rust keeps reporting it until `handled()`, so a wait
+/// whose task was cancelled loses nothing.
+struct PushNews: @unchecked Sendable {
+    enum Kind: Equatable, Sendable {
+        /// Types changed (comma-joined): refresh.
+        case changed(types: String)
+        /// The server refused the stream: reconnect the account.
+        case reconnect(message: String)
+        /// No push here: poll, and wait again later.
+        case poll(message: String)
+    }
+
     let accountId: String
-    let error: any Error
+    let kind: Kind
+    let count: UInt64
+    /// The wait it came from: it marks it on that account's push, even if
+    /// a reconnect replaced the session meanwhile.
+    let waiter: FfiPushWaiter
+
+    /// Acted on: Rust stops reporting it (anything newer stays).
+    func handled() {
+        waiter.seen(accountId, count)
+    }
 }
 
 struct MailStoreRefreshLaneSnapshot: Sendable {

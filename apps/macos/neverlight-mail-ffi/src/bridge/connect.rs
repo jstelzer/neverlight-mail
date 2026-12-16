@@ -89,9 +89,10 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, F
 
     let masked_access = neverlight_mail_core::masked_email::access(&account.auth, &client);
 
-    // Watch push (core `push::watch`: it listens again by itself and stops
-    // only to reconnect or to poll; wait_for_changes reports the stop).
-    let push_rx = super::push::spawn_watch(client.clone());
+    // Watch push from now on (core `push::watch`: it listens again by itself
+    // and stops only to reconnect or to poll; a wait reports the stop).
+    let push = super::push::Push::new(client.clone());
+    push.watch();
 
     Ok(FfiJmapSession {
         client,
@@ -104,7 +105,7 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, F
         drafts_mailbox_id,
         history_sync,
         masked_access,
-        push_rx: tokio::sync::Mutex::new(Some(push_rx)),
+        push,
     })
 }
 

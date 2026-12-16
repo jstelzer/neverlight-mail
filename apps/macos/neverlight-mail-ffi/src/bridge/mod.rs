@@ -25,6 +25,7 @@ pub use oauth::*;
 pub use original::FfiOriginal;
 pub use outbox::FfiOutboxList;
 pub use policy::*;
+pub use push::{FfiPushWaiter, ffi_fixture_push_change, ffi_push_waiter};
 pub use search::{FfiSearch, FfiSearchRows};
 pub use settings::*;
 pub use setup::*;
