@@ -137,8 +137,13 @@ impl<B: Backing> SecretStore for Stored<B> {
         if let Some(token) = self.memory().get(key) {
             return Ok(Some(token.clone()));
         }
-        if let Ok(Some(token)) = self.backing.vault_get(key) {
-            return Ok(Some(token));
+        // An open vault that can't be read is an error, not a reason to
+        // ask the keyring: it may hold an older secret the vault's replaced
+        // (#241), and an old refresh token can cost the sign-in.
+        match self.backing.vault_get(key) {
+            Ok(Some(token)) => return Ok(Some(token)),
+            Ok(None) | Err(VaultError::Shut) => {}
+            Err(e) => return Err(format!("The vault couldn't be read: {e}")),
         }
         let keyring = self.backing.keyring_get(key);
         if let Ok(Some(token)) = keyring {

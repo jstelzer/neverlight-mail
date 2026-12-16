@@ -48,6 +48,7 @@ const DRAFT_STEPS: &[Step] = &[
     ("draft.responds_to", add_responds_to),
     ("draft.send_state", add_send_state),
     ("sent_from", super::sent_from::create_table),
+    ("draft.canceled_seen", add_canceled_seen),
 ];
 
 /// Bring the cache to the current schema.
@@ -393,6 +394,16 @@ fn add_send_state(tx: &Transaction) -> rusqlite::Result<()> {
          ALTER TABLE drafts.draft ADD COLUMN send_claimed_at INTEGER;
          ALTER TABLE drafts.draft ADD COLUMN send_error TEXT;",
     )
+}
+
+/// Drafts step 6 (#240): the submissions found canceled in another app
+/// that the outbox has reported (a JSON array of IDs). A retry sends the
+/// message despite them; a new cancellation is reported again.
+fn add_canceled_seen(tx: &Transaction) -> rusqlite::Result<()> {
+    if has_column(tx, "drafts", "draft", "canceled_seen")? {
+        return Ok(());
+    }
+    tx.execute_batch("ALTER TABLE drafts.draft ADD COLUMN canceled_seen TEXT;")
 }
 
 /// Drop cached bodies so the next view fetches and renders them again.
