@@ -16,7 +16,7 @@ mod search;
 mod setup;
 mod vacation;
 pub(super) use contacts::{FfiContact, FfiContactsSync};
-pub(super) use masked_email::{FfiMaskedAccess, FfiMaskedEmail, FfiMaskedState};
+pub(super) use masked_email::{FfiMaskedAccess, FfiMaskedEmail, FfiMaskedPurpose, FfiMaskedState};
 pub(super) use original::FfiOriginalKind;
 pub(super) use outbox::{FfiDrained, FfiOutboxItem, FfiSendState, FfiUnqueued};
 pub(super) use policy::{

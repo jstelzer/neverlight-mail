@@ -309,6 +309,14 @@ pub fn ffi_fixture_masked_emails() -> super::FfiMaskedList {
     ])
 }
 
+/// What an address is for after an edit (#250): an `http://` site, kept
+/// whole to edit, and a note.
+pub fn ffi_fixture_masked_purpose() -> super::declarations::FfiMaskedPurpose {
+    use neverlight_mail_core::masked_email::Purpose;
+    let purpose = Purpose::typed("http://intranet.example:8080/x", UNICODE).expect("a site");
+    super::masked_email::ffi_purpose(&purpose)
+}
+
 /// Contacts: named, with a name core quotes, and unnamed (#179).
 pub fn ffi_fixture_contacts() -> super::FfiContactList {
     use neverlight_mail_core::contacts::Contact;

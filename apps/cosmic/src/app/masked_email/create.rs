@@ -6,7 +6,7 @@ use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::masked_email::{self, MaskedEmail, NewMaskedEmail};
 use neverlight_mail_core::policy::Doing;
 
-use super::{Creating, MaskedEmails, MaskedMsg};
+use super::{MaskedEmails, MaskedMsg, Sending};
 use crate::app::{AppModel, Message};
 
 impl AppModel {
@@ -14,7 +14,7 @@ impl AppModel {
         let Some(dialog) = self.masked_dialog.as_mut() else {
             return Task::none();
         };
-        if dialog.creating == Creating::Sending {
+        if dialog.creating == Sending::Yes {
             return Task::none();
         }
         let new = match NewMaskedEmail::for_site(&dialog.new_site, &dialog.new_note) {
@@ -32,7 +32,7 @@ impl AppModel {
             return Task::none();
         };
         if let Some(dialog) = self.masked_dialog.as_mut() {
-            dialog.creating = Creating::Sending;
+            dialog.creating = Sending::Yes;
             dialog.error = None;
         }
         cosmic::task::future(async move {
@@ -61,7 +61,7 @@ impl AppModel {
         failure: Option<Failure>,
     ) -> Task<Message> {
         if let Some(dialog) = self.masked_dialog.as_mut() {
-            dialog.creating = Creating::Idle;
+            dialog.creating = Sending::No;
         }
         let Some(idx) = self.account_index(&account_id) else {
             return Task::none();

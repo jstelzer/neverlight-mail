@@ -48,22 +48,30 @@ async fn the_vacation_response_is_saved_and_read_back() {
 
 /// Masked Email (#177, Fastmail only): the test's own address (made once,
 /// then reused, so runs don't pile up deleted ones) is disabled, then
-/// enabled again, and each change reads back.
+/// enabled again; its note is edited, then its site cleared (#250), then
+/// both put back. Each change reads back.
 #[tokio::test]
-async fn a_masked_address_is_disabled_and_enabled_again() {
-    use neverlight_mail_core::masked_email::{self, MaskedState, NewMaskedEmail};
+async fn a_masked_address_is_changed_and_read_back() {
+    use neverlight_mail_core::masked_email::{
+        self, MaskedEmail, MaskedState, NewMaskedEmail, Purpose,
+    };
 
     const SITE: &str = "https://test.neverlight.com";
     let (_session, client) = connect_client().await;
-    let state_of = |id: String| {
+    let read = |id: String| {
         let client = &client;
         async move {
             let all = masked_email::list(client)
                 .await
                 .expect("list")
                 .expect("offered");
-            all.into_iter().find(|m| m.id == id).expect("listed").state
+            all.into_iter().find(|m| m.id == id).expect("listed")
         }
+    };
+    let state_of = |id: String| async { read(id).await.state };
+    let purpose_of = |id: String| async {
+        let m: MaskedEmail = read(id).await;
+        (m.for_domain, m.description)
     };
 
     let all = masked_email::list(&client)
@@ -95,6 +103,32 @@ async fn a_masked_address_is_disabled_and_enabled_again() {
         .await
         .expect("enable");
     assert_eq!(state_of(ours.id.clone()).await, MaskedState::Enabled);
+
+    let edit = |site: &str, note: &str| {
+        let (client, id) = (&client, ours.id.clone());
+        let purpose = Purpose::typed(site, note).expect("purpose");
+        async move {
+            masked_email::edit(client, &id, &purpose)
+                .await
+                .expect("edit")
+        }
+    };
+    edit(SITE, "[neverlight test] edited").await;
+    assert_eq!(
+        purpose_of(ours.id.clone()).await,
+        (Some(SITE.to_owned()), "[neverlight test] edited".to_owned())
+    );
+    edit("", "[neverlight test] no site").await;
+    assert_eq!(
+        purpose_of(ours.id.clone()).await,
+        (None, "[neverlight test] no site".to_owned())
+    );
+    // As it was, so the next run finds it.
+    edit(SITE, "[neverlight test]").await;
+    assert_eq!(
+        purpose_of(ours.id.clone()).await,
+        (Some(SITE.to_owned()), "[neverlight test]".to_owned())
+    );
 }
 
 /// Contacts (#179): two cards made in the account's default address book

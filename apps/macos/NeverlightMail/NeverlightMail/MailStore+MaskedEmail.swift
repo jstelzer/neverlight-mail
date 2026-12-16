@@ -6,7 +6,28 @@ struct MaskedAddress: Sendable, Equatable, Identifiable {
     let email: String
     var state: MaskedAddressState
     /// The site it was made for, else its note; `nil` for neither.
+    var site: String?
+    /// The site as an edit starts from: example.com, or the whole origin
+    /// when it isn't https://; empty for none (#250).
+    var typedSite: String
+    var note: String
+
+    /// This address, for `purpose` after an edit the server took.
+    func with(_ purpose: MaskedPurpose) -> MaskedAddress {
+        var edited = self
+        edited.site = purpose.site
+        edited.typedSite = purpose.typedSite
+        edited.note = purpose.note
+        return edited
+    }
+}
+
+/// What a masked address is for after an edit (#250): as `MaskedAddress`
+/// has its site and note.
+struct MaskedPurpose: Sendable, Equatable {
     let site: String?
+    let typedSite: String
+    let note: String
 }
 
 enum MaskedAddressState: Sendable, Equatable {
@@ -77,6 +98,18 @@ extension MailStore {
         return Self.maskedAddress(try await session.create_masked_email(RustString(site), RustString(note)))
     }
 
+    /// Change an address's site and note, as typed (example.com or a URL;
+    /// either may be blank, not both). Throws `Failed` naming what isn't a site.
+    func editMaskedEmail(accountId: String, id: String, site: String, note: String) async throws -> MaskedPurpose {
+        guard let session = sessions[accountId] else { throw MailStoreError.noSession }
+        return Self.maskedPurpose(
+            try await session.edit_masked_email(RustString(id), RustString(site), RustString(note)))
+    }
+
+    nonisolated static func maskedPurpose(_ p: FfiMaskedPurpose) -> MaskedPurpose {
+        MaskedPurpose(site: p.site?.toString(), typedSite: p.typed_site.toString(), note: p.description.toString())
+    }
+
     nonisolated static func maskedAddresses(_ list: FfiMaskedList) -> [MaskedAddress] {
         (0..<list.masked_count()).compactMap { list.masked_at($0).map(maskedAddress) }
     }
@@ -86,7 +119,9 @@ extension MailStore {
             id: m.id.toString(),
             email: m.email.toString(),
             state: maskedState(m.state),
-            site: m.site?.toString()
+            site: m.site?.toString(),
+            typedSite: m.typed_site.toString(),
+            note: m.description.toString()
         )
     }
 

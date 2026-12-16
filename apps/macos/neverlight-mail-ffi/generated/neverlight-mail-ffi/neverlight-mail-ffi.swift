@@ -3101,6 +3101,9 @@ public func ffi_recipients<GenericIntoRustString: IntoRustString>(_ to: GenericI
 public func ffi_fixture_masked_emails() -> FfiMaskedList {
     FfiMaskedList(ptr: __swift_bridge__$ffi_fixture_masked_emails())
 }
+public func ffi_fixture_masked_purpose() -> FfiMaskedPurpose {
+    __swift_bridge__$ffi_fixture_masked_purpose().intoSwiftRepr()
+}
 public enum FfiMaskedState {
     case Pending
     case Enabled
@@ -3282,24 +3285,26 @@ public struct FfiMaskedEmail {
     public var state: FfiMaskedState
     public var site: Optional<RustString>
     public var description: RustString
+    public var typed_site: RustString
 
-    public init(id: RustString,email: RustString,state: FfiMaskedState,site: Optional<RustString>,description: RustString) {
+    public init(id: RustString,email: RustString,state: FfiMaskedState,site: Optional<RustString>,description: RustString,typed_site: RustString) {
         self.id = id
         self.email = email
         self.state = state
         self.site = site
         self.description = description
+        self.typed_site = typed_site
     }
 
     @inline(__always)
     func intoFfiRepr() -> __swift_bridge__$FfiMaskedEmail {
-        { let val = self; return __swift_bridge__$FfiMaskedEmail(id: { let rustString = val.id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), email: { let rustString = val.email.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), state: val.state.intoFfiRepr(), site: { if let rustString = optionalStringIntoRustString(val.site) { rustString.isOwned = false; return rustString.ptr } else { return nil } }(), description: { let rustString = val.description.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); }()
+        { let val = self; return __swift_bridge__$FfiMaskedEmail(id: { let rustString = val.id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), email: { let rustString = val.email.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), state: val.state.intoFfiRepr(), site: { if let rustString = optionalStringIntoRustString(val.site) { rustString.isOwned = false; return rustString.ptr } else { return nil } }(), description: { let rustString = val.description.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), typed_site: { let rustString = val.typed_site.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); }()
     }
 }
 extension __swift_bridge__$FfiMaskedEmail {
     @inline(__always)
     func intoSwiftRepr() -> FfiMaskedEmail {
-        { let val = self; return FfiMaskedEmail(id: RustString(ptr: val.id), email: RustString(ptr: val.email), state: val.state.intoSwiftRepr(), site: { let val = val.site; if val != nil { return RustString(ptr: val!) } else { return nil } }(), description: RustString(ptr: val.description)); }()
+        { let val = self; return FfiMaskedEmail(id: RustString(ptr: val.id), email: RustString(ptr: val.email), state: val.state.intoSwiftRepr(), site: { let val = val.site; if val != nil { return RustString(ptr: val!) } else { return nil } }(), description: RustString(ptr: val.description), typed_site: RustString(ptr: val.typed_site)); }()
     }
 }
 extension __swift_bridge__$Option$FfiMaskedEmail {
@@ -3318,6 +3323,47 @@ extension __swift_bridge__$Option$FfiMaskedEmail {
             return __swift_bridge__$Option$FfiMaskedEmail(is_some: true, val: v.intoFfiRepr())
         } else {
             return __swift_bridge__$Option$FfiMaskedEmail(is_some: false, val: __swift_bridge__$FfiMaskedEmail())
+        }
+    }
+}
+public struct FfiMaskedPurpose {
+    public var site: Optional<RustString>
+    public var typed_site: RustString
+    public var description: RustString
+
+    public init(site: Optional<RustString>,typed_site: RustString,description: RustString) {
+        self.site = site
+        self.typed_site = typed_site
+        self.description = description
+    }
+
+    @inline(__always)
+    func intoFfiRepr() -> __swift_bridge__$FfiMaskedPurpose {
+        { let val = self; return __swift_bridge__$FfiMaskedPurpose(site: { if let rustString = optionalStringIntoRustString(val.site) { rustString.isOwned = false; return rustString.ptr } else { return nil } }(), typed_site: { let rustString = val.typed_site.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), description: { let rustString = val.description.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); }()
+    }
+}
+extension __swift_bridge__$FfiMaskedPurpose {
+    @inline(__always)
+    func intoSwiftRepr() -> FfiMaskedPurpose {
+        { let val = self; return FfiMaskedPurpose(site: { let val = val.site; if val != nil { return RustString(ptr: val!) } else { return nil } }(), typed_site: RustString(ptr: val.typed_site), description: RustString(ptr: val.description)); }()
+    }
+}
+extension __swift_bridge__$Option$FfiMaskedPurpose {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiMaskedPurpose> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiMaskedPurpose>) -> __swift_bridge__$Option$FfiMaskedPurpose {
+        if let v = val {
+            return __swift_bridge__$Option$FfiMaskedPurpose(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiMaskedPurpose(is_some: false, val: __swift_bridge__$FfiMaskedPurpose())
         }
     }
 }
@@ -3424,6 +3470,31 @@ extension FfiJmapSessionRef {
         var cb: (Result<FfiMaskedEmail, Error>) -> ()
     
         public init(cb: @escaping (Result<FfiMaskedEmail, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+
+    public func edit_masked_email<GenericIntoRustString: IntoRustString>(_ id: GenericIntoRustString, _ site: GenericIntoRustString, _ note: GenericIntoRustString) async throws -> FfiMaskedPurpose {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiMaskedPurposeAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$edit_masked_email>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiMaskedPurposeAndFfiError$ResultOk: wrapper.cb(.success(rustFnRetVal.payload.ok.intoSwiftRepr())) case __swift_bridge__$ResultFfiMaskedPurposeAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiMaskedPurpose, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$edit_masked_email(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$edit_masked_email(wrapperPtr, onComplete, ptr, { let rustString = id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { let rustString = site.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { let rustString = note.intoRustString(); rustString.isOwned = false; return rustString.ptr }())
+        })
+    }
+    class CbWrapper$FfiJmapSession$edit_masked_email {
+        var cb: (Result<FfiMaskedPurpose, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiMaskedPurpose, Error>) -> ()) {
             self.cb = cb
         }
     }

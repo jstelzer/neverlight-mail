@@ -1,5 +1,6 @@
 //! The Masked Email dialog (#177): the account's masked addresses, each
-//! with what happens to its mail and buttons to change that; or, for an
+//! with what happens to its mail and buttons to change that, or its site and
+//! note being edited (#250); or, for an
 //! account signed in before the app asked for Masked Email, the offer of a
 //! new sign-in.
 
@@ -10,7 +11,7 @@ use neverlight_mail_core::masked_email::{MaskedEmail, MaskedState};
 
 use crate::app::Message;
 use crate::app::masked_email::{
-    Creating, MaskedDialog, MaskedEmails, MaskedMsg, rows, state_label,
+    Editing, MaskedDialog, MaskedEmails, MaskedMsg, Sending, rows, state_label,
 };
 
 pub fn dialog<'a>(
@@ -64,7 +65,7 @@ pub fn dialog<'a>(
 /// A new address: the site it's for and a note; made enabled, then copied.
 fn new_address<'a>(dialog: &'a MaskedDialog) -> Element<'a, Message> {
     let msg = |m| Message::MaskedEmail(m);
-    let sending = dialog.creating == Creating::Sending;
+    let sending = dialog.creating == Sending::Yes;
     let create = widget::button::suggested(match sending {
         true => "Making…",
         false => "New address",
@@ -89,7 +90,56 @@ fn new_address<'a>(dialog: &'a MaskedDialog) -> Element<'a, Message> {
         .into()
 }
 
-fn row<'a>(m: &'a MaskedEmail, dialog: &MaskedDialog) -> Element<'a, Message> {
+/// The address's site and note as they're typed, with Save and Cancel.
+fn editing_row<'a>(m: &'a MaskedEmail, editing: &'a Editing) -> Element<'a, Message> {
+    let msg = |m| Message::MaskedEmail(m);
+    let sending = editing.sending == Sending::Yes;
+    // While it's sent, typing and saving are ignored (`edit.rs`).
+    let save = (!sending).then(|| msg(MaskedMsg::SaveEdit));
+    let fields = widget::Column::new()
+        .spacing(4)
+        .push(
+            widget::text_input("Site (example.com)", &editing.site)
+                .on_input(move |v| msg(MaskedMsg::EditSiteChanged(v)))
+                .on_submit(move |_| msg(MaskedMsg::SaveEdit)),
+        )
+        .push(
+            widget::text_input("Note (optional)", &editing.note)
+                .on_input(move |v| msg(MaskedMsg::EditNoteChanged(v)))
+                .on_submit(move |_| msg(MaskedMsg::SaveEdit)),
+        )
+        .push(widget::text::caption(&m.email))
+        .width(Length::Fill);
+    let actions = widget::Row::new()
+        .spacing(8)
+        .push(
+            widget::button::suggested(match sending {
+                true => "Saving…",
+                false => "Save",
+            })
+            .on_press_maybe(save),
+        )
+        .push(
+            widget::button::standard("Cancel")
+                .on_press_maybe((!sending).then(|| msg(MaskedMsg::CancelEdit))),
+        );
+    widget::container(
+        widget::Row::new()
+            .spacing(12)
+            .align_y(cosmic::iced::Alignment::Center)
+            .push(fields)
+            .push(actions),
+    )
+    .padding([6, 10])
+    .width(Length::Fill)
+    .class(cosmic::style::Container::Card)
+    .into()
+}
+
+fn row<'a>(m: &'a MaskedEmail, dialog: &'a MaskedDialog) -> Element<'a, Message> {
+    if let Some(editing) = dialog.editing.as_ref().filter(|e| e.id == m.id) {
+        return editing_row(m, editing);
+    }
     let set = |state| Message::MaskedEmail(MaskedMsg::SetState(m.id.clone(), state));
     let busy = dialog.changing.is_some();
     // While a change is sent, the buttons wait.
@@ -110,10 +160,19 @@ fn row<'a>(m: &'a MaskedEmail, dialog: &MaskedDialog) -> Element<'a, Message> {
             },
         ))
         .width(Length::Fill);
-    let mut actions = widget::Row::new().spacing(8).push(
-        widget::button::text("Copy")
-            .on_press(Message::MaskedEmail(MaskedMsg::Copy(m.email.clone()))),
-    );
+    let edit_sending = dialog
+        .editing
+        .as_ref()
+        .is_some_and(|e| e.sending == Sending::Yes);
+    let mut actions = widget::Row::new()
+        .spacing(8)
+        .push(
+            widget::button::text("Copy")
+                .on_press(Message::MaskedEmail(MaskedMsg::Copy(m.email.clone()))),
+        )
+        .push(widget::button::text("Edit").on_press_maybe(
+            (!edit_sending).then(|| Message::MaskedEmail(MaskedMsg::Edit(m.id.clone()))),
+        ));
     if dialog.confirm_delete.as_deref() == Some(m.id.as_str()) {
         actions = actions
             .push(widget::text::caption("Its mail will bounce."))

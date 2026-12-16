@@ -214,7 +214,7 @@ pub mod contacts {
 pub mod masked_email {
     pub use crate::engine::masked_email::{
         BadSite, MaskedEmail, MaskedEmailAccess, MaskedEmailError, MaskedState, NewMaskedEmail,
-        access, create, list, recipients, sent_to, set_state,
+        Purpose, access, create, edit, list, recipients, sent_to, set_state,
     };
 }
 

@@ -2,7 +2,7 @@
 //! Each account's list comes from the cache at once and from the server
 //! after its folders sync. A message sent to one names the site it was made
 //! for; the account header's button, or the message's, opens a dialog to
-//! disable, enable or delete them. An account signed in with the browser
+//! disable, enable, delete or edit them (`edit.rs`). An account signed in with the browser
 //! before sign-ins asked for Masked Email's scope (#176) is offered a new
 //! sign-in there and in its edit dialog: core's re-authorization.
 
@@ -10,7 +10,9 @@ use cosmic::Element;
 use cosmic::app::Task;
 use neverlight_mail_core::config::ConfigNeedsInput;
 use neverlight_mail_core::error::Failure;
-use neverlight_mail_core::masked_email::{self, MaskedEmail, MaskedEmailAccess, MaskedState};
+use neverlight_mail_core::masked_email::{
+    self, MaskedEmail, MaskedEmailAccess, MaskedState, Purpose,
+};
 use neverlight_mail_core::policy::Doing;
 use neverlight_mail_core::setup::SetupModel;
 
@@ -72,6 +74,19 @@ pub enum MaskedMsg {
         result: Result<MaskedEmail, String>,
         failure: Option<Failure>,
     },
+    /// Edit an address's site and note (#250): open its fields, type,
+    /// save or cancel.
+    Edit(String),
+    EditSiteChanged(String),
+    EditNoteChanged(String),
+    SaveEdit,
+    CancelEdit,
+    Edited {
+        account_id: String,
+        id: String,
+        result: Result<Purpose, String>,
+        failure: Option<Failure>,
+    },
     /// Put an address on the clipboard.
     Copy(String),
     /// Sign the account in again with the browser (core's re-auth).
@@ -93,15 +108,26 @@ pub struct MaskedDialog {
     /// The new address's fields, as typed.
     pub new_site: String,
     pub new_note: String,
-    pub creating: Creating,
+    pub creating: Sending,
+    /// The address being edited, if any.
+    pub editing: Option<Editing>,
 }
 
-/// Whether a new address is being made.
+/// Whether a new address, or an edit, is being sent.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Creating {
+pub enum Sending {
     #[default]
-    Idle,
-    Sending,
+    No,
+    Yes,
+}
+
+/// An address whose site and note are being edited (#250), as typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Editing {
+    pub id: String,
+    pub site: String,
+    pub note: String,
+    pub sending: Sending,
 }
 
 /// Why the re-authorization dialog is open, for its caption.
@@ -246,7 +272,8 @@ impl AppModel {
                     error: None,
                     new_site: String::new(),
                     new_note: String::new(),
-                    creating: Creating::Idle,
+                    creating: Sending::No,
+                    editing: None,
                 });
                 Task::none()
             }
@@ -268,6 +295,22 @@ impl AppModel {
                 result,
                 failure,
             } => self.masked_email_created(account_id, result, failure),
+            MaskedMsg::Edit(id) => self.start_masked_edit(&id),
+            MaskedMsg::EditSiteChanged(v) => self.type_masked_edit(|e| e.site = v),
+            MaskedMsg::EditNoteChanged(v) => self.type_masked_edit(|e| e.note = v),
+            MaskedMsg::SaveEdit => self.save_masked_edit(),
+            MaskedMsg::CancelEdit => {
+                if let Some(dialog) = self.masked_dialog.as_mut() {
+                    dialog.editing = None;
+                }
+                Task::none()
+            }
+            MaskedMsg::Edited {
+                account_id,
+                id,
+                result,
+                failure,
+            } => self.masked_email_edited(account_id, &id, result, failure),
             MaskedMsg::Copy(address) => {
                 self.status_message = format!("Copied {address}");
                 cosmic::iced::clipboard::write(address)
@@ -417,6 +460,7 @@ impl AppModel {
 }
 
 mod create;
+mod edit;
 
 #[cfg(test)]
 mod tests;

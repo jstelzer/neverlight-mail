@@ -160,7 +160,7 @@ fn n_opens_the_new_address_form_even_with_no_addresses() {
 
 #[test]
 fn the_form_types_into_the_field_tab_switches_and_enter_makes_it() {
-    use create::{FormKey, NewField, NewForm, Sending, form_key};
+    use form::{FormKey, NewField, NewForm, Sending, form_key};
     let mut form = NewForm::default();
     for c in "shop.example".chars() {
         assert_eq!(form_key(&mut form, KeyCode::Char(c)), FormKey::Edited);
@@ -182,4 +182,129 @@ fn the_form_types_into_the_field_tab_switches_and_enter_makes_it() {
     assert_eq!(form_key(&mut form, KeyCode::Char('z')), FormKey::Edited);
     assert_eq!(form.note, "dex", "nothing is typed while it's being made");
     assert_eq!(form_key(&mut form, KeyCode::Esc), FormKey::Back);
+}
+
+// -- Editing an address's site and note (#250) --
+
+#[test]
+fn enter_edits_the_selected_address_and_does_nothing_with_none() {
+    let list = list();
+    let rows = rows(&list);
+    assert_eq!(
+        decide(KeyCode::Enter, &rows, Some("off"), None),
+        Decision::Edit("off".into())
+    );
+    assert_eq!(decide(KeyCode::Enter, &[], None, None), Decision::Nothing);
+}
+
+/// The harness's app, its account's list known and open, `selected`
+/// highlighted.
+fn panel_open(selected: &str) -> App {
+    let mut app = crate::app::test_support::app(vec![("a", Vec::new())]);
+    let mut addresses = list();
+    addresses[1].description = "Old note".into();
+    app.accounts[0].masked = MaskedEmails::Known(addresses);
+    app.masked_panel = Some(MaskedPanel::List(MaskedList {
+        account_idx: 0,
+        selected: Some(selected.into()),
+        confirm_delete: None,
+        changing: None,
+        new: None,
+    }));
+    app
+}
+
+fn form(app: &App) -> Option<&NewForm> {
+    match &app.masked_panel {
+        Some(MaskedPanel::List(panel)) => panel.new.as_ref(),
+        _ => None,
+    }
+}
+
+fn edited(app: &mut App, id: &str, result: Result<Purpose, String>) {
+    app.apply_masked_email(MaskedResult::Edited {
+        account_idx: 0,
+        id: id.into(),
+        result,
+        failure: None,
+    });
+}
+
+#[tokio::test]
+async fn enter_opens_the_form_filled_in_with_the_address() {
+    let mut app = panel_open("off");
+    app.handle_masked_key(KeyCode::Enter);
+    let form = form(&app).expect("the form");
+    assert_eq!(
+        (form.site.as_str(), form.note.as_str()),
+        ("a.example", "Old note")
+    );
+    assert_eq!(
+        form.address,
+        FormFor::Edit {
+            id: "off".into(),
+            email: "off@fm.com".into()
+        }
+    );
+    assert_eq!(app.status, form::EDIT_KEYS);
+}
+
+#[tokio::test]
+async fn a_saved_edit_closes_the_form_and_shows_the_new_site_and_note() {
+    let mut app = panel_open("off");
+    app.handle_masked_key(KeyCode::Enter);
+    let purpose = Purpose::typed("", "Newsletter").expect("note");
+    edited(&mut app, "off", Ok(purpose));
+
+    assert!(form(&app).is_none());
+    let off = app.accounts[0]
+        .masked
+        .list()
+        .iter()
+        .find(|m| m.id == "off")
+        .expect("listed");
+    assert_eq!(
+        (off.for_domain.as_deref(), off.description.as_str()),
+        (None, "Newsletter")
+    );
+    assert_eq!(off.state, MaskedState::Disabled, "only its purpose changes");
+    assert_eq!(app.status, "Saved off@fm.com: Newsletter");
+}
+
+#[tokio::test]
+async fn a_failed_edit_keeps_the_form_and_the_old_values() {
+    let mut app = panel_open("off");
+    app.handle_masked_key(KeyCode::Enter);
+    if let Some(MaskedPanel::List(panel)) = &mut app.masked_panel {
+        let form = panel.new.as_mut().expect("form");
+        form.note = "Typed".into();
+        form.sending = Sending::Yes;
+    }
+    edited(&mut app, "off", Err("refused".into()));
+
+    let form = form(&app).expect("still open");
+    assert_eq!((form.note.as_str(), form.sending), ("Typed", Sending::No));
+    let off = &app.accounts[0].masked.list()[1];
+    assert_eq!(off.description, "Old note");
+    assert_eq!(app.status, "Couldn't save it: refused");
+}
+
+#[tokio::test]
+async fn an_edit_landing_after_its_form_was_left_still_updates_the_list() {
+    let mut app = panel_open("off");
+    app.handle_masked_key(KeyCode::Enter);
+    app.handle_masked_key(KeyCode::Esc);
+    // Another address's form is open now.
+    app.handle_masked_key(KeyCode::Char('k'));
+    app.handle_masked_key(KeyCode::Enter);
+    edited(
+        &mut app,
+        "off",
+        Ok(Purpose::typed("b.example", "").expect("site")),
+    );
+
+    let shop_form = form(&app).expect("shop's form stays open");
+    assert!(matches!(&shop_form.address, FormFor::Edit { id, .. } if id == "shop"));
+    let off = &app.accounts[0].masked.list()[1];
+    assert_eq!(off.for_domain.as_deref(), Some("https://b.example"));
 }

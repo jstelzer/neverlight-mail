@@ -71,11 +71,26 @@ pub struct MaskedEmail {
 impl MaskedEmail {
     /// What to call it: the site, else the description; `None` with neither.
     pub fn site(&self) -> Option<&str> {
-        self.for_domain
-            .as_deref()
-            .map(site_of)
-            .or(Some(self.description.trim()))
-            .filter(|s| !s.is_empty())
+        name(self.for_domain.as_deref(), &self.description)
+    }
+}
+
+fn name<'a>(for_domain: Option<&'a str>, description: &'a str) -> Option<&'a str> {
+    for_domain
+        .map(site_of)
+        .or(Some(description.trim()))
+        .filter(|s| !s.is_empty())
+}
+
+/// The site as a form shows it to edit: `example.com`, or the whole origin
+/// when it isn't `https://`, so saving it unchanged keeps it.
+fn typed_site(for_domain: Option<&str>) -> String {
+    let Some(origin) = for_domain else {
+        return String::new();
+    };
+    match origin.strip_prefix("https://") {
+        Some(host) => host.trim_end_matches('/').to_owned(),
+        None => origin.to_owned(),
     }
 }
 
@@ -179,24 +194,94 @@ pub enum BadSite {
 }
 
 impl NewMaskedEmail {
-    /// A new address, enabled at once, for `site` as a person types it
-    /// (`example.com`, or a URL: only its origin is kept, as Fastmail
-    /// stores it) with `note`. Either may be blank, not both.
+    /// A new address, enabled at once, for `site` and `note` as a person
+    /// types them (`Purpose::typed`).
     pub fn for_site(site: &str, note: &str) -> Result<Self, BadSite> {
+        let purpose = Purpose::typed(site, note)?;
+        Ok(NewMaskedEmail {
+            for_domain: purpose.for_domain.unwrap_or_default(),
+            description: purpose.description,
+            state: MaskedState::Enabled,
+        })
+    }
+}
+
+/// What a masked address is for (#250): its site, its note, or both.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Purpose {
+    /// The site's origin (`https://example.com`).
+    pub for_domain: Option<String>,
+    pub description: String,
+}
+
+impl Purpose {
+    /// What an address for this is called (`MaskedEmail::site`).
+    pub fn site(&self) -> Option<&str> {
+        name(self.for_domain.as_deref(), &self.description)
+    }
+
+    /// The site as a form shows it to edit (`MaskedEmail::typed_site`).
+    pub fn typed_site(&self) -> String {
+        typed_site(self.for_domain.as_deref())
+    }
+
+    /// `site` as a person types it (`example.com`, or a URL: only its
+    /// origin is kept, as Fastmail stores it) and `note`. Either may be
+    /// blank, not both.
+    pub fn typed(site: &str, note: &str) -> Result<Self, BadSite> {
         let (site, note) = (site.trim(), note.trim());
         if site.is_empty() && note.is_empty() {
             return Err(BadSite::Empty);
         }
         let for_domain = match site.is_empty() {
-            true => String::new(),
-            false => origin(site).ok_or_else(|| BadSite::NotASite(site.to_owned()))?,
+            true => None,
+            false => Some(origin(site).ok_or_else(|| BadSite::NotASite(site.to_owned()))?),
         };
-        Ok(NewMaskedEmail {
+        Ok(Purpose {
             for_domain,
             description: note.to_owned(),
-            state: MaskedState::Enabled,
         })
     }
+}
+
+impl MaskedEmail {
+    /// The site as a form shows it to edit (`typed_site`).
+    pub fn typed_site(&self) -> String {
+        typed_site(self.for_domain.as_deref())
+    }
+
+    /// This address with `purpose`, as the server keeps it after `edit`.
+    pub fn with_purpose(&self, purpose: &Purpose) -> MaskedEmail {
+        MaskedEmail {
+            for_domain: purpose.for_domain.clone(),
+            description: purpose.description.clone(),
+            ..self.clone()
+        }
+    }
+}
+
+/// Change what a masked address is for (#250). A site left blank clears
+/// the address's `forDomain`, as a new one without a site has none.
+pub async fn edit(
+    client: &JmapClient,
+    id: &str,
+    purpose: &Purpose,
+) -> Result<(), MaskedEmailError> {
+    let account = client
+        .capability_accounts()
+        .masked_email
+        .ok_or(MaskedEmailError::NotOffered)?;
+    let change = json!({
+        "forDomain": purpose.for_domain.as_deref().unwrap_or_default(),
+        "description": purpose.description,
+    });
+    let call = MethodCall(
+        "MaskedEmail/set".into(),
+        json!({ "accountId": account, "update": { id: change } }),
+        "m0".into(),
+    );
+    answer(client, call).await?;
+    Ok(())
 }
 
 /// `example.com`, `https://Example.com/sign-up?x=1` → `https://example.com`.
