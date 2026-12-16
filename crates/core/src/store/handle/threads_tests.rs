@@ -2,8 +2,8 @@ use crate::engine::models::Coverage;
 use crate::engine::models::{
     CoverageEnd, CoverageMark, FetchedThreadPage, MessageSummary, ThreadPageRequest,
 };
-use crate::engine::store::CacheHandle;
 use crate::engine::store::test_support::{ACCOUNT, email, folder};
+use crate::engine::store::{CacheHandle, EmailBase};
 
 /// A cache with the standard folders and `messages` saved as inbox's head
 /// page, whole mailbox covered.
@@ -24,7 +24,6 @@ async fn cache_with(messages: Vec<MessageSummary>) -> CacheHandle {
             received_at: m.timestamp,
         });
     let page = FetchedThreadPage {
-        thread_count: 0,
         messages,
         oldest,
         end: CoverageEnd::Reached,
@@ -36,6 +35,7 @@ async fn cache_with(messages: Vec<MessageSummary>) -> CacheHandle {
             "inbox".into(),
             ThreadPageRequest::Head,
             page,
+            EmailBase(None),
         )
         .await
         .expect("save page");
@@ -106,6 +106,7 @@ async fn a_conversation_spans_mailboxes_and_follows_the_server() {
                 email("e2", "t1", &["sent"], 200),
                 email("e3", "t1", &["inbox"], 300),
             ],
+            EmailBase(None),
         )
         .await
         .expect("save conversation");

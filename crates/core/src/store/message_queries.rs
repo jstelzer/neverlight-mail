@@ -1,6 +1,7 @@
 use super::error::{CacheError, sqlite};
 use rusqlite::Connection;
 
+use super::email_base::{EmailBase, Saved, still_at};
 use super::flags::{flags_from_u8, flags_to_u8};
 use crate::engine::models::MessageSummary;
 
@@ -208,12 +209,16 @@ pub(super) fn do_delta_email_batch(
     account_id: &str,
     remove_ids: &[String],
     messages: &[MessageSummary],
-    resource: &str,
+    since: &EmailBase,
     state: &str,
-) -> Result<(), CacheError> {
+) -> Result<Saved, CacheError> {
     let tx = conn
         .unchecked_transaction()
         .map_err(sqlite("Cache tx error"))?;
+    // Another sync moved the state since this batch's sinceState (#269).
+    if !still_at(&tx, account_id, since)? {
+        return Ok(Saved::Stale);
+    }
 
     // Remove destroyed emails
     for id in remove_ids {
@@ -236,11 +241,10 @@ pub(super) fn do_delta_email_batch(
 
     save_messages_in_tx(&tx, account_id, messages)?;
 
-    // Set state
-    set_state_in_tx(&tx, account_id, resource, state)?;
+    set_state_in_tx(&tx, account_id, "Email", state)?;
 
     tx.commit().map_err(sqlite("Cache commit error"))?;
-    Ok(())
+    Ok(Saved::Written)
 }
 
 #[cfg(test)]

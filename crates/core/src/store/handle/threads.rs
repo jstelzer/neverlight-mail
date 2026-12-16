@@ -9,6 +9,7 @@ use crate::engine::models::{
     ThreadSummary,
 };
 use crate::engine::store::commands::CacheCmd;
+use crate::engine::store::{EmailBase, Saved};
 
 impl CacheHandle {
     /// One page of a mailbox's thread list, continuing strictly after `after`.
@@ -43,19 +44,22 @@ impl CacheHandle {
         .await
     }
 
-    /// Atomic: save a fetched thread page, update coverage, seed `Email` state.
-    pub async fn save_thread_page(
+    /// Atomic: save a fetched thread page, update coverage, seed `Email`
+    /// state; only if the `Email` state is still `base` (#269).
+    pub(crate) async fn save_thread_page(
         &self,
         account_id: String,
         mailbox_id: String,
         request: ThreadPageRequest,
         page: FetchedThreadPage,
-    ) -> Result<(), CacheError> {
+        base: EmailBase,
+    ) -> Result<Saved, CacheError> {
         self.ask(|reply| CacheCmd::SaveThreadPage {
             account_id,
             mailbox_id,
             request,
             page,
+            base,
             reply,
         })
         .await
@@ -85,17 +89,20 @@ impl CacheHandle {
     }
 
     /// Atomic: save a thread's emails as the server reported them and remove
-    /// cached emails of the thread the server no longer has.
-    pub async fn save_conversation(
+    /// cached emails of the thread the server no longer has; only if the
+    /// `Email` state is still `base` (#269).
+    pub(crate) async fn save_conversation(
         &self,
         account_id: String,
         thread_id: String,
         messages: Vec<MessageSummary>,
-    ) -> Result<(), CacheError> {
+        base: EmailBase,
+    ) -> Result<Saved, CacheError> {
         self.ask(|reply| CacheCmd::SaveConversation {
             account_id,
             thread_id,
             messages,
+            base,
             reply,
         })
         .await

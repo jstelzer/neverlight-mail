@@ -3,6 +3,7 @@
 use rusqlite::Connection;
 
 use super::coverage_queries::do_save_thread_page;
+use super::email_base::EmailBase;
 use super::folder_queries::do_save_folders;
 use super::schema::migrated_in_memory;
 use crate::engine::models::{
@@ -100,7 +101,6 @@ pub(super) fn save_head(
     end: CoverageEnd,
 ) {
     let page = FetchedThreadPage {
-        thread_count: 0,
         messages,
         oldest: oldest.map(|(email_id, received_at)| CoverageMark {
             email_id: email_id.to_string(),
@@ -109,5 +109,13 @@ pub(super) fn save_head(
         end,
         email_state: None,
     };
-    do_save_thread_page(conn, ACCOUNT, mailbox, ThreadPageRequest::Head, &page).expect("save head");
+    do_save_thread_page(
+        conn,
+        ACCOUNT,
+        mailbox,
+        ThreadPageRequest::Head,
+        &page,
+        &EmailBase::current(conn, ACCOUNT),
+    )
+    .expect("save head");
 }

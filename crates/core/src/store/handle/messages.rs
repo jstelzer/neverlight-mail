@@ -7,6 +7,7 @@ use crate::engine::store::error::CacheError;
 use crate::engine::models::{AttachmentData, MessageSummary};
 use crate::engine::search::{SearchOrder, Suggestion};
 use crate::engine::store::commands::CacheCmd;
+use crate::engine::store::{EmailBase, Saved};
 
 impl CacheHandle {
     pub async fn save_messages(
@@ -81,20 +82,21 @@ impl CacheHandle {
         .await
     }
 
-    /// Atomic: remove destroyed + save created/updated + set state.
-    pub async fn delta_email_batch(
+    /// Atomic: remove destroyed + save created/updated + set the `Email`
+    /// state to `state`; only if it's still `since` (#269).
+    pub(crate) async fn delta_email_batch(
         &self,
         account_id: String,
         remove_ids: Vec<String>,
         messages: Vec<MessageSummary>,
-        resource: String,
+        since: EmailBase,
         state: String,
-    ) -> Result<(), CacheError> {
+    ) -> Result<Saved, CacheError> {
         self.ask(|reply| CacheCmd::DeltaEmailBatch {
             account_id,
             remove_ids,
             messages,
-            resource,
+            since,
             state,
             reply,
         })

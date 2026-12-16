@@ -2,6 +2,7 @@ use rusqlite::Connection;
 
 use super::super::accounts::do_remove_account;
 use super::super::coverage_queries::do_reset_coverage;
+use super::super::email_base::EmailBase;
 use super::super::folder_queries::do_remove_folders_by_id;
 use super::super::message_queries::{do_delta_email_batch, do_remove_message, do_save_messages};
 use super::super::migrate::run;
@@ -87,7 +88,7 @@ fn the_index_follows_every_write() {
         ACCOUNT,
         &["c1".to_string()],
         &[email("e1", "ta", &["inbox"], 500)],
-        "Email",
+        &EmailBase::current(&conn, ACCOUNT),
         "s1",
     )
     .expect("delta");
@@ -96,8 +97,14 @@ fn the_index_follows_every_write() {
     do_remove_message(&conn, ACCOUNT, "b1").expect("remove");
     holds(&conn, "removing an email");
 
-    do_save_conversation(&conn, ACCOUNT, "ta", &[email("a1", "ta", &["inbox"], 100)])
-        .expect("conversation");
+    do_save_conversation(
+        &conn,
+        ACCOUNT,
+        "ta",
+        &[email("a1", "ta", &["inbox"], 100)],
+        &EmailBase::current(&conn, ACCOUNT),
+    )
+    .expect("conversation");
     holds(&conn, "saving a conversation that lost an email");
 
     do_remove_folders_by_id(&conn, ACCOUNT, &["archive".to_string()]).expect("remove folder");

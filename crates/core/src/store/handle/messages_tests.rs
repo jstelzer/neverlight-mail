@@ -1,7 +1,7 @@
 use crate::engine::models::AttachmentData;
 use crate::engine::search::SearchOrder;
-use crate::engine::store::CacheHandle;
 use crate::engine::store::test_support::{ACCOUNT, email, folder};
+use crate::engine::store::{CacheHandle, EmailBase};
 
 async fn cache() -> CacheHandle {
     let cache = CacheHandle::open_in_memory().expect("open cache");
@@ -57,7 +57,7 @@ async fn a_delta_batch_removes_saves_and_sets_state() {
             ACCOUNT.into(),
             vec!["gone".into()],
             vec![email("new", "t2", &["inbox"], 200)],
-            "Email".into(),
+            EmailBase(None),
             "e9".into(),
         )
         .await

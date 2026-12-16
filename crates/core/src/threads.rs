@@ -12,7 +12,7 @@ use crate::engine::models::{
     ThreadPage, ThreadPageRequest, ThreadSummary,
 };
 use crate::engine::rights;
-use crate::engine::store::{self, CacheHandle};
+use crate::engine::store::{self, CacheHandle, EmailBase, Saved};
 use crate::engine::types::FlagOp;
 
 /// Threads per page of a mailbox's list. Frontends use this for the first
@@ -54,8 +54,12 @@ pub async fn threads_page(
                     .get_coverage(account_id.to_string(), mailbox_id.to_string())
                     .await?;
                 let request = next_request(&coverage, last_request);
-                fetch_page(client, cache, account_id, mailbox_id, request, limit).await?;
-                last_request = Some(request);
+                match fetch_page(client, cache, account_id, mailbox_id, request, limit).await? {
+                    Saved::Written => last_request = Some(request),
+                    // A sync landed meanwhile (#269): ask again, from the
+                    // same coverage.
+                    Saved::Stale => {}
+                }
                 continue;
             }
         };
@@ -98,6 +102,8 @@ pub(crate) fn next_request(
     request
 }
 
+/// Fetch and save one page. `Stale` if a sync moved the cache's Email state
+/// while it was asked for (#269): nothing was saved.
 pub(crate) async fn fetch_page(
     client: &JmapClient,
     cache: &CacheHandle,
@@ -105,8 +111,9 @@ pub(crate) async fn fetch_page(
     mailbox_id: &str,
     request: ThreadPageRequest,
     limit: u32,
-) -> Result<(), JmapError> {
+) -> Result<Saved, JmapError> {
     log::debug!("threads_page: fetching {request:?} for {mailbox_id}");
+    let base = email_base(cache, account_id).await?;
     let mut page = email::fetch_thread_page(client, mailbox_id, request, limit).await?;
     page.messages = stamp_and_keep_placed(page.messages, account_id);
     cache
@@ -115,9 +122,18 @@ pub(crate) async fn fetch_page(
             mailbox_id.to_string(),
             request,
             page,
+            base,
         )
         .await
         .map_err(JmapError::from)
+}
+
+/// The cache's Email state now, for a save of what's fetched next (#269).
+async fn email_base(cache: &CacheHandle, account_id: &str) -> Result<EmailBase, JmapError> {
+    let state = cache
+        .get_state(account_id.to_string(), "Email".to_string())
+        .await?;
+    Ok(EmailBase(state))
 }
 
 /// Stamp `account_id` and drop emails in no mailbox, which the cache can't
@@ -162,7 +178,9 @@ pub async fn cached_conversation(
 /// Fetches every email of the thread, saves them, removes cached emails of
 /// the thread the server no longer has, and returns the result from the
 /// cache (so pending local flag changes show). Trash and Junk are left out
-/// unless `viewed_mailbox_id` is one of them.
+/// unless `viewed_mailbox_id` is one of them. A fetch a sync overtook is
+/// fetched once more (#269); if a sync overtakes that too, the cache, which
+/// those syncs just brought up to date, is the answer.
 pub async fn load_conversation(
     client: &JmapClient,
     cache: &CacheHandle,
@@ -170,11 +188,23 @@ pub async fn load_conversation(
     thread_id: &str,
     viewed_mailbox_id: &str,
 ) -> Result<Vec<MessageSummary>, JmapError> {
-    let messages = email::fetch_thread_emails(client, thread_id).await?;
-    let messages = stamp_and_keep_placed(messages, account_id);
-    cache
-        .save_conversation(account_id.to_string(), thread_id.to_string(), messages)
-        .await?;
+    for _ in 0..2 {
+        let base = email_base(cache, account_id).await?;
+        let messages = email::fetch_thread_emails(client, thread_id).await?;
+        let messages = stamp_and_keep_placed(messages, account_id);
+        let saved = cache
+            .save_conversation(
+                account_id.to_string(),
+                thread_id.to_string(),
+                messages,
+                base,
+            )
+            .await?;
+        if saved == Saved::Written {
+            break;
+        }
+        log::info!("conversation {thread_id}: a sync landed while it was fetched");
+    }
     cached_conversation(cache, account_id, thread_id, viewed_mailbox_id).await
 }
 

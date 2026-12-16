@@ -1,6 +1,7 @@
 use super::contacts::ContactCmd;
 use super::draft_sync::DraftSyncCmd;
 use super::drafts::DraftCmd;
+use super::email_base::{EmailBase, Saved};
 use super::error::CacheError;
 use super::masked_emails::MaskedEmailCmd;
 use super::outbox::OutboxCmd;
@@ -101,7 +102,8 @@ pub(super) enum CacheCmd {
         mailbox_id: String,
         request: ThreadPageRequest,
         page: FetchedThreadPage,
-        reply: oneshot::Sender<Result<(), CacheError>>,
+        base: EmailBase,
+        reply: oneshot::Sender<Result<Saved, CacheError>>,
     },
     ResetCoverage {
         account_id: String,
@@ -117,7 +119,8 @@ pub(super) enum CacheCmd {
         account_id: String,
         thread_id: String,
         messages: Vec<MessageSummary>,
-        reply: oneshot::Sender<Result<(), CacheError>>,
+        base: EmailBase,
+        reply: oneshot::Sender<Result<Saved, CacheError>>,
     },
     LoadThreadRow {
         account_id: String,
@@ -177,9 +180,9 @@ pub(super) enum CacheCmd {
         account_id: String,
         remove_ids: Vec<String>,
         messages: Vec<MessageSummary>,
-        resource: String,
+        since: EmailBase,
         state: String,
-        reply: oneshot::Sender<Result<(), CacheError>>,
+        reply: oneshot::Sender<Result<Saved, CacheError>>,
     },
     /// Expire pending ops older than max_age_secs by reverting to server flags.
     ExpirePendingOps {

@@ -302,8 +302,15 @@ fn delta_email_batch_removes_and_saves_atomically() {
 
     // Delta: remove e1, add e3, set state
     let new_msg = sample_message("e3", "mb1", "msg 3");
-    do_delta_email_batch(&conn, "a", &["e1".to_string()], &[new_msg], "Email", "s99")
-        .expect("delta batch");
+    do_delta_email_batch(
+        &conn,
+        "a",
+        &["e1".to_string()],
+        &[new_msg],
+        &EmailBase::current(&conn, "a"),
+        "s99",
+    )
+    .expect("delta batch");
 
     let msgs = do_load_messages(&conn, "a", "mb1", 50, 0).expect("load");
     let ids: Vec<&str> = msgs.iter().map(|m| m.email_id.as_str()).collect();
@@ -340,7 +347,15 @@ fn delta_batch_saves_cross_mailbox_messages() {
     // Delta batch: new message arrived in Sent, not Inbox.
     let mut sent_msg = sample_message("e2", "sent", "new mail in sent");
     sent_msg.mailbox_ids = vec!["sent".into()];
-    do_delta_email_batch(&conn, "a", &[], &[sent_msg], "Email", "s6").expect("delta batch");
+    do_delta_email_batch(
+        &conn,
+        "a",
+        &[],
+        &[sent_msg],
+        &EmailBase::current(&conn, "a"),
+        "s6",
+    )
+    .expect("delta batch");
 
     // New message should be loadable from Sent
     let from_sent = do_load_messages(&conn, "a", "sent", 50, 0).expect("load sent");
