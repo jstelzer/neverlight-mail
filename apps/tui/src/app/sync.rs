@@ -115,18 +115,14 @@ impl App {
         let cache = self.cache.clone();
         let account_id = self.active_account_id();
         let tx = self.bg_tx.clone();
-
-        let task_cache = cache.clone();
-        let task_account_id = account_id.clone();
         let task_mailbox_id = mailbox_id.clone();
-        let task_tx = tx.clone();
         let cache_handle = tokio::spawn(async move {
-            let result = task_cache
-                .load_threads(task_account_id, task_mailbox_id.clone(), None, limit)
+            let result = cache
+                .load_threads(account_id, task_mailbox_id.clone(), None, limit)
                 .await
                 .map(|page| (page.threads, PageEnd::End))
                 .map_err(|e| Failure::from(JmapError::from(e)));
-            let _ = task_tx.send(BgResult::Threads {
+            let _ = tx.send(BgResult::Threads {
                 account_idx,
                 lane_epoch,
                 folder_idx,
@@ -136,7 +132,37 @@ impl App {
             });
         });
         self.register_lane_task(Lane::Folder, cache_handle);
+        self.spawn_synced_page(client, lane_epoch, mailbox_id, limit);
+    }
 
+    /// A refresh under a search (#248): the list stays the search's, but
+    /// new mail still reaches the cache. The selected folder syncs as
+    /// `spawn_load_threads` does; `apply_threads` drops the page and ends
+    /// the refresh. With nothing to sync, the refresh ends here.
+    pub(super) fn spawn_sync_under_search(&mut self) {
+        let (Some(mailbox_id), Some(client)) = (self.selected_mailbox_id(), self.active_client())
+        else {
+            self.end_refresh();
+            return;
+        };
+        let lane_epoch = self.start_lane(Lane::Folder);
+        self.spawn_synced_page(client, lane_epoch, mailbox_id, THREAD_PAGE_SIZE);
+    }
+
+    /// Delta sync for the active account, then the selected folder's first
+    /// `limit` threads, sent as `ThreadsSource::Synced`.
+    fn spawn_synced_page(
+        &mut self,
+        client: JmapClient,
+        lane_epoch: u64,
+        mailbox_id: String,
+        limit: u32,
+    ) {
+        let account_idx = self.active_account;
+        let folder_idx = self.selected_folder;
+        let cache = self.cache.clone();
+        let account_id = self.active_account_id();
+        let tx = self.bg_tx.clone();
         let sync_handle = tokio::spawn(async move {
             let result = async {
                 sync::sync_email_changes(&client, &cache, &account_id).await?;

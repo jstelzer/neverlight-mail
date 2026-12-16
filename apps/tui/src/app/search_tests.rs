@@ -197,3 +197,56 @@ async fn a_refresh_whose_folders_land_in_a_search_ends() {
     assert_eq!(app.refresh_gate.running(), None);
     assert!(app.search.is_some(), "the search is still up");
 }
+
+/// A client whose every request fails before leaving the machine.
+fn offline_client() -> neverlight_mail_core::client::JmapClient {
+    use neverlight_mail_core::session::JmapSession;
+    let session = JmapSession::for_test("not a url");
+    neverlight_mail_core::client::JmapClient::new("not a url".into(), &session, "Bearer x".into())
+        .expect("client")
+}
+
+#[tokio::test]
+async fn a_refresh_under_a_search_still_syncs_new_mail() {
+    // #248: the refresh runs delta sync, then ends on its result, and the
+    // search's rows stay.
+    let mut app = app(vec![("a", vec![folder("mb-1", "Inbox", Some("inbox"))])]);
+    app.accounts[0].client = Some(offline_client());
+    refresh_running(&mut app);
+    searching(&mut app, "budget");
+    show_server_hits(&mut app, "a", vec![email("a", "e1", "t1", "mb-1", 100)]);
+
+    let sent = app.lane_epoch(Lane::Folder);
+    app.apply(BgResult::Folders {
+        account_idx: 0,
+        lane_epoch: sent,
+        result: Ok(vec![folder("mb-1", "Inbox", Some("inbox"))]),
+    });
+    assert!(
+        app.refresh_gate.running().is_some(),
+        "the refresh waits for the sync"
+    );
+
+    let synced = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let result = app.bg_rx.recv().await.expect("a result");
+            if matches!(
+                result,
+                BgResult::Threads {
+                    source: ThreadsSource::Synced,
+                    ..
+                }
+            ) {
+                return result;
+            }
+        }
+    })
+    .await
+    .expect("the sync ran");
+    app.apply(synced);
+
+    assert_eq!(app.refresh_gate.running(), None);
+    assert!(app.search.is_some());
+    let listed: Vec<&str> = app.threads.iter().map(|t| t.thread_id.as_str()).collect();
+    assert_eq!(listed, vec!["t1"]);
+}

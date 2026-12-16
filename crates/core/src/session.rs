@@ -390,9 +390,9 @@ fn mail_account(json: &serde_json::Value) -> Result<(&String, &serde_json::Value
 impl JmapSession {
     /// A session at `base` (`{base}/api`, `{base}/events`, …) with account
     /// `acct`, push, no submission and no size limits. For tests that run a
-    /// local server.
-    #[cfg(test)]
-    pub(crate) fn for_test(base: &str) -> JmapSession {
+    /// local server, and (feature `test-util`) the clients' tests.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn for_test(base: &str) -> JmapSession {
         JmapSession {
             username: "alice".into(),
             api_url: format!("{base}/api"),

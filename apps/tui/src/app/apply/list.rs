@@ -45,9 +45,8 @@ impl App {
                     self.spawn_check_masked_email(account_idx);
                     self.spawn_sync_contacts(account_idx);
                     if self.search.is_some() {
-                        // No thread list loads under a search: the refresh
-                        // ends here, or it would run until the watchdog.
-                        self.end_refresh();
+                        // The search keeps the list; new mail still syncs.
+                        self.spawn_sync_under_search();
                     } else {
                         self.spawn_load_threads();
                     }
@@ -96,9 +95,9 @@ impl App {
         {
             return;
         }
-        // A load sent before the search started (#238): the list is the
-        // search's, so the page isn't applied, but a synced one still ends
-        // its refresh. The lane isn't cancelled: it also runs the sync.
+        // Under a search the list is the search's: a page from a load sent
+        // before it started (#238), or from a refresh's sync under it
+        // (#248), isn't applied, but a synced one still ends its refresh.
         if self.search.is_some() {
             match (source, &result) {
                 (ThreadsSource::Cached, _) => return,
