@@ -40,7 +40,7 @@ fn folder(id: &str) -> Folder {
 }
 
 /// A cache with Drafts and Sent, and draft `d1` to `to`.
-async fn cache_with_draft(to: &str) -> (CacheHandle, DraftId) {
+pub(super) async fn cache_with_draft(to: &str) -> (CacheHandle, DraftId) {
     let cache = CacheHandle::open_in_memory().expect("cache");
     cache
         .save_folders("a".into(), vec![folder("drafts"), folder("sent")])
@@ -65,7 +65,7 @@ async fn cache_with_draft(to: &str) -> (CacheHandle, DraftId) {
     (cache, id)
 }
 
-async fn only_item(cache: &CacheHandle) -> OutboxItem {
+pub(super) async fn only_item(cache: &CacheHandle) -> OutboxItem {
     let mut items = list(cache, "a").await.expect("list");
     assert_eq!(items.len(), 1, "{items:?}");
     items.remove(0)
@@ -259,7 +259,7 @@ async fn a_message_another_app_is_sending_is_left_alone() {
 
 /// A fake that answers identities, creates the draft copy `M1` (and
 /// updates it), and accepts its submission as `S1`.
-fn sending_server(fake: &FakeJmap) {
+pub(super) fn sending_server(fake: &FakeJmap) {
     fake.on(
         "Identity/get",
         |_| json!({ "list": [{ "id": "i1", "name": "Me", "email": ME, "mayDelete": false }] }),

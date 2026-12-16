@@ -13,8 +13,10 @@
 
 use serde_json::json;
 
-use super::send::sent_patch;
-use super::{DraftId, DraftSync, OutboxItem, SendError, SendMailboxes, SendState, send};
+use std::sync::atomic::{AtomicI64, Ordering};
+
+use super::send::{push_for_sending, sent_patch, submit_pushed};
+use super::{DraftId, DraftSync, OutboxItem, SendError, SendMailboxes, SendState};
 use crate::engine::address::parse_address_list;
 use crate::engine::client::JmapClient;
 use crate::engine::error::{JmapError, MethodErrorKind, Recovery, check_set, response};
@@ -24,8 +26,37 @@ use crate::engine::submit::{self, Identity};
 
 /// How long a claim lasts before it's taken to be from an app that died
 /// mid-send (ms). Before sending again, [`drain`] checks the server copy, so
-/// a message that did go out isn't sent twice.
+/// a message that did go out isn't sent twice. A send still alive past it (a
+/// slow upload, an app suspended mid-send) finds its claim taken over when
+/// it renews it before submitting, and stops (#258).
 pub(crate) const CLAIM_EXPIRES_MS: i64 = 10 * 60 * 1000;
+
+/// A claim this drain holds: when it was taken or last renewed, its token in
+/// the store (#258).
+struct Claim(AtomicI64);
+
+impl Claim {
+    fn at(&self) -> i64 {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    /// Renew it to `now`, if it's still this drain's.
+    async fn renew(&self, cache: &CacheHandle, id: &DraftId, now: i64) -> Result<bool, SendError> {
+        let held = cache.outbox_renew(id.clone(), self.at(), now).await?;
+        if held {
+            self.0.store(now, Ordering::Relaxed);
+        }
+        Ok(held)
+    }
+}
+
+/// What a claimed send did.
+enum Sent {
+    /// Sent now, or found already sent.
+    Sent,
+    /// Another drain took the claim over meanwhile: it's that one's now.
+    TakenOver,
+}
 
 /// What a [`drain`] did.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -100,6 +131,17 @@ pub async fn drain(
     cache: &CacheHandle,
     account_id: &str,
 ) -> Result<Drained, JmapError> {
+    drain_at(client, cache, account_id, &now_ms).await
+}
+
+/// [`drain`] on the clock `now` (ms since the epoch): a test runs one
+/// later than another.
+async fn drain_at(
+    client: &JmapClient,
+    cache: &CacheHandle,
+    account_id: &str,
+    now_ms: &(impl Fn() -> i64 + Sync),
+) -> Result<Drained, JmapError> {
     let now = now_ms();
     let due = cache
         .outbox_due(account_id.to_owned(), now, now - CLAIM_EXPIRES_MS)
@@ -127,8 +169,12 @@ pub async fn drain(
         {
             continue; // Another app has it, or it changed meanwhile.
         }
-        match send_one(client, cache, &id, &identities, mailboxes).await {
-            Ok(()) => drained.sent.push(id),
+        let claim = Claim(AtomicI64::new(now));
+        match send_one(client, cache, &id, &identities, mailboxes, &claim, now_ms).await {
+            Ok(Sent::Sent) => drained.sent.push(id),
+            Ok(Sent::TakenOver) => {
+                log::info!("Send of {} was taken over by another drain", id.as_str());
+            }
             Err(SendError::NoDraft(_)) => {} // Discarded meanwhile.
             Err(SendError::Canceled(submissions)) => {
                 // Failed, with the cancellations kept as seen: a retry then
@@ -136,7 +182,7 @@ pub async fn drain(
                 let error = SendError::Canceled(Vec::new()).to_string();
                 log::warn!("Send of {} was canceled in another app", id.as_str());
                 cache
-                    .outbox_fail_canceled(id.clone(), error.clone(), submissions)
+                    .outbox_fail_canceled(id.clone(), claim.at(), error.clone(), submissions)
                     .await?;
                 drained.failed.push((id, error));
             }
@@ -144,14 +190,18 @@ pub async fn drain(
                 let tried = attempts.iter().find(|(i, _)| *i == id).map_or(0, |a| a.1) + 1;
                 let next_at = now_ms() + backoff(tried);
                 log::info!("Send of {} will retry: {e}", id.as_str());
-                cache.outbox_requeue(id, next_at, e.to_string()).await?;
+                cache
+                    .outbox_requeue(id, claim.at(), next_at, e.to_string())
+                    .await?;
                 // The connection is the problem: the rest would fail too.
                 held_until = Some(next_at);
                 break;
             }
             Err(e) => {
                 log::warn!("Send of {} failed: {e}", id.as_str());
-                cache.outbox_fail(id.clone(), e.to_string()).await?;
+                cache
+                    .outbox_fail(id.clone(), claim.at(), e.to_string())
+                    .await?;
                 drained.failed.push((id, e.to_string()));
             }
         }
@@ -173,14 +223,17 @@ fn retries(e: &SendError) -> bool {
 }
 
 /// Send one claimed message: settle its From if it has none, skip the send
-/// if its server copy already went out, else send it.
+/// if its server copy already went out, else push it and, if the claim is
+/// still this drain's, renew it and submit.
 async fn send_one(
     client: &JmapClient,
     cache: &CacheHandle,
     id: &DraftId,
     identities: &[Identity],
     mailboxes: SendMailboxes<'_>,
-) -> Result<(), SendError> {
+    claim: &Claim,
+    now_ms: &(impl Fn() -> i64 + Sync),
+) -> Result<Sent, SendError> {
     let Some(saved) = cache.load_draft(id.clone()).await? else {
         return Err(SendError::NoDraft(id.as_str().to_owned()));
     };
@@ -190,7 +243,7 @@ async fn send_one(
     {
         log::info!("{} was already sent (copy {server_email_id})", id.as_str());
         cache.discard_draft(id.clone()).await?;
-        return Ok(());
+        return Ok(Sent::Sent);
     }
     if saved.draft.from.trim().is_empty() {
         // No address chosen: the server's identity, else the signed-in
@@ -203,8 +256,15 @@ async fn send_one(
         draft.from = from;
         cache.save_draft(draft).await?;
     }
-    send(client, cache, id, identities, mailboxes).await?;
-    Ok(())
+    let pushed = push_for_sending(client, cache, id, identities, mailboxes).await?;
+    // The push can outlast the claim. Renewed, it can't expire before the
+    // submission lands (an API call times out first); taken over, the
+    // other drain reconciles and sends, so this one mustn't (#258).
+    if !claim.renew(cache, id, now_ms()).await? {
+        return Ok(Sent::TakenOver);
+    }
+    submit_pushed(client, cache, id, pushed, mailboxes).await?;
+    Ok(Sent::Sent)
 }
 
 /// Whether the server copy `email_id` was sent, so sending it again would
@@ -412,3 +472,7 @@ async fn next_attempt(
 #[cfg(test)]
 #[path = "outbox_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "outbox_claim_tests.rs"]
+mod claim_tests;

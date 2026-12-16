@@ -94,7 +94,7 @@ fn requeue_counts_the_attempt_and_keeps_the_error() {
     let conn = conn_with(&["d1"]);
     do_queue(&conn, &id("d1"), 100).expect("queue");
     do_claim(&conn, &id("d1"), 100, 0).expect("claim");
-    do_requeue(&conn, &id("d1"), 130, "offline").expect("requeue");
+    do_requeue(&conn, &id("d1"), 100, 130, "offline").expect("requeue");
     assert_eq!(
         state(&conn, "d1"),
         Some(SendState::Queued {
@@ -104,7 +104,7 @@ fn requeue_counts_the_attempt_and_keeps_the_error() {
         })
     );
     do_claim(&conn, &id("d1"), 130, 0).expect("claim");
-    do_fail(&conn, &id("d1"), "refused").expect("fail");
+    do_fail(&conn, &id("d1"), 130, "refused").expect("fail");
     assert_eq!(
         state(&conn, "d1"),
         Some(SendState::Failed {
@@ -146,4 +146,25 @@ fn unqueue_makes_a_draft_again_but_not_while_sending() {
         Unqueued::Sending
     );
     assert_eq!(state(&conn, "d2"), Some(SendState::Sending { since: 100 }));
+}
+
+#[test]
+fn a_claim_taken_over_is_neither_renewed_nor_recorded() {
+    // #258: claimed at 100, taken over at 900 (100 had expired by then).
+    let conn = conn_with(&["d1"]);
+    do_queue(&conn, &id("d1"), 100).expect("queue");
+    do_claim(&conn, &id("d1"), 100, 0).expect("claim");
+    assert!(do_claim(&conn, &id("d1"), 900, 101).expect("take over"));
+
+    assert!(!do_renew(&conn, &id("d1"), 100, 950).expect("renew the old"));
+    do_requeue(&conn, &id("d1"), 100, 990, "late").expect("requeue");
+    do_fail(&conn, &id("d1"), 100, "late").expect("fail");
+    do_fail_canceled(&conn, &id("d1"), 100, "late", &[]).expect("fail");
+    assert_eq!(state(&conn, "d1"), Some(SendState::Sending { since: 900 }));
+
+    // Its holder renews it, and records what happened.
+    assert!(do_renew(&conn, &id("d1"), 900, 960).expect("renew"));
+    assert!(!do_renew(&conn, &id("d1"), 900, 970).expect("renewed already"));
+    do_fail(&conn, &id("d1"), 960, "refused").expect("fail");
+    assert!(matches!(state(&conn, "d1"), Some(SendState::Failed { .. })));
 }

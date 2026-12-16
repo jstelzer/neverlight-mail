@@ -181,6 +181,28 @@ pub async fn send(
     identities: &[Identity],
     mailboxes: SendMailboxes<'_>,
 ) -> Result<String, SendError> {
+    let ready = push_for_sending(client, cache, id, identities, mailboxes).await?;
+    submit_pushed(client, cache, id, ready, mailboxes).await
+}
+
+/// A draft pushed for sending: its server copy, and who sends it.
+pub(super) struct Pushed {
+    email_id: String,
+    identity_id: String,
+    from: String,
+    account_id: String,
+    responds_to: Option<RespondsTo>,
+}
+
+/// [`send`]'s first half: check the draft and push it. The outbox renews
+/// its claim between the halves (#258).
+pub(super) async fn push_for_sending(
+    client: &JmapClient,
+    cache: &CacheHandle,
+    id: &DraftId,
+    identities: &[Identity],
+    mailboxes: SendMailboxes<'_>,
+) -> Result<Pushed, SendError> {
     let Some(saved) = cache.load_draft(id.clone()).await? else {
         return Err(SendError::NoDraft(id.as_str().to_owned()));
     };
@@ -207,10 +229,36 @@ pub async fn send(
             return Err(SendError::NoDraft(id.as_str().to_owned()));
         }
     };
+    Ok(Pushed {
+        email_id,
+        identity_id: identity.id.clone(),
+        from: from.to_owned(),
+        account_id: saved.draft.account_id,
+        responds_to: saved.draft.responds_to,
+    })
+}
+
+/// [`send`]'s second half: submit the pushed copy, move it to Sent, and
+/// delete the local draft.
+pub(super) async fn submit_pushed(
+    client: &JmapClient,
+    cache: &CacheHandle,
+    id: &DraftId,
+    pushed: Pushed,
+    mailboxes: SendMailboxes<'_>,
+) -> Result<String, SendError> {
+    let Pushed {
+        email_id,
+        identity_id,
+        from,
+        account_id,
+        responds_to,
+    } = pushed;
+    let from = from.as_str();
     let submit = client.method(
         "EmailSubmission/set",
         json!({
-            "create": { "send": { "identityId": identity.id, "emailId": email_id } },
+            "create": { "send": { "identityId": identity_id, "emailId": email_id } },
             "onSuccessUpdateEmail": { "#send": sent_patch(mailboxes) },
         }),
         "s",
@@ -235,14 +283,11 @@ pub async fn send(
     // Sent: the server copy is the sent message now, so it isn't destroyed.
     // The next new message starts on this From (#152); failing to note it
     // doesn't unsend anything.
-    if let Err(e) = cache
-        .record_sent_from(saved.draft.account_id.clone(), from.to_owned())
-        .await
-    {
+    if let Err(e) = cache.record_sent_from(account_id, from.to_owned()).await {
         log::warn!("Couldn't remember the From address just sent from: {e}");
     }
     cache.discard_draft(id.clone()).await?;
-    if let Some(original) = &saved.draft.responds_to {
+    if let Some(original) = &responds_to {
         mark_original(client, original).await;
     }
     Ok(email_id)
