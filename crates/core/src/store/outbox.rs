@@ -4,7 +4,11 @@
 //! A message is claimed (`queued` → `sending`) by one atomic update before
 //! it's sent, so two processes sharing the drafts database never both send
 //! it. A claim older than `stale_before` is taken to be from a process that
-//! died mid-send and may be claimed again.
+//! died mid-send (or was suspended, or is stuck in a slow upload) and may be
+//! claimed again. The time a claim was taken is its token (#258): the send
+//! renews it just before submitting, only if it's still that one, and each
+//! outcome is recorded only by the claim's holder, so a send whose claim
+//! was taken over neither submits nor overwrites the new holder's outcome.
 
 use rusqlite::{Connection, OptionalExtension, params};
 use tokio::sync::oneshot;
@@ -19,10 +23,11 @@ type Reply<T> = oneshot::Sender<Result<T, CacheError>>;
 pub(super) enum OutboxCmd {
     Queue(DraftId, i64, Reply<bool>),
     Claim(DraftId, i64, i64, Reply<bool>),
+    Renew(DraftId, i64, i64, Reply<bool>),
     Due(String, i64, i64, Reply<Vec<DraftId>>),
-    Requeue(DraftId, i64, String, Reply<()>),
-    Fail(DraftId, String, Reply<()>),
-    FailCanceled(DraftId, String, Vec<String>, Reply<()>),
+    Requeue(DraftId, i64, i64, String, Reply<()>),
+    Fail(DraftId, i64, String, Reply<()>),
+    FailCanceled(DraftId, i64, String, Vec<String>, Reply<()>),
     CanceledSeen(DraftId, Reply<Vec<String>>),
     Unqueue(DraftId, Reply<Unqueued>),
     List(String, Reply<Vec<OutboxItem>>),
@@ -72,34 +77,64 @@ impl CacheHandle {
             .await
     }
 
-    /// A claimed message failed for now: queue it for `next_at` (ms), one
-    /// more attempt, with the error.
+    /// Renew the claim taken at `claim` to `now`, if it's still that one:
+    /// `false` if another drain took it over (#258).
+    pub(crate) async fn outbox_renew(
+        &self,
+        id: DraftId,
+        claim: i64,
+        now: i64,
+    ) -> Result<bool, CacheError> {
+        self.ask(|reply| CacheCmd::Outbox(OutboxCmd::Renew(id, claim, now, reply)))
+            .await
+    }
+
+    /// A message claimed at `claim` failed for now: queue it for `next_at`
+    /// (ms), one more attempt, with the error. Nothing if the claim was
+    /// taken over.
     pub(crate) async fn outbox_requeue(
         &self,
         id: DraftId,
+        claim: i64,
         next_at: i64,
         error: String,
     ) -> Result<(), CacheError> {
-        self.ask(|reply| CacheCmd::Outbox(OutboxCmd::Requeue(id, next_at, error, reply)))
+        self.ask(|reply| CacheCmd::Outbox(OutboxCmd::Requeue(id, claim, next_at, error, reply)))
             .await
     }
 
-    /// A claimed message was refused for good.
-    pub(crate) async fn outbox_fail(&self, id: DraftId, error: String) -> Result<(), CacheError> {
-        self.ask(|reply| CacheCmd::Outbox(OutboxCmd::Fail(id, error, reply)))
+    /// A message claimed at `claim` was refused for good. Nothing if the
+    /// claim was taken over.
+    pub(crate) async fn outbox_fail(
+        &self,
+        id: DraftId,
+        claim: i64,
+        error: String,
+    ) -> Result<(), CacheError> {
+        self.ask(|reply| CacheCmd::Outbox(OutboxCmd::Fail(id, claim, error, reply)))
             .await
     }
 
-    /// A claimed message's submissions were canceled in another app (#240):
-    /// fail it, and keep `submissions` as seen, so a retry sends it.
+    /// A message claimed at `claim` had its submissions canceled in another
+    /// app (#240): fail it, and keep `submissions` as seen, so a retry sends
+    /// it. Nothing if the claim was taken over.
     pub(crate) async fn outbox_fail_canceled(
         &self,
         id: DraftId,
+        claim: i64,
         error: String,
         submissions: Vec<String>,
     ) -> Result<(), CacheError> {
-        self.ask(|reply| CacheCmd::Outbox(OutboxCmd::FailCanceled(id, error, submissions, reply)))
-            .await
+        self.ask(|reply| {
+            CacheCmd::Outbox(OutboxCmd::FailCanceled(
+                id,
+                claim,
+                error,
+                submissions,
+                reply,
+            ))
+        })
+        .await
     }
 
     /// The canceled submissions already reported for this draft (#240).
@@ -132,17 +167,20 @@ pub(super) fn run(conn: &Connection, cmd: OutboxCmd) {
         OutboxCmd::Claim(id, now, stale_before, reply) => {
             let _ = reply.send(do_claim(conn, &id, now, stale_before));
         }
+        OutboxCmd::Renew(id, claim, now, reply) => {
+            let _ = reply.send(do_renew(conn, &id, claim, now));
+        }
         OutboxCmd::Due(account_id, now, stale_before, reply) => {
             let _ = reply.send(do_due(conn, &account_id, now, stale_before));
         }
-        OutboxCmd::Requeue(id, next_at, error, reply) => {
-            let _ = reply.send(do_requeue(conn, &id, next_at, &error));
+        OutboxCmd::Requeue(id, claim, next_at, error, reply) => {
+            let _ = reply.send(do_requeue(conn, &id, claim, next_at, &error));
         }
-        OutboxCmd::Fail(id, error, reply) => {
-            let _ = reply.send(do_fail(conn, &id, &error));
+        OutboxCmd::Fail(id, claim, error, reply) => {
+            let _ = reply.send(do_fail(conn, &id, claim, &error));
         }
-        OutboxCmd::FailCanceled(id, error, submissions, reply) => {
-            let _ = reply.send(do_fail_canceled(conn, &id, &error, &submissions));
+        OutboxCmd::FailCanceled(id, claim, error, submissions, reply) => {
+            let _ = reply.send(do_fail_canceled(conn, &id, claim, &error, &submissions));
         }
         OutboxCmd::CanceledSeen(id, reply) => {
             let _ = reply.send(do_canceled_seen(conn, &id));
@@ -184,6 +222,21 @@ pub(super) fn do_claim(
     .map_err(sqlite("Outbox claim error"))
 }
 
+pub(super) fn do_renew(
+    conn: &Connection,
+    id: &DraftId,
+    claim: i64,
+    now: i64,
+) -> Result<bool, CacheError> {
+    conn.execute(
+        "UPDATE drafts.draft SET send_claimed_at = ?3
+         WHERE draft_id = ?1 AND send_state = 'sending' AND send_claimed_at = ?2",
+        params![id.as_str(), claim, now],
+    )
+    .map(|n| n == 1)
+    .map_err(sqlite("Outbox renew error"))
+}
+
 pub(super) fn do_due(
     conn: &Connection,
     account_id: &str,
@@ -209,25 +262,31 @@ pub(super) fn do_due(
 pub(super) fn do_requeue(
     conn: &Connection,
     id: &DraftId,
+    claim: i64,
     next_at: i64,
     error: &str,
 ) -> Result<(), CacheError> {
     conn.execute(
         "UPDATE drafts.draft SET send_state = 'queued', send_attempts = send_attempts + 1,
              send_next_at = ?2, send_claimed_at = NULL, send_error = ?3
-         WHERE draft_id = ?1 AND send_state = 'sending'",
-        params![id.as_str(), next_at, error],
+         WHERE draft_id = ?1 AND send_state = 'sending' AND send_claimed_at = ?4",
+        params![id.as_str(), next_at, error, claim],
     )
     .map(|_| ())
     .map_err(sqlite("Outbox requeue error"))
 }
 
-pub(super) fn do_fail(conn: &Connection, id: &DraftId, error: &str) -> Result<(), CacheError> {
+pub(super) fn do_fail(
+    conn: &Connection,
+    id: &DraftId,
+    claim: i64,
+    error: &str,
+) -> Result<(), CacheError> {
     conn.execute(
         "UPDATE drafts.draft SET send_state = 'failed', send_attempts = send_attempts + 1,
              send_next_at = NULL, send_claimed_at = NULL, send_error = ?2
-         WHERE draft_id = ?1 AND send_state = 'sending'",
-        params![id.as_str(), error],
+         WHERE draft_id = ?1 AND send_state = 'sending' AND send_claimed_at = ?3",
+        params![id.as_str(), error, claim],
     )
     .map(|_| ())
     .map_err(sqlite("Outbox fail error"))
@@ -236,6 +295,7 @@ pub(super) fn do_fail(conn: &Connection, id: &DraftId, error: &str) -> Result<()
 pub(super) fn do_fail_canceled(
     conn: &Connection,
     id: &DraftId,
+    claim: i64,
     error: &str,
     submissions: &[String],
 ) -> Result<(), CacheError> {
@@ -244,8 +304,8 @@ pub(super) fn do_fail_canceled(
     conn.execute(
         "UPDATE drafts.draft SET send_state = 'failed', send_attempts = send_attempts + 1,
              send_next_at = NULL, send_claimed_at = NULL, send_error = ?2, canceled_seen = ?3
-         WHERE draft_id = ?1 AND send_state = 'sending'",
-        params![id.as_str(), error, seen],
+         WHERE draft_id = ?1 AND send_state = 'sending' AND send_claimed_at = ?4",
+        params![id.as_str(), error, seen, claim],
     )
     .map(|_| ())
     .map_err(sqlite("Outbox fail error"))

@@ -180,6 +180,11 @@ send is queued, then drained. Drafts step 4 adds the send state to
 message with one `UPDATE … WHERE send_state = 'queued'`, so two apps sharing
 the drafts file never both send it; a claim older than
 `outbox::CLAIM_EXPIRES_MS` is taken to be from an app that died mid-send.
+`send_claimed_at` is the claim's token (#258): a send renews it just before
+submitting (`UPDATE … WHERE send_claimed_at = <its token>`), so a send still
+alive past the expiry (a slow upload, an app suspended mid-send) finds the
+claim taken over and doesn't submit, and requeue and fail match the token,
+so its outcome can't overwrite the drain that took over.
 Before sending a message with a server copy, the drain checks that copy: if
 it has left Drafts or lost `$draft`, it was sent, and the local draft is just
 deleted. Still a draft, its submissions decide (#155): one `pending` or

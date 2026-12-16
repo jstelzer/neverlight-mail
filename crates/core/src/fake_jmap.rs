@@ -5,7 +5,9 @@
 //! It implements no JMAP. A test says what each method answers (`on`), and
 //! which request fails and how (`fail`); every call is recorded. A method
 //! with no answer gets `unknownMethod`, naming it, so a missing script shows
-//! in the failure. Where the exact shape of a server's failure matters, copy
+//! in the failure. A request can also be held (`hold`) until the test
+//! releases it, then answered as scripted: a reply that comes late. Where
+//! the exact shape of a server's failure matters, copy
 //! what that server sent. The interop suites (Stalwart, Cyrus, James) cover
 //! how real servers behave; this covers what the client does when one fails.
 
@@ -59,6 +61,8 @@ struct Script {
     calls: Vec<(String, Value)>,
     /// Every HTTP request received, in order.
     requests: Vec<Seen>,
+    /// Holds by method, each used once, in order.
+    holds: HashMap<String, VecDeque<Hold>>,
 }
 
 /// An HTTP request as the fake saw it.
@@ -98,6 +102,10 @@ impl FakeJmap {
                     let Some(seen) = read_request(&mut stream).await else {
                         return;
                     };
+                    if let Some(hold) = take_hold(&script, &seen) {
+                        hold.arrived.notify_one();
+                        hold.release.notified().await;
+                    }
                     let reply = respond(&script, seen);
                     let bytes = match reply {
                         Reply::Close => return,
@@ -178,9 +186,58 @@ impl FakeJmap {
         &self.base
     }
 
+    /// Hold the next request that calls `method` until `release` is
+    /// called on what this returns; it's then answered as scripted.
+    pub(crate) fn hold(&self, method: &str) -> Hold {
+        let hold = Hold {
+            arrived: Arc::default(),
+            release: Arc::default(),
+        };
+        self.lock()
+            .holds
+            .entry(method.to_owned())
+            .or_default()
+            .push_back(hold.clone());
+        hold
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Script> {
         self.script.lock().expect("script")
     }
+}
+
+/// A held request (`FakeJmap::hold`). It isn't recorded (`methods`,
+/// `requests`) until it's released.
+#[derive(Clone)]
+pub(crate) struct Hold {
+    arrived: Arc<tokio::sync::Notify>,
+    release: Arc<tokio::sync::Notify>,
+}
+
+impl Hold {
+    /// Wait until the request is here, held.
+    pub(crate) async fn arrived(&self) {
+        self.arrived.notified().await;
+    }
+
+    /// Let it be answered.
+    pub(crate) fn release(&self) {
+        self.release.notify_one();
+    }
+}
+
+/// The hold for a request, if one of its method calls has one.
+fn take_hold(script: &Mutex<Script>, seen: &Seen) -> Option<Hold> {
+    let request: Value = serde_json::from_slice(&seen.body).ok()?;
+    let mut script = script.lock().expect("script");
+    let methods: Vec<String> = request["methodCalls"]
+        .as_array()?
+        .iter()
+        .filter_map(|c| c[0].as_str().map(str::to_owned))
+        .collect();
+    methods
+        .iter()
+        .find_map(|m| script.holds.get_mut(m).and_then(VecDeque::pop_front))
 }
 
 /// Read a request's head and `Content-Length` body; `None` if it's cut off.

@@ -169,7 +169,9 @@ crates/core/
 │   │                         where the TUI's `O` shows the original); tests in *_tests.rs
 │   ├── drafts.rs           — Drafts (#10): types
 │   ├── drafts/sync.rs      — push a draft to the server, import one, destroy a copy
-│   ├── drafts/outbox.rs    — the outbox (#11): every send is queued, then drained; claims, backoff,
+│   ├── drafts/outbox.rs    — the outbox (#11): every send is queued, then drained; claims (a token,
+│   │                         renewed just before submitting: a send that outlived its claim stops,
+│   │                         #258, outbox_claim_tests.rs), backoff,
 │   │                         failed sends kept with their error, no resend of a copy already sent:
 │   │                         before sending a pushed copy again, its state, then EmailSubmission/query
 │   │                         (#155: a lost reply's submission is found, the copy moved to Sent;
@@ -380,7 +382,8 @@ Nothing skips by returning early (#42): the suites need the `server-tests` featu
 Failures real servers won't produce on demand run against `fake_jmap.rs`
 (#16), in the lib tests, so `just check` runs them: no Docker, no network.
 It implements no JMAP: a test scripts what each method answers (`on`) and
-which request fails how (`fail`, `pass`), then checks the `Recovery` the
+which request fails how (`fail`, `pass`), or is held until the test releases
+it (`hold`: a late reply, for races such as #258), then checks the `Recovery` the
 caller gets and what the cache holds. Where a failure's exact shape matters,
 copy what the real server sent. The interop suites cover how servers
 behave; this covers what the client does when one fails.
