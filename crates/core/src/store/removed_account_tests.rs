@@ -39,11 +39,11 @@ fn every_account_table_is_cleared_and_guarded() {
             let has_account: bool = conn
                 .query_row(
                     &format!(
-                        "SELECT count(*) > 0 FROM pragma_table_info('{table}', '{schema}')
+                        "SELECT count(*) > 0 AS has_account FROM pragma_table_info('{table}', '{schema}')
                          WHERE name = 'account_id'"
                     ),
                     [],
-                    |row| row.get(0),
+                    |row| row.get("has_account"),
                 )
                 .expect("columns");
             if has_account {
@@ -92,9 +92,9 @@ fn removing_an_account_clears_its_thread_index() {
     do_remove_account(&conn, "a").expect("remove");
     let left = |account: &str| -> i64 {
         conn.query_row(
-            "SELECT count(*) FROM mailbox_threads WHERE account_id = ?1",
+            "SELECT count(*) AS threads FROM mailbox_threads WHERE account_id = ?1",
             [account],
-            |row| row.get(0),
+            |row| row.get("threads"),
         )
         .expect("count")
     };
