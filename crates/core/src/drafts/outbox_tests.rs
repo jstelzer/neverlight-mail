@@ -291,6 +291,18 @@ async fn lost_reply(fake: &FakeJmap) -> (CacheHandle, DraftId) {
     (cache, id)
 }
 
+/// The server's submissions of `M1`, each an ID and its `undoStatus`,
+/// answered to the query and to the get that reads it back.
+fn submitted_as(fake: &FakeJmap, submissions: &[(&str, &str)]) {
+    let ids: Vec<Value> = submissions.iter().map(|(id, _)| json!(id)).collect();
+    let list: Vec<Value> = submissions
+        .iter()
+        .map(|(id, status)| json!({ "id": id, "undoStatus": status }))
+        .collect();
+    fake.on("EmailSubmission/query", move |_| json!({ "ids": ids }))
+        .on("EmailSubmission/get", move |_| json!({ "list": list }));
+}
+
 /// The copy as the server keeps it when the submission's changes weren't
 /// applied: still a draft, in Drafts.
 fn copy_still_a_draft(fake: &FakeJmap) {
@@ -306,7 +318,7 @@ async fn a_submission_whose_reply_was_lost_is_not_sent_again() {
     sending_server(&fake);
     let (cache, id) = lost_reply(&fake).await;
     copy_still_a_draft(&fake);
-    fake.on("EmailSubmission/query", |_| json!({ "ids": ["S1"] }));
+    submitted_as(&fake, &[("S1", "final")]);
 
     let drained = drain(&fake.client(), &cache, "a").await.expect("drain");
 
@@ -337,7 +349,7 @@ async fn a_submission_that_never_arrived_is_sent() {
     sending_server(&fake);
     let (cache, id) = lost_reply(&fake).await;
     copy_still_a_draft(&fake);
-    fake.on("EmailSubmission/query", |_| json!({ "ids": [] }));
+    submitted_as(&fake, &[]);
 
     let drained = drain(&fake.client(), &cache, "a").await.expect("drain");
 
@@ -378,4 +390,92 @@ async fn while_the_submissions_cant_be_read_nothing_is_sent() {
         SendState::Queued { attempts: 1, .. }
     ));
     assert!(cache.load_draft(id).await.expect("load").is_some());
+}
+
+// A submission canceled in another app after its reply was lost (#240).
+
+#[tokio::test]
+async fn a_submission_canceled_elsewhere_fails_instead_of_counting_as_sent() {
+    let fake = FakeJmap::start().await;
+    sending_server(&fake);
+    let (cache, id) = lost_reply(&fake).await;
+    copy_still_a_draft(&fake);
+    submitted_as(&fake, &[("S1", "canceled")]);
+
+    let drained = drain(&fake.client(), &cache, "a").await.expect("drain");
+
+    assert!(drained.sent.is_empty(), "{drained:?}");
+    assert_eq!(drained.failed.len(), 1, "{drained:?}");
+    let SendState::Failed { error, .. } = only_item(&cache).await.state else {
+        panic!("not failed");
+    };
+    assert!(error.contains("canceled"), "{error}");
+    assert!(cache.load_draft(id).await.expect("load").is_some(), "kept");
+    assert_eq!(fake.args("EmailSubmission/set").len(), 1, "not sent again");
+    assert_eq!(
+        fake.args("EmailSubmission/get")[0]["#ids"]["resultOf"],
+        json!("q"),
+        "read back in the same request"
+    );
+    // The copy isn't moved to Sent: only the push's create, no repair.
+    assert!(
+        fake.args("Email/set")
+            .iter()
+            .all(|args| args.get("update").is_none()),
+        "{:?}",
+        fake.args("Email/set")
+    );
+}
+
+#[tokio::test]
+async fn a_canceled_send_that_is_retried_is_sent() {
+    let fake = FakeJmap::start().await;
+    sending_server(&fake);
+    let (cache, id) = lost_reply(&fake).await;
+    copy_still_a_draft(&fake);
+    submitted_as(&fake, &[("S1", "canceled")]);
+    let drained = drain(&fake.client(), &cache, "a").await.expect("drain");
+    assert_eq!(drained.failed.len(), 1, "{drained:?}");
+
+    retry(&cache, &id).await.expect("retry");
+    let drained = drain(&fake.client(), &cache, "a").await.expect("drain");
+
+    assert_eq!(drained.sent, vec![id.clone()], "{drained:?}");
+    assert_eq!(fake.args("EmailSubmission/set").len(), 2, "sent once more");
+    assert!(cache.load_draft(id).await.expect("load").is_none());
+}
+
+#[tokio::test]
+async fn a_new_cancellation_after_a_retry_is_reported_again() {
+    let fake = FakeJmap::start().await;
+    sending_server(&fake);
+    let (cache, id) = lost_reply(&fake).await;
+    copy_still_a_draft(&fake);
+    submitted_as(&fake, &[("S1", "canceled")]);
+    drain(&fake.client(), &cache, "a").await.expect("drain");
+    retry(&cache, &id).await.expect("retry");
+    // The retry's submission is lost and canceled too.
+    fake.fail("EmailSubmission/set", Fault::Drop);
+    drain(&fake.client(), &cache, "a").await.expect("drain");
+    retry(&cache, &id).await.expect("retry");
+    submitted_as(&fake, &[("S1", "canceled"), ("S2", "canceled")]);
+
+    let drained = drain(&fake.client(), &cache, "a").await.expect("drain");
+
+    assert!(drained.sent.is_empty(), "{drained:?}");
+    assert_eq!(drained.failed.len(), 1, "{drained:?}");
+}
+
+#[tokio::test]
+async fn one_live_submission_among_canceled_ones_is_a_send() {
+    let fake = FakeJmap::start().await;
+    sending_server(&fake);
+    let (cache, id) = lost_reply(&fake).await;
+    copy_still_a_draft(&fake);
+    submitted_as(&fake, &[("S0", "canceled"), ("S1", "pending")]);
+
+    let drained = drain(&fake.client(), &cache, "a").await.expect("drain");
+
+    assert_eq!(drained.sent, vec![id]);
+    assert_eq!(fake.args("EmailSubmission/set").len(), 1);
 }

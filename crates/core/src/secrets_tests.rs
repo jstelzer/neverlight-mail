@@ -15,6 +15,7 @@ struct Fake {
     keyring: Mutex<HashMap<String, String>>,
     keyring_broken: std::sync::atomic::AtomicBool,
     vault: Mutex<Option<HashMap<String, String>>>,
+    vault_unreadable: std::sync::atomic::AtomicBool,
     legacy: Mutex<HashMap<String, String>>,
 }
 
@@ -56,6 +57,12 @@ impl Backing for &Fake {
         Ok(())
     }
     fn vault_get(&self, id: &str) -> Result<Option<String>, VaultError> {
+        if self
+            .vault_unreadable
+            .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            return Err(VaultError::Failed("vault.age: I/O error".into()));
+        }
         let vault = self.vault.lock().unwrap();
         Ok(vault.as_ref().ok_or(VaultError::Shut)?.get(id).cloned())
     }
@@ -325,4 +332,32 @@ fn the_config_file_refuses_to_write_clear_text() {
         let err = multi.check_no_clear_text().expect_err("refused");
         assert!(err.contains("bad") && err.contains("clear text"), "{err}");
     }
+}
+
+#[test]
+fn an_unreadable_vault_is_an_error_not_the_keyrings_older_token() {
+    let fake = Fake::default();
+    fake.open_vault();
+    let stored = Stored::new(&fake);
+    stored.set("a", "old-refresh").unwrap();
+    fake.broken(true);
+    stored.set("a", "new-refresh").unwrap();
+    assert_eq!(fake.in_vault("a").as_deref(), Some("new-refresh"));
+    fake.broken(false);
+    fake.vault_unreadable
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+
+    // A later run: nothing in memory, the keyring back with the old token.
+    let later = Stored::new(&fake);
+    let got = later.get("a");
+
+    assert!(got.is_err(), "{got:?}");
+}
+
+#[test]
+fn a_shut_vault_leaves_it_to_the_keyring() {
+    let fake = Fake::default();
+    let stored = Stored::new(&fake);
+    stored.set("a", "r1").unwrap();
+    assert_eq!(stored.get("a").unwrap().as_deref(), Some("r1"));
 }

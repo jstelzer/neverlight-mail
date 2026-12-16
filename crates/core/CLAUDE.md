@@ -60,7 +60,9 @@ crates/core/
 │   │                         and SIGN_IN_SCOPES (plus each shipped feature's scope, optional)
 │   ├── secrets.rs          — Where credentials live (#149): the keyring, else the vault if this run
 │   │                         opened it, else memory, NEVER a file in clear text. REFRESH_TOKENS
-│   │                         (OAuth), APP_PASSWORDS (tokens); memory read first; an older config's clear-text copy is moved out on first read;
+│   │                         (OAuth), APP_PASSWORDS (tokens); memory read first; an open vault
+│   │                         that can't be read is an error, never the keyring's older copy
+│   │                         (#241); an older config's clear-text copy is moved out on first read;
 │   │                         MultiAccountFileConfig::save refuses to write one. storage() tells a
 │   │                         frontend whether to ask for the vault's passphrase (#151)
 │   ├── vault.rs            — A host with no keyring (#151): vault.key (an age key under the
@@ -163,7 +165,8 @@ crates/core/
 │   ├── drafts/outbox.rs    — the outbox (#11): every send is queued, then drained; claims, backoff,
 │   │                         failed sends kept with their error, no resend of a copy already sent:
 │   │                         before sending a pushed copy again, its state, then EmailSubmission/query
-│   │                         (#155: a lost reply's submission is found, the copy moved to Sent)
+│   │                         (#155: a lost reply's submission is found, the copy moved to Sent;
+│   │                         #240: canceled ones only fail it, kept as seen so a retry sends)
 │   ├── drafts/send.rs      — send a draft (SendError; the server's refusals named, SendRefusal,
 │   │                         #155), discard one (Discarded); a sent reply or
 │   │                         forward marks its original $answered / $forwarded (RespondsTo, #102)

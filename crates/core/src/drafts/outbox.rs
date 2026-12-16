@@ -130,6 +130,16 @@ pub async fn drain(
         match send_one(client, cache, &id, &identities, mailboxes).await {
             Ok(()) => drained.sent.push(id),
             Err(SendError::NoDraft(_)) => {} // Discarded meanwhile.
+            Err(SendError::Canceled(submissions)) => {
+                // Failed, with the cancellations kept as seen: a retry then
+                // sends it (`already_sent`).
+                let error = SendError::Canceled(Vec::new()).to_string();
+                log::warn!("Send of {} was canceled in another app", id.as_str());
+                cache
+                    .outbox_fail_canceled(id.clone(), error.clone(), submissions)
+                    .await?;
+                drained.failed.push((id, error));
+            }
             Err(e) if retries(&e) => {
                 let tried = attempts.iter().find(|(i, _)| *i == id).map_or(0, |a| a.1) + 1;
                 let next_at = now_ms() + backoff(tried);
@@ -176,7 +186,7 @@ async fn send_one(
     };
     if let DraftSync::Synced { server_email_id } | DraftSync::Behind { server_email_id } =
         &saved.sync
-        && already_sent(client, server_email_id, mailboxes).await?
+        && already_sent(client, cache, id, server_email_id, mailboxes).await?
     {
         log::info!("{} was already sent (copy {server_email_id})", id.as_str());
         cache.discard_draft(id.clone()).await?;
@@ -203,23 +213,39 @@ async fn send_one(
 /// sent anyway, if the submission's reply was lost and the server applied
 /// those changes late or not at all, so the submissions decide (#155); a
 /// sent copy kept as a draft is then moved to Sent.
+///
+/// A submission canceled in another app was never delivered, so it isn't
+/// a send (#240). Canceled ones only, any not yet reported: `Canceled`, and
+/// the outbox shows the message failed. Once reported, they're seen, and a
+/// retry sends the message.
 async fn already_sent(
     client: &JmapClient,
+    cache: &CacheHandle,
+    id: &DraftId,
     email_id: &str,
     mailboxes: SendMailboxes<'_>,
-) -> Result<bool, JmapError> {
+) -> Result<bool, SendError> {
     let copy = copy_state(client, email_id, mailboxes.drafts).await?;
     if copy == Copy::LeftDrafts {
         return Ok(true);
     }
-    if !submitted(client, email_id).await? {
-        return Ok(false);
+    match submissions(client, email_id).await? {
+        Submissions::None => Ok(false),
+        Submissions::Canceled(canceled) => {
+            let seen = cache.outbox_canceled_seen(id.clone()).await?;
+            match canceled.iter().all(|s| seen.contains(s)) {
+                true => Ok(false),
+                false => Err(SendError::Canceled(canceled)),
+            }
+        }
+        Submissions::Live => {
+            log::info!("{email_id} was submitted, though its copy says otherwise ({copy:?})");
+            if copy == Copy::Draft {
+                mark_sent(client, email_id, mailboxes).await;
+            }
+            Ok(true)
+        }
     }
-    log::info!("{email_id} was submitted, though its copy says otherwise ({copy:?})");
-    if copy == Copy::Draft {
-        mark_sent(client, email_id, mailboxes).await;
-    }
-    Ok(true)
 }
 
 /// Where a server copy stands, as far as sending goes.
@@ -255,31 +281,64 @@ async fn copy_state(
     })
 }
 
-/// Whether the server holds a submission of `email_id`. A server that
-/// can't be asked (no `EmailSubmission/query`, or no `emailIds` filter)
-/// answers no, leaving it to the copy's state as before; any other failure
-/// is returned, so a message isn't sent while that's unknown.
-async fn submitted(client: &JmapClient, email_id: &str) -> Result<bool, JmapError> {
+/// What the server holds of `email_id`'s submissions.
+#[derive(Debug, PartialEq, Eq)]
+enum Submissions {
+    /// None, or the server can't say.
+    None,
+    /// Every one canceled (`undoStatus` `canceled`); their IDs.
+    Canceled(Vec<String>),
+    /// At least one `pending` or `final`: it's sent, or will be.
+    Live,
+}
+
+/// `email_id`'s submissions and their `undoStatus`, in one request. A
+/// server that can't be asked (no `EmailSubmission/query`, or no `emailIds`
+/// filter) answers `None`, leaving it to the copy's state as before; any
+/// other failure is returned, so a message isn't sent while that's unknown.
+async fn submissions(client: &JmapClient, email_id: &str) -> Result<Submissions, JmapError> {
     let query = client.method(
         "EmailSubmission/query",
         json!({ "filter": { "emailIds": [email_id] } }),
         "q",
     );
-    let resp = match client.call(vec![query]).await {
+    let get = client.method(
+        "EmailSubmission/get",
+        json!({
+            "#ids": JmapClient::result_ref("q", "EmailSubmission/query", "/ids"),
+            "properties": ["undoStatus"],
+        }),
+        "g",
+    );
+    let resp = match client.call(vec![query, get]).await {
         Ok(resp) => resp,
         Err(JmapError::Method {
             kind: MethodErrorKind::UnknownMethod | MethodErrorKind::UnsupportedFilter,
             ..
         }) => {
             log::info!("The server can't list submissions; the copy's state decides");
-            return Ok(false);
+            return Ok(Submissions::None);
         }
         Err(e) => return Err(e),
     };
-    let found = response(&resp, "q", "EmailSubmission/query")?["ids"]
+    let list = response(&resp, "g", "EmailSubmission/get")?["list"]
         .as_array()
-        .is_some_and(|ids| !ids.is_empty());
-    Ok(found)
+        .cloned()
+        .unwrap_or_default();
+    if list.is_empty() {
+        return Ok(Submissions::None);
+    }
+    let mut canceled = Vec::new();
+    for submission in &list {
+        let (Some(id), Some("canceled")) =
+            (submission["id"].as_str(), submission["undoStatus"].as_str())
+        else {
+            // pending, final, or a status this doesn't know: a send.
+            return Ok(Submissions::Live);
+        };
+        canceled.push(id.to_owned());
+    }
+    Ok(Submissions::Canceled(canceled))
 }
 
 /// Make a sent copy what a submission would have: in Sent, not a draft.

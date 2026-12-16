@@ -30,6 +30,12 @@ pub enum SendError {
     /// The server refused the submission (#155).
     #[error("{0}")]
     Refused(SendRefusal),
+    /// Its submission was canceled in another app (RFC 8621 §7: a canceled
+    /// submission is never delivered), after its reply here was lost (#240).
+    /// The outbox holds it as failed; retrying it sends it anyway. Carries
+    /// the canceled submissions' IDs.
+    #[error("Sending was canceled in another app; retry to send it anyway")]
+    Canceled(Vec<String>),
     #[error(transparent)]
     Api(#[from] JmapError),
 }
@@ -44,7 +50,8 @@ impl SendError {
             | Self::NoIdentity(_)
             | Self::NoDraft(_)
             | Self::BeingSent
-            | Self::Refused(_) => Recovery::Permanent,
+            | Self::Refused(_)
+            | Self::Canceled(_) => Recovery::Permanent,
         }
     }
 }

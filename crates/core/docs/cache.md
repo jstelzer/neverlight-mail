@@ -182,7 +182,10 @@ the drafts file never both send it; a claim older than
 `outbox::CLAIM_EXPIRES_MS` is taken to be from an app that died mid-send.
 Before sending a message with a server copy, the drain checks that copy: if
 it has left Drafts or lost `$draft`, it was sent, and the local draft is just
-deleted. A failure the connection explains is requeued with
+deleted. Still a draft, its submissions decide (#155): one `pending` or
+`final` is a send; only `canceled` ones (another app canceled it, #240) fail
+the message, with their IDs kept in `canceled_seen` (drafts step 6), so a
+retry sends it and only a new cancellation is reported again. A failure the connection explains is requeued with
 `outbox::backoff` and stops the drain; a permanent one is `failed` until
 retried. Unqueueing (to edit) makes it a plain draft again, except while
 it's being sent.

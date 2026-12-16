@@ -22,6 +22,8 @@ pub(super) enum OutboxCmd {
     Due(String, i64, i64, Reply<Vec<DraftId>>),
     Requeue(DraftId, i64, String, Reply<()>),
     Fail(DraftId, String, Reply<()>),
+    FailCanceled(DraftId, String, Vec<String>, Reply<()>),
+    CanceledSeen(DraftId, Reply<Vec<String>>),
     Unqueue(DraftId, Reply<Unqueued>),
     List(String, Reply<Vec<OutboxItem>>),
 }
@@ -88,6 +90,27 @@ impl CacheHandle {
             .await
     }
 
+    /// A claimed message's submissions were canceled in another app (#240):
+    /// fail it, and keep `submissions` as seen, so a retry sends it.
+    pub(crate) async fn outbox_fail_canceled(
+        &self,
+        id: DraftId,
+        error: String,
+        submissions: Vec<String>,
+    ) -> Result<(), CacheError> {
+        self.ask(|reply| CacheCmd::Outbox(OutboxCmd::FailCanceled(id, error, submissions, reply)))
+            .await
+    }
+
+    /// The canceled submissions already reported for this draft (#240).
+    pub(crate) async fn outbox_canceled_seen(
+        &self,
+        id: DraftId,
+    ) -> Result<Vec<String>, CacheError> {
+        self.ask(|reply| CacheCmd::Outbox(OutboxCmd::CanceledSeen(id, reply)))
+            .await
+    }
+
     /// Make a queued or failed message a draft again (to edit it).
     pub async fn outbox_unqueue(&self, id: DraftId) -> Result<Unqueued, CacheError> {
         self.ask(|reply| CacheCmd::Outbox(OutboxCmd::Unqueue(id, reply)))
@@ -117,6 +140,12 @@ pub(super) fn run(conn: &Connection, cmd: OutboxCmd) {
         }
         OutboxCmd::Fail(id, error, reply) => {
             let _ = reply.send(do_fail(conn, &id, &error));
+        }
+        OutboxCmd::FailCanceled(id, error, submissions, reply) => {
+            let _ = reply.send(do_fail_canceled(conn, &id, &error, &submissions));
+        }
+        OutboxCmd::CanceledSeen(id, reply) => {
+            let _ = reply.send(do_canceled_seen(conn, &id));
         }
         OutboxCmd::Unqueue(id, reply) => {
             let _ = reply.send(do_unqueue(conn, &id));
@@ -202,6 +231,41 @@ pub(super) fn do_fail(conn: &Connection, id: &DraftId, error: &str) -> Result<()
     )
     .map(|_| ())
     .map_err(sqlite("Outbox fail error"))
+}
+
+pub(super) fn do_fail_canceled(
+    conn: &Connection,
+    id: &DraftId,
+    error: &str,
+    submissions: &[String],
+) -> Result<(), CacheError> {
+    let seen = serde_json::to_string(submissions)
+        .map_err(|e| CacheError::Invalid(format!("Canceled submissions: {e}")))?;
+    conn.execute(
+        "UPDATE drafts.draft SET send_state = 'failed', send_attempts = send_attempts + 1,
+             send_next_at = NULL, send_claimed_at = NULL, send_error = ?2, canceled_seen = ?3
+         WHERE draft_id = ?1 AND send_state = 'sending'",
+        params![id.as_str(), error, seen],
+    )
+    .map(|_| ())
+    .map_err(sqlite("Outbox fail error"))
+}
+
+pub(super) fn do_canceled_seen(conn: &Connection, id: &DraftId) -> Result<Vec<String>, CacheError> {
+    let seen: Option<String> = conn
+        .query_row(
+            "SELECT canceled_seen FROM drafts.draft WHERE draft_id = ?1",
+            [id.as_str()],
+            |row| row.get("canceled_seen"),
+        )
+        .optional()
+        .map_err(sqlite("Outbox canceled error"))?
+        .flatten();
+    let Some(seen) = seen else {
+        return Ok(Vec::new());
+    };
+    serde_json::from_str(&seen)
+        .map_err(|e| CacheError::Invalid(format!("Canceled submissions: {e}")))
 }
 
 pub(super) fn do_unqueue(conn: &Connection, id: &DraftId) -> Result<Unqueued, CacheError> {
