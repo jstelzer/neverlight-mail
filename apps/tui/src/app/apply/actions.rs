@@ -3,8 +3,9 @@
 use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::policy::Doing;
 
-use neverlight_mail_core::models::{ThreadEmail, ThreadSummary};
+use neverlight_mail_core::models::ThreadEmail;
 
+use crate::app::actions::MovedRow;
 use crate::app::{App, Lane, Phase};
 
 impl App {
@@ -40,7 +41,7 @@ impl App {
         account_id: String,
         lane_epoch: u64,
         destination_name: String,
-        thread: Box<Option<(usize, ThreadSummary)>>,
+        thread: Box<Option<MovedRow>>,
         result: Result<(), Failure>,
     ) {
         if lane_epoch != self.account_lane_epoch(&account_id, Lane::Mutation) {
@@ -53,10 +54,9 @@ impl App {
             }
             Err(e) => {
                 self.phase = Phase::Error;
-                // Re-insert the row on failure
-                if let Some((idx, thread)) = *thread {
-                    let insert_at = idx.min(self.threads.len());
-                    self.threads.insert(insert_at, thread);
+                // The row back where it was, if its list is still shown.
+                if let Some(moved) = *thread {
+                    self.restore_moved(moved);
                 }
                 self.status = format!("Move error: {e}");
                 if let Some(account_idx) = self.account_idx_by_id(&account_id) {

@@ -1,3 +1,5 @@
+mod moves;
+
 use cosmic::app::Task;
 use neverlight_mail_core::FlagOp;
 use neverlight_mail_core::error::Failure;
@@ -6,8 +8,8 @@ use neverlight_mail_core::policy::Doing;
 use neverlight_mail_core::{rights, threads};
 
 use super::{
-    ActionKind, AppModel, FlagIntentKind, MailboxIdentity, Message, PendingFlagIntent,
-    PendingMoveIntent, Phase, RecoverableActionError, RetryAction, ThreadIdentity,
+    ActionKind, AppModel, FlagIntentKind, Message, PendingFlagIntent, PendingMoveIntent, Phase,
+    RecoverableActionError, RetryAction, ThreadIdentity,
 };
 
 impl AppModel {
@@ -159,67 +161,7 @@ impl AppModel {
                 source,
                 epoch,
                 result,
-            } => {
-                if self.pending_move_epochs.get(&thread).copied() != Some(epoch) {
-                    log::debug!(
-                        "MoveOpComplete dropped (stale): thread_id={} epoch={} expected={:?}",
-                        thread.thread_id,
-                        epoch,
-                        self.pending_move_epochs.get(&thread),
-                    );
-                    self.stale_apply_drop_count = self.stale_apply_drop_count.saturating_add(1);
-                    return Task::none();
-                }
-                self.pending_move_epochs.remove(&thread);
-                match result {
-                    Ok(()) => {
-                        log::debug!(
-                            "MoveOpComplete OK: thread_id={} from={} epoch={}",
-                            thread.thread_id,
-                            source.mailbox_id,
-                            epoch,
-                        );
-                        self.clear_error_surface();
-                        self.pending_move_restore.remove(&thread);
-                        // JMAP moves are atomic (Email/set with mailboxIds
-                        // patches); `move_thread` already updated the cache.
-                        self.mutation_in_flight_accounts.remove(&source.account_id);
-                        return self.try_run_next_move_intent_for(&source.account_id);
-                    }
-                    Err(e) => {
-                        log::debug!(
-                            "MoveOpComplete FAILED: thread_id={} from={} error={}",
-                            thread.thread_id,
-                            source.mailbox_id,
-                            e,
-                        );
-                        if let Some((row, original_index)) =
-                            self.pending_move_restore.remove(&thread)
-                        {
-                            let insert_at = original_index.min(self.threads.len());
-                            self.threads.insert(insert_at, row);
-                            self.selected_thread = Some(insert_at);
-                        }
-                        log::error!("Move operation failed: {}", e);
-                        self.set_recoverable_action_error(RecoverableActionError {
-                            action: ActionKind::Move,
-                            message: format!("Move failed: {}", e),
-                            retry: RetryAction::Refresh,
-                            email_id: None,
-                            mailbox_id: Some(source.mailbox_id.clone()),
-                        });
-                        self.phase = Phase::Error;
-                        self.mutation_in_flight_accounts.remove(&source.account_id);
-
-                        let mut tasks: Vec<Task<Message>> = Vec::new();
-                        if let Some(idx) = self.account_index(&source.account_id) {
-                            tasks.push(self.handle_failure(idx, &e, Doing::Action));
-                        }
-                        tasks.push(self.try_run_next_move_intent_for(&source.account_id));
-                        return cosmic::task::batch(tasks);
-                    }
-                }
-            }
+            } => return self.move_complete(thread, source, epoch, result),
             _ => {}
         }
         Task::none()
@@ -228,13 +170,6 @@ impl AppModel {
     fn try_run_next_flag_intent_for(&mut self, account_id: &str) -> Task<Message> {
         if let Some(next) = self.pending_flag_intents.remove(account_id) {
             return self.dispatch(Message::RunFlagIntent(next));
-        }
-        Task::none()
-    }
-
-    fn try_run_next_move_intent_for(&mut self, account_id: &str) -> Task<Message> {
-        if let Some(next) = self.pending_move_intents.remove(account_id) {
-            return self.dispatch(Message::RunMoveIntent(next));
         }
         Task::none()
     }
@@ -318,138 +253,5 @@ impl AppModel {
                 result,
             }
         })
-    }
-
-    fn queue_or_start_move(&mut self, intent: PendingMoveIntent) -> Task<Message> {
-        let account_id = intent.source.account_id.clone();
-        if self.mutation_in_flight_accounts.contains(&account_id) {
-            log::debug!(
-                "Move queued: thread_id={} (mutation in flight for {})",
-                intent.thread.thread_id,
-                account_id,
-            );
-            self.pending_move_intents.insert(account_id, intent);
-            self.status_message = "Move queued...".into();
-            return Task::none();
-        }
-        self.dispatch(Message::RunMoveIntent(intent))
-    }
-
-    fn run_move_intent(&mut self, intent: PendingMoveIntent) -> Task<Message> {
-        let source_account_id = intent.source.account_id.clone();
-        if intent.source == intent.dest {
-            return self.try_run_next_move_intent_for(&source_account_id);
-        }
-        let Some(client) = self.client_for_account(&intent.source.account_id) else {
-            self.status_message = "Move failed: account is offline".into();
-            return self.try_run_next_move_intent_for(&source_account_id);
-        };
-        let Some(cache) = self.cache.clone() else {
-            return self.try_run_next_move_intent_for(&source_account_id);
-        };
-        let Some(index) = self.row_index(&intent.thread) else {
-            log::debug!(
-                "Move skipped (thread not in list): thread_id={} source_mailbox={}",
-                intent.thread.thread_id,
-                intent.source.mailbox_id,
-            );
-            return self.try_run_next_move_intent_for(&source_account_id);
-        };
-        let folders = self.folders_of(&source_account_id);
-        if let Err(refused) =
-            rights::check_move(folders, &intent.source.mailbox_id, &intent.dest.mailbox_id)
-        {
-            self.status_message = refused.to_string();
-            return self.try_run_next_move_intent_for(&source_account_id);
-        }
-        let Some(removed) = self.remove_thread_optimistic(index) else {
-            return self.try_run_next_move_intent_for(&source_account_id);
-        };
-        log::debug!(
-            "Move dispatching: thread_id={} index={} from={} to={}",
-            intent.thread.thread_id,
-            index,
-            intent.source.mailbox_id,
-            intent.dest.mailbox_id,
-        );
-        self.pending_move_restore
-            .insert(intent.thread.clone(), (removed.clone(), index));
-
-        self.mutation_in_flight_accounts
-            .insert(source_account_id.clone());
-        self.mutation_epoch = self.mutation_epoch.saturating_add(1);
-        let epoch = self.mutation_epoch;
-        self.pending_move_epochs
-            .insert(intent.thread.clone(), epoch);
-        let PendingMoveIntent {
-            thread,
-            source,
-            dest,
-        } = intent;
-        cosmic::task::future(async move {
-            let result = threads::move_thread(&client, &cache, &removed, &dest.mailbox_id)
-                .await
-                .map_err(Failure::from);
-            Message::MoveOpComplete {
-                thread,
-                source,
-                epoch,
-                result,
-            }
-        })
-    }
-
-    /// A move of row `index` to the folder with `role` in its account.
-    fn move_intent_for_index(&mut self, index: usize, role: &str) -> Option<PendingMoveIntent> {
-        let thread = ThreadIdentity::of(self.threads.get(index)?);
-        let acct = self
-            .account_index(&thread.account_id)
-            .and_then(|idx| self.accounts.get(idx))?;
-        let Some(dest_id) = neverlight_mail_core::mailbox::find_by_role(&acct.folders, role) else {
-            self.status_message = format!("{role} folder not found");
-            return None;
-        };
-        Some(PendingMoveIntent {
-            source: MailboxIdentity {
-                account_id: thread.account_id.clone(),
-                mailbox_id: thread.mailbox_id.clone(),
-            },
-            dest: MailboxIdentity {
-                account_id: thread.account_id.clone(),
-                mailbox_id: dest_id,
-            },
-            thread,
-        })
-    }
-
-    fn trash_intent_for_index(&mut self, index: usize) -> Option<PendingMoveIntent> {
-        self.move_intent_for_index(index, "trash")
-    }
-
-    fn archive_intent_for_index(&mut self, index: usize) -> Option<PendingMoveIntent> {
-        self.move_intent_for_index(index, "archive")
-    }
-
-    /// Optimistically remove a row from the list and adjust selection.
-    pub(super) fn remove_thread_optimistic(&mut self, index: usize) -> Option<ThreadSummary> {
-        if index >= self.threads.len() {
-            return None;
-        }
-        let removed = self.threads.remove(index);
-        match self.selected_thread {
-            Some(sel) if sel == index => {
-                self.selected_thread = if self.threads.is_empty() {
-                    None
-                } else {
-                    Some(index.min(self.threads.len() - 1))
-                };
-                self.clear_conversation();
-            }
-            Some(sel) if sel > index => {
-                self.selected_thread = Some(sel - 1);
-            }
-            _ => {}
-        }
-        Some(removed)
     }
 }

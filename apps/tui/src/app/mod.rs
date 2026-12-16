@@ -23,6 +23,8 @@ pub use outbox::Outbox;
 mod search;
 pub use search::{SearchMode, SearchState, order_label};
 mod sync;
+#[cfg(test)]
+pub(crate) mod test_support;
 mod vacation;
 pub use vacation::{Field, PANEL_KEYS, PanelStep, VacationPanel};
 mod watch;
@@ -110,6 +112,26 @@ pub struct AccountState {
     pub masked: masked_email::MaskedEmails,
     /// Whether its address books are syncing (#179): one sync at a time.
     pub contacts: contacts::ContactsSyncing,
+}
+
+impl AccountState {
+    fn new(config: AccountConfig, client: Option<JmapClient>) -> AccountState {
+        AccountState {
+            config,
+            client,
+            folders: Vec::new(),
+            reconnect_attempts: 0,
+            sync_retry: SyncRetry::new(),
+            senders: Vec::new(),
+            last_error: None,
+            watch_generation: 0,
+            poll_task: None,
+            backfill_pause: Arc::new(AtomicBool::new(false)),
+            auto_reply: vacation::AutoReplyState::default(),
+            masked: masked_email::MaskedEmails::default(),
+            contacts: contacts::ContactsSyncing::Idle,
+        }
+    }
 }
 
 impl AccountState {}
@@ -354,29 +376,31 @@ impl App {
         let mut account_states = Vec::new();
         for config in accounts {
             let client = JmapSession::connect(&config).await.ok().map(|(_, c)| c);
-            let state = AccountState {
-                config,
-                client,
-                folders: Vec::new(),
-                reconnect_attempts: 0,
-                sync_retry: SyncRetry::new(),
-                senders: Vec::new(),
-                last_error: None,
-                watch_generation: 0,
-                poll_task: None,
-                backfill_pause: Arc::new(AtomicBool::new(false)),
-                auto_reply: vacation::AutoReplyState::default(),
-                masked: masked_email::MaskedEmails::default(),
-                contacts: contacts::ContactsSyncing::Idle,
-            };
-            account_states.push(state);
+            account_states.push(AccountState::new(config, client));
         }
 
+        let mut app = App::new(
+            cache,
+            account_states,
+            neverlight_mail_core::config::ViewConfig::load(),
+        );
+        app.spawn_load_folders();
+        app.spawn_watchers();
+        app.refresh_outbox();
+        Ok(app)
+    }
+
+    /// The app over `cache` and `accounts`, nothing started yet.
+    fn new(
+        cache: CacheHandle,
+        accounts: Vec<AccountState>,
+        view: neverlight_mail_core::config::ViewConfig,
+    ) -> App {
         let (bg_tx, bg_rx) = mpsc::unbounded_channel();
         let (img_resize_tx, img_resize_rx) = mpsc::unbounded_channel();
 
-        let mut app = App {
-            accounts: account_states,
+        App {
+            accounts,
             active_account: 0,
             cache,
             threads: Vec::new(),
@@ -409,7 +433,7 @@ impl App {
             contacts_panel: None,
             original: None,
             original_sessions: 0,
-            view: neverlight_mail_core::config::ViewConfig::load(),
+            view,
             lane_epochs: LaneEpochs::default(),
             lane_tasks: LaneTasks::default(),
             account_lane_epochs: AccountLaneEpochs::default(),
@@ -418,11 +442,6 @@ impl App {
             refresh_gate: RefreshGate::new(),
             backfill_tasks: HashMap::new(),
             diagnostics: Diagnostics::default(),
-        };
-
-        app.spawn_load_folders();
-        app.spawn_watchers();
-        app.refresh_outbox();
-        Ok(app)
+        }
     }
 }

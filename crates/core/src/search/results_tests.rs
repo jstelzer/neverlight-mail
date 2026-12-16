@@ -198,3 +198,64 @@ fn a_failed_server_keeps_the_cache_and_says_what_to_do() {
     );
     assert_eq!(rows(&results), vec![("e1", Found::Cache)]);
 }
+
+#[test]
+fn a_row_is_found_by_its_thread_not_its_place() {
+    let mut results = Results::new(SearchOrder::Newest, vec![]);
+    results.asking("a");
+    results.server_page(
+        "a",
+        page(
+            vec![email("a", "e3", "t3", 300), email("a", "e2", "t2", 200)],
+            false,
+        ),
+    );
+    let row = results.row("a", "t2").expect("t2 is listed");
+    assert_eq!(row.email.email_id, "e2");
+    let snippet = row.snippet.as_ref().and_then(|s| s.subject.clone());
+    assert_eq!(snippet, Some(vec![SnippetPart::Match("e2".into())]));
+    assert!(results.row("b", "t2").is_none(), "another account's t2");
+}
+
+#[test]
+fn a_moved_thread_leaves_the_rows_until_the_move_fails() {
+    // #236: the rows after it keep their own snippets.
+    let mut results = Results::new(SearchOrder::Newest, vec![]);
+    results.asking("a");
+    results.server_page(
+        "a",
+        page(
+            vec![
+                email("a", "e3", "t3", 300),
+                email("a", "e2", "t2", 200),
+                email("a", "e1", "t1", 100),
+            ],
+            true,
+        ),
+    );
+    results.hide_thread("a", "t3");
+    assert_eq!(
+        rows(&results),
+        vec![("e2", Found::Server), ("e1", Found::Server)]
+    );
+    assert!(results.row("a", "t3").is_none());
+    let t2 = results.row("a", "t2").and_then(|r| r.snippet.as_ref());
+    assert_eq!(
+        t2.and_then(|s| s.subject.clone()),
+        Some(vec![SnippetPart::Match("e2".into())])
+    );
+
+    // A later page with the thread in it doesn't bring it back.
+    results.server_page("a", page(vec![email("a", "e4", "t3", 400)], false));
+    assert!(results.row("a", "t3").is_none());
+
+    results.unhide_thread("a", "t3");
+    assert_eq!(
+        rows(&results),
+        vec![
+            ("e4", Found::Server),
+            ("e2", Found::Server),
+            ("e1", Found::Server)
+        ]
+    );
+}

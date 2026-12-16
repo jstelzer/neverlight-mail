@@ -31,7 +31,9 @@ src/
 └── app/
     ├── mod.rs       — App state, AccountState, AppEvent
     ├── bg_result.rs — BgResult: what a background task sends back (applied in apply/dispatch.rs)
-    ├── actions.rs   — Flag/move handlers (toggle read/star, trash, archive)
+    ├── actions.rs   — Flag/move handlers (toggle read/star, trash, archive); a move takes its
+    │                  row out as a `MovedRow` (the list it left, `ShownList`), and a failed
+    │                  one puts it back, selected, only if that list is still on screen
     ├── attachments.rs — Received attachments (#40): `v` lists, `s` saves, `o` opens (core `attachment`)
     ├── compose.rs   — Compose key handling
     ├── drafts.rs    — Drafts: autosave, push, Esc keeps / Ctrl-X discards, Ctrl-S queues, `e` edits (#10), Ctrl-A attaches (#38)
@@ -77,6 +79,8 @@ src/
     │                  alone (`spawn_load_threads`); moving folder or account leaves it.
     │                  ui/search.rs: the typing line, the order in the title, snippets
     ├── sync.rs      — Folder, thread-page and conversation loading (core `threads`)
+    ├── test_support.rs — (tests) an `App` on an in-memory cache, accounts that never connect;
+    │                  a search's server hits shown, the selection moved away (#236–#238)
     ├── vacation.rs  — The auto-reply (#178, core `vacation`): `A` opens a panel on core's
     │                  `VacationForm` (on/off, first day away, day back, subject, text);
     │                  Ctrl-S saves. Each account's is read when its folders load

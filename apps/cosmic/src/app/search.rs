@@ -69,9 +69,10 @@ pub(crate) struct SearchList<'a> {
     pub(crate) query: &'a str,
     pub(crate) order: SearchOrder,
     pub(crate) suggestion: Option<&'a str>,
-    /// Each row's merge, and the account's label when it isn't the
-    /// active one; in the list's order.
-    pub(crate) rows: Vec<(&'a SearchRow, Option<&'a str>)>,
+    /// For each list row, its thread's merge (found by the thread, never
+    /// by place: a moved thread leaves the list first, #236) and the
+    /// account's label when it isn't the active one.
+    pub(crate) rows: Vec<Option<(&'a SearchRow, Option<&'a str>)>>,
     /// A server has another page.
     pub(crate) more: bool,
     /// What the rows cover, until a server answers (#233).
@@ -163,15 +164,18 @@ impl AppModel {
         }
         let active = self.active_account_id();
         let rows: Vec<_> = self
-            .search
-            .results
+            .threads
             .iter()
-            .flat_map(|results| results.rows())
-            .map(|row| {
+            .map(|thread| {
+                let row = self
+                    .search
+                    .results
+                    .as_ref()?
+                    .row(&thread.account_id, &thread.thread_id)?;
                 let label = (row.email.account_id != active)
                     .then(|| self.search_label(&row.email.account_id))
                     .flatten();
-                (row, label)
+                Some((row, label))
             })
             .collect();
         let status = self.search.results.as_ref().map(|r| r.server_status());
@@ -370,7 +374,7 @@ impl AppModel {
     }
 
     /// The list as the results stand, the selected thread kept selected.
-    fn show_search_rows(&mut self) {
+    pub(super) fn show_search_rows(&mut self) {
         let Some(results) = &self.search.results else {
             return;
         };

@@ -72,3 +72,19 @@ pub struct PendingMoveIntent {
     pub source: MailboxIdentity,
     pub dest: MailboxIdentity,
 }
+
+/// Which list is on screen: a failed move puts its row back only there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShownList {
+    Search,
+    Folder(MailboxIdentity),
+}
+
+/// A row taken out of the list for a move: the row, its place, and the
+/// list it left (`None`: one whose rows aren't threads).
+#[derive(Debug, Clone)]
+pub struct MovedRow {
+    pub from: Option<ShownList>,
+    pub index: usize,
+    pub row: ThreadSummary,
+}

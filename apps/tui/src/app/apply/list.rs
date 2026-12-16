@@ -44,7 +44,13 @@ impl App {
                     self.spawn_check_auto_reply(account_idx);
                     self.spawn_check_masked_email(account_idx);
                     self.spawn_sync_contacts(account_idx);
-                    self.spawn_load_threads();
+                    if self.search.is_some() {
+                        // No thread list loads under a search: the refresh
+                        // ends here, or it would run until the watchdog.
+                        self.end_refresh();
+                    } else {
+                        self.spawn_load_threads();
+                    }
                 }
             }
             Err(e) => {
@@ -89,6 +95,23 @@ impl App {
             || !self.list_result_is_current(account_idx, lane_epoch, &mailbox_id)
         {
             return;
+        }
+        // A load sent before the search started (#238): the list is the
+        // search's, so the page isn't applied, but a synced one still ends
+        // its refresh. The lane isn't cancelled: it also runs the sync.
+        if self.search.is_some() {
+            match (source, &result) {
+                (ThreadsSource::Cached, _) => return,
+                (ThreadsSource::Synced, Ok(_)) => {
+                    if let Some(acct) = self.accounts.get(account_idx) {
+                        acct.backfill_pause.store(false, Ordering::Relaxed);
+                    }
+                    self.end_refresh();
+                    return;
+                }
+                // Reported below, as any failed sync is.
+                (ThreadsSource::Synced, Err(_)) => {}
+            }
         }
         match (source, result) {
             (ThreadsSource::Cached, Ok((threads, _))) => {

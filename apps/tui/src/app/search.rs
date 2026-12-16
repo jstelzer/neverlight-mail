@@ -34,7 +34,7 @@ pub struct SearchState {
     /// "Did you mean", while the cache finds nothing.
     pub suggestion: Option<Suggestion>,
     /// The accounts whose servers this query asks (after Enter).
-    asked: Vec<String>,
+    pub(super) asked: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -285,7 +285,7 @@ impl App {
     }
 
     /// The list as the results stand, the selected thread kept selected.
-    fn show_search_rows(&mut self) {
+    pub(super) fn show_search_rows(&mut self) {
         let Some(search) = &self.search else {
             return;
         };

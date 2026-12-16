@@ -118,7 +118,9 @@ crates/core/
 │   │                         results.rs (step 4, Results: synchronous, fed by each frontend's
 │   │                         tasks; one row per thread per account, Found::Cache/Server/Both;
 │   │                         server-only threads interleaved by date; a failed server keeps the
-│   │                         cache's rows, policy::respond says what to do); in:all is the
+│   │                         cache's rows, policy::respond says what to do; a list row finds
+│   │                         its row by thread, `row`, and a moved thread is hidden until its
+│   │                         move fails, #236); in:all is the
 │   │                         query's SearchScope (account_search skips an account without the
 │   │                         in: folder; the cache searches every account in one query),
 │   │                         suggest.rs (step 5: Suggestion; Damerau-Levenshtein (OSA), 1 for

@@ -55,7 +55,7 @@ pub struct AppModel {
     pub(in crate::app) active_conversation_id: Option<String>,
 
     /// Snapshot of optimistically removed rows for move rollback.
-    pub(in crate::app) pending_move_restore: HashMap<ThreadIdentity, (ThreadSummary, usize)>,
+    pub(in crate::app) pending_move_restore: HashMap<ThreadIdentity, crate::app::MovedRow>,
     /// Latest flag operation epoch per row (stale completions are dropped).
     pub(in crate::app) pending_flag_epochs: HashMap<ThreadIdentity, u64>,
     /// Latest move operation epoch per row (stale completions are dropped).

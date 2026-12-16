@@ -77,17 +77,15 @@ fn coverage(status: &ServerStatus, rows: usize) -> Option<&'static str> {
 
 /// The list's rows: each thread's line, and under it what matched.
 fn items<'a>(app: &'a App, search: &'a SearchState) -> Vec<ListItem<'a>> {
-    let rows: Vec<&SearchRow> = search
-        .results
-        .iter()
-        .flat_map(|results| results.rows())
-        .collect();
     let active = app.active_account_id();
     app.threads
         .iter()
-        .enumerate()
-        .map(|(i, thread)| {
-            let row = rows.get(i).copied();
+        .map(|thread| {
+            // By identity: a moved thread leaves `threads` first (#236).
+            let row = search
+                .results
+                .as_ref()
+                .and_then(|results| results.row(&thread.account_id, &thread.thread_id));
             let account = match thread.account_id == active {
                 true => None,
                 false => Some(app.account_label(&thread.account_id)),
