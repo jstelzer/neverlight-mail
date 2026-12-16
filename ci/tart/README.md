@@ -5,6 +5,10 @@ GitHub's `xcode-27` runners, whose queue often times out. Every job gets a
 fresh [Tart](https://tart.run) VM, deleted when the job ends, so a PR (or a
 dependency's `build.rs`) never touches the host.
 
+The host is a Mac mini used for nothing else (#268): anything GitHub can
+trigger runs there, never on a laptop someone works on. It holds no
+credentials but the runner's two tokens, and no `gh` login.
+
 ## How it works
 
 - **Image** `nl-ci-<fingerprint>`: the pinned base image (macOS + Xcode 27.2)
@@ -62,6 +66,13 @@ dependency's `build.rs`) never touches the host.
 
 ## Setup (once)
 
+0. The host: a Mac used for nothing else, logged in automatically (Tart runs
+   VMs in the user session, so the runner needs one after every restart),
+   that never sleeps and restarts after a power cut:
+   `sudo pmset -a sleep 0 disksleep 0 autorestart 1`. Install Homebrew, then
+   `brew install gh` (the runner and `tart-status` call `gh api` with the
+   keychain token; no `gh auth login`), clone this repo over HTTPS and run
+   `mise install` in it. Every step below works over ssh.
 1. Install Tart: `brew install cirruslabs/cli/tart`. Shorten the DHCP lease so
    many short-lived VMs don't run out of addresses:
    `sudo defaults write /Library/Preferences/SystemConfiguration/com.apple.InternetSharing.default.plist bootpd -dict DHCPLeaseTimeSecs -int 600`
@@ -77,7 +88,11 @@ dependency's `build.rs`) never touches the host.
 3. A fine-grained GitHub token for this repo only, with **Administration:
    read and write** (to create single-use runners). Store it in the login
    keychain (it prompts for the token):
-   `security add-generic-password -s neverlight-ci -a github -w`
+   `security add-generic-password -s neverlight-ci -a github -w`. Over ssh
+   the keychain is locked ("User interaction is not allowed"): unlock it
+   first in the same session, `security unlock-keychain
+   ~/Library/Keychains/login.keychain-db`. The runner reads it in the
+   logged-in session, where it's unlocked.
 4. Optional, for build alerts on GitHub: a second fine-grained token for this
    repo only, with **Commit statuses** and **Issues: read and write** (nothing
    else; the runner's token stays as it is). Store it as
@@ -110,7 +125,10 @@ dependency's `build.rs`) never touches the host.
   runners, then drains the service without waiting: an idle VM stops at
   once, a running job finishes first. It stays off across logins. On starts
   the service and sets `APPLE_RUNNER` again. The variable goes through your
-  `gh` login; if that fails, the notification says to change it by hand.
+  `gh` login; if that fails, the notification says to change it by hand. The
+  runner's host has no `gh` login, so there: change `APPLE_RUNNER` in the
+  repo's settings (or with `gh variable` from your own machine), and run
+  `tart-toggle` for the service.
   `just tart-install` turns the service on but leaves the variable as it is.
 - Mac going offline: turn the runner off (above), or Apple checks wait for
   it.

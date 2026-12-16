@@ -182,7 +182,8 @@ to a PR cancels its running checks.
 ### Self-hosted Tart runner
 
 The Apple job can run on our own Mac in a throwaway Tart VM per job (#49,
-`ci/tart/README.md`). The VM image is built from pinned inputs only
+`ci/tart/README.md`): a Mac mini used for nothing else (#268), never a
+laptop, holding the runner's tokens and no `gh` login. The VM image is built from pinned inputs only
 (`ci/tart/pins.env`, `provision.sh`, `rust-toolchain.toml`, `mise.toml`,
 `mise.lock`, `Cargo.lock` at main); its name carries their hash, and the runner
 service rebuilds it when main changes one. The image has main's dependencies
