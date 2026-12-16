@@ -179,9 +179,9 @@ pub enum EmailChanges {
     NotStarted,
     /// Changes applied (possibly none).
     Applied { changed: usize, destroyed: usize },
-    /// The server couldn't calculate changes. All coverage, membership, and
-    /// the `Email` state were reset; every mailbox re-fetches its head on its
-    /// next page.
+    /// The server couldn't calculate changes. The account's cached emails,
+    /// coverage, membership and `Email` state were dropped (#274); every
+    /// mailbox re-fetches its head on its next page.
     Reset,
 }
 
