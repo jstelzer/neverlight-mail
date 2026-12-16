@@ -76,10 +76,14 @@ src/
     │                  Tab takes it), Enter asks each server (`SearchQuery::accounts`, core
     │                  `email::search_account` in a JoinSet) into core's `Results`; `o`: `SearchOrder::next`;
     │                  the last row asks for more pages. Background reloads leave a search
-    │                  alone (`spawn_load_threads`); moving folder or account leaves it.
+    │                  alone (`spawn_load_threads`), but a refresh still delta-syncs and
+    │                  drops the page (`spawn_sync_under_search`, #248); moving folder or
+    │                  account leaves it.
     │                  ui/search.rs: the typing line, the order in the title, snippets
     ├── sync.rs      — Folder, thread-page and conversation loading (core `threads`)
-    ├── test_support.rs — (tests) an `App` on an in-memory cache, accounts that never connect;
+    ├── test_support.rs — (tests) an `App` on an in-memory cache, accounts that never connect
+    │                  (a test that needs a client gives one an offline `JmapClient` on core's
+    │                  `JmapSession::for_test`, feature `test-util`, this crate's dev-dependency);
     │                  a search's server hits shown, the selection moved away (#236–#238)
     ├── vacation.rs  — The auto-reply (#178, core `vacation`): `A` opens a panel on core's
     │                  `VacationForm` (on/off, first day away, day back, subject, text);

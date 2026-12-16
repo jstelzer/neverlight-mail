@@ -15,6 +15,9 @@ test-ca = ["neverlight-mail-oauth/test-ca"]
 # -integration), so a plain `cargo test` doesn't pass them by skipping
 # every one (#42).
 server-tests = []
+# JmapSession::for_test, for the clients' tests (their dev-dependency
+# on core turns it on). Tests only.
+test-util = []
 
 [dependencies]
 # JMAP HTTP transport
