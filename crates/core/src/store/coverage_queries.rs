@@ -6,6 +6,7 @@
 use super::error::{CacheError, sqlite};
 use rusqlite::{Connection, Transaction};
 
+use super::email_base::{EmailBase, Saved, still_at};
 use super::message_queries::save_messages_in_tx;
 use crate::engine::models::{
     Coverage, CoverageEnd, CoverageMark, FetchedThreadPage, ThreadPageRequest,
@@ -117,13 +118,17 @@ pub(super) fn do_save_thread_page(
     mailbox_id: &str,
     request: ThreadPageRequest,
     page: &FetchedThreadPage,
-) -> Result<(), CacheError> {
+    base: &EmailBase,
+) -> Result<Saved, CacheError> {
     let existing = do_get_coverage(conn, account_id, mailbox_id)?;
     let (oldest, end) = next_coverage(existing, request, page)?;
 
     let tx = conn
         .unchecked_transaction()
         .map_err(sqlite("Cache tx error"))?;
+    if !still_at(&tx, account_id, base)? {
+        return Ok(Saved::Stale);
+    }
 
     save_messages_in_tx(&tx, account_id, &page.messages)?;
 
@@ -138,7 +143,7 @@ pub(super) fn do_save_thread_page(
     }
 
     tx.commit().map_err(sqlite("Cache commit error"))?;
-    Ok(())
+    Ok(Saved::Written)
 }
 
 /// Atomic: forget all coverage, mailbox membership, and the `Email` state for
@@ -200,7 +205,6 @@ mod tests {
         end: CoverageEnd,
     ) -> FetchedThreadPage {
         FetchedThreadPage {
-            thread_count: messages.len(),
             messages,
             oldest: oldest.map(|(email_id, received_at)| CoverageMark {
                 email_id: email_id.to_string(),
@@ -241,7 +245,15 @@ mod tests {
             Some(("e1", 100)),
             CoverageEnd::MoreOnServer,
         );
-        do_save_thread_page(&conn, ACCOUNT, "inbox", ThreadPageRequest::Head, &p).expect("save");
+        do_save_thread_page(
+            &conn,
+            ACCOUNT,
+            "inbox",
+            ThreadPageRequest::Head,
+            &p,
+            &EmailBase::current(&conn, ACCOUNT),
+        )
+        .expect("save");
 
         assert_eq!(
             do_get_coverage(&conn, ACCOUNT, "inbox").expect("get"),
@@ -253,7 +265,15 @@ mod tests {
     fn empty_head_page_is_covered_and_complete() {
         let conn = setup_conn();
         let p = page(vec![], None, CoverageEnd::Reached);
-        do_save_thread_page(&conn, ACCOUNT, "inbox", ThreadPageRequest::Head, &p).expect("save");
+        do_save_thread_page(
+            &conn,
+            ACCOUNT,
+            "inbox",
+            ThreadPageRequest::Head,
+            &p,
+            &EmailBase::current(&conn, ACCOUNT),
+        )
+        .expect("save");
         assert_eq!(
             do_get_coverage(&conn, ACCOUNT, "inbox").expect("get"),
             covered(None, CoverageEnd::Reached)
@@ -268,7 +288,15 @@ mod tests {
             Some(("e2", 200)),
             CoverageEnd::MoreOnServer,
         );
-        do_save_thread_page(&conn, ACCOUNT, "inbox", ThreadPageRequest::Head, &head).expect("head");
+        do_save_thread_page(
+            &conn,
+            ACCOUNT,
+            "inbox",
+            ThreadPageRequest::Head,
+            &head,
+            &EmailBase::current(&conn, ACCOUNT),
+        )
+        .expect("head");
 
         let older = page(
             vec![email("e1", "t1", &["inbox"], 100)],
@@ -281,6 +309,7 @@ mod tests {
             "inbox",
             ThreadPageRequest::OlderThan(200),
             &older,
+            &EmailBase::current(&conn, ACCOUNT),
         )
         .expect("older");
 
@@ -294,7 +323,15 @@ mod tests {
     fn older_page_never_moves_coverage_up() {
         let conn = setup_conn();
         let head = page(vec![], Some(("e1", 100)), CoverageEnd::MoreOnServer);
-        do_save_thread_page(&conn, ACCOUNT, "inbox", ThreadPageRequest::Head, &head).expect("head");
+        do_save_thread_page(
+            &conn,
+            ACCOUNT,
+            "inbox",
+            ThreadPageRequest::Head,
+            &head,
+            &EmailBase::current(&conn, ACCOUNT),
+        )
+        .expect("head");
 
         // Boundary-second re-fetch returns only the thread we already had.
         let again = page(vec![], Some(("e1b", 100)), CoverageEnd::MoreOnServer);
@@ -304,6 +341,7 @@ mod tests {
             "inbox",
             ThreadPageRequest::OlderThan(100),
             &again,
+            &EmailBase::current(&conn, ACCOUNT),
         )
         .expect("again");
 
@@ -323,6 +361,7 @@ mod tests {
             "inbox",
             ThreadPageRequest::OlderThan(100),
             &p,
+            &EmailBase::current(&conn, ACCOUNT),
         );
         assert!(result.is_err());
     }
@@ -331,14 +370,30 @@ mod tests {
     fn page_save_seeds_but_never_replaces_email_state() {
         let conn = setup_conn();
         let p = page(vec![], None, CoverageEnd::Reached);
-        do_save_thread_page(&conn, ACCOUNT, "inbox", ThreadPageRequest::Head, &p).expect("save");
+        do_save_thread_page(
+            &conn,
+            ACCOUNT,
+            "inbox",
+            ThreadPageRequest::Head,
+            &p,
+            &EmailBase::current(&conn, ACCOUNT),
+        )
+        .expect("save");
         assert_eq!(
             do_get_state(&conn, ACCOUNT, "Email").expect("state"),
             Some("s-page".into())
         );
 
         do_set_state(&conn, ACCOUNT, "Email", "s-delta").expect("set");
-        do_save_thread_page(&conn, ACCOUNT, "sent", ThreadPageRequest::Head, &p).expect("save");
+        do_save_thread_page(
+            &conn,
+            ACCOUNT,
+            "sent",
+            ThreadPageRequest::Head,
+            &p,
+            &EmailBase::current(&conn, ACCOUNT),
+        )
+        .expect("save");
         assert_eq!(
             do_get_state(&conn, ACCOUNT, "Email").expect("state"),
             Some("s-delta".into())
@@ -356,7 +411,15 @@ mod tests {
             Some(("e1", 100)),
             CoverageEnd::Reached,
         );
-        do_save_thread_page(&conn, ACCOUNT, "inbox", ThreadPageRequest::Head, &p).expect("save");
+        do_save_thread_page(
+            &conn,
+            ACCOUNT,
+            "inbox",
+            ThreadPageRequest::Head,
+            &p,
+            &EmailBase::current(&conn, ACCOUNT),
+        )
+        .expect("save");
 
         let count = |mailbox| do_count_mailbox_emails(&conn, ACCOUNT, mailbox).expect("count");
         assert_eq!(count("inbox"), 1);
@@ -372,7 +435,15 @@ mod tests {
             Some(("e1", 100)),
             CoverageEnd::Reached,
         );
-        do_save_thread_page(&conn, ACCOUNT, "inbox", ThreadPageRequest::Head, &p).expect("save");
+        do_save_thread_page(
+            &conn,
+            ACCOUNT,
+            "inbox",
+            ThreadPageRequest::Head,
+            &p,
+            &EmailBase::current(&conn, ACCOUNT),
+        )
+        .expect("save");
 
         do_reset_coverage(&conn, ACCOUNT).expect("reset");
         assert_eq!(do_get_state(&conn, ACCOUNT, "Email").expect("state"), None);

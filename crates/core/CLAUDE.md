@@ -91,7 +91,8 @@ crates/core/
 │   │                         message starts on the last one used
 │   ├── sync.rs             — Delta sync loop: Email/changes + Mailbox/changes; a new email's
 │   │                         thread comes with it, the uncached emails only (#13);
-│   │                         sync_failure_tests.rs: each failure against fake_jmap
+│   │                         sync_failure_tests.rs: each failure against fake_jmap;
+│   │                         sync_race_tests.rs: syncs and fetches overtaking each other (#269)
 │   ├── fake_jmap.rs        — (tests) A fake JMAP API that fails on cue (#16): a status, a drop,
 │   │                         a garbled body, a method error; test_http.rs is the raw server
 │   ├── threads.rs          — Thread-list paging, conversations, thread row actions
@@ -248,10 +249,16 @@ crates/core/
 │       ├── thread_index.rs      — mailbox_threads (#142): each mailbox's thread list, kept by
 │       │                          triggers; a page is an index range scan
 │       ├── coverage_queries.rs  — Mailbox coverage, thread-page saves
+│       ├── email_base.rs        — EmailBase / Saved (#269): a delta batch, thread page or
+│       │                          conversation is written only if the Email state is still the
+│       │                          one its request was based on, checked in its transaction
 │       ├── accounts.rs          — account removal: every account table cleared, later writes refused (#259)
 │       └── folder_queries.rs    — Folder CRUD, sync state
 ├── tla/                    — TLA+ models: Outbox.tla (claims, renew, already_sent, lost replies,
-│                             crashes, ifInState #266; Outbox.cfg). Run by hand with TLC
+│                             crashes, ifInState #266; Outbox.cfg); Sync.tla (delta syncs and
+│                             page/conversation fetches racing a changing server, crashes; the
+│                             Email state never vouches for a lost change, #269; Sync.cfg).
+│                             Run by hand with TLC
 ├── tests/
 │   ├── mailbox_query_body.rs    — Session, mailbox, query, body tests
 │   ├── flags_move_delete.rs     — Flag ops, move/trash, mailbox CRUD

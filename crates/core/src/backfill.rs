@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use crate::engine::client::{JmapClient, JmapError};
 use crate::engine::models::{Coverage, CoverageEnd, Folder};
-use crate::engine::store::CacheHandle;
+use crate::engine::store::{CacheHandle, Saved};
 use crate::engine::threads::{self, THREAD_PAGE_SIZE};
 
 /// What a batch left to do for its mailbox.
@@ -78,7 +78,7 @@ pub async fn backfill_batch(
     }
 
     let request = threads::next_request(&coverage, None);
-    threads::fetch_page(
+    let saved = threads::fetch_page(
         client,
         cache,
         account_id,
@@ -87,6 +87,11 @@ pub async fn backfill_batch(
         THREAD_PAGE_SIZE,
     )
     .await?;
+    if saved == Saved::Stale {
+        // A sync landed meanwhile (#269): nothing saved, so the coverage
+        // not moving says nothing about the boundary. Next batch asks again.
+        return Ok(BackfillStep::Extended);
+    }
 
     let after = cache
         .get_coverage(account_id.to_string(), mailbox_id.to_string())

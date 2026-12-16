@@ -198,6 +198,7 @@ fn run(conn: &Connection, cmd: CacheCmd) {
             mailbox_id,
             request,
             page,
+            base,
             reply,
         } => {
             let _ = reply.send(coverage_queries::do_save_thread_page(
@@ -206,6 +207,7 @@ fn run(conn: &Connection, cmd: CacheCmd) {
                 &mailbox_id,
                 request,
                 &page,
+                &base,
             ));
         }
         CacheCmd::ResetCoverage { account_id, reply } => {
@@ -228,6 +230,7 @@ fn run(conn: &Connection, cmd: CacheCmd) {
             account_id,
             thread_id,
             messages,
+            base,
             reply,
         } => {
             let _ = reply.send(thread_queries::do_save_conversation(
@@ -235,6 +238,7 @@ fn run(conn: &Connection, cmd: CacheCmd) {
                 &account_id,
                 &thread_id,
                 &messages,
+                &base,
             ));
         }
         CacheCmd::LoadThreadRow {
@@ -342,7 +346,7 @@ fn run(conn: &Connection, cmd: CacheCmd) {
             account_id,
             remove_ids,
             messages,
-            resource,
+            since,
             state,
             reply,
         } => {
@@ -351,7 +355,7 @@ fn run(conn: &Connection, cmd: CacheCmd) {
                 &account_id,
                 &remove_ids,
                 &messages,
-                &resource,
+                &since,
                 &state,
             ));
         }

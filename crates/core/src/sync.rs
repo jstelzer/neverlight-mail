@@ -9,7 +9,7 @@ use crate::engine::client::{JmapClient, JmapError};
 use crate::engine::email;
 use crate::engine::mailbox;
 use crate::engine::models::{Folder, MessageSummary};
-use crate::engine::store::CacheHandle;
+use crate::engine::store::{CacheHandle, EmailBase, Saved};
 use crate::engine::types::State;
 
 /// Result of a delta sync operation.
@@ -257,18 +257,33 @@ pub async fn sync_email_changes(
             rest_of_new_threads(client, cache, account_id, &changes.created, &fetched).await?;
         fetched.extend(rest);
         let fetched = crate::engine::threads::stamp_and_keep_placed(fetched, account_id);
-        changed += fetched.len();
-        destroyed += changes.destroyed.len();
+        let (batch_changed, batch_destroyed) = (fetched.len(), changes.destroyed.len());
 
-        cache
+        let saved = cache
             .delta_email_batch(
                 account_id.to_string(),
                 changes.destroyed,
                 fetched,
-                "Email".to_string(),
+                EmailBase(Some(since_state)),
                 changes.new_state.0.clone(),
             )
             .await?;
+        if saved == Saved::Stale {
+            // Another sync moved the state since this batch was asked for
+            // (#269): its emails may be older than the cache's. Carry on
+            // from where that one left the cache.
+            log::info!("Email/changes for {account_id}: another sync got there first");
+            let Some(stored) = cache
+                .get_state(account_id.to_string(), "Email".to_string())
+                .await?
+            else {
+                return Ok(EmailChanges::NotStarted);
+            };
+            since_state = stored;
+            continue;
+        }
+        changed += batch_changed;
+        destroyed += batch_destroyed;
 
         if !changes.has_more_changes {
             return Ok(EmailChanges::Applied { changed, destroyed });
@@ -361,3 +376,7 @@ mod tests;
 #[cfg(test)]
 #[path = "sync_failure_tests.rs"]
 mod failure_tests;
+
+#[cfg(test)]
+#[path = "sync_race_tests.rs"]
+mod race_tests;

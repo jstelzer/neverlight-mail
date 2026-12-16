@@ -19,7 +19,7 @@ use crate::engine::models::{
     CoverageEnd, CoverageMark, FetchedThreadPage, ThreadCursor, ThreadPageRequest,
 };
 use crate::engine::search::SearchOrder;
-use crate::engine::store::CacheHandle;
+use crate::engine::store::{CacheHandle, EmailBase};
 
 /// The mailbox sizes measured: filled to the first, measured, then to the
 /// next (#142: a thread-list page should cost the same at each).
@@ -80,14 +80,13 @@ async fn save_page(cache: &CacheHandle, from: usize, to: usize, words: &mut Word
         _ => ThreadPageRequest::OlderThan(messages[0].timestamp),
     };
     let page = FetchedThreadPage {
-        thread_count: messages.len() / PER_THREAD,
         messages,
         oldest,
         end: CoverageEnd::MoreOnServer,
         email_state: None,
     };
     cache
-        .save_thread_page(ACCOUNT.into(), INBOX.into(), request, page)
+        .save_thread_page(ACCOUNT.into(), INBOX.into(), request, page, EmailBase(None))
         .await
         .expect("save page");
 }

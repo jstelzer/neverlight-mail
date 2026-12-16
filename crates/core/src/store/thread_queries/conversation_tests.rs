@@ -46,7 +46,14 @@ fn saving_conversation_removes_emails_the_server_dropped() {
         email("e1", "t1", &["inbox"], 100),
         email("e2", "t1", &["sent"], 200),
     ];
-    do_save_conversation(&conn, ACCOUNT, "t1", &server).expect("save");
+    do_save_conversation(
+        &conn,
+        ACCOUNT,
+        "t1",
+        &server,
+        &EmailBase::current(&conn, ACCOUNT),
+    )
+    .expect("save");
 
     let conversation = do_load_conversation(&conn, ACCOUNT, "t1", "inbox").expect("load");
     let ids: Vec<&str> = conversation.iter().map(|m| m.email_id.as_str()).collect();
@@ -67,7 +74,14 @@ fn empty_server_thread_clears_the_conversation() {
         Some(("e1", 100)),
         CoverageEnd::Reached,
     );
-    do_save_conversation(&conn, ACCOUNT, "t1", &[]).expect("save");
+    do_save_conversation(
+        &conn,
+        ACCOUNT,
+        "t1",
+        &[],
+        &EmailBase::current(&conn, ACCOUNT),
+    )
+    .expect("save");
     assert!(
         do_load_conversation(&conn, ACCOUNT, "t1", "inbox")
             .expect("load")

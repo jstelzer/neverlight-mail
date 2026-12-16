@@ -7,6 +7,7 @@ use rusqlite::Connection;
 
 use super::members::{counts_toward_conversation, excluded_mailboxes, load_members};
 use crate::engine::models::MessageSummary;
+use crate::engine::store::email_base::{EmailBase, Saved, still_at};
 use crate::engine::store::error::{CacheError, sqlite};
 use crate::engine::store::message_queries::save_messages_in_tx;
 
@@ -41,10 +42,14 @@ pub(in crate::engine::store) fn do_save_conversation(
     account_id: &str,
     thread_id: &str,
     messages: &[MessageSummary],
-) -> Result<(), CacheError> {
+    base: &EmailBase,
+) -> Result<Saved, CacheError> {
     let tx = conn
         .unchecked_transaction()
         .map_err(sqlite("Cache tx error"))?;
+    if !still_at(&tx, account_id, base)? {
+        return Ok(Saved::Stale);
+    }
 
     save_messages_in_tx(&tx, account_id, messages)?;
 
@@ -74,7 +79,7 @@ pub(in crate::engine::store) fn do_save_conversation(
     }
 
     tx.commit().map_err(sqlite("Cache commit error"))?;
-    Ok(())
+    Ok(Saved::Written)
 }
 
 #[cfg(test)]

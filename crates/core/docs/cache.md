@@ -417,8 +417,10 @@ Account-wide; no mailbox focus and no head fetch.
    with `Email/get`; emails in no mailbox are dropped.
 4. `delta_email_batch` atomically removes destroyed emails (with membership
    and attachments), saves the fetched ones (replacing their membership),
-   and stores the new state. An interrupted run resumes from the last saved
-   batch.
+   and stores the new state, only if the stored state is still the batch's
+   `sinceState` (#269); otherwise another sync got there first, nothing is
+   written, and the loop carries on from the stored state. An interrupted
+   run resumes from the last saved batch.
 5. Loop while `hasMoreChanges` (at most 50 rounds).
 6. `cannotCalculateChanges`: `reset_coverage` (see Coverage), return `Reset`.
 
@@ -464,6 +466,16 @@ or when the cache holds `max_per_mailbox` of its emails
 6. **State seeding**: a page save sets the `Email` state only if none exists.
 7. **Atomic deltas**: a delta batch's removals, saves and state are one
    transaction.
+13. **The state never vouches for a lost change** (#269, `tla/Sync.tla`):
+    every cached email is at least as new as it was at the stored `Email`
+    state. A delta batch, a thread page and a conversation are each written
+    only if the `Email` state is still the one their request was based on
+    (`store/email_base.rs`, checked inside the writing transaction); a
+    stale one writes nothing (`Saved::Stale`). Otherwise an older reply
+    landing after a sync, or a sync that saw less committing after one that
+    saw more, would put back an older copy under a newer state, and the next
+    sync would start past the change. A stale page or conversation is
+    fetched again; a stale batch's sync carries on from the stored state.
 8. **Pending-op preservation**: a sync never overwrites `flags_local`,
    `is_read`/`is_starred` or the op on an email with a pending op.
 9. **Body independence**: bodies are keyed by `(account_id, email_id)` and
@@ -497,6 +509,7 @@ or when the cache holds `max_per_mailbox` of its emails
 | Reset recovery | `reset_coverage_forgets_coverage_membership_and_state_but_keeps_messages` | `coverage_queries.rs` |
 | State seeding | `page_save_seeds_but_never_replaces_email_state` | `coverage_queries.rs` |
 | Atomic deltas | `delta_email_batch_removes_and_saves_atomically`, `delta_batch_saves_cross_mailbox_messages` | `message_queries.rs` |
+| No lost change (#269) | `a_conversation_fetched_before_a_change_doesnt_undo_it`, `a_page_fetched_before_a_change_doesnt_undo_it`, `a_sync_that_saw_less_doesnt_undo_one_that_saw_more` | `sync_race_tests.rs` |
 | Unknown membership (#21) | `an_email_with_unknown_membership_does_not_count` | `thread_queries/list_tests.rs` |
 | No `messages.mailbox_id` (#21) | `dropping_messages_mailbox_id_keeps_the_mail`, `removing_an_emails_first_mailbox_keeps_it_in_the_others` | `schema_tests.rs`, `folder_queries_tests.rs` |
 | A new email's thread (#13) | `a_reply_brings_the_rest_of_an_uncached_thread`; interop `a_reply_to_an_uncached_thread_counts_the_whole_thread` | `sync_tests.rs`, `tests/sync_push.rs` |

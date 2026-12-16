@@ -69,7 +69,7 @@ impl MessageSummary {
 
 /// Where a thread-list page fetch starts on the server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ThreadPageRequest {
+pub(crate) enum ThreadPageRequest {
     /// Newest threads. Replaces the mailbox's coverage.
     Head,
     /// Threads with an in-mailbox email received at or before this unix
@@ -230,12 +230,10 @@ impl CachedPageEnd {
 
 /// A thread-list page as fetched from the server.
 #[derive(Debug)]
-pub struct FetchedThreadPage {
+pub(crate) struct FetchedThreadPage {
     /// Every email of every thread on the page, in any mailbox. `account_id`
     /// is empty; the caller stamps it.
     pub messages: Vec<MessageSummary>,
-    /// Number of threads on the page.
-    pub thread_count: usize,
     /// Oldest in-mailbox email among the page's thread representatives.
     /// `None` when the page is empty.
     pub oldest: Option<CoverageMark>,

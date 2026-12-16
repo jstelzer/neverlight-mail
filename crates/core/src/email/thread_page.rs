@@ -125,7 +125,6 @@ fn parse_thread_page(resp: &JmapResponse, limit: u32) -> Result<FetchedThreadPag
 
     Ok(FetchedThreadPage {
         messages,
-        thread_count,
         oldest,
         end,
         email_state,
@@ -275,7 +274,6 @@ mod tests {
         );
 
         let page = parse_thread_page(&resp, 2).expect("parse");
-        assert_eq!(page.thread_count, 2);
         assert_eq!(page.end, CoverageEnd::MoreOnServer);
         let oldest = page.oldest.expect("oldest");
         assert_eq!(oldest.email_id, "e1");
@@ -312,7 +310,6 @@ mod tests {
     fn empty_mailbox_has_no_oldest_and_reaches_end() {
         let resp = page_response(&[], vec![], vec![]);
         let page = parse_thread_page(&resp, 50).expect("parse");
-        assert_eq!(page.thread_count, 0);
         assert!(page.oldest.is_none());
         assert_eq!(page.end, CoverageEnd::Reached);
         assert!(page.messages.is_empty());
