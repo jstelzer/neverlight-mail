@@ -44,15 +44,25 @@ final class MailStateBehaviorTests: XCTestCase {
         XCTAssertEqual(errorMessage(offline), "Couldn't reach the server")
     }
 
+    /// A throttled request starts no refresh, so it mustn't wait for one: none
+    /// will ever complete here. The test waits for it to return, not for a
+    /// time limit, which a loaded CI runner missed (0.40 s against 0.2 s).
     func testRequestRefreshAndWaitReturnsWhenThrottled() async {
         let state = MailState()
         await state._debugSetRefreshLane(.justRan)
+        let before = await state.store.refreshLaneSnapshot()
+        let completion = CompletionFlag()
 
-        let start = Date()
-        await state.requestRefreshAndWait(force: false)
-        let elapsed = Date().timeIntervalSince(start)
+        Task {
+            await state.requestRefreshAndWait(force: false)
+            await completion.markDone()
+        }
 
-        XCTAssertLessThan(elapsed, 0.2)
+        let returned = await waitUntil { await completion.isDone() }
+        XCTAssertTrue(returned, "a throttled request waited for a refresh")
+        let after = await state.store.refreshLaneSnapshot()
+        XCTAssertFalse(after.isRefreshing, "a throttled request started a refresh")
+        XCTAssertEqual(after.completionCount, before.completionCount)
     }
 
     func testRequestRefreshAndWaitQueuedNeedsTwoCompletions() async {
