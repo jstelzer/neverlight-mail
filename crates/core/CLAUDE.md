@@ -248,7 +248,7 @@ crates/core/
 │       ├── accounts.rs          — account removal: every account table cleared, later writes refused (#259)
 │       └── folder_queries.rs    — Folder CRUD, sync state
 ├── tla/                    — TLA+ models: Outbox.tla (claims, renew, already_sent, lost replies,
-│                             crashes; OutboxBounded.cfg / OutboxReal.cfg). Run by hand with TLC
+│                             crashes, ifInState #266; Outbox.cfg). Run by hand with TLC
 ├── tests/
 │   ├── mailbox_query_body.rs    — Session, mailbox, query, body tests
 │   ├── flags_move_delete.rs     — Flag ops, move/trash, mailbox CRUD

@@ -14,15 +14,15 @@
 (* submission without its onSuccessUpdateEmail patch (#155), and another  *)
 (* app can cancel a pending submission (#240).                            *)
 (*                                                                         *)
-(* OutboxBounded.cfg assumes a renewed send's submission leaves at once:  *)
-(* every invariant holds. OutboxReal.cfg lets an app stall anywhere, and  *)
-(* SentOnce fails: renewed, then suspended past the claim's expiry, the   *)
-(* send lands after another drain checked the server and sent it too.     *)
-(* Checked by removing #258's renew guard or #155's submission check: the *)
-(* bounded model then fails too.                                          *)
+(* Before #266, SentOnce failed here: a send renewed, then suspended past *)
+(* its claim's expiry, landed after another drain checked the server and  *)
+(* sent it too. Each send now reads the EmailSubmission state with its    *)
+(* last check (Guard) and submits with ifInState, so of two racing sends  *)
+(* the second is refused. Every invariant holds (289.8M states, about 6   *)
+(* minutes on 18 cores); without ifInState, SentOnce fails again.         *)
 (*                                                                         *)
 (* Run (Java and tla2tools.jar; not in CI):                               *)
-(*   java -cp tla2tools.jar tlc2.TLC -workers auto -config OutboxBounded.cfg Outbox.tla *)
+(*   java -cp tla2tools.jar tlc2.TLC -workers auto -config Outbox.cfg Outbox.tla *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
@@ -32,10 +32,7 @@ CONSTANTS
     Backoff,       \* the wait before a requeued message is due, in ticks
     MaxTime,       \* the clock stops here (bounds the model)
     MaxCopies,     \* server copies the model may create
-    SubmitAtOnce   \* TRUE: the submission leaves as soon as the claim is
-                   \* renewed, and lands or times out before it expires:
-                   \* the assumption #258 rests on. FALSE: an app can be
-                   \* suspended for any time in between.
+    MaxState       \* bounds the server's EmailSubmission state
 
 None == 0
 
@@ -48,11 +45,16 @@ VARIABLES
     held,      \* each drain's claim token (send_claimed_at it holds)
     pushed,    \* the copy each drain pushed and will submit
     verdict,   \* what each drain's last server read decided
+    refuses,   \* whether the server refuses this message (forbiddenFrom,
+               \* invalidRecipients, ...): every submission of it, or none
+    subState,  \* the server's EmailSubmission state: every submission
+               \* created or changed, in this account, moves it
+    read,      \* the state each drain read with its last check (#266)
     plan       \* each drain's push under way: the draft version it pushes
                \* (updated_at), the copy it replaces, the copy it made,
                \* and a copy to destroy afterwards
 
-vars == <<now, local, copies, subs, pc, held, pushed, verdict, plan>>
+vars == <<now, local, copies, subs, refuses, subState, pc, held, pushed, verdict, read, plan>>
 
 CopyIds == 1..MaxCopies
 
@@ -77,6 +79,9 @@ Init ==
     /\ pushed = [d \in Drains |-> None]
     /\ verdict = [d \in Drains |-> "none"]
     /\ plan = [d \in Drains |-> NoPlan]
+    /\ subState = 0
+    /\ refuses \in BOOLEAN
+    /\ read = [d \in Drains |-> None]
 
 \* DraftSync: no copy; the copy is of this version; or of an older one.
 SyncOf(l) ==
@@ -102,7 +107,7 @@ Claim(d) ==
     /\ local' = [local EXCEPT !.state = "sending", !.claim = now]
     /\ held' = [held EXCEPT ![d] = now]
     /\ Goto(d, "load")
-    /\ UNCHANGED <<now, copies, subs, pushed, verdict, plan>>
+    /\ UNCHANGED <<now, refuses, subState, read, copies, subs, pushed, verdict, plan>>
 
 \* send_one: load_draft; a copy already pushed is checked first.
 Load(d) ==
@@ -110,7 +115,7 @@ Load(d) ==
     /\ IF local.state = "gone" THEN Goto(d, "idle")          \* NoDraft
        ELSE IF SyncOf(local) \in {"synced", "behind"} THEN Goto(d, "check")
        ELSE Goto(d, "from")
-    /\ UNCHANGED <<now, local, copies, subs, held, pushed, verdict, plan>>
+    /\ UNCHANGED <<now, refuses, subState, read, local, copies, subs, held, pushed, verdict, plan>>
 
 \* already_sent: the copy's state, then its submissions (one read here).
 \* The request can also fail: the message is requeued.
@@ -132,7 +137,7 @@ Check(d) ==
           \/ /\ verdict' = [verdict EXCEPT ![d] = "error"]
              /\ UNCHANGED copies
     /\ Goto(d, "decide")
-    /\ UNCHANGED <<now, local, subs, held, pushed, plan>>
+    /\ UNCHANGED <<now, refuses, subState, read, local, subs, held, pushed, plan>>
 
 Decide(d) ==
     /\ pc[d] = "decide"
@@ -154,7 +159,10 @@ Decide(d) ==
          [] verdict[d] = "unsent" ->
               /\ UNCHANGED local
               /\ Goto(d, "from")
-    /\ UNCHANGED <<now, copies, subs, held, pushed, verdict, plan>>
+         [] verdict[d] = "clear" ->
+              /\ UNCHANGED local
+              /\ Goto(d, "renew")
+    /\ UNCHANGED <<now, refuses, subState, read, copies, subs, held, pushed, verdict, plan>>
 
 \* No From: resolve_sender fills one in and saves: a new version, so a
 \* pushed copy is Behind.
@@ -163,7 +171,7 @@ From(d) ==
     /\ local' = IF local.hasFrom \/ local.state = "gone" THEN local
                 ELSE [local EXCEPT !.hasFrom = TRUE, !.updatedAt = @ + 1]
     /\ Goto(d, "push")
-    /\ UNCHANGED <<now, copies, subs, held, pushed, verdict, plan>>
+    /\ UNCHANGED <<now, refuses, subState, read, copies, subs, held, pushed, verdict, plan>>
 
 \* push: Synced is sent as it is. Otherwise the plan reads the draft's
 \* version, and one Email/set creates the new copy and destroys the one it
@@ -176,7 +184,7 @@ Push(d) ==
           /\ UNCHANGED <<copies, pushed, plan>>
        ELSE IF SyncOf(local) = "synced" THEN
           /\ pushed' = [pushed EXCEPT ![d] = local.copy]
-          /\ Goto(d, "renew")
+          /\ Goto(d, "guard")
           /\ UNCHANGED <<copies, plan>>
        ELSE \E c \in CopyIds :
           LET replaces == IF SyncOf(local) = "behind" THEN local.copy ELSE None IN
@@ -194,7 +202,7 @@ Push(d) ==
                       /\ Goto(d, "requeue")
              \/ /\ UNCHANGED <<copies, plan>>                 \* not reached
                 /\ Goto(d, "requeue")
-    /\ UNCHANGED <<now, local, subs, held, verdict>>
+    /\ UNCHANGED <<now, refuses, subState, read, local, subs, held, verdict>>
 
 \* mark_synced (do_mark_synced): records the copy only if its version is
 \* newer than the recorded one's. Recorded: a copy recorded meanwhile that
@@ -220,7 +228,7 @@ Synced(d) ==
                  ELSE None]
           /\ pushed' = [pushed EXCEPT ![d] = p.made]
           /\ Goto(d, "drop")
-    /\ UNCHANGED <<now, copies, subs, held, verdict>>
+    /\ UNCHANGED <<now, refuses, subState, read, copies, subs, held, verdict>>
 
 \* destroy_server_copy of the copy mark_synced left over, if any. It can
 \* fail: the message is requeued.
@@ -229,11 +237,30 @@ Drop(d) ==
     /\ LET c == plan[d].drop IN
        \/ /\ copies' = IF c = None THEN copies ELSE [copies EXCEPT ![c] = "none"]
           /\ Goto(d, IF local.state = "gone" \/ pushed[d] = None THEN "idle"
-                     ELSE "renew")
+                     ELSE "guard")
        \/ /\ c # None
           /\ UNCHANGED copies
           /\ Goto(d, "requeue")
-    /\ UNCHANGED <<now, local, subs, held, pushed, verdict, plan>>
+    /\ UNCHANGED <<now, refuses, subState, read, local, subs, held, pushed, verdict, plan>>
+
+\* #266: the copy's submissions and the EmailSubmission state, in one
+\* request, just before renewing. Submitted: it's sent. Canceled and not
+\* seen: failed, as already_sent says. Otherwise the state is kept, and
+\* the submission is made only if it's still the server's.
+Guard(d) ==
+    /\ pc[d] = "guard"
+    /\ LET mine == SubsOf(pushed[d])
+           live == {i \in mine : subs[i].status # "canceled"}
+           canceled == mine \ live
+       IN \/ /\ verdict' = [verdict EXCEPT ![d] =
+                 IF live # {} THEN "sent"
+                 ELSE IF canceled \subseteq local.seen THEN "clear"
+                 ELSE "canceled"]
+             /\ read' = [read EXCEPT ![d] = subState]
+          \/ /\ verdict' = [verdict EXCEPT ![d] = "error"]
+             /\ UNCHANGED read
+    /\ Goto(d, "decide")
+    /\ UNCHANGED <<now, refuses, local, copies, subs, subState, held, pushed, plan>>
 
 \* outbox_renew (#258): taken over, the other drain sends.
 Renew(d) ==
@@ -245,30 +272,39 @@ Renew(d) ==
        ELSE
           /\ UNCHANGED <<local, held>>
           /\ Goto(d, "idle")
-    /\ UNCHANGED <<now, copies, subs, pushed, verdict, plan>>
+    /\ UNCHANGED <<now, refuses, subState, read, copies, subs, pushed, verdict, plan>>
 
-\* EmailSubmission/set with onSuccessUpdateEmail. Refused; or applied, with
-\* or without the patch (#155), its reply received or lost; or not reached.
+\* EmailSubmission/set with onSuccessUpdateEmail and ifInState (#266):
+\* the state moved since the guard read it, so it's refused (stateMismatch,
+\* requeued). Otherwise refused; or applied, with or without the patch
+\* (#155), its reply received or lost; or not reached.
 Submit(d) ==
     /\ pc[d] = "submit"
     /\ LET e == pushed[d] IN
-       \/ /\ UNCHANGED <<copies, subs>>                      \* refused
-          /\ Goto(d, "fail")
-       \/ /\ subs' = Append(subs, [email |-> e, status |-> "pending"])
-          /\ \/ copies' = [copies EXCEPT ![e] = "sent"]
-             \/ UNCHANGED copies                             \* patch not applied
-          /\ \/ Goto(d, "discard")
-             \/ Goto(d, "requeue")                           \* reply lost
-       \/ /\ UNCHANGED <<copies, subs>>                      \* not reached
+       \/ /\ read[d] # subState                            \* stateMismatch
+          /\ UNCHANGED <<copies, subs, subState>>
           /\ Goto(d, "requeue")
-    /\ UNCHANGED <<now, local, held, pushed, verdict, plan>>
+       \/ /\ read[d] = subState
+          /\ \/ /\ refuses                                  \* refused
+                /\ UNCHANGED <<copies, subs, subState>>
+                /\ Goto(d, "fail")
+             \/ /\ ~refuses
+                /\ subs' = Append(subs, [email |-> e, status |-> "pending"])
+                /\ subState' = subState + 1
+                /\ \/ copies' = [copies EXCEPT ![e] = "sent"]
+                   \/ UNCHANGED copies                       \* patch not applied
+                /\ \/ Goto(d, "discard")
+                   \/ Goto(d, "requeue")                     \* reply lost
+       \/ /\ UNCHANGED <<copies, subs, subState>>            \* not reached
+          /\ Goto(d, "requeue")
+    /\ UNCHANGED <<now, refuses, local, held, pushed, verdict, read, plan>>
 
 \* discard_draft after the send.
 Discard(d) ==
     /\ pc[d] = "discard"
     /\ local' = [local EXCEPT !.state = "gone"]
     /\ Goto(d, "idle")
-    /\ UNCHANGED <<now, copies, subs, held, pushed, verdict, plan>>
+    /\ UNCHANGED <<now, refuses, subState, read, copies, subs, held, pushed, verdict, plan>>
 
 \* outbox_requeue, only by the claim's holder.
 Requeue(d) ==
@@ -278,7 +314,7 @@ Requeue(d) ==
                       !.nextAt = now + Backoff]
                 ELSE local
     /\ Goto(d, "idle")
-    /\ UNCHANGED <<now, copies, subs, held, pushed, verdict, plan>>
+    /\ UNCHANGED <<now, refuses, subState, read, copies, subs, held, pushed, verdict, plan>>
 
 \* outbox_fail, only by the claim's holder.
 Fail(d) ==
@@ -287,7 +323,7 @@ Fail(d) ==
                 THEN [local EXCEPT !.state = "failed", !.claim = None]
                 ELSE local
     /\ Goto(d, "idle")
-    /\ UNCHANGED <<now, copies, subs, held, pushed, verdict, plan>>
+    /\ UNCHANGED <<now, refuses, subState, read, copies, subs, held, pushed, verdict, plan>>
 
 \* The app dies (or is killed) between two steps; it starts again idle.
 \* Only the database and the server remember anything.
@@ -297,17 +333,16 @@ Crash(d) ==
     /\ held' = [held EXCEPT ![d] = None]
     /\ pushed' = [pushed EXCEPT ![d] = None]
     /\ plan' = [plan EXCEPT ![d] = NoPlan]
-    /\ UNCHANGED <<now, local, copies, subs, verdict>>
+    /\ UNCHANGED <<now, refuses, subState, read, local, copies, subs, verdict>>
 
 -----------------------------------------------------------------------------
 (* Everything else.                                                        *)
 
-\* Time passes. With SubmitAtOnce, not while a renewed send waits to go.
+\* Time passes, at any point: an app can stall anywhere for any time.
 Tick ==
     /\ now < MaxTime
-    /\ SubmitAtOnce => \A d \in Drains : pc[d] # "submit"
     /\ now' = now + 1
-    /\ UNCHANGED <<local, copies, subs, pc, held, pushed, verdict, plan>>
+    /\ UNCHANGED <<refuses, local, copies, subs, subState, pc, held, pushed, verdict, read, plan>>
 
 \* Another app cancels a pending submission (#240); or it goes final.
 Cancel ==
@@ -315,20 +350,27 @@ Cancel ==
         /\ subs[i].status = "pending"
         /\ \/ subs' = [subs EXCEPT ![i].status = "canceled"]
            \/ subs' = [subs EXCEPT ![i].status = "final"]
-        /\ UNCHANGED <<now, local, copies, pc, held, pushed, verdict, plan>>
+        /\ subState' = subState + 1
+        /\ UNCHANGED <<now, refuses, read, local, copies, pc, held, pushed, verdict, plan>>
+
+\* Another message is sent from this account meanwhile, from anywhere.
+OtherSend ==
+    /\ subState < MaxState
+    /\ subState' = subState + 1
+    /\ UNCHANGED <<now, refuses, local, copies, subs, pc, held, pushed, verdict, read, plan>>
 
 \* The user retries a failed message.
 Retry ==
     /\ local.state = "failed"
     /\ local' = [local EXCEPT !.state = "queued", !.nextAt = now]
-    /\ UNCHANGED <<now, copies, subs, pc, held, pushed, verdict, plan>>
+    /\ UNCHANGED <<now, refuses, subState, read, copies, subs, pc, held, pushed, verdict, plan>>
 
 Next ==
     \/ \E d \in Drains :
         \/ Claim(d) \/ Load(d) \/ Check(d) \/ Decide(d) \/ From(d)
-        \/ Push(d) \/ Synced(d) \/ Drop(d) \/ Renew(d) \/ Submit(d) \/ Discard(d)
+        \/ Push(d) \/ Synced(d) \/ Drop(d) \/ Guard(d) \/ Renew(d) \/ Submit(d) \/ Discard(d)
         \/ Requeue(d) \/ Fail(d) \/ Crash(d)
-    \/ Tick \/ Cancel \/ Retry
+    \/ Tick \/ Cancel \/ OtherSend \/ Retry
 
 Spec == Init /\ [][Next]_vars
 
@@ -353,9 +395,9 @@ TypeOK ==
     /\ SyncOf(local) \in {"local", "behind", "synced"}
     /\ copies \in [CopyIds -> {"none", "draft", "sent"}]
     /\ pc \in [Drains -> {"idle", "load", "check", "decide", "from", "push",
-                          "synced", "drop", "renew", "submit", "discard", "requeue",
+                          "synced", "drop", "guard", "renew", "submit", "discard", "requeue",
                           "fail"}]
 
 \* Bounds the model: a few submissions are enough to see a second one.
-Bounded == Len(subs) <= 3
+Bounded == Len(subs) <= 3 /\ subState <= MaxState
 =============================================================================
