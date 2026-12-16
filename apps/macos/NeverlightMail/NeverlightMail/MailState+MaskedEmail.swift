@@ -127,6 +127,53 @@ extension MailState {
         }
     }
 
+    /// Edit an address's site and note (#250): its fields, filled in with
+    /// what it has; any other edit, unsaved, closes.
+    func startMaskedEdit(_ address: MaskedAddress) {
+        guard maskedEmailSheet?.work == .idle else { return }
+        maskedEmailSheet?.editing = MaskedEdit(id: address.id, site: address.typedSite, note: address.note)
+        maskedEmailSheet?.error = nil
+    }
+
+    func cancelMaskedEdit() {
+        guard maskedEmailSheet?.work == .idle else { return }
+        maskedEmailSheet?.editing = nil
+    }
+
+    func requestSaveMaskedEdit() {
+        Task { await saveMaskedEdit() }
+    }
+
+    /// Save the edit's site and note; the list shows what the server took
+    /// and the fields close. On a failure they stay as typed, the sheet says
+    /// why, and the address keeps what it had. Returns whether it was saved.
+    @discardableResult
+    func saveMaskedEdit() async -> Bool {
+        guard var sheet = maskedEmailSheet, sheet.work == .idle, let edit = sheet.editing else { return false }
+        sheet.work = .editing(edit.id)
+        sheet.error = nil
+        maskedEmailSheet = sheet
+        defer { maskedEmailSheet?.work = .idle }
+        do {
+            let purpose = try await store.editMaskedEmail(
+                accountId: sheet.accountId, id: edit.id, site: edit.site, note: edit.note)
+            var list = maskedByAccount[sheet.accountId]?.list ?? []
+            if let i = list.firstIndex(where: { $0.id == edit.id }) {
+                list[i] = list[i].with(purpose)
+                setTransientStatus("Saved \(list[i].email): \(purpose.site ?? "no site given")")
+            }
+            maskedByAccount[sheet.accountId] = .known(list)
+            if maskedEmailSheet?.editing?.id == edit.id {
+                maskedEmailSheet?.editing = nil
+            }
+            return true
+        } catch {
+            maskedEmailSheet?.error = "Couldn't save it: \(errorMessage(error))"
+            await handleFailure(error, accountId: sheet.accountId, doing: .Action, reason: "masked email")
+            return false
+        }
+    }
+
     func copyMaskedAddress(_ address: MaskedAddress) {
         copyToClipboard(address.email)
         setTransientStatus("Copied \(address.email)")
@@ -158,6 +205,8 @@ struct MaskedEmailSheet: Identifiable, Equatable {
     /// The address made last, so the form clears.
     var made: String?
     var work: Work = .idle
+    /// The address whose site and note are being edited (#250).
+    var editing: MaskedEdit?
     /// Why the last change didn't happen.
     var error: String?
 
@@ -167,5 +216,14 @@ struct MaskedEmailSheet: Identifiable, Equatable {
         case idle
         case changing(String)
         case creating
+        /// An address's site and note being saved (#250).
+        case editing(String)
     }
+}
+
+/// An address's site and note as they're typed (#250).
+struct MaskedEdit: Equatable {
+    let id: String
+    var site: String
+    var note: String
 }

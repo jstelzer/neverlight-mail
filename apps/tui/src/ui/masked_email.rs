@@ -7,7 +7,7 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
 
 use crate::app::{
-    App, MASKED_KEYS, MaskedList, MaskedPanel, NEW_KEYS, NewField, NewForm, SIGN_IN_KEYS, Sending,
+    App, FormFor, MASKED_KEYS, MaskedList, MaskedPanel, NewField, NewForm, SIGN_IN_KEYS, Sending,
     masked_rows, state_label,
 };
 
@@ -109,7 +109,7 @@ fn render_list(frame: &mut Frame, app: &App, panel: &MaskedList, area: Rect) {
     frame.render_stateful_widget(list, popup, &mut state);
 }
 
-/// `n`: the new address's site and note, the one being typed marked.
+/// `n` or Enter: the address's site and note, the one being typed marked.
 fn render_new(frame: &mut Frame, form: &NewForm, area: Rect) {
     let field = |label: &str, value: &str, this: NewField| {
         let typing = form.field == this && form.sending == Sending::No;
@@ -123,9 +123,11 @@ fn render_new(frame: &mut Frame, form: &NewForm, area: Rect) {
             Span::raw(if typing { "▏" } else { "" }),
         ])
     };
-    let title = match form.sending {
-        Sending::Yes => " New address: making it… ".to_string(),
-        Sending::No => format!(" New address ({}) ", NEW_KEYS),
+    let title = match (&form.address, form.sending) {
+        (FormFor::New, Sending::Yes) => " New address: making it… ".to_string(),
+        (FormFor::New, Sending::No) => format!(" New address ({}) ", form.keys()),
+        (FormFor::Edit { email, .. }, Sending::Yes) => format!(" {email}: saving… "),
+        (FormFor::Edit { email, .. }, Sending::No) => format!(" {email} ({}) ", form.keys()),
     };
     let lines = vec![
         field("Site", &form.site, NewField::Site),

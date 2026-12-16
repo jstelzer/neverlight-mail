@@ -4,7 +4,8 @@ import XCTest
 
 /// Masked Email (#177) across the bridge: each address crosses with its
 /// state and what to call it, states go both ways, and a message's
-/// recipients come back parsed by core.
+/// recipients come back parsed by core. An edit (#250): what it starts
+/// from, and what an address is for after one.
 final class FfiMaskedEmailBoundaryTests: XCTestCase {
     private let unicode = "Grüße 📬 — ünïcode"
 
@@ -44,9 +45,55 @@ final class FfiMaskedEmailBoundaryTests: XCTestCase {
         XCTAssertEqual(MaskedEmailView.ordered(list, first: "bare").map(\.id), ["bare", "new", "shop", "note"])
     }
 
+    func testAnAddressCrossesWithWhatAnEditStartsFrom() throws {
+        let addresses = MailStore.maskedAddresses(ffi_fixture_masked_emails())
+        XCTAssertEqual(addresses.map(\.typedSite), ["shop.example", "", "", "new.example"])
+        XCTAssertEqual(addresses.map(\.note), [unicode, unicode, "", ""])
+    }
+
+    func testAnEditsPurposeCrossesAndReplacesOnlyTheSiteAndNote() throws {
+        let purpose = MailStore.maskedPurpose(ffi_fixture_masked_purpose())
+        XCTAssertEqual(
+            purpose,
+            MaskedPurpose(
+                site: "intranet.example:8080", typedSite: "http://intranet.example:8080", note: unicode))
+
+        let shop = try XCTUnwrap(MailStore.maskedAddresses(ffi_fixture_masked_emails()).first)
+        let edited = shop.with(purpose)
+        XCTAssertEqual(
+            [edited.site, edited.typedSite, edited.note],
+            ["intranet.example:8080", "http://intranet.example:8080", unicode])
+        XCTAssertEqual([edited.id, edited.email], [shop.id, shop.email])
+        XCTAssertEqual(edited.state, shop.state)
+    }
+
+    @MainActor
+    func testAnEditStartsFromTheAddressAndAFailedSaveKeepsWhatWasTyped() async throws {
+        let state = MailState()
+        let shop = try XCTUnwrap(MailStore.maskedAddresses(ffi_fixture_masked_emails()).first)
+        state.maskedByAccount["a"] = .known([shop])
+        state.openMaskedEmails("a")
+
+        state.startMaskedEdit(shop)
+        XCTAssertEqual(state.maskedEmailSheet?.editing, MaskedEdit(id: "shop", site: "shop.example", note: unicode))
+
+        state.maskedEmailSheet?.editing?.note = "Typed"
+        // No session for the account: the save fails.
+        let saved = await state.saveMaskedEdit()
+        XCTAssertFalse(saved)
+        XCTAssertEqual(state.maskedEmailSheet?.editing?.note, "Typed")
+        XCTAssertEqual(state.maskedEmailSheet?.work, .idle)
+        XCTAssertTrue(state.maskedEmailSheet?.error?.hasPrefix("Couldn't save it: ") ?? false)
+        XCTAssertEqual(state.maskedByAccount["a"]?.list, [shop])
+
+        state.cancelMaskedEdit()
+        XCTAssertNil(state.maskedEmailSheet?.editing)
+    }
+
     func testRepeatedHandoffs() {
         for _ in 0..<500 {
             _ = ffi_fixture_masked_emails().masked_at(0)?.site?.toString()
+            _ = ffi_fixture_masked_purpose().typed_site.toString()
             _ = ffi_recipients(RustString("a@x.example"), RustString("")).count
         }
     }

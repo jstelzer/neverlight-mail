@@ -390,7 +390,7 @@ test-stalwart *args: stalwart-up
     # 25 MB cap, so the over-limit refusal can't be the server's; Masked
     # Email is Fastmail's own (#177).
     crates/core/tests/run-server-suites.sh test-ca,server-tests "mailbox_query_body flags_move_delete sync_push search send_identity threads_paging drafts_sync outbox oauth_signin" \
-        "attachments_over_the_servers_limit_are_refused_before_upload a_masked_address_is_disabled_and_enabled_again" {{args}}
+        "attachments_over_the_servers_limit_are_refused_before_upload a_masked_address_is_changed_and_read_back" {{args}}
 
 # The core integration suites against every test server, one after the
 # other: what the Interop workflow runs, one job per server. Runs them all
@@ -496,7 +496,7 @@ test-cyrus *args: cyrus-up
     # turns the vacation response off (jmap_vacation: no, "buggy"), so its
     # session doesn't offer one; Masked Email is Fastmail's own (#177).
     crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push search send_identity threads_paging drafts_sync outbox" \
-        "the_vacation_response_is_saved_and_read_back a_masked_address_is_disabled_and_enabled_again" {{args}}
+        "the_vacation_response_is_saved_and_read_back a_masked_address_is_changed_and_read_back" {{args}}
 
 james_dir := "crates/core/tests/james"
 
@@ -574,7 +574,7 @@ test-james *args: james-up
     # so the thread and paging cases, #222), and after the full sequence of
     # suites a notKeyword condition stops excluding (crates/core/docs/interop.md).
     crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push search send_identity threads_paging drafts_sync outbox" \
-        "updating_a_missing_email_is_not_found a_masked_address_is_disabled_and_enabled_again contacts_are_synced_and_suggested a_thread_is_one_hit pages_follow_on_in_either_order an_excluded_keyword_narrows_the_search" {{args}}
+        "updating_a_missing_email_is_not_found a_masked_address_is_changed_and_read_back contacts_are_synced_and_suggested a_thread_is_one_hit pages_follow_on_in_either_order an_excluded_keyword_narrows_the_search" {{args}}
 
 # Release builds remap the build machine's paths (dependency sources under
 # CARGO_HOME, the checkout, the target dir) so no home directory ends up in a

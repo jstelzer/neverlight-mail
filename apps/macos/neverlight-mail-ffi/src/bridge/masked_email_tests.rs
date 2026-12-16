@@ -1,5 +1,5 @@
 use super::*;
-use crate::bridge::fixtures::ffi_fixture_masked_emails;
+use crate::bridge::fixtures::{ffi_fixture_masked_emails, ffi_fixture_masked_purpose};
 
 #[test]
 fn each_address_crosses_with_its_state_and_what_to_call_it() {
@@ -46,4 +46,17 @@ fn recipients_are_core_s() {
         ffi_recipients("Shop <a@x.example>".into(), "b@x.example".into()),
         ["a@x.example", "b@x.example"]
     );
+}
+
+#[test]
+fn an_address_and_an_edit_cross_with_the_site_to_edit() {
+    let list = ffi_fixture_masked_emails();
+    let at = |i| list.masked_at(i).expect("in range");
+    assert_eq!(at(0).typed_site, "shop.example");
+    assert_eq!(at(1).typed_site, "");
+
+    let purpose = ffi_fixture_masked_purpose();
+    assert_eq!(purpose.site.as_deref(), Some("intranet.example:8080"));
+    assert_eq!(purpose.typed_site, "http://intranet.example:8080");
+    assert!(!purpose.description.is_empty());
 }

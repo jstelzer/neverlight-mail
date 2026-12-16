@@ -46,7 +46,9 @@ src/
     │                  (`MaskedEmails`: the cache at once, then the server when its folders
     │                  load); a message to one gets a line under its date (`sent_to_line`);
     │                  `M` opens `MaskedPanel`: the list (`d` disable, `e` enable, `x` `x`
-    │                  delete; `decide` maps keys, tested without an App), or, for an OAuth
+    │                  delete, `n` new, Enter edit (#250): `form.rs`'s two fields, new or
+    │                  edited (`FormFor`); `keys.rs`'s `decide` maps keys, tested without
+    │                  an App), or, for an OAuth
     │                  account with no stored scope (#176), `SignInOffer`: Enter returns
     │                  `AppEvent::SignInAgain`, `main` runs `setup::sign_in_again` (leaves the
     │                  screen, browser sign-in, core `save_reauth`), sign_in.rs's
@@ -177,6 +179,7 @@ masked_email::access(&auth, &client) -> MaskedEmailAccess   // Offered / SignInA
 masked_email::list(&client) -> Result<Option<Vec<MaskedEmail>>, JmapError>
 masked_email::set_state(&client, &id, MaskedState) -> Result<(), MaskedEmailError>
 masked_email::create(&client, &NewMaskedEmail::for_site(site, note)?)   // `n`; enabled
+masked_email::edit(&client, &id, &Purpose::typed(site, note)?)          // Enter; then with_purpose
 masked_email::sent_to(&list, &to, &cc) -> Option<&MaskedEmail>
 cache.masked_emails(account_id) / cache.save_masked_emails(account_id, list)
 setup::save_reauth(&account_id, grant)   // M's sign-in offer

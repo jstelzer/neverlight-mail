@@ -304,3 +304,110 @@ fn recipients_are_to_then_cc_addresses_in_order() {
     );
     assert!(recipients("", "").is_empty());
 }
+
+// -- Editing what an address is for (#250) --
+
+#[tokio::test]
+async fn an_edit_sends_the_site_and_note() {
+    let fake = FakeJmap::start().await;
+    fake.on("MaskedEmail/set", |_| json!({ "updated": { "1": null } }));
+    let purpose = Purpose::typed("Shop.Example.com/sign-up", " Orders ").expect("purpose");
+    edit(&offering(&fake), "1", &purpose).await.expect("edit");
+    let args = &fake.args("MaskedEmail/set")[0];
+    assert_eq!(args["accountId"], "me");
+    assert_eq!(
+        args["update"],
+        json!({ "1": { "forDomain": "https://shop.example.com", "description": "Orders" } })
+    );
+}
+
+#[tokio::test]
+async fn an_edit_without_a_site_clears_it() {
+    let fake = FakeJmap::start().await;
+    fake.on("MaskedEmail/set", |_| json!({ "updated": { "1": null } }));
+    let purpose = Purpose::typed("", "Newsletter").expect("a note is enough");
+    edit(&offering(&fake), "1", &purpose).await.expect("edit");
+    let change = &fake.args("MaskedEmail/set")[0]["update"]["1"];
+    assert_eq!(change["forDomain"], "");
+    assert_eq!(change["description"], "Newsletter");
+}
+
+#[tokio::test]
+async fn a_refused_edit_is_its_set_error_and_nothing_without_the_capability() {
+    let fake = FakeJmap::start().await;
+    fake.on(
+        "MaskedEmail/set",
+        |_| json!({ "notUpdated": { "1": { "type": "invalidProperties" } } }),
+    );
+    let purpose = Purpose::typed("example.com", "").expect("site");
+    let e = edit(&offering(&fake), "1", &purpose).await.unwrap_err();
+    assert!(
+        matches!(e, MaskedEmailError::Server(JmapError::SetFailed { .. })),
+        "{e}"
+    );
+    let e = edit(&fake.client(), "1", &purpose).await.unwrap_err();
+    assert!(matches!(e, MaskedEmailError::NotOffered), "{e}");
+    assert_eq!(fake.args("MaskedEmail/set").len(), 1);
+}
+
+#[test]
+fn an_edited_address_keeps_everything_but_its_purpose() {
+    let before = MaskedEmail {
+        for_domain: Some("https://old.example".into()),
+        description: "Old".into(),
+        state: MaskedState::Disabled,
+        ..masked("1", "a@fastmail.com")
+    };
+    let after = before.with_purpose(&Purpose::typed("", "New").expect("note"));
+    assert_eq!(
+        after,
+        MaskedEmail {
+            for_domain: None,
+            description: "New".into(),
+            ..before
+        }
+    );
+}
+
+#[test]
+fn the_site_to_edit_saves_back_unchanged() {
+    for origin in [
+        "https://shop.example.com",
+        "http://intranet.example:8080",
+        "https://bücher.example",
+    ] {
+        let address = MaskedEmail {
+            for_domain: Some(origin.into()),
+            ..masked("1", "a@fastmail.com")
+        };
+        let typed = address.typed_site();
+        assert_eq!(
+            Purpose::typed(&typed, "").map(|p| p.for_domain),
+            Ok(Some(origin.to_owned())),
+            "{typed}"
+        );
+    }
+    assert_eq!(
+        MaskedEmail {
+            for_domain: Some("https://shop.example.com".into()),
+            ..masked("1", "a@fastmail.com")
+        }
+        .typed_site(),
+        "shop.example.com"
+    );
+    assert_eq!(masked("1", "a@fastmail.com").typed_site(), "");
+}
+
+#[test]
+fn a_purpose_is_named_and_shown_as_its_address_would_be() {
+    for (site, note) in [
+        ("shop.example", "Orders"),
+        ("", "Newsletter"),
+        ("http://intranet.example", ""),
+    ] {
+        let purpose = Purpose::typed(site, note).expect("purpose");
+        let address = masked("1", "a@fastmail.com").with_purpose(&purpose);
+        assert_eq!(purpose.site(), address.site(), "{site} {note}");
+        assert_eq!(purpose.typed_site(), address.typed_site(), "{site} {note}");
+    }
+}

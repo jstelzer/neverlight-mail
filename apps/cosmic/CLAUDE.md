@@ -84,7 +84,8 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   ├── masked_email/          — Masked Email (#177, core `masked_email`): mod.rs, each account's
 │   │   │                            list (`MaskedEmails`: cache, then the server after each folder
 │   │   │                            sync); the dialog's messages (`MaskedMsg`: disable, enable,
-│   │   │                            delete after a confirm, copy); `SignInAgain` opens core's re-auth
+│   │   │                            delete after a confirm, copy, edit a row's site and note in
+│   │   │                            place, edit.rs, #250); `SignInAgain` opens core's re-auth
 │   │   │                            dialog with `ReauthReason::MaskedEmail` for its caption.
 │   │   │                            create.rs: New address (core `NewMaskedEmail::for_site`), listed,
 │   │   │                            highlighted and copied

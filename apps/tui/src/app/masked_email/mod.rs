@@ -2,17 +2,20 @@
 //! Each account's list comes from the cache at once and from the server when
 //! its folders load. A message sent to one says which site it was made for;
 //! `M` lists them, the open message's first, to disable, enable or delete;
-//! `n` there makes a new one (`create.rs`).
+//! `n` there makes a new one, Enter edits one's site and note (`form.rs`).
 
 use crossterm::event::KeyCode;
 use neverlight_mail_core::error::Failure;
-use neverlight_mail_core::masked_email::{self, MaskedEmail, MaskedEmailAccess, MaskedState};
+use neverlight_mail_core::masked_email::{
+    self, MaskedEmail, MaskedEmailAccess, MaskedState, Purpose,
+};
 use neverlight_mail_core::policy::Doing;
 
 use super::{App, AppEvent, BgResult};
 
 /// The panel's keys, shown in its title.
-pub const MASKED_KEYS: &str = "↑↓ · n new · d disable · e enable · x delete · Esc close";
+pub const MASKED_KEYS: &str =
+    "↑↓ · n new · Enter edit · d disable · e enable · x delete · Esc close";
 
 /// The sign-in offer's keys.
 pub const SIGN_IN_KEYS: &str = "Enter sign in with the browser · Esc close";
@@ -62,6 +65,12 @@ pub enum MaskedResult {
         result: Result<MaskedEmail, String>,
         failure: Option<Failure>,
     },
+    Edited {
+        account_idx: usize,
+        id: String,
+        result: Result<Purpose, String>,
+        failure: Option<Failure>,
+    },
 }
 
 /// What `M` shows: the list, or, for an account signed in before sign-ins
@@ -93,8 +102,8 @@ pub struct MaskedList {
     pub confirm_delete: Option<String>,
     /// The address whose change is being sent.
     pub changing: Option<String>,
-    /// `n`: the new address being typed.
-    pub new: Option<create::NewForm>,
+    /// `n` or Enter: the address being typed, new or edited.
+    pub new: Option<form::NewForm>,
 }
 
 /// The panel's order: what still receives mail first, then disabled, then
@@ -133,70 +142,6 @@ pub fn sent_to_line(masked: &MaskedEmail) -> String {
         "To: your masked address for {site} ({}; M)",
         state_label(masked.state)
     )
-}
-
-/// What a key in the panel does.
-#[derive(Debug, PartialEq, Eq)]
-enum Decision {
-    Close,
-    Select(String),
-    /// `n`: type a new address.
-    New,
-    /// `x` once: ask before deleting.
-    Confirm {
-        id: String,
-        email: String,
-    },
-    Already {
-        email: String,
-        state: MaskedState,
-    },
-    Change {
-        id: String,
-        email: String,
-        state: MaskedState,
-    },
-    Nothing,
-}
-
-/// `code` in the panel showing `rows`, with `selected` highlighted and
-/// `confirming` waiting for a second `x`. Any other key cancels a delete.
-fn decide(
-    code: KeyCode,
-    rows: &[&MaskedEmail],
-    selected: Option<&str>,
-    confirming: Option<&str>,
-) -> Decision {
-    let at = selected
-        .and_then(|id| rows.iter().position(|m| m.id == id))
-        .unwrap_or(0);
-    let select = |i: usize| {
-        rows.get(i)
-            .map_or(Decision::Nothing, |m| Decision::Select(m.id.clone()))
-    };
-    let state = match code {
-        KeyCode::Esc | KeyCode::Char('q') => return Decision::Close,
-        KeyCode::Down | KeyCode::Char('j') => {
-            return select((at + 1).min(rows.len().saturating_sub(1)));
-        }
-        KeyCode::Up | KeyCode::Char('k') => return select(at.saturating_sub(1)),
-        KeyCode::Char('n') => return Decision::New,
-        KeyCode::Char('d') => MaskedState::Disabled,
-        KeyCode::Char('e') => MaskedState::Enabled,
-        KeyCode::Char('x') => MaskedState::Deleted,
-        _ => return Decision::Nothing,
-    };
-    let Some(m) = rows.get(at) else {
-        return Decision::Nothing;
-    };
-    let (id, email) = (m.id.clone(), m.email.clone());
-    if m.state == state {
-        return Decision::Already { email, state };
-    }
-    if state == MaskedState::Deleted && confirming != Some(m.id.as_str()) {
-        return Decision::Confirm { id, email };
-    }
-    Decision::Change { id, email, state }
 }
 
 impl App {
@@ -331,8 +276,15 @@ impl App {
                 self.status = MASKED_KEYS.into();
             }
             Decision::New => {
-                panel.new = Some(create::NewForm::default());
-                self.status = create::NEW_KEYS.into();
+                panel.new = Some(form::NewForm::default());
+                self.status = form::NEW_KEYS.into();
+            }
+            Decision::Edit(id) => {
+                let form = list.iter().find(|m| m.id == id).map(form::NewForm::editing);
+                if let Some(form) = form {
+                    self.status = form.keys().into();
+                    panel.new = Some(form);
+                }
             }
             Decision::Confirm { id, email } => {
                 panel.confirm_delete = Some(id);
@@ -436,6 +388,12 @@ impl App {
                 result,
                 failure,
             } => self.masked_email_created(account_idx, result, failure),
+            MaskedResult::Edited {
+                account_idx,
+                id,
+                result,
+                failure,
+            } => self.masked_email_edited(account_idx, &id, result, failure),
         }
     }
 
@@ -472,9 +430,11 @@ impl App {
     }
 }
 
-mod create;
+mod form;
+mod keys;
 mod sign_in;
-pub use create::{NEW_KEYS, NewField, NewForm, Sending};
+pub use form::{FormFor, NewField, NewForm, Sending};
+use keys::{Decision, decide};
 
 #[cfg(test)]
 mod tests;

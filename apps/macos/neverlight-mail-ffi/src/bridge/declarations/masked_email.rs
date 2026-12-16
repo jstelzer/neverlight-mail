@@ -1,5 +1,6 @@
 //! Masked Email's bridge (#177): whether the account offers it, its list
-//! (the cache's, then the server's), a state change, a new address, and a
+//! (the cache's, then the server's), a state change, a new address, an edit
+//! of an address's site and note (#250), and a
 //! message's recipients to match against the list. Bridge code lives in
 //! `bridge/masked_email.rs`.
 
@@ -35,6 +36,18 @@ mod ffi_masked_email {
         state: FfiMaskedState,
         site: Option<String>,
         description: String,
+        // The site as an edit form shows it: example.com, or the whole
+        // origin when it isn't https://; empty for none (#250).
+        typed_site: String,
+    }
+
+    // What an address is for after an edit (#250): `site`, `typed_site`
+    // and `description` as FfiMaskedEmail has them.
+    #[swift_bridge(swift_repr = "struct")]
+    struct FfiMaskedPurpose {
+        site: Option<String>,
+        typed_site: String,
+        description: String,
     }
 
     #[swift_bridge(already_declared)]
@@ -65,6 +78,14 @@ mod ffi_masked_email {
             site: String,
             note: String,
         ) -> Result<FfiMaskedEmail, FfiError>;
+        // Change an address's site and note, as typed (the same rules as a
+        // new one); what it's for now. Failed naming what isn't a site.
+        async fn edit_masked_email(
+            self: &FfiJmapSession,
+            id: String,
+            site: String,
+            note: String,
+        ) -> Result<FfiMaskedPurpose, FfiError>;
     }
 
     extern "Rust" {
@@ -80,7 +101,10 @@ mod ffi_masked_email {
         fn ffi_recipients(to: String, cc: String) -> Vec<String>;
         // For the Swift boundary tests (fixtures.rs, #33).
         fn ffi_fixture_masked_emails() -> FfiMaskedList;
+        fn ffi_fixture_masked_purpose() -> FfiMaskedPurpose;
     }
 }
 
-pub(in crate::bridge) use ffi_masked_email::{FfiMaskedAccess, FfiMaskedEmail, FfiMaskedState};
+pub(in crate::bridge) use ffi_masked_email::{
+    FfiMaskedAccess, FfiMaskedEmail, FfiMaskedPurpose, FfiMaskedState,
+};

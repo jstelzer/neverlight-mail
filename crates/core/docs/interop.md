@@ -42,7 +42,7 @@ weekly; `just test-interop` runs the same locally.
    image turns the vacation response off (`jmap_vacation: no`, which its
    config calls buggy). Core reads it as not offered there. Fastmail runs
    it: the test users' API tokens carry its scope.
-8. `a_masked_address_is_disabled_and_enabled_again` (#177): Masked Email is
+8. `a_masked_address_is_changed_and_read_back` (#177): Masked Email is
    Fastmail's own (`https://www.fastmail.com/dev/maskedemail`), so only
    Fastmail runs it. It reuses one address of alice's (for
    `https://test.neverlight.com`), made by the first run.

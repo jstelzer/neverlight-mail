@@ -4,10 +4,10 @@
 //! dropped, as `fetch_body`'s is: the next read from the server replaces it.
 
 use neverlight_mail_core::masked_email::{
-    self, MaskedEmail, MaskedEmailAccess, MaskedEmailError, MaskedState, NewMaskedEmail,
+    self, MaskedEmail, MaskedEmailAccess, MaskedEmailError, MaskedState, NewMaskedEmail, Purpose,
 };
 
-use super::declarations::{FfiMaskedAccess, FfiMaskedEmail, FfiMaskedState};
+use super::declarations::{FfiMaskedAccess, FfiMaskedEmail, FfiMaskedPurpose, FfiMaskedState};
 use super::ffi::FfiError;
 use super::types::FfiJmapSession;
 
@@ -37,6 +37,15 @@ fn ffi_masked(m: &MaskedEmail) -> FfiMaskedEmail {
         state: ffi_state(m.state),
         site: m.site().map(str::to_owned),
         description: m.description.clone(),
+        typed_site: m.typed_site(),
+    }
+}
+
+pub(super) fn ffi_purpose(p: &Purpose) -> FfiMaskedPurpose {
+    FfiMaskedPurpose {
+        site: p.site().map(str::to_owned),
+        typed_site: p.typed_site(),
+        description: p.description.clone(),
     }
 }
 
@@ -126,6 +135,25 @@ impl FfiJmapSession {
         let ffi = ffi_masked(&made);
         self.change_cached(|list| list.push(made)).await;
         Ok(ffi)
+    }
+
+    pub async fn edit_masked_email(
+        &self,
+        id: String,
+        site: String,
+        note: String,
+    ) -> Result<FfiMaskedPurpose, FfiError> {
+        let purpose = Purpose::typed(&site, &note).map_err(|e| e.to_string())?;
+        masked_email::edit(&self.client, &id, &purpose)
+            .await
+            .map_err(ffi_error)?;
+        self.change_cached(|list| {
+            if let Some(m) = list.iter_mut().find(|m| m.id == id) {
+                *m = m.with_purpose(&purpose);
+            }
+        })
+        .await;
+        Ok(ffi_purpose(&purpose))
     }
 
     /// A change the server took, made to the cached list too. Unread, it's

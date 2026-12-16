@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// The Masked Email sheet (#177): a new address for a site, and the
-/// account's addresses (what still gets mail first), each with Copy,
-/// Disable or Enable, and Delete, which asks first. For an account signed
+/// account's addresses (what still gets mail first), each with Copy, Edit
+/// (its site and note, in the row, #250), Disable or Enable, and Delete,
+/// which asks first. For an account signed
 /// in before the app asked for Masked Email, the offer of a new sign-in.
 struct MaskedEmailView: View {
     @Bindable var state: MailState
@@ -113,7 +114,48 @@ struct MaskedEmailView: View {
         }
     }
 
+    @ViewBuilder
     private func row(_ address: MaskedAddress) -> some View {
+        if current.editing?.id == address.id {
+            editRow(address)
+        } else {
+            addressRow(address)
+        }
+    }
+
+    private func editRow(_ address: MaskedAddress) -> some View {
+        let saving = current.work == .editing(address.id)
+        return VStack(alignment: .leading, spacing: 6) {
+            TextField("Site", text: editField(\.site), prompt: Text("example.com"))
+                .onSubmit(state.requestSaveMaskedEdit)
+                #if os(iOS)
+            .textInputAutocapitalization(.never)
+            .keyboardType(.URL)
+                #endif
+            TextField("Note", text: editField(\.note), prompt: Text("Optional"))
+                .onSubmit(state.requestSaveMaskedEdit)
+            HStack {
+                Text(address.email).font(.callout).foregroundStyle(.secondary)
+                Spacer()
+                Button("Cancel", action: state.cancelMaskedEdit)
+                    .disabled(saving)
+                Button(saving ? "Saving…" : "Save", action: state.requestSaveMaskedEdit)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(current.work != .idle)
+            }
+        }
+        .disabled(saving)
+        .listRowBackground(Color.accentColor.opacity(0.15))
+    }
+
+    /// A field of the edit, as the state holds it.
+    private func editField(_ field: WritableKeyPath<MaskedEdit, String>) -> Binding<String> {
+        Binding(
+            get: { state.maskedEmailSheet?.editing?[keyPath: field] ?? "" },
+            set: { state.maskedEmailSheet?.editing?[keyPath: field] = $0 })
+    }
+
+    private func addressRow(_ address: MaskedAddress) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(address.site ?? "No site given").fontWeight(.semibold)
@@ -124,6 +166,7 @@ struct MaskedEmailView: View {
             }
             Spacer()
             Button("Copy") { state.copyMaskedAddress(address) }
+            Button("Edit") { state.startMaskedEdit(address) }
             switch address.state {
             case .enabled, .pending:
                 Button("Disable") { state.requestSetMaskedState(address, to: .disabled) }
