@@ -257,7 +257,9 @@ crates/core/
 ├── tla/                    — TLA+ models: Outbox.tla (claims, renew, already_sent, lost replies,
 │                             crashes, ifInState #266; Outbox.cfg); Sync.tla (delta syncs and
 │                             page/conversation fetches racing a changing server, crashes; the
-│                             Email state never vouches for a lost change, #269; Sync.cfg);
+│                             Email state never vouches for a lost change, #269; the
+│                             cannotCalculateChanges reset drops what it can't vouch for,
+│                             #274; Sync.cfg);
 │                             Mailboxes.tla (the folder sync, the same for the Mailbox state,
 │                             #271; Mailboxes.cfg).
 │                             Run by hand with TLC

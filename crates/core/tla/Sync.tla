@@ -20,7 +20,8 @@
 (* Run (Java and tla2tools.jar; not in CI):                               *)
 (*   java -cp tla2tools.jar tlc2.TLC -workers auto -config Sync.cfg Sync.tla *)
 (* FetchGuard and SyncGuard FALSE are the code before #269; each one is   *)
-(* needed (see Sync.cfg).                                                  *)
+(* needed (see Sync.cfg). cannotCalculateChanges resets (reset_coverage);  *)
+(* KeptRows "shown" is the code before #274, "dropped" its fix.            *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, FiniteSets
 
@@ -31,8 +32,12 @@ CONSTANTS
     MaxChanges,  \* changes the server makes (bounds the model)
     FetchGuard,  \* TRUE: a fetch saves only if the Email state is still the
                  \* one it read before its request (the fix under test)
-    SyncGuard    \* TRUE: a sync commits only if the Email state is still its
+    SyncGuard,   \* TRUE: a sync commits only if the Email state is still its
                  \* sinceState (the fix under test)
+    KeptRows     \* what cannotCalculateChanges does to the cached emails:
+                 \* "shown" (kept, and still shown by search and conversations,
+                 \* which don't need a folder), "hidden" (kept, shown only once
+                 \* a save lists them again) or "dropped" (deleted)
 
 None == 0
 NoState == -1
@@ -46,9 +51,10 @@ VARIABLES
     batch,    \* each sync's Email/changes answer: [ids, newState, more]
     got,      \* emails each process fetched: email -> version, or None
     seed,     \* the Email state each fetcher's page reported
-    before    \* the cache's Email state each fetcher read before its request
+    before,   \* the cache's Email state each fetcher read before its request
+    listed    \* each cached email has its folders (message_mailboxes)
 
-vars == <<log, state, cached, pc, since, batch, got, seed, before>>
+vars == <<log, state, cached, pc, since, batch, got, seed, before, listed>>
 
 Procs == Syncs \cup Fetchers
 Versions == 0..MaxChanges
@@ -68,6 +74,7 @@ Init ==
     /\ log = <<>>
     /\ state = NoState
     /\ cached = [e \in Emails |-> None]
+    /\ listed = [e \in Emails |-> FALSE]
     /\ pc = [p \in Procs |-> "idle"]
     /\ since = [p \in Syncs |-> NoState]
     /\ batch = [p \in Syncs |-> NoBatch]
@@ -86,7 +93,7 @@ SyncStart(p) ==
     /\ state # NoState
     /\ since' = [since EXCEPT ![p] = state]
     /\ Goto(p, "changes")
-    /\ UNCHANGED <<log, state, cached, batch, got, seed, before>>
+    /\ UNCHANGED <<log, state, cached, batch, got, seed, before, listed>>
 
 \* Email/changes since sinceState: what changed up to newState. With
 \* hasMoreChanges the server stops short of its current state.
@@ -97,7 +104,18 @@ Changes(p) ==
         /\ batch' = [batch EXCEPT ![p] = [ids |-> ChangedBetween(since[p], upTo),
                                            newState |-> upTo, more |-> upTo < Now]]
     /\ Goto(p, "get")
-    /\ UNCHANGED <<log, state, cached, since, got, seed, before>>
+    /\ UNCHANGED <<log, state, cached, since, got, seed, before, listed>>
+
+\* Email/changes answers cannotCalculateChanges: reset_coverage forgets the
+\* Email state, every mailbox's coverage and every membership in one
+\* transaction; the sync ends (Reset). The next page seeds a state again.
+Reset(p) ==
+    /\ pc[p] = "changes"
+    /\ state' = NoState
+    /\ listed' = [e \in Emails |-> FALSE]
+    /\ cached' = IF KeptRows = "dropped" THEN [e \in Emails |-> None] ELSE cached
+    /\ Goto(p, "idle")
+    /\ UNCHANGED <<log, since, batch, got, seed, before>>
 
 \* Email/get of the created and updated: each as it is when this runs.
 SyncGet(p) ==
@@ -105,7 +123,7 @@ SyncGet(p) ==
     /\ got' = [got EXCEPT ![p] = [e \in Emails |->
                   IF e \in batch[p].ids THEN Current(e) ELSE None]]
     /\ Goto(p, "commit")
-    /\ UNCHANGED <<log, state, cached, since, batch, seed, before>>
+    /\ UNCHANGED <<log, state, cached, since, batch, seed, before, listed>>
 
 \* delta_email_batch: the emails and newState in one transaction. Guarded:
 \* only if the Email state is still sinceState; otherwise another sync got
@@ -115,12 +133,13 @@ SyncStale(p) ==
     /\ SyncGuard /\ state # since[p]
     /\ Goto(p, "idle")
     /\ got' = [got EXCEPT ![p] = NoGot]
-    /\ UNCHANGED <<log, state, cached, since, batch, seed, before>>
+    /\ UNCHANGED <<log, state, cached, since, batch, seed, before, listed>>
 
 SyncCommit(p) ==
     /\ pc[p] = "commit"
     /\ ~(SyncGuard /\ state # since[p])
     /\ cached' = [e \in Emails |-> IF got[p][e] # None THEN got[p][e] ELSE cached[e]]
+    /\ listed' = [e \in Emails |-> got[p][e] # None \/ listed[e]]
     /\ state' = batch[p].newState
     /\ IF batch[p].more
        THEN /\ since' = [since EXCEPT ![p] = batch[p].newState]
@@ -144,7 +163,7 @@ Fetch(p) ==
     /\ seed' = [seed EXCEPT ![p] = Now]
     /\ before' = [before EXCEPT ![p] = state]
     /\ Goto(p, "save")
-    /\ UNCHANGED <<log, state, cached, since, batch>>
+    /\ UNCHANGED <<log, state, cached, since, batch, listed>>
 
 \* save_thread_page / save_conversation: upsert the rows, whatever state the
 \* cache is at by now; a page seeds the Email state only if there's none.
@@ -153,8 +172,9 @@ Fetch(p) ==
 Save(p) ==
     /\ pc[p] = "save"
     /\ IF FetchGuard /\ state # before[p]
-       THEN UNCHANGED <<cached, state>>
+       THEN UNCHANGED <<cached, state, listed>>
        ELSE /\ cached' = [e \in Emails |-> IF got[p][e] # None THEN got[p][e] ELSE cached[e]]
+            /\ listed' = [e \in Emails |-> got[p][e] # None \/ listed[e]]
             /\ state' = IF state = NoState THEN seed[p] ELSE state
     /\ got' = [got EXCEPT ![p] = NoGot]
     /\ Goto(p, "idle")
@@ -168,16 +188,17 @@ Crash(p) ==
     /\ pc[p] # "idle"
     /\ Goto(p, "idle")
     /\ got' = [got EXCEPT ![p] = NoGot]
-    /\ UNCHANGED <<log, state, cached, since, batch, seed, before>>
+    /\ UNCHANGED <<log, state, cached, since, batch, seed, before, listed>>
 
 \* An email changes on the server (another device: read, moved, starred).
 Change ==
     /\ Len(log) < MaxChanges
     /\ \E e \in Emails : log' = Append(log, e)
-    /\ UNCHANGED <<state, cached, pc, since, batch, got, seed, before>>
+    /\ UNCHANGED <<state, cached, pc, since, batch, got, seed, before, listed>>
 
 Next ==
     \/ \E p \in Syncs : SyncStart(p) \/ Changes(p) \/ SyncGet(p) \/ SyncCommit(p) \/ SyncStale(p)
+          \/ Reset(p)
     \/ \E p \in Fetchers : Fetch(p) \/ Save(p)
     \/ \E p \in Procs : Crash(p)
     \/ Change
@@ -191,9 +212,13 @@ Spec == Init /\ [][Next]_vars
 \* email is at least as new as it was at the stored state. Otherwise the
 \* next sync starts past a change the cache never got, and nothing fetches
 \* it again until the email changes once more.
+\* What search and conversations show: every cached email, or with
+\* KeptRows = "hidden" only those a save has listed since the last reset.
+Shown(e) == cached[e] # None /\ (KeptRows # "hidden" \/ listed[e])
+
 NeverBehindToken ==
     state # NoState =>
-        \A e \in Emails : cached[e] # None => cached[e] >= VersionAt(e, state) + 1
+        \A e \in Emails : Shown(e) => cached[e] >= VersionAt(e, state) + 1
 
 \* The token never runs ahead of the server.
 TokenIsReal == state = NoState \/ state <= Now
@@ -201,4 +226,6 @@ TokenIsReal == state = NoState \/ state <= Now
 TypeOK ==
     /\ state \in {NoState} \cup 0..MaxChanges
     /\ cached \in [Emails -> {None} \cup 1..(MaxChanges + 1)]
+    /\ listed \in [Emails -> BOOLEAN]
+    /\ KeptRows \in {"shown", "hidden", "dropped"}
 =============================================================================

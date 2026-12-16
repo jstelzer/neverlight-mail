@@ -1,7 +1,7 @@
-//! Sync racing other writes of the same emails (tla/Sync.tla): the Email
-//! state token must never vouch for a change the cache doesn't hold, or the
-//! next sync starts past it and nothing fetches that email again until it
-//! changes once more.
+//! Sync racing other writes of the same emails, and recovering from a reset
+//! (tla/Sync.tla): the Email state token must never vouch for a change the
+//! cache doesn't hold, or the next sync starts past it and nothing fetches
+//! that email again until it changes once more.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -307,5 +307,71 @@ async fn a_folder_listing_read_before_a_rename_doesnt_undo_it() {
         names,
         ["Renamed"],
         "the rename the state vouches for is lost"
+    );
+}
+
+/// After cannotCalculateChanges the cache can't vouch for any email it
+/// kept, and the next page seeds a new state that claims all of them
+/// (tla/Sync.tla, KeptRows). An email deleted on the server meanwhile,
+/// and not on that page, must not stay in search: nothing will ever
+/// report it again.
+#[tokio::test]
+async fn an_email_deleted_while_changes_couldnt_be_calculated_isnt_kept() {
+    use crate::engine::search::SearchOrder;
+    use crate::fake_jmap::Fault;
+
+    let fake = FakeJmap::start().await;
+    fake.fail("Email/changes", Fault::Method("cannotCalculateChanges"));
+    fake.on("Email/changes", |args| {
+        let since = args["sinceState"].as_str().unwrap_or_default();
+        changes(since, since, &[])
+    });
+    // m1 is gone from the server; the inbox has m2.
+    fake.on("Email/query", |_| {
+        json!({ "queryState": "q", "ids": ["m2"], "position": 0, "canCalculateChanges": false })
+    });
+    fake.on(
+        "Thread/get",
+        |_| json!({ "state": "t", "list": [{ "id": "T2", "emailIds": ["m2"] }], "notFound": [] }),
+    );
+    fake.on("Email/get", |_| {
+        let mut m2 = m1(json!({}));
+        m2["id"] = "m2".into();
+        m2["threadId"] = "T2".into();
+        m2["subject"] = "m2".into();
+        get(m2)
+    });
+    let cache = cache().await;
+    let found = |query: &'static str| {
+        let cache = cache.clone();
+        async move {
+            let hits = cache
+                .search(ACCOUNT.into(), query.into(), SearchOrder::Newest)
+                .await
+                .expect("search");
+            hits.into_iter().map(|m| m.email_id).collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(found("m1").await, ["m1"]);
+
+    let reset = sync_email_changes(&fake.client(), &cache, ACCOUNT)
+        .await
+        .expect("sync");
+    assert_eq!(reset, super::EmailChanges::Reset);
+    threads::threads_page(&fake.client(), &cache, ACCOUNT, "inbox", None, 50)
+        .await
+        .expect("page");
+    assert!(
+        email_state(&cache).await.is_some(),
+        "the page seeded a state"
+    );
+    sync_email_changes(&fake.client(), &cache, ACCOUNT)
+        .await
+        .expect("sync");
+
+    assert_eq!(found("m2").await, ["m2"]);
+    assert!(
+        found("m1").await.is_empty(),
+        "an email deleted on the server is still found"
     );
 }

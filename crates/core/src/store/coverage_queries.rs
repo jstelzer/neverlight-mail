@@ -146,13 +146,14 @@ pub(super) fn do_save_thread_page(
     Ok(Saved::Written)
 }
 
-/// Atomic: forget all coverage, mailbox membership, and the `Email` state for
-/// the account.
+/// Atomic: forget every cached email of the account (with its body and
+/// attachments), all coverage, membership, and the `Email` state.
 ///
 /// Used when `Email/changes` can't be calculated: the cache can no longer
-/// vouch for any mailbox's contents. Message rows (and their bodies) stay;
-/// refetched pages rebuild membership, and the next head page seeds a fresh
-/// `Email` state.
+/// vouch for any email it holds. Kept rows would be claimed by the state the
+/// next page seeds, refetched or not, and an email changed or deleted on the
+/// server meanwhile would stay stale for good, a deleted one in search
+/// (#274, `tla/Sync.tla`). Every email comes back as a new account's does.
 pub(super) fn do_reset_coverage(conn: &Connection, account_id: &str) -> Result<(), CacheError> {
     let tx = conn
         .unchecked_transaction()
@@ -167,6 +168,13 @@ pub(super) fn do_reset_coverage(conn: &Connection, account_id: &str) -> Result<(
         [account_id],
     )
     .map_err(sqlite("reset_coverage membership error"))?;
+    tx.execute(
+        "DELETE FROM attachments WHERE account_id = ?1",
+        [account_id],
+    )
+    .map_err(sqlite("reset_coverage attachments error"))?;
+    tx.execute("DELETE FROM messages WHERE account_id = ?1", [account_id])
+        .map_err(sqlite("reset_coverage messages error"))?;
     tx.execute(
         "DELETE FROM sync_state WHERE account_id = ?1 AND resource = 'Email'",
         [account_id],
@@ -428,7 +436,7 @@ mod tests {
     }
 
     #[test]
-    fn reset_coverage_forgets_coverage_membership_and_state_but_keeps_messages() {
+    fn reset_coverage_forgets_coverage_membership_state_and_messages() {
         let conn = setup_conn();
         let p = page(
             vec![email("e1", "t1", &["inbox"], 100)],
@@ -467,6 +475,6 @@ mod tests {
                 |r| r.get("messages"),
             )
             .expect("count");
-        assert_eq!(messages, 1);
+        assert_eq!(messages, 0, "#274: a kept email would be vouched for");
     }
 }

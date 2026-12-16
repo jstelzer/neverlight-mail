@@ -79,9 +79,9 @@ mailbox (with its attachments).
 
 Email summaries, keyed by `(account_id, email_id)`. Mailbox membership lives
 in `message_mailboxes`, not here (the legacy `mailbox_id` column, with its
-foreign key to `folders`, was dropped in step 6, #21). An email with no
-membership rows (after `reset_coverage`) has an empty `mailbox_ids` until
-it is fetched again, and doesn't count toward its thread.
+foreign key to `folders`, was dropped in step 6, #21). Every cached email
+has membership: one placed in no mailbox isn't saved, and `reset_coverage`
+drops the emails with their membership (#274).
 
 Where an email is shown is the view's, not the cache's (#21): a thread row
 carries the mailbox it was listed for (`ThreadSummary.mailbox_id`), which
@@ -321,11 +321,13 @@ How each path keeps it:
   `load_threads` lists nothing older than the mark, even rows the cache has
   (an old email moved in from another mailbox). A later page then never has
   to insert rows above ones already shown.
-- **`cannotCalculateChanges`**: `reset_coverage` drops every coverage row and
-  every membership row for the account, and the `Email` state. Messages and
-  bodies stay. Each mailbox re-fetches its head on its next page, which
-  rebuilds membership; emails still without membership are left out of
-  lists and conversations.
+- **`cannotCalculateChanges`**: `reset_coverage` drops the account's cached
+  emails (with bodies and attachments), every coverage and membership row,
+  and the `Email` state, in one transaction. Each mailbox re-fetches its head
+  on its next page, as for a new account, and a body is fetched again when
+  its email is opened. Emails kept would be claimed by the state the next
+  page seeds, refetched or not: one changed or deleted on the server
+  meanwhile would stay stale for good, a deleted one in search (#274).
 
 Page saves (`save_thread_page`) are atomic: the emails, their membership in
 every mailbox they're in, the new coverage, and, only if none is stored, the
@@ -466,8 +468,8 @@ or when the cache holds `max_per_mailbox` of its emails
 4. **Membership**: an email's membership rows equal its last-saved
    `mailbox_ids`. Moving every email of a thread out of a mailbox removes
    the thread's row there.
-5. **Reset recovery**: after `reset_coverage` every mailbox is uncovered and
-   the `Email` state is gone; messages and bodies survive.
+5. **Reset recovery**: after `reset_coverage` every mailbox is uncovered, and
+   the `Email` state and every cached email of the account are gone (#274).
 6. **State seeding**: a page save sets the `Email` state only if none exists.
 7. **Atomic deltas**: a delta batch's removals, saves and state are one
    transaction.
@@ -499,8 +501,9 @@ or when the cache holds `max_per_mailbox` of its emails
 
 1. **No body eviction**: bodies and attachments stay once fetched. The
    database grows until emails are removed by sync.
-2. **Blunt reset**: `cannotCalculateChanges` drops all coverage and
-   membership for the account. Rare, and correct.
+2. **Blunt reset**: `cannotCalculateChanges` drops the account's cached
+   emails, bodies included, with its coverage and membership. Rare, and
+   correct: nothing kept could be vouched for (#274).
 
 ## Test coverage
 
@@ -514,10 +517,10 @@ or when the cache holds `max_per_mailbox` of its emails
 | Thread aggregates | `thread_is_one_row_with_conversation_aggregates`, `trash_and_junk_do_not_count_unless_viewed`, `participants_are_distinct_and_capped`, `thread_row_matches_its_list_row_and_is_none_outside_the_mailbox` | `thread_queries.rs` |
 | Membership | `page_save_records_membership_in_every_mailbox`, `message_in_multiple_mailboxes_loads_from_both`, `delta_sync_move_removes_junction_row`, `moving_every_email_out_removes_the_row` | `coverage_queries.rs`, `message_queries.rs`, `thread_queries.rs` |
 | Conversations | `conversation_is_oldest_first_and_spans_mailboxes`, `saving_conversation_removes_emails_the_server_dropped`, `empty_server_thread_clears_the_conversation` | `thread_queries.rs` |
-| Reset recovery | `reset_coverage_forgets_coverage_membership_and_state_but_keeps_messages` | `coverage_queries.rs` |
+| Reset recovery | `reset_coverage_forgets_coverage_membership_state_and_messages` | `coverage_queries.rs` |
 | State seeding | `page_save_seeds_but_never_replaces_email_state` | `coverage_queries.rs` |
 | Atomic deltas | `delta_email_batch_removes_and_saves_atomically`, `delta_batch_saves_cross_mailbox_messages` | `message_queries.rs` |
-| No lost change (#269, #271) | `a_conversation_fetched_before_a_change_doesnt_undo_it`, `a_page_fetched_before_a_change_doesnt_undo_it`, `a_sync_that_saw_less_doesnt_undo_one_that_saw_more`, `a_folder_listing_read_before_a_rename_doesnt_undo_it` | `sync_race_tests.rs` |
+| No lost change (#269, #271) | `a_conversation_fetched_before_a_change_doesnt_undo_it`, `a_page_fetched_before_a_change_doesnt_undo_it`, `a_sync_that_saw_less_doesnt_undo_one_that_saw_more`, `a_folder_listing_read_before_a_rename_doesnt_undo_it`, `an_email_deleted_while_changes_couldnt_be_calculated_isnt_kept` (#274) | `sync_race_tests.rs` |
 | Subfolder paths (#271) | `a_renamed_parent_takes_its_subfolders_paths_with_it` | `sync_tests.rs` |
 | Unknown membership (#21) | `an_email_with_unknown_membership_does_not_count` | `thread_queries/list_tests.rs` |
 | No `messages.mailbox_id` (#21) | `dropping_messages_mailbox_id_keeps_the_mail`, `removing_an_emails_first_mailbox_keeps_it_in_the_others` | `schema_tests.rs`, `folder_queries_tests.rs` |

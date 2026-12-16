@@ -65,8 +65,8 @@ impl CacheHandle {
         .await
     }
 
-    /// Forget all coverage, mailbox membership, and `Email` state for the
-    /// account (after `cannotCalculateChanges`).
+    /// Forget the account's cached emails, coverage, mailbox membership and
+    /// `Email` state (after `cannotCalculateChanges`, #274).
     pub async fn reset_coverage(&self, account_id: String) -> Result<(), CacheError> {
         self.ask(|reply| CacheCmd::ResetCoverage { account_id, reply })
             .await
