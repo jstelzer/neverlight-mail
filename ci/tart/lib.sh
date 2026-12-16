@@ -16,6 +16,9 @@ NL_STATE="$NL_HOME/image-state"
 # cold build still passes (422 s, a little compression, no swap). The guest
 # keeps every page it touches, so the host gives up all of this while the
 # runner is on, idle VM included.
+# Host since #268: a Mac mini, M5 Pro, 15 cores, 24 GB. A warm job at this
+# size (2026-12-16, sampled each minute): host memory 58% free at its
+# lowest, about 7 GB compressed, no swap; 4.5 minutes for the whole job.
 NL_CPU="${NL_CPU:-12}"
 NL_MEMORY_MB="${NL_MEMORY_MB:-16384}"
 
