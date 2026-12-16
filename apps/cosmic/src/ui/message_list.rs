@@ -97,7 +97,8 @@ pub fn view<'a>(state: MessageListState<'a>) -> Element<'a, Message> {
     widget::scrollable(col).height(Length::Fill).into()
 }
 
-/// The search bar, the "did you mean" under it, and the order's picker.
+/// The search bar, the "did you mean" under it, what the results cover, and
+/// the order's picker.
 fn search_header<'a>(search: &SearchList<'a>) -> Element<'a, Message> {
     let mut col = widget::Column::new().spacing(2);
     let input = widget::text_input("Search: words, \"phrases\", from:, in:all…", search.query)
@@ -123,6 +124,9 @@ fn search_header<'a>(search: &SearchList<'a>) -> Element<'a, Message> {
                         .on_press(Message::SearchTakeSuggestion),
                 ),
         );
+    }
+    if let Some(coverage) = search.coverage {
+        col = col.push(widget::text::caption(coverage));
     }
     let labels: Vec<&'static str> = ORDERS.iter().map(|(_, label)| *label).collect();
     let selected = ORDERS.iter().position(|(order, _)| *order == search.order);

@@ -81,6 +81,18 @@ struct MessageListView: View {
                 }
             }
         }
+        // Above the rows while only this device has answered (#233).
+        .safeAreaInset(edge: .top) {
+            if state.isSearching, let coverage = state.searchCoverage {
+                Text(coverage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+                    .padding(.vertical, 4)
+                    .background(.bar)
+            }
+        }
         // Typing searches the cache; Return asks the servers (#222).
         .searchable(text: $state.searchQuery, prompt: "Search: words, from:, in:all…")
         .searchScopes($state.searchOrder) {

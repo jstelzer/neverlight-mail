@@ -72,6 +72,8 @@ final class MailState {
     var searchSuggestion: String?
     /// A server has another page of the search.
     var searchHasMore: Bool = false
+    /// What the search's rows cover, until a server answers (#233).
+    var searchCoverage: String?
     @ObservationIgnored var currentSearch: FfiSearch?
     /// The account the search started in; its rows carry no account label.
     @ObservationIgnored var searchedFrom: String?

@@ -87,6 +87,28 @@ extension MailStore {
         _ = try? await session.search_server(search.handle())
     }
 
+    /// What a search's rows cover until a server answers (#233): they come
+    /// from this device, whose bodies are only those of mail that was opened.
+    /// Once every server asked has answered, nil; a failed one is in the
+    /// status.
+    nonisolated static func searchCoverage(_ state: FfiServerState, rows: Int) -> String? {
+        #if os(iOS)
+        let ask = "Tap Search to search the server."
+        #else
+        let ask = "Press Return to search the server."
+        #endif
+        switch state {
+        case .NotAsked:
+            return rows == 0
+                ? "No matches on this device. \(ask)"
+                : "From this device: bodies only of mail you’ve opened. \(ask)"
+        case .Asking:
+            return "Searching the server…"
+        case .Answered:
+            return nil
+        }
+    }
+
     /// The rows as they stand. `labels`: account names by id; `searchedFrom`
     /// rows carry none.
     nonisolated static func searchProjection(

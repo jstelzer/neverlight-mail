@@ -1,11 +1,12 @@
 //! Search (#222) on screen: the query line while typing (with "did you
-//! mean"), the order in the list's title, and each row's snippet under it.
+//! mean"), the order in the list's title, each row's snippet under it, and
+//! under the list what the results cover (#233).
 
 use neverlight_mail_core::email::SnippetPart;
 use neverlight_mail_core::models::ThreadSummary;
-use neverlight_mail_core::search::SearchRow;
+use neverlight_mail_core::search::{SearchRow, ServerStatus};
 use ratatui::prelude::*;
-use ratatui::widgets::{ListItem, Paragraph};
+use ratatui::widgets::{Block, ListItem, Paragraph};
 
 use crate::app::{App, SearchMode, SearchState, order_label};
 
@@ -33,12 +34,49 @@ pub(super) fn render_status(frame: &mut Frame, app: &App, area: Rect) -> bool {
 }
 
 /// The list's title while it shows search results.
-pub(super) fn title(search: &SearchState) -> String {
+fn title(search: &SearchState) -> String {
     format!(" Search · {} (o) ", order_label(search.order))
 }
 
+/// The list while it shows search results: its title, its rows, and what
+/// they cover.
+pub(super) fn listing<'a>(
+    app: &'a App,
+    search: &'a SearchState,
+) -> (String, Vec<ListItem<'a>>, Option<&'static str>) {
+    let status = search.results.as_ref().map(|r| r.server_status());
+    let coverage = status.and_then(|status| coverage(&status, app.threads.len()));
+    (title(search), items(app, search), coverage)
+}
+
+/// The list's border with `coverage` along its bottom.
+pub(super) fn with_coverage<'a>(block: Block<'a>, coverage: Option<&'static str>) -> Block<'a> {
+    match coverage {
+        Some(text) => {
+            block.title_bottom(Line::from(text).style(Style::default().fg(Color::Yellow)))
+        }
+        None => block,
+    }
+}
+
+/// Under the list until a server answers: the rows come from this device,
+/// whose bodies are only those of mail that was opened (#233). Once every
+/// server asked has answered, nothing; a failed one is on the status line.
+fn coverage(status: &ServerStatus, rows: usize) -> Option<&'static str> {
+    match (status, rows) {
+        (ServerStatus::NotAsked, 0) => {
+            Some(" No matches on this device · Enter searches the server ")
+        }
+        (ServerStatus::NotAsked, _) => Some(
+            " From this device: bodies only of mail you've opened · Enter searches the server ",
+        ),
+        (ServerStatus::Asking, _) => Some(" Searching the server… "),
+        (ServerStatus::Answered { .. }, _) => None,
+    }
+}
+
 /// The list's rows: each thread's line, and under it what matched.
-pub(super) fn items<'a>(app: &'a App, search: &'a SearchState) -> Vec<ListItem<'a>> {
+fn items<'a>(app: &'a App, search: &'a SearchState) -> Vec<ListItem<'a>> {
     let rows: Vec<&SearchRow> = search
         .results
         .iter()
@@ -104,3 +142,7 @@ fn spans(parts: &[SnippetPart]) -> Vec<Span<'static>> {
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "search_tests.rs"]
+mod tests;

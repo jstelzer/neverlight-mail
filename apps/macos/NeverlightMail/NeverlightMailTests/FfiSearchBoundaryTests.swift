@@ -41,4 +41,14 @@ final class FfiSearchBoundaryTests: XCTestCase {
         XCTAssertEqual(projection.suggestion, "keys")
         XCTAssertEqual(MailStore.searchMoreAccounts(search), ["acct"])
     }
+
+    func testCoverageUntilAServerAnswers() throws {
+        let some = try XCTUnwrap(MailStore.searchCoverage(.NotAsked, rows: 3))
+        XCTAssertTrue(some.contains("this device") && some.contains("opened"), some)
+        XCTAssertTrue(some.contains("search the server"), some)
+        let none = try XCTUnwrap(MailStore.searchCoverage(.NotAsked, rows: 0))
+        XCTAssertTrue(none.hasPrefix("No matches on this device"), none)
+        XCTAssertEqual(MailStore.searchCoverage(.Asking, rows: 2), "Searching the server…")
+        XCTAssertNil(MailStore.searchCoverage(.Answered, rows: 0))
+    }
 }
