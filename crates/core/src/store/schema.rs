@@ -33,6 +33,11 @@ pub(super) const STEPS: &[Step] = &[
         "message_fts: to, cc, diacritics",
         super::search_index::rebuild_index,
     ),
+    // render_email_plain skips a stub plain part for the HTML (#233).
+    (
+        "re-render stub bodies",
+        super::body_queries::drop_stub_bodies,
+    ),
 ];
 
 /// The drafts database's migrations (#10), attached as `drafts`. Same rule:

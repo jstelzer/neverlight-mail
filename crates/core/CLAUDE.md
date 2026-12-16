@@ -211,7 +211,8 @@ crates/core/
 │       ├── sent_from.rs         — Addresses each account sent from, newest first (#152; drafts db,
 │       │                          recorded by drafts::send)
 │       ├── message_queries.rs   — Message CRUD, save/load/prune/delta
-│       ├── body_queries.rs      — Body cache load/save
+│       ├── body_queries.rs      — Body cache load/save; drop_stub_bodies (#233: a step that
+│       │                          drops bodies saved as a stub plain part, so they re-render)
 │       ├── flag_queries.rs      — Flag ops, pending-op expiry
 │       ├── search_queries.rs    — The cache's search (a SearchQuery, in a SearchOrder: newest,
 │       │                          oldest, or relevance by bm25; 200)

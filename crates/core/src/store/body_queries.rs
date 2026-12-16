@@ -1,5 +1,5 @@
 use super::error::{CacheError, sqlite};
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction};
 
 use crate::engine::models::AttachmentData;
 
@@ -102,3 +102,38 @@ pub(super) fn do_save_body(
     tx.commit().map_err(sqlite("Cache commit error"))?;
     Ok(())
 }
+
+/// Migration step: drop cached bodies whose plain text is a stub, such as a
+/// newsletter's "view in browser" part. They were saved before
+/// `render_email_plain` skipped such a part for the HTML (#233), so search
+/// indexed the stub. Dropped, the next view fetches and renders them again.
+/// A short plain-only message is dropped too and comes back the same.
+pub(super) fn drop_stub_bodies(tx: &Transaction) -> rusqlite::Result<()> {
+    let stubs: Vec<i64> = tx
+        .prepare("SELECT rowid, body_rendered FROM messages WHERE body_rendered IS NOT NULL")?
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, i64>("rowid")?,
+                row.get::<_, String>("body_rendered")?,
+            ))
+        })?
+        .filter_map(|row| match row {
+            Ok((rowid, body)) if neverlight_mail_html_safe_md::is_junk_plain(&body) => {
+                Some(Ok(rowid))
+            }
+            Ok(_) => None,
+            Err(e) => Some(Err(e)),
+        })
+        .collect::<rusqlite::Result<_>>()?;
+    let mut drop = tx.prepare(
+        "UPDATE messages SET body_rendered = NULL, body_markdown = NULL WHERE rowid = ?1",
+    )?;
+    for rowid in stubs {
+        drop.execute([rowid])?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "body_queries_tests.rs"]
+mod tests;

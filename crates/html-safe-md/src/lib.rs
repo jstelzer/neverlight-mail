@@ -230,12 +230,17 @@ pub fn render_email_with(
 
 /// Render an email body as plain text (no markdown formatting).
 ///
-/// Prefers `text_plain` when available; falls back to sanitized HTML → text.
+/// Picks the part as [`render_email`] does: `text_plain` unless it's a stub
+/// ([`is_junk_plain`], such as "view this email in your browser"), then the
+/// HTML, then the stub. The cache indexes this text for search (#233), so a
+/// stub here would hide the message's contents from it.
 /// The HTML is cleaned through ammonia first (same as the markdown path) to
 /// strip layout tables, styles, and scripts before converting to text.
 pub fn render_email_plain(text_plain: Option<&str>, text_html: Option<&str>) -> String {
     if let Some(plain) = text_plain {
-        return plain.to_string();
+        if !is_junk_plain(plain) {
+            return plain.to_string();
+        }
     }
 
     if let Some(html) = text_html {
@@ -249,6 +254,10 @@ pub fn render_email_plain(text_plain: Option<&str>, text_html: Option<&str>) -> 
             .string_from_read(clean.as_bytes(), 80)
             .unwrap_or_default();
         return post_process_plain(&text);
+    }
+
+    if let Some(plain) = text_plain {
+        return plain.to_string();
     }
 
     "[No displayable content]".to_string()

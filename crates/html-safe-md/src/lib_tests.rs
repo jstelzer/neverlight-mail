@@ -309,6 +309,22 @@ fn plain_text_falls_back_to_html() {
 }
 
 #[test]
+fn plain_text_skips_a_stub_plain_part_for_the_html() {
+    // A newsletter's "view in browser" plain part (#233).
+    let result = render_email_plain(
+        Some("View this email in your browser"),
+        Some("<p>The spring motorcycle insurance renewal is due.</p>"),
+    );
+    assert!(result.contains("motorcycle insurance"), "{result}");
+    assert!(!result.contains("View this email"), "{result}");
+}
+
+#[test]
+fn plain_text_keeps_a_short_plain_part_with_no_html() {
+    assert_eq!(render_email_plain(Some("ok, thanks"), None), "ok, thanks");
+}
+
+#[test]
 fn plain_text_no_content() {
     assert_eq!(render_email_plain(None, None), "[No displayable content]");
 }
