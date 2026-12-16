@@ -50,7 +50,8 @@ impl Fault {
     }
 }
 
-type Answer = Box<dyn FnMut(&Value) -> Value + Send>;
+/// A method's answer: its result, or a method error (`{"type": ...}`).
+type Answer = Box<dyn FnMut(&Value) -> Result<Value, Value> + Send>;
 
 #[derive(Default)]
 struct Script {
@@ -129,7 +130,17 @@ impl FakeJmap {
     pub(crate) fn on(
         &self,
         method: &str,
-        answer: impl FnMut(&Value) -> Value + Send + 'static,
+        mut answer: impl FnMut(&Value) -> Value + Send + 'static,
+    ) -> &Self {
+        self.on_result(method, move |args| Ok(answer(args)))
+    }
+
+    /// [`on`](Self::on), for an answer that can be a method error: `Err`
+    /// is the error's object, `{"type": "stateMismatch"}`.
+    pub(crate) fn on_result(
+        &self,
+        method: &str,
+        answer: impl FnMut(&Value) -> Result<Value, Value> + Send + 'static,
     ) -> &Self {
         self.lock().answers.insert(method.into(), Box::new(answer));
         self
@@ -313,7 +324,10 @@ fn respond(script: &Mutex<Script>, seen: Seen) -> Reply {
                 responses.push(json!(["error", { "type": kind }, id]));
             }
             None => match script.answers.get_mut(method) {
-                Some(answer) => responses.push(json!([method, answer(args), id])),
+                Some(answer) => match answer(args) {
+                    Ok(result) => responses.push(json!([method, result, id])),
+                    Err(error) => responses.push(json!(["error", error, id])),
+                },
                 None => responses.push(json!([
                     "error",
                     { "type": "unknownMethod", "description": format!("fake: no answer for {method}") },

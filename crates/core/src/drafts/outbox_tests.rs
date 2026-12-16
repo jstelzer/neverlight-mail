@@ -112,6 +112,14 @@ async fn a_queued_message_is_sent_and_leaves_the_outbox() {
             json!({ "created": { "draft": { "id": "M1" } } }),
             "s",
         ),
+        // Not submitted yet, in state es0 (#266).
+        vec![test_http::json_response(&json!({
+            "methodResponses": [
+                ["EmailSubmission/query", { "ids": [] }, "q"],
+                ["EmailSubmission/get", { "state": "es0", "list": [] }, "g"],
+            ],
+            "sessionState": "s1",
+        }))],
         answer(
             "EmailSubmission/set",
             json!({ "created": { "send": { "id": "S1" } } }),
@@ -130,7 +138,12 @@ async fn a_queued_message_is_sent_and_leaves_the_outbox() {
     assert!(cache.load_draft(id).await.expect("load").is_none());
     assert_eq!(
         methods(&mut bodies),
-        ["Identity/get", "Email/set", "EmailSubmission/set"]
+        [
+            "Identity/get",
+            "Email/set",
+            "EmailSubmission/query",
+            "EmailSubmission/set"
+        ]
     );
     // The next new message starts on the From just sent from (#152).
     assert_eq!(cache.sent_from("a".into()).await.expect("sent from"), [ME]);

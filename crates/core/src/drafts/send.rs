@@ -182,7 +182,7 @@ pub async fn send(
     mailboxes: SendMailboxes<'_>,
 ) -> Result<String, SendError> {
     let ready = push_for_sending(client, cache, id, identities, mailboxes).await?;
-    submit_pushed(client, cache, id, ready, mailboxes).await
+    submit_pushed(client, cache, id, ready, mailboxes, None).await
 }
 
 /// A draft pushed for sending: its server copy, and who sends it.
@@ -192,6 +192,13 @@ pub(super) struct Pushed {
     from: String,
     account_id: String,
     responds_to: Option<RespondsTo>,
+}
+
+impl Pushed {
+    /// The server copy that's sent.
+    pub(super) fn email_id(&self) -> &str {
+        &self.email_id
+    }
 }
 
 /// [`send`]'s first half: check the draft and push it. The outbox renews
@@ -239,13 +246,16 @@ pub(super) async fn push_for_sending(
 }
 
 /// [`send`]'s second half: submit the pushed copy, move it to Sent, and
-/// delete the local draft.
+/// delete the local draft. With `if_in_state`, the submission is made only
+/// if the server's `EmailSubmission` state is still that one (#266):
+/// otherwise it's refused, `stateMismatch`.
 pub(super) async fn submit_pushed(
     client: &JmapClient,
     cache: &CacheHandle,
     id: &DraftId,
     pushed: Pushed,
     mailboxes: SendMailboxes<'_>,
+    if_in_state: Option<String>,
 ) -> Result<String, SendError> {
     let Pushed {
         email_id,
@@ -255,14 +265,14 @@ pub(super) async fn submit_pushed(
         responds_to,
     } = pushed;
     let from = from.as_str();
-    let submit = client.method(
-        "EmailSubmission/set",
-        json!({
-            "create": { "send": { "identityId": identity_id, "emailId": email_id } },
-            "onSuccessUpdateEmail": { "#send": sent_patch(mailboxes) },
-        }),
-        "s",
-    );
+    let mut args = json!({
+        "create": { "send": { "identityId": identity_id, "emailId": email_id } },
+        "onSuccessUpdateEmail": { "#send": sent_patch(mailboxes) },
+    });
+    if let Some(state) = if_in_state {
+        args["ifInState"] = json!(state);
+    }
+    let submit = client.method("EmailSubmission/set", args, "s");
     let resp = client.call(vec![submit]).await?;
     let set = response(&resp, "s", "EmailSubmission/set")?;
     if let Some(refused) = refusal(set, from) {

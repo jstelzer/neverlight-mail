@@ -184,7 +184,17 @@ the drafts file never both send it; a claim older than
 submitting (`UPDATE … WHERE send_claimed_at = <its token>`), so a send still
 alive past the expiry (a slow upload, an app suspended mid-send) finds the
 claim taken over and doesn't submit, and requeue and fail match the token,
-so its outcome can't overwrite the drain that took over.
+so its outcome can't overwrite the drain that took over. A send can still
+stall after renewing (an iPhone suspended there): the claim then expires,
+another drain checks the server, finds nothing submitted and sends, and the
+stalled submission lands too. So, just before renewing, a send reads the
+copy's submissions with the server's `EmailSubmission` state, and submits
+with that state as `ifInState` (#266): of two racing submissions, the one
+that lands second is refused (`stateMismatch`), requeued, and found sent by
+the next drain. A submission from elsewhere on the account in between
+refuses it too, for a retry after the backoff. `crates/core/tla/Outbox.tla`
+models this; with a drain free to stall or die anywhere, the message is sent
+at most once.
 Before sending a message with a server copy, the drain checks that copy: if
 it has left Drafts or lost `$draft`, it was sent, and the local draft is just
 deleted. Still a draft, its submissions decide (#155): one `pending` or
