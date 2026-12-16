@@ -132,6 +132,8 @@ impl AppModel {
         if let Some(dialog) = editing_it {
             dialog.editing = None;
         }
+        // A read sent before this is stale (#256).
+        self.accounts[idx].masked_reads.changed();
         let MaskedEmails::Known(list) = &mut self.accounts[idx].masked else {
             return Task::none();
         };

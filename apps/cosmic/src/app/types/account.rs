@@ -36,6 +36,9 @@ pub struct AccountState {
     pub auto_reply: crate::app::AutoReplyState,
     /// Its masked addresses (#177): the cache, then the server.
     pub masked: crate::app::MaskedEmails,
+    /// Its masked list's reads and changes (#256): a read sent before a
+    /// change doesn't replace the list.
+    pub masked_reads: neverlight_mail_core::policy::ReadGuard,
     /// Whether its address books are syncing (#179): one sync at a time.
     pub contacts: crate::app::ContactsSyncing,
 }
@@ -67,6 +70,7 @@ impl AccountState {
             push: PushMode::Listening,
             auto_reply: crate::app::AutoReplyState::default(),
             masked: crate::app::MaskedEmails::default(),
+            masked_reads: Default::default(),
             contacts: crate::app::ContactsSyncing::Idle,
         }
     }

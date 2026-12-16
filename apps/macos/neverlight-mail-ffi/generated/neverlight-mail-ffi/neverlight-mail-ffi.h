@@ -697,6 +697,18 @@ void* __swift_bridge__$Vec_FfiSyncRetry$get_mut(void* vec_ptr, uintptr_t index);
 uintptr_t __swift_bridge__$Vec_FfiSyncRetry$len(void* vec_ptr);
 void* __swift_bridge__$Vec_FfiSyncRetry$as_ptr(void* vec_ptr);
 
+typedef struct FfiReadGuard FfiReadGuard;
+void __swift_bridge__$FfiReadGuard$_free(void* self);
+
+void* __swift_bridge__$Vec_FfiReadGuard$new(void);
+void __swift_bridge__$Vec_FfiReadGuard$drop(void* vec_ptr);
+void __swift_bridge__$Vec_FfiReadGuard$push(void* vec_ptr, void* item_ptr);
+void* __swift_bridge__$Vec_FfiReadGuard$pop(void* vec_ptr);
+void* __swift_bridge__$Vec_FfiReadGuard$get(void* vec_ptr, uintptr_t index);
+void* __swift_bridge__$Vec_FfiReadGuard$get_mut(void* vec_ptr, uintptr_t index);
+uintptr_t __swift_bridge__$Vec_FfiReadGuard$len(void* vec_ptr);
+void* __swift_bridge__$Vec_FfiReadGuard$as_ptr(void* vec_ptr);
+
 void* __swift_bridge__$ffi_refresh_gate(void);
 double __swift_bridge__$ffi_refresh_stuck_after_secs(void);
 struct __swift_bridge__$FfiRefreshDecision __swift_bridge__$FfiRefreshGate$request(void* self, struct __swift_bridge__$FfiUrgency urgency, double now_secs);
@@ -709,6 +721,10 @@ void* __swift_bridge__$ffi_sync_retry(void);
 struct __swift_bridge__$FfiRetry __swift_bridge__$FfiSyncRetry$failed(void* self);
 void __swift_bridge__$FfiSyncRetry$succeeded(void* self);
 bool __swift_bridge__$FfiSyncRetry$due(void* self, uint64_t ticket);
+void* __swift_bridge__$ffi_read_guard(void);
+uint64_t __swift_bridge__$FfiReadGuard$reading(void* self);
+void __swift_bridge__$FfiReadGuard$changed(void* self);
+bool __swift_bridge__$FfiReadGuard$current(void* self, uint64_t ticket);
 struct __swift_bridge__$FfiResponse __swift_bridge__$ffi_respond(struct __swift_bridge__$FfiRecovery recovery, struct __swift_bridge__$FfiDoing doing);
 uint64_t __swift_bridge__$ffi_reconnect_delay(uint32_t failures);
 double __swift_bridge__$ffi_poll_interval_secs(void);

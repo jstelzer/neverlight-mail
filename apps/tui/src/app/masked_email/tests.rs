@@ -308,3 +308,66 @@ async fn an_edit_landing_after_its_form_was_left_still_updates_the_list() {
     let off = &app.accounts[0].masked.list()[1];
     assert_eq!(off.for_domain.as_deref(), Some("https://b.example"));
 }
+
+/// #256: a refresh's read sent before a change, landing after it.
+#[tokio::test]
+async fn a_read_sent_before_a_change_doesnt_undo_it() {
+    let mut app = panel_open("off");
+    let before = list(); // what the server had when the read was sent
+    let read = app.accounts[0].masked_reads.reading();
+
+    // "off" enabled, and a new address made, while the read was out.
+    app.apply_masked_email(MaskedResult::Changed {
+        account_idx: 0,
+        id: "off".into(),
+        state: MaskedState::Enabled,
+        result: Ok(()),
+        failure: None,
+    });
+    app.apply_masked_email(MaskedResult::Created {
+        account_idx: 0,
+        result: Ok(masked(
+            "made",
+            "made@fm.com",
+            Some("x.example"),
+            MaskedState::Enabled,
+        )),
+        failure: None,
+    });
+    app.apply_masked_email(MaskedResult::Fetched {
+        account_idx: 0,
+        read,
+        result: Ok(MaskedEmails::Known(before)),
+    });
+
+    let list = app.accounts[0].masked.list();
+    let off = list.iter().find(|m| m.id == "off").expect("off");
+    assert_eq!(off.state, MaskedState::Enabled, "the enable was undone");
+    assert!(
+        list.iter().any(|m| m.id == "made"),
+        "the new address is gone"
+    );
+}
+
+#[tokio::test]
+async fn a_read_sent_after_the_last_change_replaces_the_list() {
+    let mut app = panel_open("off");
+    app.apply_masked_email(MaskedResult::Changed {
+        account_idx: 0,
+        id: "off".into(),
+        state: MaskedState::Enabled,
+        result: Ok(()),
+        failure: None,
+    });
+    let read = app.accounts[0].masked_reads.reading();
+    let newer = vec![masked("only", "only@fm.com", None, MaskedState::Enabled)];
+    app.apply_masked_email(MaskedResult::Fetched {
+        account_idx: 0,
+        read,
+        result: Ok(MaskedEmails::Known(newer)),
+    });
+    assert_eq!(
+        ids(&app.accounts[0].masked.list().iter().collect::<Vec<_>>()),
+        ["only"]
+    );
+}

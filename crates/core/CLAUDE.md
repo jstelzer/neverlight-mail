@@ -105,6 +105,8 @@ crates/core/
 │   │                         failure.rs (respond: Recovery × Doing → Response), backoff.rs
 │   │                         (reconnect_delay), sync_retry.rs (SyncRetry: a RetryLater sync is
 │   │                         retried after a backoff, a ticket made moot by any sync since, #146),
+│   │                         reads.rs (ReadGuard: a list read sent before a change the app
+│   │                         applied doesn't replace the list, #256),
 │   │                         refresh.rs (RefreshGate: start, queue, throttle,
 │   │                         stuck), push.rs (push_ended; poll every minute without push). Frontends keep the tasks; Swift calls it via the FFI
 │   ├── datefmt.rs          — Display dates in local time (list and full forms)
@@ -313,7 +315,12 @@ backoff. A sync that failed with `RetryLater` is retried by the frontend
 through a per-account `SyncRetry` (#146): `failed()` gives the wait (the
 reconnect backoff) and a ticket, the frontend then sends a `Routine` refresh
 if `due(ticket)`, and any sync since (`succeeded()` or another failure)
-makes the ticket stale. `Report` is never retried. A rejected credential never retries; a busy server keeps a working
+makes the ticket stale. `Report` is never retried. A whole list read from
+the server while the user changes it (masked addresses) goes through a
+per-list `ReadGuard` (#256): `reading()` when the read is sent, `changed()`
+for each change applied, and the answer replaces the list (and the cache)
+only if `current(ticket)`; a stale one is dropped, and the next read brings
+the rest. A rejected credential never retries; a busy server keeps a working
 session. Each frontend runs the response with its own tasks (tokio, iced
 tasks, Swift `Task`); none decides on its own.
 

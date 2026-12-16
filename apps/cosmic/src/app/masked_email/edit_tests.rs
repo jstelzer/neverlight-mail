@@ -153,3 +153,67 @@ fn a_bad_site_is_refused_before_anything_is_sent() {
     let error = app.masked_dialog.as_ref().and_then(|d| d.error.as_deref());
     assert_eq!(error, Some("\"not a site\" isn't a site (example.com)"));
 }
+
+/// #256: a refresh's read sent before a change, landing after it.
+#[test]
+fn a_read_sent_before_a_change_doesnt_undo_it() {
+    let mut app = model();
+    let before = app.accounts[0].masked.list().to_vec(); // when the read was sent
+    let read = app.accounts[0].masked_reads.reading();
+
+    let _ = app.handle_masked_email(MaskedMsg::Changed {
+        account_id: "a".into(),
+        id: "shop".into(),
+        state: MaskedState::Enabled,
+        result: Ok(()),
+        failure: None,
+    });
+    let _ = app.handle_masked_email(MaskedMsg::Created {
+        account_id: "a".into(),
+        result: Ok(masked("made", "x.example", "")),
+        failure: None,
+    });
+    let _ = app.handle_masked_email(MaskedMsg::Fetched(
+        "a".into(),
+        read,
+        Ok(MaskedEmails::Known(before)),
+    ));
+
+    assert_eq!(
+        address(&app, "shop").state,
+        MaskedState::Enabled,
+        "the enable was undone"
+    );
+    let list = app.accounts[0].masked.list();
+    assert!(
+        list.iter().any(|m| m.id == "made"),
+        "the new address is gone"
+    );
+}
+
+#[test]
+fn a_read_sent_after_the_last_change_replaces_the_list() {
+    let mut app = model();
+    edited(
+        &mut app,
+        "shop",
+        Purpose::typed("shop.example", "New").map_err(|e| e.to_string()),
+    );
+    let read = app.accounts[0].masked_reads.reading();
+    let _ = app.handle_masked_email(MaskedMsg::Fetched(
+        "a".into(),
+        read,
+        Ok(MaskedEmails::Known(vec![masked(
+            "only",
+            "only.example",
+            "",
+        )])),
+    ));
+    let ids: Vec<_> = app.accounts[0]
+        .masked
+        .list()
+        .iter()
+        .map(|m| m.id.as_str())
+        .collect();
+    assert_eq!(ids, ["only"]);
+}

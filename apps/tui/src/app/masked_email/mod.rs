@@ -9,7 +9,7 @@ use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::masked_email::{
     self, MaskedEmail, MaskedEmailAccess, MaskedState, Purpose,
 };
-use neverlight_mail_core::policy::Doing;
+use neverlight_mail_core::policy::{Doing, ReadTicket};
 
 use super::{App, AppEvent, BgResult};
 
@@ -51,6 +51,8 @@ pub enum MaskedResult {
     },
     Fetched {
         account_idx: usize,
+        /// When it was sent (#256).
+        read: ReadTicket,
         result: Result<MaskedEmails, Failure>,
     },
     Changed {
@@ -154,6 +156,7 @@ impl App {
         };
         let auth = acct.config.auth.clone();
         let account_id = acct.config.id.clone();
+        let read = acct.masked_reads.reading();
         let cache = self.cache.clone();
         let tx = self.bg_tx.clone();
         tokio::spawn(async move {
@@ -173,13 +176,9 @@ impl App {
             let result = match access {
                 MaskedEmailAccess::NotOffered => Ok(MaskedEmails::NotOffered),
                 MaskedEmailAccess::SignInAgain => Ok(MaskedEmails::SignInAgain),
+                // Cached when applied, if no change came since (#256).
                 MaskedEmailAccess::Offered => match masked_email::list(&client).await {
-                    Ok(Some(list)) => {
-                        if let Err(e) = cache.save_masked_emails(account_id, list.clone()).await {
-                            log::warn!("Caching masked addresses failed: {e}");
-                        }
-                        Ok(MaskedEmails::Known(list))
-                    }
+                    Ok(Some(list)) => Ok(MaskedEmails::Known(list)),
                     // The session changed since `access` read it.
                     Ok(None) => Ok(MaskedEmails::NotOffered),
                     Err(e) => Err(Failure::from(e)),
@@ -187,6 +186,7 @@ impl App {
             };
             let _ = tx.send(BgResult::MaskedEmail(MaskedResult::Fetched {
                 account_idx,
+                read,
                 result,
             }));
         });
@@ -353,12 +353,21 @@ impl App {
             }
             MaskedResult::Fetched {
                 account_idx,
+                read,
                 result,
             } => match result {
                 Ok(found) => {
-                    if let Some(acct) = self.accounts.get_mut(account_idx) {
-                        acct.masked = found;
+                    let Some(acct) = self.accounts.get_mut(account_idx) else {
+                        return;
+                    };
+                    // Sent before a change landed: the list as changed is
+                    // newer (#256). The next read brings the rest.
+                    if !acct.masked_reads.current(read) {
+                        log::debug!("Dropping a masked list read from before a change");
+                        return;
                     }
+                    acct.masked = found;
+                    self.cache_masked_emails(account_idx);
                 }
                 // The cached list, if any, stays; the next load tries again.
                 Err(e) => log::warn!("Reading masked addresses failed: {e}"),
@@ -410,6 +419,15 @@ impl App {
         };
         m.state = state;
         self.status = format!("{}: {}", m.email, state_label(state));
+        self.masked_changed(account_idx);
+    }
+
+    /// A change applied to the account's list: a read sent before it is
+    /// stale (#256). Cached.
+    fn masked_changed(&mut self, account_idx: usize) {
+        if let Some(acct) = self.accounts.get_mut(account_idx) {
+            acct.masked_reads.changed();
+        }
         self.cache_masked_emails(account_idx);
     }
 

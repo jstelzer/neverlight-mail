@@ -84,6 +84,8 @@ impl AppModel {
             dialog.new_note.clear();
         }
         let acct = &mut self.accounts[idx];
+        // A read sent before this is stale (#256).
+        acct.masked_reads.changed();
         let list = match &mut acct.masked {
             MaskedEmails::Known(list) => list,
             other => {

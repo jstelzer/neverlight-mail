@@ -44,7 +44,8 @@ src/
     │                  a watchdog task restarts one stuck past 90 s
     ├── masked_email/ — Masked Email (#177, core `masked_email`): mod.rs, each account's list
     │                  (`MaskedEmails`: the cache at once, then the server when its folders
-    │                  load); a message to one gets a line under its date (`sent_to_line`);
+    │                  load; a read sent before a change is dropped, `masked_reads`, core
+    │                  `ReadGuard`, #256, and cached only when applied); a message to one gets a line under its date (`sent_to_line`);
     │                  `M` opens `MaskedPanel`: the list (`d` disable, `e` enable, `x` `x`
     │                  delete, `n` new, Enter edit (#250): `form.rs`'s two fields, new or
     │                  edited (`FormFor`); `keys.rs`'s `decide` maps keys, tested without

@@ -90,6 +90,26 @@ final class FfiMaskedEmailBoundaryTests: XCTestCase {
         XCTAssertNil(state.maskedEmailSheet?.editing)
     }
 
+    /// #256: a read sent before a change, landing after it, doesn't undo
+    /// it; a read sent after the last change replaces the list.
+    @MainActor
+    func testAReadSentBeforeAChangeDoesntUndoIt() throws {
+        let state = MailState()
+        let before = MailStore.maskedAddresses(ffi_fixture_masked_emails())
+        state.maskedByAccount["a"] = .known(before)
+        let read = state.maskedReadGuard("a").reading()
+
+        var changed = before
+        changed[0].state = .disabled
+        state.maskedChanged("a", to: changed)
+        state.applyMaskedRead("a", read: read, list: before)
+        XCTAssertEqual(state.maskedByAccount["a"]?.list, changed)
+
+        let newer = Array(before.prefix(1))
+        state.applyMaskedRead("a", read: state.maskedReadGuard("a").reading(), list: newer)
+        XCTAssertEqual(state.maskedByAccount["a"]?.list, newer)
+    }
+
     func testRepeatedHandoffs() {
         for _ in 0..<500 {
             _ = ffi_fixture_masked_emails().masked_at(0)?.site?.toString()

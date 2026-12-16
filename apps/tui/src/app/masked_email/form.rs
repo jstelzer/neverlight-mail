@@ -215,7 +215,7 @@ impl App {
             MaskedEmails::Known(list) => list.push(made),
             other => *other = MaskedEmails::Known(vec![made]),
         }
-        self.cache_masked_emails(account_idx);
+        self.masked_changed(account_idx);
     }
 
     fn spawn_edit_masked_email(&mut self, id: String, email: String) {
@@ -304,6 +304,6 @@ impl App {
         *address = address.with_purpose(&purpose);
         let site = address.site().unwrap_or("no site given").to_owned();
         self.status = format!("Saved {}: {site}", address.email);
-        self.cache_masked_emails(account_idx);
+        self.masked_changed(account_idx);
     }
 }

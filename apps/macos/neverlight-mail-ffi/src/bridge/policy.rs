@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use neverlight_mail_core::error::Recovery;
 use neverlight_mail_core::policy::{
-    self, Doing, Finish, REFRESH_STUCK_AFTER, RefreshDecision, RefreshGate, Response, RetryTicket,
-    SyncRetry, Urgency,
+    self, Doing, Finish, REFRESH_STUCK_AFTER, ReadGuard, ReadTicket, RefreshDecision, RefreshGate,
+    Response, RetryTicket, SyncRetry, Urgency,
 };
 
 use super::declarations::{
@@ -174,6 +174,34 @@ impl FfiSyncRetry {
         self.last
             .filter(|t| t.get() == ticket)
             .is_some_and(|t| self.retry.due(t))
+    }
+}
+
+/// One list read while the app changes it (#256): core's `ReadGuard`.
+pub struct FfiReadGuard {
+    guard: ReadGuard,
+}
+
+pub fn ffi_read_guard() -> FfiReadGuard {
+    FfiReadGuard {
+        guard: ReadGuard::new(),
+    }
+}
+
+impl FfiReadGuard {
+    /// A read is being sent: its ticket.
+    pub fn reading(&self) -> u64 {
+        self.guard.reading().get()
+    }
+
+    /// A change was applied to the list.
+    pub fn changed(&mut self) {
+        self.guard.changed();
+    }
+
+    /// Whether the read `ticket` stands for may replace the list.
+    pub fn current(&self, ticket: u64) -> bool {
+        self.guard.current(ReadTicket::from_number(ticket))
     }
 }
 

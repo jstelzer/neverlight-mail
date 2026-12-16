@@ -106,6 +106,7 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, F
         history_sync,
         masked_access,
         push,
+        masked_cache: Default::default(),
     })
 }
 
