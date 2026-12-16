@@ -26,7 +26,7 @@ const MATCHES: &str = "m.rowid IN (SELECT rowid FROM message_fts WHERE message_f
 
 /// `folders`: each account searched, with its folders. A folder `in:`
 /// names counts in each account that has it, and is an error only if none
-/// does.
+/// does; `-in:` a folder none has excludes nothing, so it's dropped (#239).
 pub(super) fn local_filter(
     query: &SearchQuery,
     folders: &[(String, Vec<Folder>)],
@@ -50,7 +50,11 @@ pub(super) fn local_filter(
         }
         let (sql, params) = match &term.kind {
             TermKind::Text(_) | TermKind::Field(..) => continue,
-            TermKind::Folder(name) => in_folder(name, folders)?,
+            TermKind::Folder(name) => match (in_folder(name, folders), term.polarity) {
+                (Ok(found), _) => found,
+                (Err(SearchError::UnknownFolder(_)), Polarity::Exclude) => continue,
+                (Err(e), Polarity::Include) => return Err(e),
+            },
             TermKind::HasAttachment => ("m.has_attachments = 1".to_string(), vec![]),
             TermKind::Keyword(Keyword::Seen) => ("m.is_read = 1".to_string(), vec![]),
             TermKind::Keyword(Keyword::Flagged) => ("m.is_starred = 1".to_string(), vec![]),

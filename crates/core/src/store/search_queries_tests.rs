@@ -350,3 +350,24 @@ fn in_all_fails_only_if_no_account_has_the_folder() {
         .expect_err("no account has it");
     assert_eq!(err.to_string(), "No folder named \"receipts\"");
 }
+
+#[test]
+fn excluding_a_folder_no_account_has_excludes_nothing() {
+    // #239: none of their mail is in it.
+    let conn = two_accounts();
+    assert_eq!(found(&conn, "-in:receipts budget"), vec!["a-1", "a-2"]);
+    assert_eq!(
+        found(&conn, "in:all -in:receipts budget"),
+        vec!["a-1", "a-2", "b-1"]
+    );
+}
+
+#[test]
+fn in_all_excluding_a_folder_keeps_accounts_without_it() {
+    let conn = two_accounts();
+    // Only a has an archive; b's mail stays in, mb-2 there being its inbox.
+    assert_eq!(
+        found(&conn, "in:all -in:archive budget"),
+        vec!["a-1", "b-1"]
+    );
+}
