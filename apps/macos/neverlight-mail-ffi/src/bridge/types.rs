@@ -28,6 +28,8 @@ pub struct FfiJmapSession {
     /// The account's push (`bridge/push.rs`): what changed since Swift last
     /// handled it. Dropping the session stops its watch.
     pub(crate) push: std::sync::Arc<super::push::Push>,
+    /// Its cached masked list's reads and changes (#256).
+    pub(crate) masked_cache: super::masked_email::MaskedCache,
 }
 
 /// From addresses in order (`ordered_senders`, #152): an async method

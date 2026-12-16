@@ -60,3 +60,46 @@ fn an_address_and_an_edit_cross_with_the_site_to_edit() {
     assert_eq!(purpose.typed_site, "http://intranet.example:8080");
     assert!(!purpose.description.is_empty());
 }
+
+fn address(id: &str, state: MaskedState) -> MaskedEmail {
+    MaskedEmail {
+        id: id.into(),
+        email: format!("{id}@fm.com"),
+        state,
+        for_domain: None,
+        description: String::new(),
+        created_by: String::new(),
+        created_at: None,
+        last_message_at: None,
+    }
+}
+
+/// #256: a read sent before a change, saved after it, mustn't undo it in
+/// the cache.
+#[tokio::test]
+async fn a_read_sent_before_a_change_doesnt_undo_it_in_the_cache() {
+    let cache = CacheHandle::open_in_memory().expect("cache");
+    let kept = MaskedCache::default();
+    let before = vec![address("off", MaskedState::Disabled)];
+    kept.save_read(&cache, "a", kept.reading().await, before.clone())
+        .await;
+
+    let read = kept.reading().await; // a refresh's read goes out
+    kept.change(&cache, "a", |list| list[0].state = MaskedState::Enabled)
+        .await;
+    kept.save_read(&cache, "a", read, before).await; // and lands after
+
+    let cached = cache.masked_emails("a".into()).await.expect("read");
+    assert_eq!(
+        cached[0].state,
+        MaskedState::Enabled,
+        "the change was undone"
+    );
+
+    // A read sent after the change is saved.
+    let newer = vec![address("new", MaskedState::Enabled)];
+    kept.save_read(&cache, "a", kept.reading().await, newer)
+        .await;
+    let cached = cache.masked_emails("a".into()).await.expect("read");
+    assert_eq!(cached[0].id, "new");
+}

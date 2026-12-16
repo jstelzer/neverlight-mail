@@ -152,6 +152,9 @@ final class MailState {
     /// Per account: core's retries of syncs that failed with RetryLater
     /// (#146), and the wait for the latest one.
     var syncRetries: [String: FfiSyncRetry] = [:]
+    /// Each account's masked list reads and changes (#256): core's
+    /// `ReadGuard`, so a read sent before a change doesn't undo it.
+    var maskedReads: [String: FfiReadGuard] = [:]
     var syncRetryTasks: [String: Task<Void, Never>] = [:]
     var operationSequence: UInt64 = 0
     var hasPerformedInitialConnect = false

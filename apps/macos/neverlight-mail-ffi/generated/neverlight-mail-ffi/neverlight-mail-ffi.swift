@@ -4282,6 +4282,9 @@ public func ffi_refresh_stuck_after_secs() -> Double {
 public func ffi_sync_retry() -> FfiSyncRetry {
     FfiSyncRetry(ptr: __swift_bridge__$ffi_sync_retry())
 }
+public func ffi_read_guard() -> FfiReadGuard {
+    FfiReadGuard(ptr: __swift_bridge__$ffi_read_guard())
+}
 public func ffi_respond(_ recovery: FfiRecovery, _ doing: FfiDoing) -> FfiResponse {
     __swift_bridge__$ffi_respond(recovery.intoFfiRepr(), doing.intoFfiRepr()).intoSwiftRepr()
 }
@@ -5023,6 +5026,95 @@ extension FfiSyncRetry: Vectorizable {
 
     public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
         __swift_bridge__$Vec_FfiSyncRetry$len(vecPtr)
+    }
+}
+
+
+public class FfiReadGuard: FfiReadGuardRefMut {
+    var isOwned: Bool = true
+
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+
+    deinit {
+        if isOwned {
+            __swift_bridge__$FfiReadGuard$_free(ptr)
+        }
+    }
+}
+public class FfiReadGuardRefMut: FfiReadGuardRef {
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+}
+extension FfiReadGuardRefMut {
+    public func changed() {
+        __swift_bridge__$FfiReadGuard$changed(ptr)
+    }
+}
+public class FfiReadGuardRef {
+    var ptr: UnsafeMutableRawPointer
+
+    public init(ptr: UnsafeMutableRawPointer) {
+        self.ptr = ptr
+    }
+}
+extension FfiReadGuardRef {
+    public func reading() -> UInt64 {
+        __swift_bridge__$FfiReadGuard$reading(ptr)
+    }
+
+    public func current(_ ticket: UInt64) -> Bool {
+        __swift_bridge__$FfiReadGuard$current(ptr, ticket)
+    }
+}
+extension FfiReadGuard: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiReadGuard$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiReadGuard$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: FfiReadGuard) {
+        __swift_bridge__$Vec_FfiReadGuard$push(vecPtr, {value.isOwned = false; return value.ptr;}())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let pointer = __swift_bridge__$Vec_FfiReadGuard$pop(vecPtr)
+        if pointer == nil {
+            return nil
+        } else {
+            return (FfiReadGuard(ptr: pointer!) as! Self)
+        }
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiReadGuardRef> {
+        let pointer = __swift_bridge__$Vec_FfiReadGuard$get(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiReadGuardRef(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiReadGuardRefMut> {
+        let pointer = __swift_bridge__$Vec_FfiReadGuard$get_mut(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiReadGuardRefMut(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<FfiReadGuardRef> {
+        UnsafePointer<FfiReadGuardRef>(OpaquePointer(__swift_bridge__$Vec_FfiReadGuard$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiReadGuard$len(vecPtr)
     }
 }
 

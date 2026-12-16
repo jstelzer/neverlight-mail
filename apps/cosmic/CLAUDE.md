@@ -83,7 +83,8 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   │                            header's reply button opens a dialog on core's `VacationForm`
 │   │   ├── masked_email/          — Masked Email (#177, core `masked_email`): mod.rs, each account's
 │   │   │                            list (`MaskedEmails`: cache, then the server after each folder
-│   │   │                            sync); the dialog's messages (`MaskedMsg`: disable, enable,
+│   │   │                            sync; a read sent before a change is dropped, `masked_reads`,
+│   │   │                            core `ReadGuard`, #256, and cached only when applied); the dialog's messages (`MaskedMsg`: disable, enable,
 │   │   │                            delete after a confirm, copy, edit a row's site and note in
 │   │   │                            place, edit.rs, #250); `SignInAgain` opens core's re-auth
 │   │   │                            dialog with `ReauthReason::MaskedEmail` for its caption.

@@ -33,7 +33,8 @@ extension MailState {
             if maskedByAccount[accountId] == nil {
                 await showCachedMaskedEmails(accountId)
             }
-            maskedByAccount[accountId] = .known(try await store.maskedEmails(accountId: accountId))
+            let read = maskedReadGuard(accountId).reading()
+            applyMaskedRead(accountId, read: read, list: try await store.maskedEmails(accountId: accountId))
         } catch MailStoreError.noSession {
             // Connecting reads it.
         } catch {
@@ -41,6 +42,31 @@ extension MailState {
             Self.logger.warning(
                 "Reading masked addresses for \(accountId, privacy: .public) failed: \(errorMessage(error))")
         }
+    }
+
+    /// The server's list, read with ticket `read`: it replaces the account's
+    /// unless a change was applied since it was sent (#256). The list as
+    /// changed is newer; the next read brings the rest.
+    func applyMaskedRead(_ accountId: String, read: UInt64, list: [MaskedAddress]) {
+        guard maskedReadGuard(accountId).current(read) else {
+            Self.logger.debug("Dropping a masked list read from before a change")
+            return
+        }
+        maskedByAccount[accountId] = .known(list)
+    }
+
+    /// A change applied to the account's list: a read sent before it is
+    /// stale (#256).
+    func maskedChanged(_ accountId: String, to list: [MaskedAddress]) {
+        maskedReadGuard(accountId).changed()
+        maskedByAccount[accountId] = .known(list)
+    }
+
+    func maskedReadGuard(_ accountId: String) -> FfiReadGuard {
+        if let guarded = maskedReads[accountId] { return guarded }
+        let guarded = ffi_read_guard()
+        maskedReads[accountId] = guarded
+        return guarded
     }
 
     /// The cached list while the server's is read; the server's, if it came
@@ -91,7 +117,7 @@ extension MailState {
             if let i = list.firstIndex(where: { $0.id == address.id }) {
                 list[i].state = state
             }
-            maskedByAccount[sheet.accountId] = .known(list)
+            maskedChanged(sheet.accountId, to: list)
             setTransientStatus("\(address.email): \(state.label)")
         } catch {
             maskedEmailSheet?.error = "Couldn't change it: \(errorMessage(error))"
@@ -114,7 +140,7 @@ extension MailState {
         defer { maskedEmailSheet?.work = .idle }
         do {
             let made = try await store.createMaskedEmail(accountId: sheet.accountId, site: site, note: note)
-            maskedByAccount[sheet.accountId] = .known((maskedByAccount[sheet.accountId]?.list ?? []) + [made])
+            maskedChanged(sheet.accountId, to: (maskedByAccount[sheet.accountId]?.list ?? []) + [made])
             maskedEmailSheet?.highlight = made.id
             maskedEmailSheet?.made = made.id
             copyToClipboard(made.email)
@@ -162,7 +188,7 @@ extension MailState {
                 list[i] = list[i].with(purpose)
                 setTransientStatus("Saved \(list[i].email): \(purpose.site ?? "no site given")")
             }
-            maskedByAccount[sheet.accountId] = .known(list)
+            maskedChanged(sheet.accountId, to: list)
             if maskedEmailSheet?.editing?.id == edit.id {
                 maskedEmailSheet?.editing = nil
             }

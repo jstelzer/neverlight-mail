@@ -94,6 +94,16 @@ mod ffi_policy {
         fn due(&self, ticket: u64) -> bool;
     }
     extern "Rust" {
+        // One list read while the app changes it (#256), core's ReadGuard:
+        // a ticket when a read is sent, each change applied marked, and the
+        // read's answer applied only if current.
+        type FfiReadGuard;
+        fn ffi_read_guard() -> FfiReadGuard;
+        fn reading(&self) -> u64;
+        fn changed(&mut self);
+        fn current(&self, ticket: u64) -> bool;
+    }
+    extern "Rust" {
         fn ffi_respond(recovery: FfiRecovery, doing: FfiDoing) -> FfiResponse;
         // Seconds to wait after `failures` consecutive failures, counting
         // the one just seen.

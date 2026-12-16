@@ -7,6 +7,9 @@ use neverlight_mail_core::masked_email::{
     self, MaskedEmail, MaskedEmailAccess, MaskedEmailError, MaskedState, NewMaskedEmail, Purpose,
 };
 
+use neverlight_mail_core::policy::{ReadGuard, ReadTicket};
+use neverlight_mail_core::store::CacheHandle;
+
 use super::declarations::{FfiMaskedAccess, FfiMaskedEmail, FfiMaskedPurpose, FfiMaskedState};
 use super::ffi::FfiError;
 use super::types::FfiJmapSession;
@@ -100,8 +103,13 @@ impl FfiJmapSession {
         if self.masked_access != MaskedEmailAccess::Offered {
             return Ok(FfiMaskedList::new(Vec::new()));
         }
+        let read = self.masked_cache.reading().await;
         let list = masked_email::list(&self.client).await?.unwrap_or_default();
-        self.save_list(list.clone()).await;
+        if let Some(cache) = &self.cache {
+            self.masked_cache
+                .save_read(cache, &self.account_id, read, list.clone())
+                .await;
+        }
         Ok(FfiMaskedList::new(list))
     }
 
@@ -156,25 +164,60 @@ impl FfiJmapSession {
         Ok(ffi_purpose(&purpose))
     }
 
-    /// A change the server took, made to the cached list too. Unread, it's
-    /// left: the next read from the server replaces it.
+    /// A change the server took, made to the cached list too.
     async fn change_cached(&self, change: impl FnOnce(&mut Vec<MaskedEmail>)) {
-        let Some(cache) = &self.cache else {
-            return;
-        };
-        let Ok(mut list) = cache.masked_emails(self.account_id.clone()).await else {
+        if let Some(cache) = &self.cache {
+            self.masked_cache
+                .change(cache, &self.account_id, change)
+                .await;
+        }
+    }
+}
+
+/// The account's cached list, kept so a read sent before a change doesn't
+/// undo it (#256): core's `ReadGuard`, under one lock that orders each
+/// read's save after or before each change, never between its check and
+/// its write.
+#[derive(Debug, Default)]
+pub(crate) struct MaskedCache {
+    reads: tokio::sync::Mutex<ReadGuard>,
+}
+
+impl MaskedCache {
+    /// A read from the server is being sent.
+    pub(crate) async fn reading(&self) -> ReadTicket {
+        self.reads.lock().await.reading()
+    }
+
+    /// The read's list, saved unless a change came since it was sent.
+    pub(crate) async fn save_read(
+        &self,
+        cache: &CacheHandle,
+        account_id: &str,
+        read: ReadTicket,
+        list: Vec<MaskedEmail>,
+    ) {
+        let reads = self.reads.lock().await;
+        if reads.current(read) {
+            let _ = cache.save_masked_emails(account_id.to_owned(), list).await;
+        }
+    }
+
+    /// A change the server took, made to the cached list. Unread, it's
+    /// left: the next read from the server replaces it.
+    pub(crate) async fn change(
+        &self,
+        cache: &CacheHandle,
+        account_id: &str,
+        change: impl FnOnce(&mut Vec<MaskedEmail>),
+    ) {
+        let mut reads = self.reads.lock().await;
+        reads.changed();
+        let Ok(mut list) = cache.masked_emails(account_id.to_owned()).await else {
             return;
         };
         change(&mut list);
-        self.save_list(list).await;
-    }
-
-    async fn save_list(&self, list: Vec<MaskedEmail>) {
-        if let Some(cache) = &self.cache {
-            let _ = cache
-                .save_masked_emails(self.account_id.clone(), list)
-                .await;
-        }
+        let _ = cache.save_masked_emails(account_id.to_owned(), list).await;
     }
 }
 

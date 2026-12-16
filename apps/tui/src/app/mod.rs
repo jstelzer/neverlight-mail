@@ -110,6 +110,9 @@ pub struct AccountState {
     pub auto_reply: vacation::AutoReplyState,
     /// Its masked addresses (#177), from the cache, then the server.
     pub masked: masked_email::MaskedEmails,
+    /// Its masked list's reads and changes (#256): a read sent before a
+    /// change doesn't replace the list.
+    pub masked_reads: neverlight_mail_core::policy::ReadGuard,
     /// Whether its address books are syncing (#179): one sync at a time.
     pub contacts: contacts::ContactsSyncing,
 }
@@ -129,6 +132,7 @@ impl AccountState {
             backfill_pause: Arc::new(AtomicBool::new(false)),
             auto_reply: vacation::AutoReplyState::default(),
             masked: masked_email::MaskedEmails::default(),
+            masked_reads: Default::default(),
             contacts: contacts::ContactsSyncing::Idle,
         }
     }

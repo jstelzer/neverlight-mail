@@ -13,7 +13,7 @@ use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::masked_email::{
     self, MaskedEmail, MaskedEmailAccess, MaskedState, Purpose,
 };
-use neverlight_mail_core::policy::Doing;
+use neverlight_mail_core::policy::{Doing, ReadTicket};
 use neverlight_mail_core::setup::SetupModel;
 
 use super::{AppModel, Message};
@@ -51,7 +51,8 @@ impl MaskedEmails {
 pub enum MaskedMsg {
     /// The cached list, while the server's is fetched.
     Cached(String, Vec<MaskedEmail>),
-    Fetched(String, Result<MaskedEmails, Failure>),
+    /// The server's list; the ticket is when it was sent (#256).
+    Fetched(String, ReadTicket, Result<MaskedEmails, Failure>),
     /// Open the dialog for this account, with this address highlighted.
     Open(String, Option<String>),
     /// Disable or enable at once; delete asks first (`ConfirmDelete`).
@@ -201,24 +202,16 @@ impl AppModel {
                 return Task::none();
             }
             MaskedEmailAccess::Offered => {
-                let (cache, account_id) = (self.cache.clone(), account_id.clone());
+                let (read, account_id) = (acct.masked_reads.reading(), account_id.clone());
                 cosmic::task::future(async move {
+                    // Cached when applied, if no change came since (#256).
                     let result = match masked_email::list(&client).await {
-                        Ok(Some(list)) => {
-                            if let Some(cache) = &cache
-                                && let Err(e) = cache
-                                    .save_masked_emails(account_id.clone(), list.clone())
-                                    .await
-                            {
-                                log::warn!("Caching masked addresses failed: {e}");
-                            }
-                            Ok(MaskedEmails::Known(list))
-                        }
+                        Ok(Some(list)) => Ok(MaskedEmails::Known(list)),
                         // The session changed since `access` read it.
                         Ok(None) => Ok(MaskedEmails::NotOffered),
                         Err(e) => Err(Failure::from(e)),
                     };
-                    Message::MaskedEmail(MaskedMsg::Fetched(account_id, result))
+                    Message::MaskedEmail(MaskedMsg::Fetched(account_id, read, result))
                 })
             }
         };
@@ -251,17 +244,37 @@ impl AppModel {
                 }
                 Task::none()
             }
-            MaskedMsg::Fetched(account_id, result) => {
-                match result {
-                    Ok(found) => {
-                        if let Some(idx) = self.account_index(&account_id) {
-                            self.accounts[idx].masked = found;
-                        }
-                    }
+            MaskedMsg::Fetched(account_id, read, result) => {
+                let found = match result {
+                    Ok(found) => found,
                     // The cached list, if any, stays; the next sync tries again.
-                    Err(e) => log::warn!("Reading masked addresses failed: {e}"),
+                    Err(e) => {
+                        log::warn!("Reading masked addresses failed: {e}");
+                        return Task::none();
+                    }
+                };
+                let Some(idx) = self.account_index(&account_id) else {
+                    return Task::none();
+                };
+                let acct = &mut self.accounts[idx];
+                // Sent before a change landed: the list as changed is newer
+                // (#256). The next read brings the rest.
+                if !acct.masked_reads.current(read) {
+                    log::debug!("Dropping a masked list read from before a change");
+                    return Task::none();
                 }
-                Task::none()
+                acct.masked = found;
+                let (Some(cache), MaskedEmails::Known(list)) = (self.cache.clone(), &acct.masked)
+                else {
+                    return Task::none();
+                };
+                let list = list.clone();
+                cosmic::task::future(async move {
+                    if let Err(e) = cache.save_masked_emails(account_id, list).await {
+                        log::warn!("Caching masked addresses failed: {e}");
+                    }
+                    Message::Noop
+                })
             }
             MaskedMsg::Open(account_id, highlight) => {
                 self.masked_dialog = Some(MaskedDialog {
@@ -407,6 +420,8 @@ impl AppModel {
                 None => Task::none(),
             };
         }
+        // A read sent before this is stale (#256).
+        self.accounts[idx].masked_reads.changed();
         let MaskedEmails::Known(list) = &mut self.accounts[idx].masked else {
             return Task::none();
         };

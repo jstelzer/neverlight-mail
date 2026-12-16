@@ -11,6 +11,7 @@
 mod backoff;
 mod failure;
 mod push;
+mod reads;
 mod refresh;
 mod sync_retry;
 
@@ -18,6 +19,7 @@ pub use backoff::reconnect_delay;
 pub use failure::{Doing, Response, respond};
 pub use push::{POLL_INTERVAL, PUSH_REPROBE_AFTER, PushEnded};
 pub(crate) use push::{PushResponse, RELISTEN_AFTER_CLOSE, push_ended};
+pub use reads::{ReadGuard, ReadTicket};
 pub use refresh::{
     Finish, REFRESH_STUCK_AFTER, RefreshDecision, RefreshGate, RefreshTicket, Urgency,
 };
