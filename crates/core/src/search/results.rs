@@ -84,6 +84,16 @@ struct Row {
     row: SearchRow,
     /// Its place in the cache's results, which are already in the order.
     cache_rank: Option<usize>,
+    listed: Listed,
+}
+
+/// Whether a row is in the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Listed {
+    Shown,
+    /// Its thread is being moved out of the results (#236): hidden until
+    /// the move fails, kept so a server's page doesn't bring it back.
+    MovedAway,
 }
 
 impl Results {
@@ -106,6 +116,7 @@ impl Results {
                     found: Found::Cache,
                 },
                 cache_rank,
+                listed: Listed::Shown,
             });
         }
         results
@@ -132,6 +143,7 @@ impl Results {
                         found: Found::Server,
                     },
                     cache_rank: None,
+                    listed: Listed::Shown,
                 });
                 continue;
             };
@@ -171,7 +183,35 @@ impl Results {
 
     /// The rows, in the search's order.
     pub fn rows(&self) -> impl Iterator<Item = &SearchRow> {
-        self.rows.iter().map(|r| &r.row)
+        self.rows
+            .iter()
+            .filter(|r| r.listed == Listed::Shown)
+            .map(|r| &r.row)
+    }
+
+    /// The row of thread `thread_id` in `account_id`, if it's listed: how a
+    /// list row finds its snippet, never by place (#236).
+    pub fn row(&self, account_id: &str, thread_id: &str) -> Option<&SearchRow> {
+        let at = self.thread_position(account_id, thread_id)?;
+        let row = &self.rows[at];
+        (row.listed == Listed::Shown).then_some(&row.row)
+    }
+
+    /// The thread is being moved out of the list: it leaves the rows, and
+    /// a later page doesn't bring it back.
+    pub fn hide_thread(&mut self, account_id: &str, thread_id: &str) {
+        self.set_listed(account_id, thread_id, Listed::MovedAway);
+    }
+
+    /// The move failed: the thread is back in its place.
+    pub fn unhide_thread(&mut self, account_id: &str, thread_id: &str) {
+        self.set_listed(account_id, thread_id, Listed::Shown);
+    }
+
+    fn set_listed(&mut self, account_id: &str, thread_id: &str, listed: Listed) {
+        if let Some(at) = self.thread_position(account_id, thread_id) {
+            self.rows[at].listed = listed;
+        }
     }
 
     /// The accounts whose server has another page, and where it starts.
@@ -207,9 +247,12 @@ impl Results {
 
     /// The row of `email`'s thread in its account, if there's one.
     fn position(&self, email: &MessageSummary) -> Option<usize> {
-        let thread = thread_of(email);
+        self.thread_position(&email.account_id, thread_of(email))
+    }
+
+    fn thread_position(&self, account_id: &str, thread_id: &str) -> Option<usize> {
         self.rows.iter().position(|r| {
-            r.row.email.account_id == email.account_id && thread_of(&r.row.email) == thread
+            r.row.email.account_id == account_id && thread_of(&r.row.email) == thread_id
         })
     }
 

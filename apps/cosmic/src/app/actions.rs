@@ -196,9 +196,7 @@ impl AppModel {
                         if let Some((row, original_index)) =
                             self.pending_move_restore.remove(&thread)
                         {
-                            let insert_at = original_index.min(self.threads.len());
-                            self.threads.insert(insert_at, row);
-                            self.selected_thread = Some(insert_at);
+                            self.restore_moved_thread(row, original_index);
                         }
                         log::error!("Move operation failed: {}", e);
                         self.set_recoverable_action_error(RecoverableActionError {
@@ -430,12 +428,35 @@ impl AppModel {
         self.move_intent_for_index(index, "archive")
     }
 
+    /// A failed move's row back in the list, selected: in a search, back in
+    /// the results, which put it in its place.
+    fn restore_moved_thread(&mut self, row: ThreadSummary, original_index: usize) {
+        // Leaving a search drops its results, so these are the list's.
+        if let Some(results) = &mut self.search.results {
+            results.unhide_thread(&row.account_id, &row.thread_id);
+            self.show_search_rows();
+            self.selected_thread = self
+                .threads
+                .iter()
+                .position(|t| t.account_id == row.account_id && t.thread_id == row.thread_id);
+            return;
+        }
+        let insert_at = original_index.min(self.threads.len());
+        self.threads.insert(insert_at, row);
+        self.selected_thread = Some(insert_at);
+    }
+
     /// Optimistically remove a row from the list and adjust selection.
     pub(super) fn remove_thread_optimistic(&mut self, index: usize) -> Option<ThreadSummary> {
         if index >= self.threads.len() {
             return None;
         }
         let removed = self.threads.remove(index);
+        // Out of the search's rows too, so a page doesn't bring it back
+        // while the move is out (#236).
+        if let Some(results) = &mut self.search.results {
+            results.hide_thread(&removed.account_id, &removed.thread_id);
+        }
         match self.selected_thread {
             Some(sel) if sel == index => {
                 self.selected_thread = if self.threads.is_empty() {

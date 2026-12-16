@@ -34,7 +34,7 @@ pub struct SearchState {
     /// "Did you mean", while the cache finds nothing.
     pub suggestion: Option<Suggestion>,
     /// The accounts whose servers this query asks (after Enter).
-    asked: Vec<String>,
+    pub(super) asked: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,6 +154,9 @@ impl App {
         if let Some(search) = &mut self.search {
             search.asked = asked;
         }
+        // A folder load already sent would replace the results when it
+        // came back (#238): starting the lane makes it stale.
+        self.start_lane(Lane::Folder);
         let lane_epoch = self.start_lane(Lane::Search);
         if parsed.is_empty() {
             if let Some(search) = &mut self.search {
@@ -285,7 +288,7 @@ impl App {
     }
 
     /// The list as the results stand, the selected thread kept selected.
-    fn show_search_rows(&mut self) {
+    pub(super) fn show_search_rows(&mut self) {
         let Some(search) = &self.search else {
             return;
         };

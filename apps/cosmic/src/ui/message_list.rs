@@ -45,7 +45,9 @@ pub fn view<'a>(state: MessageListState<'a>) -> Element<'a, Message> {
     }
 
     for (index, thread) in threads.iter().enumerate() {
-        let row = search.as_ref().and_then(|s| s.rows.get(index)).copied();
+        let row = search
+            .as_ref()
+            .and_then(|s| s.rows.get(index).copied().flatten());
         let row_content = row_content(thread, row);
 
         let mut btn = widget::button::custom(row_content)

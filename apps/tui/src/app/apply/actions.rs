@@ -53,10 +53,19 @@ impl App {
             }
             Err(e) => {
                 self.phase = Phase::Error;
-                // Re-insert the row on failure
+                // Re-insert the row on failure: in a search, back in the
+                // results, which put it in its place.
                 if let Some((idx, thread)) = *thread {
-                    let insert_at = idx.min(self.threads.len());
-                    self.threads.insert(insert_at, thread);
+                    match self.search.as_mut().and_then(|s| s.results.as_mut()) {
+                        Some(results) => {
+                            results.unhide_thread(&thread.account_id, &thread.thread_id);
+                            self.show_search_rows();
+                        }
+                        None => {
+                            let insert_at = idx.min(self.threads.len());
+                            self.threads.insert(insert_at, thread);
+                        }
+                    }
                 }
                 self.status = format!("Move error: {e}");
                 if let Some(account_idx) = self.account_idx_by_id(&account_id) {

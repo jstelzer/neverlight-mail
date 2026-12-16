@@ -1,5 +1,6 @@
 use neverlight_mail_core::FlagOp;
 use neverlight_mail_core::error::Failure;
+use neverlight_mail_core::models::ThreadSummary;
 use neverlight_mail_core::{rights, threads};
 
 use super::{App, BgResult, Lane};
@@ -73,33 +74,19 @@ impl App {
     /// Move the selected thread's emails in this mailbox to the folder with
     /// `target_role`.
     pub(super) fn move_to_folder(&mut self, target_role: &str) {
-        let Some(dest_mailbox_id) =
-            neverlight_mail_core::mailbox::find_by_role(&self.active().folders, target_role)
-        else {
-            self.status = format!("No {target_role} folder found");
-            return;
-        };
-        let Some((account_idx, selected)) = self.selected_with_account() else {
-            return;
+        let (account_idx, dest_mailbox_id) = match self.move_destination(target_role) {
+            Ok(Some(found)) => found,
+            Ok(None) => return,
+            Err(refused) => {
+                self.status = refused;
+                return;
+            }
         };
         let Some(client) = self.accounts[account_idx].client.clone() else {
             return;
         };
-        let folders = &self.accounts[account_idx].folders;
-        let from = &selected.mailbox_id;
-        if let Err(refused) = rights::check_move(folders, from, &dest_mailbox_id) {
-            self.status = refused.to_string();
-            return;
-        }
 
-        let idx = self.selected_thread;
-        let thread = self.threads.remove(idx);
-        if self.selected_thread >= self.threads.len() && !self.threads.is_empty() {
-            self.selected_thread = self.threads.len() - 1;
-        }
-        if self.open_thread.as_deref() == Some(thread.thread_id.as_str()) {
-            self.close_conversation();
-        }
+        let (idx, thread) = self.remove_selected();
 
         let account_id = thread.account_id.clone();
         let lane_epoch = self.start_account_lane(&account_id, Lane::Mutation);
@@ -119,5 +106,45 @@ impl App {
             });
         });
         self.register_account_lane_task(&account_id, Lane::Mutation, handle);
+    }
+
+    /// Where the selected thread moves for `target_role`: its account and
+    /// that account's folder with the role, the rights checked. `None` with
+    /// nothing selected; `Err` says why not.
+    pub(super) fn move_destination(
+        &self,
+        target_role: &str,
+    ) -> Result<Option<(usize, String)>, String> {
+        let Some((account_idx, selected)) = self.selected_with_account() else {
+            return Ok(None);
+        };
+        // The thread's own account's folders: an in:all result can be
+        // another account's than the active one (#237).
+        let folders = &self.accounts[account_idx].folders;
+        let Some(dest_mailbox_id) =
+            neverlight_mail_core::mailbox::find_by_role(folders, target_role)
+        else {
+            return Err(format!("No {target_role} folder found"));
+        };
+        rights::check_move(folders, &selected.mailbox_id, &dest_mailbox_id)
+            .map_err(|refused| refused.to_string())?;
+        Ok(Some((account_idx, dest_mailbox_id)))
+    }
+
+    /// The selected thread out of the list, for a move: out of the search's
+    /// rows too, so the rest keep their own snippets (#236).
+    pub(super) fn remove_selected(&mut self) -> (usize, ThreadSummary) {
+        let idx = self.selected_thread;
+        let thread = self.threads.remove(idx);
+        if let Some(results) = self.search.as_mut().and_then(|s| s.results.as_mut()) {
+            results.hide_thread(&thread.account_id, &thread.thread_id);
+        }
+        if self.selected_thread >= self.threads.len() && !self.threads.is_empty() {
+            self.selected_thread = self.threads.len() - 1;
+        }
+        if self.open_thread.as_deref() == Some(thread.thread_id.as_str()) {
+            self.close_conversation();
+        }
+        (idx, thread)
     }
 }

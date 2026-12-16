@@ -77,6 +77,8 @@ src/
     │                  alone (`spawn_load_threads`); moving folder or account leaves it.
     │                  ui/search.rs: the typing line, the order in the title, snippets
     ├── sync.rs      — Folder, thread-page and conversation loading (core `threads`)
+    ├── test_support.rs — (tests) an `App` on an in-memory cache, accounts that never connect;
+    │                  a search's server hits shown, the selection moved away (#236–#238)
     ├── vacation.rs  — The auto-reply (#178, core `vacation`): `A` opens a panel on core's
     │                  `VacationForm` (on/off, first day away, day back, subject, text);
     │                  Ctrl-S saves. Each account's is read when its folders load
