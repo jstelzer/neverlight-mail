@@ -763,6 +763,37 @@ linux *cmd:
 linux-shell:
     ci/linux/run.sh bash
 
+# The COSMIC and terminal clients, built and installed on a Linux desktop
+# box (#244). The box doesn't build: dist-linux runs in the Linux container
+# for the box's architecture (emulated if it isn't this machine's), and the
+# box installs that tarball into ~/.local with its install.sh, as a user
+# would. HOST is an ssh destination; the script runs there under bash,
+# whatever the login shell.
+# Build the release tarball and install it on a Linux desktop box
+linux-install host="abyss":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "$(ssh "{{host}}" uname -m)" in
+    x86_64) arch=x86_64 platform=linux/amd64 ;;
+    aarch64) arch=aarch64 platform=linux/arm64 ;;
+    *) echo "linux-install: {{host}} isn't x86_64 or aarch64" >&2; exit 1 ;;
+    esac
+    version="$(git describe --tags --match 'v*' --dirty)"
+    LINUX_PLATFORM="${platform}" ci/linux/run.sh just dist-linux "${version}"
+    name="neverlight-mail-${version}-linux-${arch}.tar.gz"
+    tarball="target/dist/${name}"
+    remote="$(ssh "{{host}}" mktemp -d /tmp/neverlight-install.XXXXXX)"
+    scp -q "${tarball}" "${tarball}.sha256" "{{host}}:${remote}/"
+    ssh "{{host}}" bash -s -- "${remote}" "${name}" <<'EOF'
+    set -euo pipefail
+    cd "$1"
+    trap 'rm -rf "$1"' EXIT
+    sha256sum --quiet -c "$2.sha256"
+    tar -xzf "$2"
+    "./${2%.tar.gz}/install.sh"
+    EOF
+    echo "✓ ${name} installed on {{host}}"
+
 # Delete the Linux container's images and volumes (cargo cache, target dirs)
 linux-clean:
     #!/usr/bin/env bash
