@@ -1,7 +1,8 @@
 use rusqlite::Connection;
 
+use super::super::accounts::do_remove_account;
 use super::super::coverage_queries::do_reset_coverage;
-use super::super::folder_queries::{do_remove_account, do_remove_folders_by_id};
+use super::super::folder_queries::do_remove_folders_by_id;
 use super::super::message_queries::{do_delta_email_batch, do_remove_message, do_save_messages};
 use super::super::migrate::run;
 use super::super::schema::STEPS;

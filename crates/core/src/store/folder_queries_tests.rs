@@ -360,7 +360,7 @@ fn coverage_goes_with_its_mailbox_or_account() {
     assert!(!covered("a", "mb2"));
     assert!(!covered("a", "mb3"));
 
-    do_remove_account(&conn, "a").expect("remove account");
+    super::super::accounts::do_remove_account(&conn, "a").expect("remove account");
     assert!(!covered("a", "mb1"));
     assert!(covered("b", "mb1"));
 }

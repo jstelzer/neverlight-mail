@@ -378,3 +378,34 @@ async fn a_full_mailbox_fetch_that_fails_keeps_the_folders() {
         "asks for changes again next time"
     );
 }
+
+/// #259: a sync running when its account is removed mustn't write the
+/// account back into the cache.
+#[tokio::test]
+async fn a_sync_that_lands_after_its_account_is_removed_writes_nothing() {
+    let fake = FakeJmap::start().await;
+    fake.on("Mailbox/get", |_| {
+        json!({ "state": "m1", "list": [{ "id": "inbox", "name": "Inbox", "role": "inbox",
+                 "parentId": null, "sortOrder": 0, "totalEmails": 0, "unreadEmails": 0,
+                 "myRights": {} }] })
+    });
+    let cache = CacheHandle::open_in_memory().expect("cache");
+    let held = fake.hold("Mailbox/get");
+    let syncing = tokio::spawn({
+        let (client, cache) = (fake.client(), cache.clone());
+        async move { sync_mailboxes(&client, &cache, ACCOUNT).await }
+    });
+    held.arrived().await;
+
+    cache.remove_account(ACCOUNT.into()).await.expect("remove");
+    held.release();
+    let _ = syncing.await.expect("join");
+
+    let folders = cache.load_folders(ACCOUNT.into()).await.expect("folders");
+    assert!(folders.is_empty(), "written back: {folders:?}");
+    let state = cache
+        .get_state(ACCOUNT.into(), "Mailbox".into())
+        .await
+        .expect("state");
+    assert_eq!(state, None);
+}

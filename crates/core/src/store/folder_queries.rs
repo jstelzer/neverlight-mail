@@ -414,35 +414,6 @@ pub(super) fn do_load_folders(
     Ok(crate::engine::mailbox::sort_folders(folders))
 }
 
-pub(super) fn do_remove_account(conn: &Connection, account_id: &str) -> Result<(), CacheError> {
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(sqlite("Cache tx error"))?;
-    // Children before parents; a draft's attachments cascade.
-    for table in [
-        "mailbox_coverage",
-        "message_mailboxes",
-        "attachments",
-        "messages",
-        "folders",
-        "sync_state",
-        "masked_emails",
-        "contact_addresses",
-        "contact_books",
-        "drafts.draft",
-        "drafts.sent_from",
-    ] {
-        tx.execute(
-            &format!("DELETE FROM {table} WHERE account_id = ?1"),
-            [account_id],
-        )
-        .map_err(sqlite("Account cleanup error"))?;
-    }
-
-    tx.commit().map_err(sqlite("Cache commit error"))?;
-    Ok(())
-}
-
 pub(super) fn do_get_state(
     conn: &Connection,
     account_id: &str,

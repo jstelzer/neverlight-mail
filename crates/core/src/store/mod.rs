@@ -1,3 +1,4 @@
+mod accounts;
 mod body_queries;
 mod commands;
 mod contacts;
