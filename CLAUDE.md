@@ -97,6 +97,7 @@ just test-fastmail  # the same suites against Fastmail as two test users (1Passw
 just check-security # cargo deny: advisories, licenses, bans, sources (deny.toml); osv-scanner on the Linux HTML view helper's uv.lock (needs network)
 just linux just check   # the Linux checks (COSMIC included) in a container, from macOS too
 just linux-shell    # a shell in it; `just linux <cmd>` runs any command there
+just linux-install  # build the release tarball in it and install that on a Linux desktop box (default abyss), which doesn't build
 just mac build      # FFI release build -> copy .a + Swift bindings -> xcodegen
 just mac xcode-build-debug
 just cosmic run
