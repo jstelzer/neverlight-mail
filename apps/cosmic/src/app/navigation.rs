@@ -1,6 +1,6 @@
 use cosmic::app::Task;
 
-use super::{AppModel, ListEnd, Message};
+use super::{AppModel, ListEnd, MailboxIdentity, Message, ShownList};
 
 /// The row after moving one step from `selected` in a list of `len` rows.
 fn stepped_selection(selected: Option<usize>, len: usize, step: Step) -> Option<usize> {
@@ -91,6 +91,22 @@ impl AppModel {
             Triage::Star => Message::ToggleStar(index),
             Triage::Read => Message::ToggleRead(index),
         })
+    }
+
+    /// The list on screen, as the view picks it: the Outbox (`None`, its
+    /// rows aren't threads), else the search's results, else a folder's
+    /// threads.
+    pub(super) fn shown_list(&self) -> Option<ShownList> {
+        if self.outbox.open().is_some() {
+            return None;
+        }
+        if self.search_phase.is_active() {
+            return Some(ShownList::Search);
+        }
+        Some(ShownList::Folder(MailboxIdentity {
+            account_id: self.active_account_id(),
+            mailbox_id: self.selected_mailbox()?,
+        }))
     }
 }
 

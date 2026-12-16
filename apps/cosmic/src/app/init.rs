@@ -46,7 +46,58 @@ impl AppModel {
             }
         };
 
-        let layout = LayoutConfig::load();
+        let mut app = AppModel::build(core, cache.clone(), &LayoutConfig::load());
+        let title_task = app.set_window_title("Nevermail".into());
+        let mut tasks = vec![title_task];
+
+        // Resolve config: env → file+keyring → show dialog
+        match neverlight_mail_core::config::resolve_all_accounts() {
+            Ok(account_configs) => {
+                for ac in account_configs {
+                    let account_id = ac.id.clone();
+                    let mut acct = AccountState::new(ac.clone());
+                    acct.conn_state = ConnectionState::Connecting;
+                    app.accounts.push(acct);
+
+                    // Load cached folders for this account
+                    if let Some(cache) = cache.clone() {
+                        let aid = account_id.clone();
+                        tasks.push(cosmic::task::future(async move {
+                            let result = cache.load_folders(aid.clone()).await;
+                            Message::CachedFoldersLoaded {
+                                account_id: aid,
+                                result: result.map_err(|e| e.to_string()),
+                            }
+                        }));
+                    }
+
+                    let aid = account_id.clone();
+                    tasks.push(connect_account(ac, aid));
+                }
+                if app.accounts.is_empty() {
+                    app.setup_model =
+                        Some(SetupModel::from_config_needs(&ConfigNeedsInput::FullSetup));
+                    app.status_message = "Setup required — enter your account details".into();
+                }
+            }
+            Err(ref needs) => {
+                let status = match needs {
+                    ConfigNeedsInput::FullSetup => "Setup required — enter your account details",
+                    ConfigNeedsInput::TokenOnly { .. } => "API token required",
+                    ConfigNeedsInput::OAuthReauth { .. } => {
+                        "Authorization expired — re-authorize to reconnect"
+                    }
+                };
+                app.setup_model = Some(SetupModel::from_config_needs(needs));
+                app.status_message = status.into();
+            }
+        }
+
+        (app, cosmic::task::batch(tasks))
+    }
+    /// The model with no account and nothing started, on `cache` and
+    /// `layout`: what `new` starts from, and what tests build.
+    pub(super) fn build(core: Core, cache: Option<CacheHandle>, layout: &LayoutConfig) -> Self {
         let pane_config = pane_grid::Configuration::Split {
             axis: pane_grid::Axis::Vertical,
             ratio: layout.sidebar_ratio,
@@ -60,11 +111,11 @@ impl AppModel {
         };
         let panes = pane_grid::State::with_configuration(pane_config);
 
-        let mut app = AppModel {
+        AppModel {
             core,
             accounts: Vec::new(),
             active_account: None,
-            cache: cache.clone(),
+            cache,
             selected_folder: None,
             selected_mailbox_id: None,
             selected_folder_evicted: false,
@@ -144,54 +195,6 @@ impl AppModel {
 
             panes,
             diagnostics_collapsed: true,
-        };
-
-        let title_task = app.set_window_title("Nevermail".into());
-        let mut tasks = vec![title_task];
-
-        // Resolve config: env → file+keyring → show dialog
-        match neverlight_mail_core::config::resolve_all_accounts() {
-            Ok(account_configs) => {
-                for ac in account_configs {
-                    let account_id = ac.id.clone();
-                    let mut acct = AccountState::new(ac.clone());
-                    acct.conn_state = ConnectionState::Connecting;
-                    app.accounts.push(acct);
-
-                    // Load cached folders for this account
-                    if let Some(cache) = cache.clone() {
-                        let aid = account_id.clone();
-                        tasks.push(cosmic::task::future(async move {
-                            let result = cache.load_folders(aid.clone()).await;
-                            Message::CachedFoldersLoaded {
-                                account_id: aid,
-                                result: result.map_err(|e| e.to_string()),
-                            }
-                        }));
-                    }
-
-                    let aid = account_id.clone();
-                    tasks.push(connect_account(ac, aid));
-                }
-                if app.accounts.is_empty() {
-                    app.setup_model =
-                        Some(SetupModel::from_config_needs(&ConfigNeedsInput::FullSetup));
-                    app.status_message = "Setup required — enter your account details".into();
-                }
-            }
-            Err(ref needs) => {
-                let status = match needs {
-                    ConfigNeedsInput::FullSetup => "Setup required — enter your account details",
-                    ConfigNeedsInput::TokenOnly { .. } => "API token required",
-                    ConfigNeedsInput::OAuthReauth { .. } => {
-                        "Authorization expired — re-authorize to reconnect"
-                    }
-                };
-                app.setup_model = Some(SetupModel::from_config_needs(needs));
-                app.status_message = status.into();
-            }
         }
-
-        (app, cosmic::task::batch(tasks))
     }
 }

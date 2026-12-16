@@ -31,7 +31,9 @@ src/
 └── app/
     ├── mod.rs       — App state, AccountState, AppEvent
     ├── bg_result.rs — BgResult: what a background task sends back (applied in apply/dispatch.rs)
-    ├── actions.rs   — Flag/move handlers (toggle read/star, trash, archive)
+    ├── actions.rs   — Flag/move handlers (toggle read/star, trash, archive); a move takes its
+    │                  row out as a `MovedRow` (the list it left, `ShownList`), and a failed
+    │                  one puts it back, selected, only if that list is still on screen
     ├── attachments.rs — Received attachments (#40): `v` lists, `s` saves, `o` opens (core `attachment`)
     ├── compose.rs   — Compose key handling
     ├── drafts.rs    — Drafts: autosave, push, Esc keeps / Ctrl-X discards, Ctrl-S queues, `e` edits (#10), Ctrl-A attaches (#38)

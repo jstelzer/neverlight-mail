@@ -55,8 +55,8 @@ pub enum BgResult {
         account_id: String,
         lane_epoch: u64,
         destination_name: String,
-        /// Original row + index for reinsertion on failure
-        thread: Box<Option<(usize, ThreadSummary)>>,
+        /// The row and the list it left, to put back on failure.
+        thread: Box<Option<actions::MovedRow>>,
         result: Result<(), Failure>,
     },
     /// The cache's or a server's search hits (#222).

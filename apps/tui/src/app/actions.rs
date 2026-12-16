@@ -86,7 +86,8 @@ impl App {
             return;
         };
 
-        let (idx, thread) = self.remove_selected();
+        let moved = self.remove_selected();
+        let thread = moved.thread.clone();
 
         let account_id = thread.account_id.clone();
         let lane_epoch = self.start_account_lane(&account_id, Lane::Mutation);
@@ -101,7 +102,7 @@ impl App {
                 account_id: thread.account_id.clone(),
                 lane_epoch,
                 destination_name,
-                thread: Box::new(result.is_err().then_some((idx, thread))),
+                thread: Box::new(result.is_err().then_some(moved)),
                 result,
             });
         });
@@ -133,7 +134,8 @@ impl App {
 
     /// The selected thread out of the list, for a move: out of the search's
     /// rows too, so the rest keep their own snippets (#236).
-    pub(super) fn remove_selected(&mut self) -> (usize, ThreadSummary) {
+    pub(super) fn remove_selected(&mut self) -> MovedRow {
+        let from = self.shown_list();
         let idx = self.selected_thread;
         let thread = self.threads.remove(idx);
         if let Some(results) = self.search.as_mut().and_then(|s| s.results.as_mut()) {
@@ -145,6 +147,87 @@ impl App {
         if self.open_thread.as_deref() == Some(thread.thread_id.as_str()) {
             self.close_conversation();
         }
-        (idx, thread)
+        MovedRow {
+            from,
+            index: idx,
+            thread,
+        }
+    }
+
+    /// The list on screen, as `ui` picks it: the Outbox (`None`, its rows
+    /// aren't threads), else the search's results, else a folder's threads.
+    pub(super) fn shown_list(&self) -> Option<ShownList> {
+        if self.in_outbox() {
+            return None;
+        }
+        if self.search.is_some() {
+            return Some(ShownList::Search);
+        }
+        Some(ShownList::Folder {
+            account_id: self.active_account_id(),
+            mailbox_id: self.selected_mailbox_id()?,
+        })
+    }
+
+    /// A failed move's row, back in the list it came from, selected. If
+    /// that list isn't on screen any more, nothing: the one that is shows
+    /// the thread where it is, which the failure left it. A reload while
+    /// the move was out may have listed it already: then it's selected,
+    /// not listed twice.
+    pub(super) fn restore_moved(&mut self, moved: MovedRow) {
+        let MovedRow {
+            from,
+            index,
+            thread,
+        } = moved;
+        if from.is_none() || from != self.shown_list() {
+            return;
+        }
+        match self.search.as_mut().and_then(|s| s.results.as_mut()) {
+            // The results put it back in its place.
+            Some(results) => {
+                results.unhide_thread(&thread.account_id, &thread.thread_id);
+                self.show_search_rows();
+            }
+            None => {
+                if self.thread_position(&thread).is_none() {
+                    let insert_at = index.min(self.threads.len());
+                    self.threads.insert(insert_at, thread.clone());
+                }
+            }
+        }
+        if let Some(at) = self.thread_position(&thread) {
+            self.selected_thread = at;
+        }
+    }
+
+    fn thread_position(&self, thread: &ThreadSummary) -> Option<usize> {
+        self.threads
+            .iter()
+            .position(|t| t.account_id == thread.account_id && t.thread_id == thread.thread_id)
     }
 }
+
+/// A row taken out of the list for a move, and the list it came from: a
+/// failed move puts it back only there.
+#[derive(Debug, Clone)]
+pub struct MovedRow {
+    pub from: Option<ShownList>,
+    /// Its place in that list.
+    pub index: usize,
+    pub thread: ThreadSummary,
+}
+
+/// Which list is on screen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShownList {
+    Search,
+    Folder {
+        account_id: String,
+        mailbox_id: String,
+    },
+}
+
+#[cfg(test)]
+#[path = "actions_tests.rs"]
+mod tests;

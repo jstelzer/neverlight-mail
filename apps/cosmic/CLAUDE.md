@@ -37,12 +37,15 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   ├── dnd_models.rs              — DraggedFiles, DraggedThread (COSMIC DnD types)
 │   ├── app/
 │   │   ├── mod.rs                 — Application trait impl (delegates), update dispatcher, status helpers
-│   │   ├── init.rs                — Startup: cache, layout, the model, connect accounts (connect_account)
+│   │   ├── init.rs                — Startup: cache, layout, the model, connect accounts (connect_account);
+│   │   │                            `AppModel::build` is the model alone (tests: actions/moves_tests.rs)
 │   │   ├── subscriptions.rs       — Keys (shortcut(), KEYS: the TUI's, #12), push streams, history sync,
 │   │   │                            periodic refresh
 │   │   ├── view.rs                — Main window (panes, status bar, file drop) and the dialog over it
 │   │   ├── accounts.rs            — Account state management, folder revalidation
-│   │   ├── actions.rs             — Flag/move handlers (toggle read/star, trash, archive)
+│   │   ├── actions/               — mod.rs: flag handlers (toggle read/star) and the action messages;
+│   │   │                            moves.rs: moves (trash, archive, drag to a folder), queued per
+│   │   │                            account, put back where they came from on failure (moves_tests.rs)
 │   │   ├── body.rs                — Body/attachment viewing handlers
 │   │   ├── compose.rs             — Compose handlers + quote/forward helpers
 │   │   ├── drafts.rs              — Drafts: autosave, push, close/discard, Send queues, Edit draft (#10)
@@ -201,7 +204,7 @@ session::JmapSession::connect(&config) -> Result<(JmapSession, JmapClient)>
 ### Optimistic Updates & Rollback
 Flag toggles and moves act on a thread row (its emails in the listed mailbox), apply immediately in the UI, then confirm with the server async. On failure the UI reverts:
 - **Flags:** the row is updated with `ThreadSummary::apply_flag_changes(thread_flag_changes(..))`. `FlagOpComplete` carries `rollback` (the changed emails' pre-op flags); failure applies it back.
-- **Moves:** `remove_thread_optimistic()` returns the removed `ThreadSummary`; callers stash it in `pending_move_restore` keyed by `ThreadIdentity`. `MoveOpComplete(Err)` re-inserts at the original index and repairs selection. JMAP `Email/set` is atomic — no postcondition refetch needed (unlike IMAP MOVE).
+- **Moves:** `begin_move` takes the row out (`remove_thread_optimistic()`, which also hides it in a search's `Results`) and stashes a `MovedRow` in `pending_move_restore` keyed by `ThreadIdentity`: the row, its index and the list it left (`ShownList`: the search, or a folder). `MoveOpComplete(Err)` puts it back only if that list is still on screen (`shown_list()`, the view's order: Outbox, search, folder): in a search the results unhide it, in a folder it goes back at its index unless a reload listed it already; either way it's selected. JMAP `Email/set` is atomic — no postcondition refetch needed (unlike IMAP MOVE).
 - **Selection:** `remove_thread_optimistic` decrements selection when the removed row was above, clamps when it was the selected row, and clears the conversation only when needed.
 
 ### Lane Epochs (Stale Apply Protection)
@@ -255,7 +258,7 @@ These are hard-won lessons. Do not re-learn them.
 - Portal path: `ComposeFileTransfer(key)` → `ComposeFileTransferResolved(paths)` → `ComposeAttachLoaded`
 - URI-list fallback: `ComposeFilesDropped(DraggedFiles)` → parse → `ComposeAttachLoaded`
 - Thread-to-folder: `dnd_source` on thread rows (`DraggedThread`), `dnd_destination` on sidebar folders (both in main view, works fine)
-- `actions.rs` has shared `remove_thread_optimistic()` + move intents for Trash/Archive/DnD moves
+- `actions/moves.rs` has shared `remove_thread_optimistic()` + move intents for Trash/Archive/DnD moves
 
 ## Connection Health & Reconnect
 

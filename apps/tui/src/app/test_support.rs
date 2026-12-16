@@ -114,5 +114,5 @@ pub(crate) fn show_server_hits(app: &mut App, account: &str, emails: Vec<Message
 
 /// The selected thread taken out of the list, as a move does first.
 pub(crate) fn move_selected_away(app: &mut App) -> ThreadSummary {
-    app.remove_selected().1
+    app.remove_selected().thread
 }
