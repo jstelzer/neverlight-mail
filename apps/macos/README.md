@@ -140,7 +140,7 @@ The bridge exposes these operations to Swift:
 | **Cache**   | `load_cached_folders`, `load_cached_messages`                         |
 | **Mutate**  | `move_message`, `set_flag`                                            |
 | **Send**    | `send_message`, `send_message_with_attachments`                       |
-| **Push**    | `wait_for_changes` (JMAP EventSource SSE)                             |
+| **Push**    | `FfiPushWaiter` (JMAP EventSource SSE, every account)                 |
 
 All async, all `Result<T, String>` → Swift `async throws`.
 

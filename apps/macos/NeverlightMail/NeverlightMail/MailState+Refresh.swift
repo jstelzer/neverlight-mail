@@ -261,32 +261,33 @@ extension MailState {
                     continue
                 }
 
-                do {
-                    let idleOp = beginOperation("idle-wait")
-                    let change = try await store.waitForChanges()
-                    guard !Task.isCancelled else { break }
-                    if let change {
-                        trace(idleOp, "changed", ["accountId": change.accountId, "types": change.changedTypes])
-                        await reconcileFocusedFoldersOnIOS(
-                            reason: "idle-change", preferredAccountId: change.accountId, opId: idleOp)
-                        await enqueueRefresh(force: true, changedTypes: change.changedTypes)
-                    } else {
-                        trace(idleOp, "timeout-no-change")
-                    }
-                } catch let stopped as PushStopped {
+                let idleOp = beginOperation("idle-wait")
+                let news = await store.waitForChanges()
+                // A stopped watcher leaves its news unhandled: the next
+                // watcher's wait reports it again (#254).
+                guard !Task.isCancelled else { break }
+                guard let news else {
+                    trace(idleOp, "timeout-no-change")
+                    continue
+                }
+                switch news.kind {
+                case .changed(let types):
+                    trace(idleOp, "changed", ["accountId": news.accountId, "types": types])
+                    await reconcileFocusedFoldersOnIOS(
+                        reason: "idle-change", preferredAccountId: news.accountId, opId: idleOp)
+                    await enqueueRefresh(force: true, changedTypes: types)
+                case .reconnect(let message):
                     // Core's push::watch stops only to reconnect (the stream
                     // was refused) or to poll (no push here), #17.
-                    if case .Reconnect = failureRecovery(stopped.error) {
-                        await handleFailure(
-                            stopped.error, accountId: stopped.accountId, doing: .Sync, reason: "push-refused")
-                    } else {
-                        idleAvailable = false
-                        diagnosticsIdleAvailable = false
-                    }
-                } catch {
+                    await handleFailure(
+                        FfiError.Reconnect(message: RustString(message)), accountId: news.accountId,
+                        doing: .Sync, reason: "push-refused")
+                case .poll(let message):
+                    trace(idleOp, "poll", ["accountId": news.accountId, "why": message])
                     idleAvailable = false
                     diagnosticsIdleAvailable = false
                 }
+                news.handled()
             }
         }
     }

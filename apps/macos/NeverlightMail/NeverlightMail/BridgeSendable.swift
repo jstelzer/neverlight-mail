@@ -3,6 +3,8 @@ import Foundation
 // Generated swift-bridge wrapper classes are pointer-backed FFI handles.
 // We explicitly treat them as sendable across callback boundaries.
 extension FfiJmapSession: @unchecked Sendable {}
+// Its methods lock on the Rust side.
+extension FfiPushWaiter: @unchecked Sendable {}
 extension FfiFolderList: @unchecked Sendable {}
 extension FfiMessageList: @unchecked Sendable {}
 extension FfiThreadList: @unchecked Sendable {}
@@ -26,6 +28,7 @@ extension FfiOAuthCallback: @unchecked Sendable {}
 extension FfiVacationForm: @unchecked Sendable {}
 extension FfiMaskedEmail: @unchecked Sendable {}
 extension FfiMaskedPurpose: @unchecked Sendable {}
+extension FfiPushChange: @unchecked Sendable {}
 extension FfiContact: @unchecked Sendable {}
 extension FfiDraft: @unchecked Sendable {}
 

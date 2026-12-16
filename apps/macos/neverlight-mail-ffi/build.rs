@@ -11,6 +11,7 @@ fn main() {
         "src/bridge/declarations/original.rs",
         "src/bridge/declarations/outbox.rs",
         "src/bridge/declarations/policy.rs",
+        "src/bridge/declarations/push.rs",
         "src/bridge/declarations/search.rs",
         "src/bridge/declarations/setup.rs",
         "src/bridge/declarations/vacation.rs",

@@ -176,6 +176,8 @@ cache.suggest_contacts(account_id, typed, 6) / cache.contacts(account_id)
 
 // Push (JMAP EventSource SSE)
 push::watch(&client, &EventSourceConfig, on_change) -> PushStop   // listens again by itself; Reconnect or Poll
+// FFI bridge/push.rs (declared in bridge/declarations/push.rs): ffi_push_waiter() -> FfiPushWaiter;
+// watch(session), wait() -> FfiPushChange (FfiPushKind: Changed, Reconnect, Poll, Nothing), seen(account_id, count)
 
 // Config
 config::resolve_all_accounts() -> Result<Vec<AccountConfig>, ConfigNeedsInput>
@@ -235,7 +237,7 @@ Cache calls use the same string IDs: `save_messages(account_id, msgs)` (membersh
 - **iOS external-change convergence:** run targeted inbox reconcile on scene `.active` and after push change signals before/with broader refresh.
 - **Error surfacing on iOS:** delete/move failures are durable alerts with retry, not transient status-only messages.
 - **Intent lane rule:** SwiftUI dispatches mailbox/lifecycle/setup/compose actions via `request*` entrypoints on `MailState`; view code should not spawn ad-hoc async tasks for these operations.
-- **Push (#17):** each session runs core's `push::watch` in a task (`bridge/push.rs`); `wait_for_changes` returns changes, and when the watch stops it throws `Reconnect` (a refused stream: `handleFailure`, by account via `PushStopped`) or `Failed` (no push: poll every `ffi_poll_interval_secs` (1 min), a routine refresh; after `ffi_push_reprobe_after_secs` (15 min) the next wait watches again).
+- **Push (#17, #253, #254):** each session runs core's `push::watch` in a task from connect (`bridge/push.rs`, `Push`), which keeps a state, not a queue: a change count, the types changed and whether the watch stopped, since Swift last handled it. `MailStore.waitForChanges` makes one `FfiPushWaiter` over every session and waits once in Rust (a bridge call can't be cancelled, so a wait per account held one account's change up to five minutes behind another's, #253); it returns the first account's `PushNews`: changed types, `reconnect` (a refused stream: `handleFailure` with `FfiError.Reconnect`) or `poll` (no push: poll every `ffi_poll_interval_secs` (1 min), a routine refresh; after `ffi_push_reprobe_after_secs` (15 min) the next wait watches again), or nil after five quiet minutes. A wait takes nothing: the idle loop calls `news.handled()` after acting on it, and until then the next wait reports it again, so a watcher stopped mid-wait loses no change (#254). `handled()` goes through the waiter, so it marks the push the news came from, never a reconnected session's. Tested in `bridge/push_tests.rs`; the boundary in `FfiPushBoundaryTests`.
 - **Refresh lane (#17):** `MailStore.refreshGate` is core's `RefreshGate` over the FFI (`FfiRefreshGate`, monotonic seconds). `enqueueRefresh` asks it (start, queue, throttle 1.5 s unless forced, or restart a stuck one); `refresh()` ends with its ticket (`completeRefreshCycle`). The watchdog checks at the gate's stuck time (90 s) and asks the gate, never its own threshold.
 - **Mailbox lanes:** delete/move intents run on a mutation lane; read/star intents run on a flag lane so flag toggles are not serialized behind move/delete work.
 - **Stale-apply guard rule:** stale suppression for folder/message/search and operation-level paths is store-owned via typed tickets, not UI-owned raw generation math.

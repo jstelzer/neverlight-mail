@@ -113,32 +113,33 @@ extension MailStore {
         return foldersByAccount
     }
 
-    func waitForChanges() async throws -> (accountId: String, changedTypes: String)? {
+    /// The first account with unhandled push, or nil after five quiet
+    /// minutes. One wait in Rust over every session's (#253): a bridge call
+    /// can't be cancelled, so a wait per account held one account's change
+    /// until every other account's wait ended.
+    func waitForChanges() async -> PushNews? {
         let snapshot = sessions
         guard !snapshot.isEmpty else { return nil }
-        return try await withThrowingTaskGroup(of: (String, String)?.self) { group in
-            for (accountId, session) in snapshot {
-                group.addTask {
-                    let changedTypes: String
-                    do {
-                        changedTypes = try await session.wait_for_changes().toString()
-                    } catch {
-                        throw PushStopped(accountId: accountId, error: error)
-                    }
-                    if changedTypes.isEmpty { return nil }
-                    return (accountId, changedTypes)
-                }
-            }
-            var result: (String, String)?
-            while let next = try await group.next() {
-                if let pair = next {
-                    result = pair
-                    group.cancelAll()
-                    break
-                }
-            }
-            return result
+        let waiter = ffi_push_waiter()
+        for session in snapshot.values {
+            waiter.watch(session)
         }
+        return Self.pushNews(await waiter.wait(), from: waiter)
+    }
+
+    nonisolated static func pushNews(_ change: FfiPushChange, from waiter: FfiPushWaiter) -> PushNews? {
+        let kind: PushNews.Kind
+        switch change.kind {
+        case .Nothing:
+            return nil
+        case .Changed:
+            kind = .changed(types: change.types.toString())
+        case .Reconnect:
+            kind = .reconnect(message: change.message.toString())
+        case .Poll:
+            kind = .poll(message: change.message.toString())
+        }
+        return PushNews(accountId: change.account_id.toString(), kind: kind, count: change.count, waiter: waiter)
     }
 
     func snapshotUnreadBaseline() {
