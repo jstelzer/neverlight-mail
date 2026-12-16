@@ -16,28 +16,50 @@ struct OriginalSheet: Identifiable {
     let subject: String
     var remote: RemoteContent = .blocked
     var load: Load = .loading
+    /// This opening of the sheet (#242). An email id is only unique within
+    /// its account, and the same message can be opened twice: a fetch
+    /// lands only in the sheet that asked for it, and each opening is a
+    /// new sheet to SwiftUI.
+    let opening = UUID()
 
-    var id: String { emailId }
+    var id: UUID { opening }
 }
 
 extension MailState {
     /// Open the original of `message`: fetch its HTML (and the content
     /// rules, compiled once) and show it with remote content blocked.
     func showOriginal(_ message: MessageInfo) {
+        let accountId = message.accountId
         let emailId = message.emailId
-        originalSheet = OriginalSheet(accountId: message.accountId, emailId: emailId, subject: message.subject)
-        Task {
-            let load: OriginalSheet.Load
-            do {
-                async let content = store.fetchOriginal(accountId: message.accountId, emailId: emailId)
-                let rules = try await originalRules()
-                load = .ready(try await content, rules: rules)
-            } catch {
-                Self.logger.warning("Fetching the original failed: \(errorMessage(error))")
-                load = .failed(errorMessage(error))
-            }
-            guard originalSheet?.emailId == emailId else { return }
-            originalSheet?.load = load
+        openOriginal(message) { [self] in
+            await loadOriginal(accountId: accountId, emailId: emailId)
+        }
+    }
+
+    /// The sheet for `message`, filled in by `load` when it finishes, if
+    /// it's still the sheet on screen: closed, or another opened since, it
+    /// drops what it fetched. The task, for tests to wait on.
+    @discardableResult
+    func openOriginal(
+        _ message: MessageInfo, load: @escaping @MainActor () async -> OriginalSheet.Load
+    ) -> Task<Void, Never> {
+        let sheet = OriginalSheet(accountId: message.accountId, emailId: message.emailId, subject: message.subject)
+        originalSheet = sheet
+        return Task {
+            let loaded = await load()
+            guard originalSheet?.opening == sheet.opening else { return }
+            originalSheet?.load = loaded
+        }
+    }
+
+    private func loadOriginal(accountId: String, emailId: String) async -> OriginalSheet.Load {
+        do {
+            async let content = store.fetchOriginal(accountId: accountId, emailId: emailId)
+            let rules = try await originalRules()
+            return .ready(try await content, rules: rules)
+        } catch {
+            Self.logger.warning("Fetching the original failed: \(errorMessage(error))")
+            return .failed(errorMessage(error))
         }
     }
 
