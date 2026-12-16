@@ -160,7 +160,9 @@ crates/core/
 │   │                         for two intervals is dead; no total timeout (#100); closeafter is
 │   │                         `state` or `no` (CloseAfter), as Stalwart and James require (#110).
 │   │                         `listen` fails with PushError; `watch` listens again by itself and
-│   │                         returns only to reconnect or poll (PushStop): every frontend runs it
+│   │                         returns only to reconnect or poll (PushStop): every frontend runs it;
+│   │                         each reopened stream is reported as a `ChangeCause::Reopened` change
+│   │                         (#257): nothing replays what changed while it was down
 │   ├── parse.rs            — RFC 5322 body extraction via mail-parser
 │   ├── mime.rs             — render_body, render_body_markdown, open_link
 │   ├── config/             — mod.rs re-exports; file.rs (config.json: accounts, credential storage),
@@ -338,7 +340,12 @@ clean close; the reconnect backoff after a drop, a silent stream or a busy
 server), reconnect (401/403), or poll (no push, or a stream that can't
 work): a routine refresh every `POLL_INTERVAL` (1 min), push tried again
 after `PUSH_REPROBE_AFTER` (15 min). `push::watch` runs that loop, so a
-frontend only handles `PushStop::Reconnect` and `PushStop::Poll`.
+frontend only handles `PushStop::Reconnect` and `PushStop::Poll`. A server
+needn't send anything when a stream opens, and replays missed changes only
+for a `Last-Event-ID` (RFC 8620 §7.3), which we don't send; so once a
+reopened stream is open, `watch` reports a change with
+`ChangeCause::Reopened` and no types (#257), and the frontend refreshes
+everything: the FFI reports it as `*`, which the Mac reads as folders too.
 
 ### Config resolution order
 

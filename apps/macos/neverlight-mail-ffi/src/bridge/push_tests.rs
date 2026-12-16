@@ -117,3 +117,18 @@ async fn handling_a_replaced_sessions_change_leaves_the_new_sessions_alone() {
     assert_eq!(old.pending(), None);
     assert!(new.pending().is_some());
 }
+
+#[test]
+fn a_reopened_stream_reports_every_type() {
+    // #257: what changed while the stream was down wasn't pushed.
+    let pushed = StateChange {
+        changed: [("Email".to_owned(), "s2".to_owned())].into(),
+        cause: ChangeCause::Pushed,
+    };
+    assert_eq!(changed_types(pushed), ["Email"]);
+    let reopened = StateChange {
+        changed: Default::default(),
+        cause: ChangeCause::Reopened,
+    };
+    assert_eq!(changed_types(reopened), ["*"]);
+}

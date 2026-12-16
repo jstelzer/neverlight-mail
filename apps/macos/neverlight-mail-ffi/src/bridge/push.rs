@@ -18,7 +18,7 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use neverlight_mail_core::client::JmapClient;
-use neverlight_mail_core::push::{self, EventSourceConfig, PushStop};
+use neverlight_mail_core::push::{self, ChangeCause, EventSourceConfig, PushStop, StateChange};
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
 
@@ -102,7 +102,7 @@ impl Push {
         let task = tokio::spawn(async move {
             let stop = push::watch(&client, &EventSourceConfig::default(), move |change| {
                 if let Some(push) = changes.upgrade() {
-                    push.changed(change.changed.into_keys());
+                    push.changed(changed_types(change));
                 }
             })
             .await;
@@ -156,6 +156,16 @@ impl Push {
             types: status.types.iter().cloned().collect::<Vec<_>>().join(","),
             stopped: status.stopped.clone(),
         })
+    }
+}
+
+/// The types a change reports. A reopened stream reports `*`, as the
+/// subscription names every type: anything may have changed while it was
+/// down (#257).
+pub(crate) fn changed_types(change: StateChange) -> Vec<String> {
+    match change.cause {
+        ChangeCause::Pushed => change.changed.into_keys().collect(),
+        ChangeCause::Reopened => vec!["*".to_owned()],
     }
 }
 

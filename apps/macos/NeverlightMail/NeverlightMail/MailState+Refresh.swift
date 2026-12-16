@@ -45,7 +45,8 @@ extension MailState {
 
         // Skip folder sync when push tells us only emails changed.
         // Mailbox/changes is a separate round trip we can avoid in the common case.
-        let skipFolderSync = changedTypes.map { !$0.contains("Mailbox") } ?? false
+        // `*`: the push stream reopened, so anything may have changed (#257).
+        let skipFolderSync = changedTypes.map { !$0.contains("Mailbox") && !$0.contains("*") } ?? false
 
         await store.snapshotUnreadBaseline()
         if !skipFolderSync {
