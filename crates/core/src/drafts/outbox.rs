@@ -11,15 +11,14 @@
 //! Frontends drain after queueing, after connecting or reconnecting, and at
 //! [`Drained::next_attempt_at`].
 
-use serde_json::json;
-
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use super::send::{push_for_sending, sent_patch, submit_pushed};
+use super::reconcile::{Guard, already_sent, guard};
+use super::send::{push_for_sending, submit_pushed};
 use super::{DraftId, DraftSync, OutboxItem, SendError, SendMailboxes, SendState};
 use crate::engine::address::parse_address_list;
 use crate::engine::client::JmapClient;
-use crate::engine::error::{JmapError, MethodErrorKind, Recovery, check_set, response};
+use crate::engine::error::{JmapError, Recovery};
 use crate::engine::mailbox::{self, find_by_role};
 use crate::engine::store::{CacheHandle, Unqueued};
 use crate::engine::submit::{self, Identity};
@@ -257,166 +256,31 @@ async fn send_one(
         cache.save_draft(draft).await?;
     }
     let pushed = push_for_sending(client, cache, id, identities, mailboxes).await?;
-    // The push can outlast the claim. Renewed, it can't expire before the
-    // submission lands (an API call times out first); taken over, the
-    // other drain reconciles and sends, so this one mustn't (#258).
+    // The copy's submissions and the server's EmailSubmission state, read
+    // before renewing; the submission is made only in that state (#266).
+    // Two sends of it can race: one stalled past its claim (an app
+    // suspended after renewing) and the drain that took the claim over.
+    // Whichever lands second is refused (stateMismatch), and requeued; the
+    // next drain finds it sent.
+    let if_in_state = match guard(client, cache, id, pushed.email_id(), mailboxes).await? {
+        Guard::Sent => {
+            log::info!(
+                "{} was already sent (copy {})",
+                id.as_str(),
+                pushed.email_id()
+            );
+            cache.discard_draft(id.clone()).await?;
+            return Ok(Sent::Sent);
+        }
+        Guard::Clear(state) => state,
+    };
+    // The push can outlast the claim: taken over, the other drain
+    // reconciles and sends, so this one mustn't (#258).
     if !claim.renew(cache, id, now_ms()).await? {
         return Ok(Sent::TakenOver);
     }
-    submit_pushed(client, cache, id, pushed, mailboxes).await?;
+    submit_pushed(client, cache, id, pushed, mailboxes, if_in_state).await?;
     Ok(Sent::Sent)
-}
-
-/// Whether the server copy `email_id` was sent, so sending it again would
-/// send it twice. Its state says so first: a send moves it to Sent and
-/// clears `$draft`. A copy still a draft in Drafts, or gone, may have been
-/// sent anyway, if the submission's reply was lost and the server applied
-/// those changes late or not at all, so the submissions decide (#155); a
-/// sent copy kept as a draft is then moved to Sent.
-///
-/// A submission canceled in another app was never delivered, so it isn't
-/// a send (#240). Canceled ones only, any not yet reported: `Canceled`, and
-/// the outbox shows the message failed. Once reported, they're seen, and a
-/// retry sends the message.
-async fn already_sent(
-    client: &JmapClient,
-    cache: &CacheHandle,
-    id: &DraftId,
-    email_id: &str,
-    mailboxes: SendMailboxes<'_>,
-) -> Result<bool, SendError> {
-    let copy = copy_state(client, email_id, mailboxes.drafts).await?;
-    if copy == Copy::LeftDrafts {
-        return Ok(true);
-    }
-    match submissions(client, email_id).await? {
-        Submissions::None => Ok(false),
-        Submissions::Canceled(canceled) => {
-            let seen = cache.outbox_canceled_seen(id.clone()).await?;
-            match canceled.iter().all(|s| seen.contains(s)) {
-                true => Ok(false),
-                false => Err(SendError::Canceled(canceled)),
-            }
-        }
-        Submissions::Live => {
-            log::info!("{email_id} was submitted, though its copy says otherwise ({copy:?})");
-            if copy == Copy::Draft {
-                mark_sent(client, email_id, mailboxes).await;
-            }
-            Ok(true)
-        }
-    }
-}
-
-/// Where a server copy stands, as far as sending goes.
-#[derive(Debug, PartialEq, Eq)]
-enum Copy {
-    /// Still a draft in Drafts.
-    Draft,
-    /// Moved out of Drafts, or no longer a draft: sent.
-    LeftDrafts,
-    Gone,
-}
-
-async fn copy_state(
-    client: &JmapClient,
-    email_id: &str,
-    drafts_mailbox: &str,
-) -> Result<Copy, JmapError> {
-    let call = client.method(
-        "Email/get",
-        json!({ "ids": [email_id], "properties": ["keywords", "mailboxIds"] }),
-        "g",
-    );
-    let resp = client.call(vec![call]).await?;
-    let got = response(&resp, "g", "Email/get")?;
-    let Some(copy) = got["list"].as_array().and_then(|l| l.first()) else {
-        return Ok(Copy::Gone);
-    };
-    let is_draft = copy["keywords"]["$draft"].as_bool() == Some(true);
-    let in_drafts = copy["mailboxIds"][drafts_mailbox].as_bool() == Some(true);
-    Ok(match is_draft && in_drafts {
-        true => Copy::Draft,
-        false => Copy::LeftDrafts,
-    })
-}
-
-/// What the server holds of `email_id`'s submissions.
-#[derive(Debug, PartialEq, Eq)]
-enum Submissions {
-    /// None, or the server can't say.
-    None,
-    /// Every one canceled (`undoStatus` `canceled`); their IDs.
-    Canceled(Vec<String>),
-    /// At least one `pending` or `final`: it's sent, or will be.
-    Live,
-}
-
-/// `email_id`'s submissions and their `undoStatus`, in one request. A
-/// server that can't be asked (no `EmailSubmission/query`, or no `emailIds`
-/// filter) answers `None`, leaving it to the copy's state as before; any
-/// other failure is returned, so a message isn't sent while that's unknown.
-async fn submissions(client: &JmapClient, email_id: &str) -> Result<Submissions, JmapError> {
-    let query = client.method(
-        "EmailSubmission/query",
-        json!({ "filter": { "emailIds": [email_id] } }),
-        "q",
-    );
-    let get = client.method(
-        "EmailSubmission/get",
-        json!({
-            "#ids": JmapClient::result_ref("q", "EmailSubmission/query", "/ids"),
-            "properties": ["undoStatus"],
-        }),
-        "g",
-    );
-    let resp = match client.call(vec![query, get]).await {
-        Ok(resp) => resp,
-        Err(JmapError::Method {
-            kind: MethodErrorKind::UnknownMethod | MethodErrorKind::UnsupportedFilter,
-            ..
-        }) => {
-            log::info!("The server can't list submissions; the copy's state decides");
-            return Ok(Submissions::None);
-        }
-        Err(e) => return Err(e),
-    };
-    let list = response(&resp, "g", "EmailSubmission/get")?["list"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    if list.is_empty() {
-        return Ok(Submissions::None);
-    }
-    let mut canceled = Vec::new();
-    for submission in &list {
-        let (Some(id), Some("canceled")) =
-            (submission["id"].as_str(), submission["undoStatus"].as_str())
-        else {
-            // pending, final, or a status this doesn't know: a send.
-            return Ok(Submissions::Live);
-        };
-        canceled.push(id.to_owned());
-    }
-    Ok(Submissions::Canceled(canceled))
-}
-
-/// Make a sent copy what a submission would have: in Sent, not a draft.
-/// It's sent either way, so a failure is logged, not returned.
-async fn mark_sent(client: &JmapClient, email_id: &str, mailboxes: SendMailboxes<'_>) {
-    let result = async {
-        let update = client.method(
-            "Email/set",
-            json!({ "update": { (email_id): sent_patch(mailboxes) } }),
-            "m",
-        );
-        let resp = client.call(vec![update]).await?;
-        check_set(response(&resp, "m", "Email/set")?, "Email/set")
-    }
-    .await;
-    if let Err(e) = result {
-        log::warn!("{email_id} was sent, but moving it to Sent failed: {e}");
-    }
 }
 
 /// The account's Drafts and Sent mailboxes, from the cache, else the server.

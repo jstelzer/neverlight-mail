@@ -15,6 +15,7 @@ use crate::engine::models::AttachmentData;
 
 mod limits;
 pub(crate) mod outbox;
+mod reconcile;
 mod send;
 mod sync;
 

@@ -177,7 +177,10 @@ crates/core/
 │   │                         failed sends kept with their error, no resend of a copy already sent:
 │   │                         before sending a pushed copy again, its state, then EmailSubmission/query
 │   │                         (#155: a lost reply's submission is found, the copy moved to Sent;
-│   │                         #240: canceled ones only fail it, kept as seen so a retry sends)
+│   │                         #240: canceled ones only fail it, kept as seen so a retry sends);
+│   │                         submitted with ifInState, the state read with its last check (#266)
+│   ├── drafts/reconcile.rs — the server checks before sending: already_sent (copy, submissions) and
+│   │                         guard (the copy's submissions and the EmailSubmission state, #266)
 │   ├── drafts/send.rs      — send a draft (SendError; the server's refusals named, SendRefusal,
 │   │                         #155), discard one (Discarded); a sent reply or
 │   │                         forward marks its original $answered / $forwarded (RespondsTo, #102)
@@ -247,6 +250,8 @@ crates/core/
 │       ├── coverage_queries.rs  — Mailbox coverage, thread-page saves
 │       ├── accounts.rs          — account removal: every account table cleared, later writes refused (#259)
 │       └── folder_queries.rs    — Folder CRUD, sync state
+├── tla/                    — TLA+ models: Outbox.tla (claims, renew, already_sent, lost replies,
+│                             crashes, ifInState #266; Outbox.cfg). Run by hand with TLC
 ├── tests/
 │   ├── mailbox_query_body.rs    — Session, mailbox, query, body tests
 │   ├── flags_move_delete.rs     — Flag ops, move/trash, mailbox CRUD
