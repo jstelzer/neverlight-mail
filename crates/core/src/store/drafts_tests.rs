@@ -1,7 +1,7 @@
 use rusqlite::Connection;
 
 use super::*;
-use crate::engine::store::folder_queries::do_remove_account;
+use crate::engine::store::accounts::do_remove_account;
 use crate::engine::store::schema::migrated_in_memory;
 
 fn draft(id: &str, account_id: &str, subject: &str) -> Draft {

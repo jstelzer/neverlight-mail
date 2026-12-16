@@ -245,7 +245,8 @@ crates/core/
 │       ├── thread_index.rs      — mailbox_threads (#142): each mailbox's thread list, kept by
 │       │                          triggers; a page is an index range scan
 │       ├── coverage_queries.rs  — Mailbox coverage, thread-page saves
-│       └── folder_queries.rs    — Folder CRUD, sync state, account removal
+│       ├── accounts.rs          — account removal: every account table cleared, later writes refused (#259)
+│       └── folder_queries.rs    — Folder CRUD, sync state
 ├── tests/
 │   ├── mailbox_query_body.rs    — Session, mailbox, query, body tests
 │   ├── flags_move_delete.rs     — Flag ops, move/trash, mailbox CRUD

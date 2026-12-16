@@ -433,7 +433,14 @@ or when the cache holds `max_per_mailbox` of its emails
 ## Invariants
 
 1. **Account isolation**: every query and mutation filters by `account_id`.
-   Removing an account removes all its rows, coverage included.
+   Removing an account removes all its rows, coverage and the thread index
+   included, and refuses any written for it later in the process (#259): a
+   sync still running for it would write them back. `TEMP` triggers on the
+   cache's one connection abort the write with `CacheError::AccountRemoved`,
+   so a refused batch rolls back whole and its state token stays unset.
+   Account IDs are new UUIDs, so an account added again never meets the
+   refusal. `ACCOUNT_TABLES` (`store/accounts.rs`) lists the tables; a test
+   fails if a table with an `account_id` column is missing from it.
 2. **Coverage**: a covered mailbox holds every thread with an email in it at
    or after the mark; the mark only moves down; nothing below it is listed
    while the server has more.

@@ -1,6 +1,6 @@
 use super::*;
 use crate::engine::contacts::Card;
-use crate::engine::store::folder_queries::do_remove_account;
+use crate::engine::store::accounts::do_remove_account;
 use crate::engine::store::schema::migrated_in_memory;
 
 fn card(id: &str, name: &str, emails: &[&str]) -> Card {

@@ -33,6 +33,10 @@ pub enum CacheError {
     /// A search that can't run as typed (#222): `in:` named no folder.
     #[error(transparent)]
     Search(#[from] crate::engine::search::SearchError),
+    /// A write for an account removed while it ran (#259): refused, so a
+    /// removed account's rows don't come back.
+    #[error("The account was removed")]
+    AccountRemoved,
 }
 
 impl CacheError {
@@ -73,8 +77,16 @@ impl CacheError {
 
 /// `map_err` for a SQLite call: `.map_err(sqlite("Cache tx error"))`.
 pub(crate) fn sqlite(context: &'static str) -> impl FnOnce(rusqlite::Error) -> CacheError {
-    move |source| CacheError::Sqlite { context, source }
+    move |source| match &source {
+        rusqlite::Error::SqliteFailure(_, Some(message)) if message == ACCOUNT_REMOVED => {
+            CacheError::AccountRemoved
+        }
+        _ => CacheError::Sqlite { context, source },
+    }
 }
+
+/// What the removed-account triggers abort with (`do_remove_account`).
+pub(super) const ACCOUNT_REMOVED: &str = "neverlight: account removed";
 
 #[cfg(test)]
 #[path = "error_tests.rs"]

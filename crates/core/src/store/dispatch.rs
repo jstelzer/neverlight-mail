@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use rusqlite::Connection;
 use tokio::sync::mpsc;
 
+use super::accounts;
 use super::body_queries;
 use super::commands::{CacheCmd, Queued};
 use super::contacts;
@@ -272,7 +273,7 @@ fn run(conn: &Connection, cmd: CacheCmd) {
             ));
         }
         CacheCmd::RemoveAccount { account_id, reply } => {
-            let _ = reply.send(folder_queries::do_remove_account(conn, &account_id));
+            let _ = reply.send(accounts::do_remove_account(conn, &account_id));
         }
         CacheCmd::GetState {
             account_id,
