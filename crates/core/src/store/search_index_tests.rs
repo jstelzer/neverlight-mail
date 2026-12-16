@@ -29,7 +29,7 @@ fn cache_before_the_step() -> Connection {
     conn.execute_batch(
         "INSERT INTO messages (account_id, email_id, subject, sender, recipient, cc, body_rendered)
          VALUES ('a', 'e1', 'Résumé attached', 'alice@example.com', 'Bob <bob@example.com>',
-                 'dave@example.com', 'see the café menu'),
+                 'dave@example.com', 'Hi Bob,\n\nsee the café menu before Friday.\n\nAlice'),
                 ('a', 'e2', 'Lunch', 'carol@example.com', 'erin@example.com', '', NULL);",
     )
     .expect("mail at the step before");
