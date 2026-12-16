@@ -208,7 +208,16 @@ impl App {
                 view.links = links;
                 if view.place == OriginalPlace::Window {
                     view.showing = Showing::Window;
-                    self.status = "The original is in its window: L loads remote content".into();
+                    // What's enforced, even if L came while it loaded (#255).
+                    self.status = match view.remote {
+                        RemoteContent::Blocked => {
+                            "The original is in its window: L loads remote content"
+                        }
+                        RemoteContent::Allowed => {
+                            "The original is in its window, remote content loaded: the sender can see that and when you read it"
+                        }
+                    }
+                    .into();
                 }
             }
             Update::Page(image) => {
@@ -345,3 +354,7 @@ impl App {
         page.drawn.as_ref().map(|(_, _, protocol)| protocol)
     }
 }
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;

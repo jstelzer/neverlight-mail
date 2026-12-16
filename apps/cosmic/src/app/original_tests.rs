@@ -58,3 +58,54 @@ fn a_page_of_exactly_the_limit_is_one_strip() {
 fn not_a_png_is_an_error() {
     assert!(cut(b"not a png").is_err());
 }
+
+/// What the status says about a window's remote content (#255).
+mod window_status {
+    use cosmic::app::Core;
+    use neverlight_mail_core::config::LayoutConfig;
+
+    use super::*;
+
+    /// The original shown in its window, `remote` as it was asked for.
+    fn in_window(remote: RemoteContent) -> AppModel {
+        let mut app = AppModel::build(Core::default(), None, &LayoutConfig::default());
+        let (commands, _) = mpsc::unbounded_channel();
+        app.original = Some(Showing {
+            session: 1,
+            email_id: "e".into(),
+            subject: "s".into(),
+            remote,
+            place: Place::Window,
+            commands,
+        });
+        let _ = app.handle_original(OriginalMsg::Update(1, Update::Shown { links: Vec::new() }));
+        app
+    }
+
+    #[test]
+    fn a_window_shown_blocked_says_so() {
+        let app = in_window(RemoteContent::Blocked);
+        assert!(
+            app.status_message.contains("blocked"),
+            "{}",
+            app.status_message
+        );
+    }
+
+    #[test]
+    fn a_window_shown_with_remote_content_says_it_loaded() {
+        // Load Remote Content in the dialog, then Open in a window: the
+        // window loads it (`OpenWindow` carries `remote` on).
+        let app = in_window(RemoteContent::Allowed);
+        assert!(
+            !app.status_message.contains("blocked"),
+            "remote content is allowed, yet: {}",
+            app.status_message
+        );
+        assert!(
+            app.status_message.contains("remote content loaded"),
+            "{}",
+            app.status_message
+        );
+    }
+}
