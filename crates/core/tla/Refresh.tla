@@ -22,8 +22,7 @@
 (* Time is only what the policy needs: Recent is "the last start was      *)
 (* within REFRESH_MIN_INTERVAL", and Tick ends it.                        *)
 (*                                                                         *)
-(* Run (Java and tla2tools.jar; not in CI, #298):                         *)
-(*   java -cp tla2tools.jar tlc2.TLC -workers auto -config Refresh.cfg Refresh.tla *)
+(* Run by hand, never in CI (#298): just tla Refresh                       *)
 (***************************************************************************)
 EXTENDS Integers
 
