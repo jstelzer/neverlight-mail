@@ -21,8 +21,7 @@
 (* the second is refused. Every invariant holds (289.8M states, about 6   *)
 (* minutes on 18 cores); without ifInState, SentOnce fails again.         *)
 (*                                                                         *)
-(* Run (Java and tla2tools.jar; not in CI):                               *)
-(*   java -cp tla2tools.jar tlc2.TLC -workers auto -config Outbox.cfg Outbox.tla *)
+(* Run by hand, never in CI (#298): just tla Outbox                        *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 

@@ -68,6 +68,29 @@ lint-wpe:
 test-wpe:
     cd apps/html-view-wpe && PYTHONPATH=src uv run --frozen python -m unittest -v
 
+# The TLA+ models (crates/core/tla) run here, by hand, never in CI (#298):
+# GitHub's runners would take minutes on models of tens of millions of
+# states. Needs Java, and tla2tools.jar: $TLA2TOOLS, else the newest from
+# the TLA+ VS Code extension. Each run gets a fresh metadir (a reused one
+# threw spurious errors); TLC's trace files are removed. Extra args go to
+# TLC.
+# Model-check a TLA+ model by hand: `just tla Drafts`
+tla model *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    jar="${TLA2TOOLS:-$(ls -d "$HOME"/.vscode/extensions/tlaplus.vscode-ide-*/tools/tla2tools.jar 2>/dev/null | sort -V | tail -1)}"
+    if [ -z "$jar" ] || [ ! -f "$jar" ]; then
+        echo "No tla2tools.jar: set TLA2TOOLS, or install the TLA+ VS Code extension" >&2
+        exit 1
+    fi
+    command -v java >/dev/null || { echo "No java on PATH" >&2; exit 1; }
+    cd crates/core/tla
+    [ -f "{{model}}.tla" ] || { echo "No model crates/core/tla/{{model}}.tla" >&2; exit 1; }
+    meta="$(mktemp -d)"
+    trap 'rm -rf "$meta"; rm -f {{model}}_TTrace_*' EXIT
+    java -XX:+UseParallelGC -cp "$jar" tlc2.TLC -workers auto -metadir "$meta" \
+        -config "{{model}}.cfg" {{args}} "{{model}}.tla"
+
 clippy:
     cargo clippy --locked --workspace --exclude neverlight-mail-ffi --all-targets -- -D warnings
     cargo clippy --locked -p neverlight-mail-core --features test-ca,server-tests --all-targets -- -D warnings
