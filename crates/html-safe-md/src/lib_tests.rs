@@ -401,3 +401,21 @@ fn a_message_links_only_to_the_web_and_mail() {
         assert!(md.contains("mailto:a@example.com"), "{md}");
     }
 }
+
+/// #287: a link around whole blocks (a promo tile: an image and a div of a
+/// heading and a paragraph) kept the blocks' breaks in its text, written as
+/// `&#10;`, with stray spaces at the end.
+#[test]
+fn a_link_around_blocks_has_its_text_on_one_line() {
+    let html = r#"<a href="https://shop.example/whats-new">
+  <img src="https://shop.example/tile.png">
+  <div><h1>See what's new.</h1><p>Check out the latest accessories.</p></div>
+</a>"#;
+    let result = sanitize_html(html);
+    assert!(
+        result.contains(
+            "[See what's new. Check out the latest accessories.](https://shop.example/whats-new)"
+        ),
+        "{result:?}"
+    );
+}

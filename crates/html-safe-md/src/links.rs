@@ -32,6 +32,49 @@ pub fn is_followable(url: &str) -> bool {
     FOLLOWABLE.iter().any(|scheme| url.starts_with(scheme))
 }
 
+/// A line break as htmd writes it inside link text. A sender's own
+/// `&#10;` comes out escaped (`\&#10;`), so it is never read as one.
+const LINK_TEXT_BREAK: &str = "&#10;";
+
+/// A link's text on one line (#287): a link around whole blocks (a promo
+/// tile's heading and paragraph) brings their breaks into its text, which
+/// a renderer that doesn't decode entities shows as `&#10;`. Each break and
+/// run of whitespace becomes one space, and the ends are trimmed.
+pub(crate) fn link_text_one_line(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    let mut space = false;
+    while let Some(ch) = rest.chars().next() {
+        if let Some(after) = rest.strip_prefix('\\') {
+            // An escape keeps the character it escapes, `\&` included.
+            let escaped = after.chars().next().map_or(0, char::len_utf8);
+            if space && !out.is_empty() {
+                out.push(' ');
+            }
+            space = false;
+            out.push_str(&rest[..1 + escaped]);
+            rest = &after[escaped..];
+            continue;
+        }
+        if let Some(after) = rest.strip_prefix(LINK_TEXT_BREAK) {
+            space = true;
+            rest = after;
+            continue;
+        }
+        rest = &rest[ch.len_utf8()..];
+        if ch.is_whitespace() {
+            space = true;
+            continue;
+        }
+        if space && !out.is_empty() {
+            out.push(' ');
+        }
+        space = false;
+        out.push(ch);
+    }
+    out
+}
+
 /// `md` with every link whose target isn't [`is_followable`] replaced by
 /// its text. Repeats until a pass changes nothing; if it never settles,
 /// every link goes.

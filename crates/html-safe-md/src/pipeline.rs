@@ -259,6 +259,7 @@ impl std::io::Write for Capped {
 ///
 /// - Keeps every link's target, however long: the link text is what shows,
 ///   and `shorten_bare_urls` shortens link text that is itself a URL
+/// - Puts every link's text on one line (#287)
 /// - Removes unnecessary backslash-escapes on underscores
 /// - Collapses 3+ consecutive blank lines to 2
 pub(crate) fn post_process_md(md: &str) -> String {
@@ -304,7 +305,7 @@ pub(crate) fn post_process_md(md: &str) -> String {
                     }
                 }
                 out.push('[');
-                out.push_str(&text);
+                out.push_str(&crate::links::link_text_one_line(&text));
                 out.push_str("](");
                 out.push_str(&url);
                 out.push(')');
