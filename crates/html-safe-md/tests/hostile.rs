@@ -13,14 +13,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use neverlight_mail_html_safe_md::{render_email, render_email_plain, sanitize_html};
+use neverlight_mail_html_safe_md::{
+    is_followable, render_email, render_email_plain, sanitize_html,
+};
 use pulldown_cmark::{Event, Options, Parser, Tag};
 
 /// Where every URL a client would fetch points. Never resolves (RFC 2606).
 const SENTINELS: &[&str] = &["leak.invalid", "leak%2einvalid", "%6c%65%61%6b"];
-
-/// Link schemes that run code or open something other than a web page.
-const UNSAFE_SCHEMES: &[&str] = &["javascript:", "vbscript:", "data:", "file:"];
 
 fn fixtures() -> Vec<PathBuf> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hostile");
@@ -56,7 +55,9 @@ fn findings(md: &str) -> Vec<String> {
                     .filter(|c| !c.is_whitespace() && !c.is_control())
                     .collect::<String>()
                     .to_ascii_lowercase();
-                if UNSAFE_SCHEMES.iter().any(|s| scheme.starts_with(s)) {
+                // The web and mail only (#281): anything else runs code
+                // or opens something other than a page.
+                if !is_followable(&scheme) {
                     found.push(format!("unsafe link: {dest_url}"));
                 }
             }
@@ -180,9 +181,13 @@ fn the_check_sees_the_unsanitized_fixtures_leak() {
             path.display()
         );
     }
-    let raw_link = "[Claim](javascript:alert(1))";
-    assert!(
-        !findings(raw_link).is_empty(),
-        "an unsafe scheme goes unseen"
-    );
+    for raw_link in [
+        "[Claim](javascript:alert(1))",
+        "[Invoice](smb://h.example/s)",
+    ] {
+        assert!(
+            !findings(raw_link).is_empty(),
+            "an unsafe scheme goes unseen: {raw_link}"
+        );
+    }
 }

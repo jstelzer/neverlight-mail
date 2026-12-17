@@ -126,7 +126,7 @@ pub mod mailbox {
 }
 
 pub mod mime {
-    pub use crate::engine::mime::open_link;
+    pub use crate::engine::mime::{LinkRefused, open_link};
 }
 
 pub mod models {

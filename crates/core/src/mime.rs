@@ -15,14 +15,65 @@ pub(crate) fn render_body_markdown(text_plain: Option<&str>, text_html: Option<&
     neverlight_mail_html_safe_md::render_email(text_plain, text_html)
 }
 
-/// Open a URL in the system browser.
-pub fn open_link(url: &str) {
+/// A link from a message that isn't opened: not the web or mail (#281).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkRefused {
+    /// The link's scheme, as written (`smb`), or the link itself if it has
+    /// none.
+    pub scheme: String,
+}
+
+impl std::fmt::Display for LinkRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Not opening a {} link from a message: only web and mail links open",
+            self.scheme
+        )
+    }
+}
+
+impl std::error::Error for LinkRefused {}
+
+/// Open a link from a message with the system's handler for it, if it's a
+/// web or mail link (`is_followable`, #281). Any other scheme would go to
+/// whatever handles it: an SMB mount connecting to the sender's host, a
+/// local file, another app.
+pub fn open_link(url: &str) -> Result<(), LinkRefused> {
+    if !neverlight_mail_html_safe_md::is_followable(url) {
+        let scheme = url.split_once(':').map_or(url, |(scheme, _)| scheme);
+        return Err(LinkRefused {
+            scheme: scheme.trim().to_string(),
+        });
+    }
     let _ = open::that(url);
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ── open_link ────────────────────────────────────────────────
+
+    /// Only refusals: an accepted link would open a browser here.
+    #[test]
+    fn a_link_that_isnt_web_or_mail_isnt_opened() {
+        for (url, scheme) in [
+            ("smb://files.example/share", "smb"),
+            ("file:///etc/hosts", "file"),
+            ("ms-word:ofe|u|https://docs.example/x.docx", "ms-word"),
+            ("javascript:alert(1)", "javascript"),
+            ("no-scheme-at-all", "no-scheme-at-all"),
+        ] {
+            let refused = open_link(url).expect_err(url);
+            assert_eq!(refused.scheme, scheme);
+            assert!(
+                refused.to_string().contains("only web and mail"),
+                "{refused}"
+            );
+        }
+    }
 
     // ── render_body (plain text output) ──────────────────────────
 

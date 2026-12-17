@@ -58,7 +58,11 @@ Only semantic tags that produce meaningful markdown:
 - **Headings:** `h1`–`h6`
 - **Inline:** `b`, `strong`, `i`, `em`, `code`, `s`, `del`, `u`, `small`, `sub`, `sup`
 - **Lists:** `ul`, `ol`, `li`
-- **Links:** `a` (ammonia sanitizes `href` — no `javascript:` URIs)
+- **Links:** `a`, to the web and mail only (`http:`, `https:`, `mailto:`;
+  `is_followable`, #281). Any other link, from HTML or plain text, is shown
+  as its text: an `smb:` link mounts the sender's share, `file:` opens a
+  local file, an app's scheme starts that app. The frontends check again
+  when a link is clicked.
 
 ## What Gets Killed
 
@@ -87,6 +91,9 @@ neverlight_mail_html_safe_md::render_email(text_plain: Option<&str>, text_html: 
 
 // Email plain text output (no markdown, uses html2text for fallback)
 neverlight_mail_html_safe_md::render_email_plain(text_plain: Option<&str>, text_html: Option<&str>) -> String
+
+// Whether a link from a message may be followed: the web and mail (#281)
+neverlight_mail_html_safe_md::is_followable(url: &str) -> bool
 
 // Detect junk/stub plain text parts
 neverlight_mail_html_safe_md::is_junk_plain(text: &str) -> bool
@@ -135,8 +142,8 @@ attribute, CSS, frames, resource hints, SVG and MathML, markup that mutates
 when reparsed, encoded URLs, unsafe link schemes, and text that turns into
 markdown syntax. Each URL a client would fetch is on `leak.invalid`. The
 output is parsed with pulldown-cmark (what the COSMIC client renders with) and
-must hold no image, no fetched URL outside plain text, and no `javascript:`,
-`vbscript:`, `data:` or `file:` link. `tests/limits.rs` runs deep nesting,
+must hold no image, no fetched URL outside plain text, and no link but the
+web and mail (`is_followable`). `tests/limits.rs` runs deep nesting,
 oversized input and multibyte text at the limits on a 2 MiB render-thread
 stack, with peak memory measured, and nesting near the input cap within a
 time bound.

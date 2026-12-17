@@ -158,8 +158,10 @@ impl AppModel {
                 Task::none()
             }
             OriginalMsg::OpenLink(url) => {
-                open_link(&url);
-                self.status_message = format!("Opened {url}");
+                self.status_message = match open_link(&url) {
+                    Ok(()) => format!("Opened {url}"),
+                    Err(refused) => refused.to_string(),
+                };
                 Task::none()
             }
             OriginalMsg::Update(session, update) => {
@@ -196,8 +198,10 @@ impl AppModel {
                 }
             }
             Update::Link(url) => {
-                open_link(&url);
-                self.status_message = format!("Opened {url}");
+                self.status_message = match open_link(&url) {
+                    Ok(()) => format!("Opened {url}"),
+                    Err(refused) => refused.to_string(),
+                };
             }
             Update::Closed => self.original = None,
             Update::NoOriginal(why) => {

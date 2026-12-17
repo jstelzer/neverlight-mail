@@ -1,6 +1,19 @@
 import Foundation
 import WebKit
 
+/// The links a reader can follow from a message: the web and mail, as core's
+/// `is_followable` and the Linux helper's `LINK_SCHEMES` (#281). Any other
+/// scheme would go to whatever the system opens it with: an SMB mount
+/// connecting to the sender's host, a local file, another app.
+enum MessageLinks {
+    static let schemes: Set<String> = ["http", "https", "mailto"]
+
+    static func followable(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased() else { return false }
+        return schemes.contains(scheme)
+    }
+}
+
 /// Serves the message (`nl-msg://message/`, with its CSP as a response
 /// header) and its parts (`cid:<id>`). WebKit doesn't claim `cid`, so the
 /// HTML's own references work as sent (#119).
@@ -93,7 +106,12 @@ final class OriginalNavigation: NSObject, WKNavigationDelegate {
             return
         }
         if action.navigationType == .linkActivated {
-            onLink(url)
+            // Not followed, as on Linux (#281): recorded with what else was refused.
+            if MessageLinks.followable(url) {
+                onLink(url)
+            } else {
+                refused.append("link \(url.absoluteString)")
+            }
         } else {
             refused.append("\(mainFrame ? "main" : "subframe") \(url.absoluteString)")
         }
