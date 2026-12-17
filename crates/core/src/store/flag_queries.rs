@@ -2,6 +2,7 @@ use super::error::{CacheError, sqlite};
 use rusqlite::Connection;
 
 use super::flags::flags_from_u8;
+use super::state_base::{Current, StateBase, check};
 
 // -- Dual-truth flag operations --------------------------------
 
@@ -30,34 +31,71 @@ pub(super) fn do_update_flags(
     Ok(())
 }
 
+/// Settle a flag change the server confirmed (#294, `tla/Flags.tla`).
+///
+/// `flags_server` is the row's flags as the change wrote them, a guess at
+/// the server's: right only if nothing was learned from the server since.
+/// A sync under the pending change records the server's flags
+/// (`save_messages_in_tx`) and moves the Email state past them, so no later
+/// sync brings them again. So the guess is written only if the Email state
+/// is still `base`, the one read before the change; otherwise the row
+/// settles to what the sync recorded.
 pub(super) fn do_clear_pending_op(
     conn: &Connection,
     account_id: &str,
     email_id: &str,
     flags_server: u8,
+    base: &StateBase,
 ) -> Result<(), CacheError> {
-    let (is_read, is_starred) = flags_from_u8(flags_server);
-    conn.execute(
-        "UPDATE messages SET flags_server = ?1, flags_local = ?1, pending_op = NULL,
-         pending_op_at = NULL, is_read = ?2, is_starred = ?3
-         WHERE account_id = ?4 AND email_id = ?5",
-        rusqlite::params![
-            flags_server as i32,
-            is_read as i32,
-            is_starred as i32,
-            account_id,
-            email_id,
-        ],
-    )
-    .map_err(sqlite("Cache clear_pending error"))?;
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(sqlite("Cache tx error"))?;
+    match check(&tx, account_id, "Email", base)? {
+        Some(current) => write_confirmed(&current, account_id, email_id, flags_server)?,
+        None => settle_to_server(&tx, account_id, email_id)?,
+    }
+    tx.commit().map_err(sqlite("Cache commit error"))?;
     Ok(())
 }
 
+/// The confirmed flags as the server's, the Email state checked.
+fn write_confirmed(
+    current: &Current<'_>,
+    account_id: &str,
+    email_id: &str,
+    flags_server: u8,
+) -> Result<(), CacheError> {
+    let (is_read, is_starred) = flags_from_u8(flags_server);
+    current
+        .tx()
+        .execute(
+            "UPDATE messages SET flags_server = ?1, flags_local = ?1, pending_op = NULL,
+             pending_op_at = NULL, is_read = ?2, is_starred = ?3
+             WHERE account_id = ?4 AND email_id = ?5",
+            rusqlite::params![
+                flags_server as i32,
+                is_read as i32,
+                is_starred as i32,
+                account_id,
+                email_id,
+            ],
+        )
+        .map_err(sqlite("Cache clear_pending error"))?;
+    Ok(())
+}
+
+/// Settle a flag change that failed: the row shows the server's flags as
+/// the cache last learned them (a sync under the change keeps them current).
 pub(super) fn do_revert_pending_op(
     conn: &Connection,
     account_id: &str,
     email_id: &str,
 ) -> Result<(), CacheError> {
+    settle_to_server(conn, account_id, email_id)
+}
+
+/// Drop the row's pending change: it shows `flags_server` again.
+fn settle_to_server(conn: &Connection, account_id: &str, email_id: &str) -> Result<(), CacheError> {
     conn.execute(
         "UPDATE messages SET flags_local = flags_server, pending_op = NULL,
          pending_op_at = NULL,
@@ -141,7 +179,9 @@ mod tests {
             .expect("update flags");
 
         // Server confirms with read=true, starred=false
-        do_clear_pending_op(&conn, "a", "e1", flags_to_u8(true, false)).expect("clear pending");
+        let base = StateBase::current(&conn, "a", "Email");
+        do_clear_pending_op(&conn, "a", "e1", flags_to_u8(true, false), &base)
+            .expect("clear pending");
 
         let after = do_load_messages(&conn, "a", "mb1", 50, 0).expect("load after");
         assert!(after[0].is_read);
@@ -292,7 +332,9 @@ mod tests {
 
         do_update_flags(&conn, "a", "e1", flags_to_u8(true, false), "mark_read")
             .expect("update flags");
-        do_clear_pending_op(&conn, "a", "e1", flags_to_u8(true, false)).expect("clear pending");
+        let base = StateBase::current(&conn, "a", "Email");
+        do_clear_pending_op(&conn, "a", "e1", flags_to_u8(true, false), &base)
+            .expect("clear pending");
 
         let op_at: Option<i64> = conn
             .query_row(

@@ -232,7 +232,8 @@ crates/core/
 │       ├── message_queries.rs   — Message CRUD, save/load/prune/delta
 │       ├── body_queries.rs      — Body cache load/save; drop_stub_bodies (#233: a step that
 │       │                          drops bodies saved as a stub plain part, so they re-render)
-│       ├── flag_queries.rs      — Flag ops, pending-op expiry
+│       ├── flag_queries.rs      — Flag ops, pending-op expiry; a confirmation writes the
+│       │                          server's flags only against an unchanged Email state (#294)
 │       ├── search_queries.rs    — The cache's search (a SearchQuery, in a SearchOrder: newest,
 │       │                          oldest, or relevance by bm25; 200)
 │       ├── search_filter.rs     — A SearchQuery as SQL: one FTS5 query for the included words,
@@ -267,7 +268,11 @@ crates/core/
 │                             Mailboxes.tla (the folder sync, the same for the Mailbox state,
 │                             #271; Mailboxes.cfg); Auth.tla (OAuth refresh across processes,
 │                             a rotating server, sign-ins, lost replies; a renewal never
-│                             stores over a sign-in made meanwhile, #277; Auth.cfg).
+│                             stores over a sign-in made meanwhile, #277; Auth.cfg);
+│                             Flags.tla (flag changes racing a sync, another device,
+│                             lost replies, crashes, expiry: the cache settles to the
+│                             server's flags, a confirmation writes its own only if the
+│                             Email state is unchanged, one change at a time, #294; Flags.cfg).
 │                             Run by hand with TLC
 ├── tests/
 │   ├── mailbox_query_body.rs    — Session, mailbox, query, body tests

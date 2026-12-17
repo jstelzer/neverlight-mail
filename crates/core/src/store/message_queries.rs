@@ -66,10 +66,12 @@ pub(super) fn save_messages_in_tx(
     messages: &[MessageSummary],
 ) -> Result<(), CacheError> {
     let tx = current.tx();
-    // Upsert: insert new messages or update existing ones.
-    // Messages with a pending_op get server-side fields updated but keep their
-    // local flags and pending_op intact. All other messages get a full upsert
-    // that preserves cached body data (body_rendered, body_markdown).
+    // Upsert: insert new messages or update existing ones, keeping cached
+    // body data (body_rendered, body_markdown). A message with a pending_op
+    // keeps its local flags and pending_op, but flags_server is always the
+    // server's: this save moves the Email state past these flags, so no
+    // later sync brings them again, and the pending change settles to them
+    // (#294, tla/Flags.tla).
     let mut upsert_stmt = tx
         .prepare(
             "INSERT INTO messages
@@ -88,9 +90,8 @@ pub(super) fn save_messages_in_tx(
                  in_reply_to = excluded.in_reply_to,
                  reply_to = excluded.reply_to,
                  recipient = excluded.recipient, cc = excluded.cc,
-                 -- Only update flags when no pending op is in flight
-                 flags_server = CASE WHEN messages.pending_op IS NOT NULL
-                     THEN messages.flags_server ELSE excluded.flags_server END,
+                 -- Under a pending op the row shows its local flags
+                 flags_server = excluded.flags_server,
                  flags_local = CASE WHEN messages.pending_op IS NOT NULL
                      THEN messages.flags_local ELSE excluded.flags_local END,
                  is_read = CASE WHEN messages.pending_op IS NOT NULL

@@ -59,6 +59,7 @@ pub(super) enum CacheCmd {
         account_id: String,
         email_id: String,
         flags_server: u8,
+        base: StateBase,
         reply: oneshot::Sender<Result<(), CacheError>>,
     },
     RevertPendingOp {

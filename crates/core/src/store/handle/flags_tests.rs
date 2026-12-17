@@ -1,5 +1,6 @@
 use crate::engine::store::CacheHandle;
 use crate::engine::store::flags_to_u8;
+use crate::engine::store::state_base::StateBase;
 use crate::engine::store::test_support::{ACCOUNT, email, folder};
 
 /// A cache holding `e1` in inbox, read and not starred on the server.
@@ -55,8 +56,14 @@ async fn a_local_change_shows_until_reverted() {
 async fn a_confirmed_change_becomes_the_server_flags() {
     let cache = cache().await;
     star_locally(&cache).await;
+    let base = StateBase(
+        cache
+            .get_state(ACCOUNT.into(), "Email".into())
+            .await
+            .expect("state"),
+    );
     cache
-        .clear_pending_op(ACCOUNT.into(), "e1".into(), flags_to_u8(true, true))
+        .clear_pending_op(ACCOUNT.into(), "e1".into(), flags_to_u8(true, true), base)
         .await
         .expect("clear");
     assert_eq!(flags(&cache).await, (true, true));

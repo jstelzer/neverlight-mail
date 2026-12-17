@@ -3,7 +3,7 @@ use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::models::ThreadSummary;
 use neverlight_mail_core::{rights, threads};
 
-use super::{App, BgResult, Lane};
+use super::{AccountLane, App, BgResult};
 
 impl App {
     /// Mark the selected thread read, or unread if it has nothing unread.
@@ -53,22 +53,19 @@ impl App {
         }
 
         let account_id = thread.account_id.clone();
-        let lane_epoch = self.start_account_lane(&account_id, Lane::Flag);
         let cache = self.cache.clone();
         let tx = self.bg_tx.clone();
-        let handle = tokio::spawn(async move {
+        self.queue_account_lane(&account_id, AccountLane::Flag, async move {
             let result = threads::set_thread_flag(&client, &cache, &thread, op)
                 .await
                 .map_err(Failure::from);
             let _ = tx.send(BgResult::FlagOp {
                 account_id: thread.account_id.clone(),
-                lane_epoch,
                 thread_id: thread.thread_id.clone(),
                 rollback,
                 result,
             });
         });
-        self.register_account_lane_task(&account_id, Lane::Flag, handle);
     }
 
     /// Move the selected thread's emails in this mailbox to the folder with
@@ -90,23 +87,20 @@ impl App {
         let thread = moved.thread.clone();
 
         let account_id = thread.account_id.clone();
-        let lane_epoch = self.start_account_lane(&account_id, Lane::Mutation);
         let cache = self.cache.clone();
         let tx = self.bg_tx.clone();
         let destination_name = target_role.to_string();
-        let handle = tokio::spawn(async move {
+        self.queue_account_lane(&account_id, AccountLane::Mutation, async move {
             let result = threads::move_thread(&client, &cache, &thread, &dest_mailbox_id)
                 .await
                 .map_err(Failure::from);
             let _ = tx.send(BgResult::MoveOp {
                 account_id: thread.account_id.clone(),
-                lane_epoch,
                 destination_name,
                 thread: Box::new(result.is_err().then_some(moved)),
                 result,
             });
         });
-        self.register_account_lane_task(&account_id, Lane::Mutation, handle);
     }
 
     /// Where the selected thread moves for `target_role`: its account and

@@ -148,7 +148,7 @@ All JMAP and cache calls run via `tokio::spawn`, sending results through `BgResu
 Flag toggles and moves update the UI immediately, then sync with JMAP in background. On failure, the UI reverts. Cache tracks pending operations for crash recovery.
 
 ### Lane Epochs (Stale Apply Protection)
-Async completions carry lane epochs so stale results are dropped instead of mutating current state. Per-account lanes for Flag and Mutation operations.
+Async completions carry lane epochs so stale results are dropped instead of mutating current state. Flag changes and moves instead run on per-account lanes (`queue_account_lane`, `AccountLane`): each waits for the account's previous one, none is aborted, and every result applies (#294: an aborted one could stop after the server applied it and before the cache settled it, or land after the next).
 
 ### Core API Surface (what the TUI calls)
 ```rust
