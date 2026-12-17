@@ -8,7 +8,7 @@
 //! ## Pipeline
 //!
 //! ```text
-//! untrusted HTML → cap (size, nesting) → prep_block_breaks → ammonia (allowlist) → htmd → post_process → safe string
+//! untrusted HTML → cap (size, nesting) → drop hidden → prep_block_breaks → ammonia (allowlist) → htmd → post_process → safe string
 //! ```
 //!
 //! The original HTML, for a webview that shows it locked down (#35), goes
@@ -31,6 +31,7 @@
 //! ```
 
 mod depth;
+mod hidden;
 mod junk;
 mod links;
 mod original;
@@ -151,10 +152,11 @@ pub fn sanitize_html_with(html: &str, config: &Config) -> String {
 /// The sender's HTML made safe to parse, the same for both renders: cut to
 /// the input cap on a char boundary (a byte cut inside a multibyte character
 /// would panic, #31), nested no deeper than the parser handles quickly
-/// (#131), block breaks marked.
+/// (#131), what the sender hid dropped (#288), block breaks marked.
 fn prepare(html: &str, config: &Config) -> String {
     let html = &html[..floor_char_boundary(html, config.max_html_bytes)];
     let html = raw_depth::limit_raw_depth(html, raw_depth::MAX_RAW_DEPTH);
+    let html = hidden::drop_hidden(&html, config);
     prep_block_breaks(&html)
 }
 

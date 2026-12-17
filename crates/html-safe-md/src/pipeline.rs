@@ -168,7 +168,7 @@ fn visible_len(fragment: &str) -> usize {
 
 /// Whether an HTML fragment has visible text outside its tags. Non-breaking
 /// spaces (spacer cells) don't count.
-fn has_text(fragment: &str) -> bool {
+pub(crate) fn has_text(fragment: &str) -> bool {
     let mut in_tag = false;
     let mut text = String::new();
     for c in fragment.chars() {
