@@ -44,6 +44,11 @@ pub(super) const STEPS: &[Step] = &[
         "re-render stylesheet bodies",
         super::body_queries::drop_stub_bodies,
     ),
+    // html-safe-md drops elements hidden with display: none or `hidden`
+    // (#288), so a cached body can show text the sender hid (a mobile copy,
+    // a preheader), and search indexes it. Only the render is cached, so
+    // which bodies had any can't be told: every one is rendered again.
+    ("re-render bodies: hidden elements", invalidate_bodies),
 ];
 
 /// The drafts database's migrations (#10), attached as `drafts`. Same rule:

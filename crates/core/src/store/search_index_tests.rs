@@ -1,7 +1,7 @@
 use rusqlite::Connection;
 
 use crate::engine::store::migrate::run;
-use crate::engine::store::schema::{STEPS, migrate};
+use crate::engine::store::schema::STEPS;
 
 fn step() -> usize {
     STEPS
@@ -39,7 +39,7 @@ fn cache_before_the_step() -> Connection {
 #[test]
 fn the_step_indexes_what_was_cached() {
     let mut conn = cache_before_the_step();
-    migrate(&mut conn).expect("migrate");
+    run(&mut conn, "main", &STEPS[..=step()]).expect("through the step");
 
     assert_eq!(matches(&conn, "recipient : bob"), vec!["e1"]);
     assert_eq!(matches(&conn, "cc : dave"), vec!["e1"]);
@@ -50,7 +50,7 @@ fn the_step_indexes_what_was_cached() {
 #[test]
 fn accents_are_folded_both_ways() {
     let mut conn = cache_before_the_step();
-    migrate(&mut conn).expect("migrate");
+    run(&mut conn, "main", &STEPS[..=step()]).expect("through the step");
 
     assert_eq!(matches(&conn, "resume"), vec!["e1"]);
     assert_eq!(matches(&conn, "résumé"), vec!["e1"]);
@@ -61,7 +61,7 @@ fn accents_are_folded_both_ways() {
 #[test]
 fn the_triggers_keep_every_column_current() {
     let mut conn = cache_before_the_step();
-    migrate(&mut conn).expect("migrate");
+    run(&mut conn, "main", &STEPS[..=step()]).expect("through the step");
 
     conn.execute(
         "UPDATE messages SET recipient = 'frank@example.com', cc = 'grace@example.com'

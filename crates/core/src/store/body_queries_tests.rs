@@ -1,7 +1,7 @@
 use rusqlite::Connection;
 
 use crate::engine::store::migrate::run;
-use crate::engine::store::schema::{STEPS, migrate};
+use crate::engine::store::schema::STEPS;
 
 fn step() -> usize {
     STEPS
@@ -57,7 +57,7 @@ fn matches(conn: &Connection, query: &str) -> Vec<String> {
 #[test]
 fn the_step_drops_only_stub_bodies() {
     let mut conn = cache_before_the_step();
-    migrate(&mut conn).expect("migrate");
+    run(&mut conn, "main", &STEPS[..=step()]).expect("through the step");
 
     let real = "Hey,\n\nLunch on Thursday works for me.\n\nSee you then";
     assert_eq!(
@@ -74,7 +74,7 @@ fn the_step_drops_only_stub_bodies() {
 fn the_index_forgets_the_stub() {
     let mut conn = cache_before_the_step();
     assert_eq!(matches(&conn, "browser"), vec!["stub"]);
-    migrate(&mut conn).expect("migrate");
+    run(&mut conn, "main", &STEPS[..=step()]).expect("through the step");
 
     assert!(matches(&conn, "browser").is_empty());
     assert_eq!(matches(&conn, "spring"), vec!["stub"], "the subject stays");
@@ -101,7 +101,7 @@ fn the_stylesheet_step_drops_only_stylesheet_bodies() {
         [stylesheet],
     )
     .expect("mail at the step before");
-    migrate(&mut conn).expect("migrate");
+    run(&mut conn, "main", &STEPS[..=step]).expect("through the step");
 
     let real = "Hey,\n\nLunch on Thursday works for me.\n\nSee you then";
     assert_eq!(
