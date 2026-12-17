@@ -38,3 +38,16 @@ fn code_is_left_alone() {
     let md = "`[x](smb://h/s)` and\n\n```\n<smb://h/s>\n```\n";
     assert_eq!(unlink_unfollowable(md), md);
 }
+
+#[test]
+fn a_link_text_is_one_line() {
+    assert_eq!(
+        link_text_one_line("See what's new.&#10;&#10;Check it out.&#10;&#10;  &#10; "),
+        "See what's new. Check it out."
+    );
+    assert_eq!(link_text_one_line("  a\n\tb  "), "a b");
+    // A sender's own `&#10;` is escaped, and stays.
+    assert_eq!(link_text_one_line("x \\&#10; y"), "x \\&#10; y");
+    assert_eq!(link_text_one_line("\\*not\\* bold"), "\\*not\\* bold");
+    assert_eq!(link_text_one_line("&#10;"), "");
+}
