@@ -15,12 +15,16 @@ use serde_json::{Value, json};
 use crate::engine::address::{format_address, last_entry_start};
 use crate::engine::client::{JmapClient, MethodCall};
 use crate::engine::error::JmapError;
-use crate::engine::store::CacheHandle;
+use crate::engine::store::{CacheHandle, Saved, StateBase};
 
 pub(crate) const CAP_CONTACTS: &str = "urn:ietf:params:jmap:contacts";
 
 /// What's fetched of a card.
 const PROPERTIES: [&str; 3] = ["id", "name", "emails"];
+
+/// A full fetch starts over when the book changes between its pages; after
+/// this many tries it fails, and the next sync tries again.
+const FULL_FETCH_TRIES: usize = 5;
 
 /// A suggested recipient: one of a card's addresses, with the card's name
 /// (empty if it has none).
@@ -92,6 +96,10 @@ pub(crate) struct BookChanges {
     pub(crate) upsert: Vec<Card>,
     pub(crate) destroyed: Vec<String>,
     pub(crate) state: String,
+    /// The book's cached state the changes were asked against: saved only
+    /// if it still is (#295, `tla/Contacts.tla`); another instance of the
+    /// app, on the same cache, may have saved a newer answer since.
+    pub(crate) base: StateBase,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,7 +156,7 @@ async fn sync_book(
         .contact_book_state(account_id.to_owned(), book.to_owned())
         .await?;
     let Some(mut since) = state else {
-        return fetch_all(client, cache, account_id, book).await;
+        return fetch_all(client, cache, account_id, book, StateBase(None)).await;
     };
     let mut changed = 0;
     loop {
@@ -156,14 +164,14 @@ async fn sync_book(
             Ok(page) => page,
             Err(e) if e.is_cannot_calculate_changes() => {
                 log::info!("ContactCard cannotCalculateChanges for {book}: fetching it all");
-                return fetch_all(client, cache, account_id, book).await;
+                return fetch_all(client, cache, account_id, book, StateBase(Some(since))).await;
             }
             Err(e) => return Err(e),
         };
         let ids: Vec<String> = page.created.into_iter().chain(page.updated).collect();
         let upsert = get_cards(client, book, &ids).await?;
-        changed += upsert.len() + page.destroyed.len();
-        cache
+        let found = upsert.len() + page.destroyed.len();
+        let saved = cache
             .save_contact_book(
                 account_id.to_owned(),
                 book.to_owned(),
@@ -172,9 +180,15 @@ async fn sync_book(
                     upsert,
                     destroyed: page.destroyed,
                     state: page.new_state.clone(),
+                    base: StateBase(Some(since)),
                 },
             )
             .await?;
+        if saved == Saved::Stale {
+            log::info!("ContactCard state for {book} moved under this sync: left to the next");
+            return Ok(changed);
+        }
+        changed += found;
         if !page.has_more {
             return Ok(changed);
         }
@@ -183,15 +197,58 @@ async fn sync_book(
 }
 
 /// Every card in the book account: a page of ids at a time
-/// (`ContactCard/query`), each page's cards fetched in the same request.
-/// The state is the first page's: a card that changes while the rest is
-/// fetched comes again with the next `/changes`.
+/// (`ContactCard/query`), each page's cards fetched in the same request,
+/// saved against `base` (the cached state, if any) with the first page's
+/// state.
+///
+/// Every page must be at that state (#295, `tla/Contacts.tla`): pages go
+/// by position, so a card created or removed between two moves the cards
+/// after it, and the next page would skip one, or fetch one twice. A
+/// skipped card that doesn't change again is in no later `/changes`. So
+/// when a page's state differs, the fetch starts over.
 async fn fetch_all(
     client: &JmapClient,
     cache: &CacheHandle,
     account_id: &str,
     book: &str,
+    base: StateBase,
 ) -> Result<usize, JmapError> {
+    for _ in 0..FULL_FETCH_TRIES {
+        let Some((cards, state)) = fetch_pages(client, book).await? else {
+            log::info!("ContactCard state for {book} moved during a full fetch: starting over");
+            continue;
+        };
+        let changed = cards.len();
+        let saved = cache
+            .save_contact_book(
+                account_id.to_owned(),
+                book.to_owned(),
+                BookChanges {
+                    replace: Replace::All,
+                    upsert: cards,
+                    destroyed: Vec::new(),
+                    state,
+                    base,
+                },
+            )
+            .await?;
+        if saved == Saved::Stale {
+            log::info!("ContactCard state for {book} moved under this sync: left to the next");
+            return Ok(0);
+        }
+        return Ok(changed);
+    }
+    Err(JmapError::Protocol(format!(
+        "address book {book} changed during each of {FULL_FETCH_TRIES} full fetches"
+    )))
+}
+
+/// Every page of the book and their state, or `None` if a page's state
+/// differs from the first's.
+async fn fetch_pages(
+    client: &JmapClient,
+    book: &str,
+) -> Result<Option<(Vec<Card>, String)>, JmapError> {
     let page_size = client.limits().max_objects_in_get;
     let (mut cards, mut state, mut position) = (Vec::new(), None, 0);
     loop {
@@ -225,7 +282,10 @@ async fn fetch_all(
                 .ok_or_else(|| JmapError::Protocol(format!("No ContactCard answer {id}")))
         };
         let got = answer("g")?;
-        state.get_or_insert(text(got, "state")?);
+        let page_state = text(got, "state")?;
+        if *state.get_or_insert_with(|| page_state.clone()) != page_state {
+            return Ok(None);
+        }
         cards.extend(parse_list(got)?);
         let query = answer("q")?;
         let ids = query
@@ -244,23 +304,10 @@ async fn fetch_all(
             break;
         }
     }
-    let changed = cards.len();
     let Some(state) = state else {
         return Err(JmapError::Protocol("ContactCard/get gave no state".into()));
     };
-    cache
-        .save_contact_book(
-            account_id.to_owned(),
-            book.to_owned(),
-            BookChanges {
-                replace: Replace::All,
-                upsert: cards,
-                destroyed: Vec::new(),
-                state,
-            },
-        )
-        .await?;
-    Ok(changed)
+    Ok(Some((cards, state)))
 }
 
 struct Changes {

@@ -2,6 +2,7 @@ use super::*;
 use crate::engine::contacts::Card;
 use crate::engine::store::accounts::do_remove_account;
 use crate::engine::store::schema::migrated_in_memory;
+use crate::engine::store::state_base::StateBase;
 
 fn card(id: &str, name: &str, emails: &[&str]) -> Card {
     Card {
@@ -17,8 +18,12 @@ fn save(conn: &Connection, book: &str, replace: Replace, upsert: Vec<Card>, dest
         upsert,
         destroyed: destroyed.iter().map(|d| (*d).to_owned()).collect(),
         state: "s".into(),
+        base: StateBase(do_state(conn, "acct", book).expect("state")),
     };
-    do_save(conn, "acct", book, &changes).expect("save");
+    assert_eq!(
+        do_save(conn, "acct", book, &changes).expect("save"),
+        Saved::Written
+    );
 }
 
 fn found(conn: &Connection, typed: &str) -> Vec<String> {
@@ -38,13 +43,32 @@ fn the_state_is_saved_with_the_cards() {
         upsert: vec![card("1", "Ada", &["ada@example.com"])],
         destroyed: Vec::new(),
         state: "42".into(),
+        base: StateBase(None),
     };
-    do_save(&conn, "acct", "me", &changes).unwrap();
+    assert_eq!(
+        do_save(&conn, "acct", "me", &changes).unwrap(),
+        Saved::Written
+    );
     assert_eq!(
         do_state(&conn, "acct", "me").unwrap().as_deref(),
         Some("42")
     );
     assert_eq!(do_state(&conn, "other", "me").unwrap(), None);
+
+    // A save based on another state writes nothing (#295).
+    let older = BookChanges {
+        replace: Replace::All,
+        upsert: Vec::new(),
+        destroyed: Vec::new(),
+        state: "41".into(),
+        base: StateBase(Some("40".into())),
+    };
+    assert_eq!(do_save(&conn, "acct", "me", &older).unwrap(), Saved::Stale);
+    assert_eq!(
+        do_state(&conn, "acct", "me").unwrap().as_deref(),
+        Some("42")
+    );
+    assert_eq!(found(&conn, "ada"), ["Ada <ada@example.com>"]);
 }
 
 #[test]

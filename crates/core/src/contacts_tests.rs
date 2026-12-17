@@ -29,7 +29,7 @@ struct Server {
     books: BTreeMap<String, Book>,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Book {
     cards: BTreeMap<String, Value>,
     state: u32,
@@ -482,3 +482,6 @@ async fn contacts_are_offered_where_an_account_lists_them() {
     assert!(offered(&offering(&fake, &["me"], 500)));
     assert!(!offered(&offering(&fake, &[], 500)));
 }
+
+#[path = "contacts_race_tests.rs"]
+mod race;

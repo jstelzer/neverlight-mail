@@ -12,6 +12,7 @@ use tokio::sync::oneshot;
 use super::commands::CacheCmd;
 use super::error::{CacheError, sqlite};
 use super::handle::CacheHandle;
+use super::state_base::{Current, Saved, check_book};
 use crate::engine::contacts::{BookChanges, Contact, Replace};
 
 const SAVE: &str = "Failed to save contacts";
@@ -49,7 +50,7 @@ pub(super) fn create_tables(tx: &rusqlite::Transaction) -> rusqlite::Result<()> 
 
 pub(super) enum ContactCmd {
     State(String, String, Reply<Option<String>>),
-    Save(String, String, BookChanges, Reply<()>),
+    Save(String, String, BookChanges, Reply<Saved>),
     KeepBooks(String, Vec<String>, Reply<()>),
     Suggest(String, String, usize, Reply<Vec<Contact>>),
     List(String, Reply<Vec<Contact>>),
@@ -67,13 +68,15 @@ impl CacheHandle {
             .await
     }
 
-    /// Save a book's changes and its new state, together.
+    /// Save a book's changes and its new state, together, only if the
+    /// book's state is still the changes' base (#295); `Stale` writes
+    /// nothing.
     pub(crate) async fn save_contact_book(
         &self,
         account_id: String,
         book: String,
         changes: BookChanges,
-    ) -> Result<(), CacheError> {
+    ) -> Result<Saved, CacheError> {
         self.ask(|reply| CacheCmd::Contact(ContactCmd::Save(account_id, book, changes, reply)))
             .await
     }
@@ -149,8 +152,24 @@ pub(super) fn do_save(
     account_id: &str,
     book: &str,
     changes: &BookChanges,
-) -> Result<(), CacheError> {
+) -> Result<Saved, CacheError> {
     let tx = conn.unchecked_transaction().map_err(sqlite(SAVE))?;
+    let Some(current) = check_book(&tx, account_id, book, &changes.base)? else {
+        return Ok(Saved::Stale);
+    };
+    write_book(&current, account_id, book, changes)?;
+    tx.commit().map_err(sqlite(SAVE))?;
+    Ok(Saved::Written)
+}
+
+/// A book's changes and state, in the checked transaction.
+fn write_book(
+    current: &Current<'_>,
+    account_id: &str,
+    book: &str,
+    changes: &BookChanges,
+) -> Result<(), CacheError> {
+    let tx = current.tx();
     if changes.replace == Replace::All {
         tx.execute(
             "DELETE FROM contact_addresses WHERE account_id = ?1 AND book = ?2",
@@ -196,7 +215,7 @@ pub(super) fn do_save(
         params![account_id, book, changes.state],
     )
     .map_err(sqlite(SAVE))?;
-    tx.commit().map_err(sqlite(SAVE))
+    Ok(())
 }
 
 pub(super) fn do_keep_books(

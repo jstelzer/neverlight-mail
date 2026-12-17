@@ -141,8 +141,8 @@ check-architecture:
     [ -z "$hits" ] || fail "the store reads rows by column name, row.get(\"column\"), not by position (#159; alias a computed column in the SELECT; for a slice, .first() or an index):"$'\n'"$hits"
 
     # Server data and state tokens are written only against a checked state
-    # (#279: #269, #271, #274): in the store, an INSERT into the server's
-    # tables, or any write to sync_state, sits in a function taking a
+    # (#279: #269, #271, #274; contacts #295): in the store, an INSERT into
+    # the server's tables, or any write to sync_state, sits in a function taking a
     # state_base::Current (proof the state was checked in that
     # transaction), or a test-only one. Exceptions: the schema steps, and
     # the reset after cannotCalculateChanges, which forgets the Email state
@@ -159,7 +159,7 @@ check-architecture:
         }
         insig { sig = sig " " $0; if ($0 ~ /\{/) insig = 0; next }
         !/^[ \t]*(\/\/|#\[)/ { pending = 0 }
-        /INSERT[A-Z ]* INTO (messages|folders|message_mailboxes|sync_state)([^a-z_]|$)|(UPDATE|DELETE FROM|REPLACE INTO) sync_state([^a-z_]|$)/ {
+        /INSERT[A-Z ]* INTO (messages|folders|message_mailboxes|sync_state|contact_addresses|contact_books)([^a-z_]|$)|(UPDATE|DELETE FROM|REPLACE INTO) sync_state([^a-z_]|$)/ {
             if (test || sig ~ /Current</) next
             if (fname == "do_reset_coverage" && $0 ~ /DELETE FROM sync_state/) next
             line = $0; gsub(/^[ \t]+/, "", line)

@@ -147,7 +147,8 @@ crates/core/
 │   ├── contacts.rs         — Contacts (RFC 9610, #179), read-only: sync every account the session
 │   │                         lists with the capability (Fastmail: the user's own book and the
 │   │                         organization's shared one), ContactCard/query + /get the first time,
-│   │                         /changes after (cannotCalculateChanges: fetched again whole); only
+│   │                         /changes after (cannotCalculateChanges: fetched again whole; a full
+│   │                         fetch starts over when the book changes between its pages, #295); only
 │   │                         names and addresses are fetched and kept. Contact::recipient gives
 │   │                         `Name <address>`, quoted as address.rs does. Nothing sent when no
 │   │                         account offers it, and what was kept for it is dropped
@@ -225,7 +226,8 @@ crates/core/
 │       ├── masked_emails.rs     — Each account's masked addresses (#177), replaced whole on each
 │       │                          save, so a message shows its site offline
 │       ├── contacts.rs          — Each account's contact addresses and each book's /changes state
-│       │                          (#179); suggest_contacts: an address or a word of the name
+│       │                          (#179), saved only against its base (check_book, #295);
+│       │                          suggest_contacts: an address or a word of the name
 │       │                          starting with what's typed (Unicode case), named first
 │       ├── sent_from.rs         — Addresses each account sent from, newest first (#152; drafts db,
 │       │                          recorded by drafts::send)
@@ -252,8 +254,9 @@ crates/core/
 │       │                          triggers; a page is an index range scan
 │       ├── coverage_queries.rs  — Mailbox coverage, thread-page saves
 │       ├── state_base.rs        — StateBase / Saved (#269, #271): server data is written only if
-│       │                          its type's state (Email, Mailbox) is still the one its request
-│       │                          was based on, checked in its transaction. check() gives a
+│       │                          its type's state (Email, Mailbox; each contact book's, #295)
+│       │                          is still the one its request was based on, checked in its
+│       │                          transaction. check() gives a
 │       │                          Current, the proof every write of server rows or a state token
 │       │                          takes (#279; just check-architecture refuses that SQL anywhere
 │       │                          else); the unchecked saves are test-only (server-tests)
@@ -272,7 +275,11 @@ crates/core/
 │                             Flags.tla (flag changes racing a sync, another device,
 │                             lost replies, crashes, expiry: the cache settles to the
 │                             server's flags, a confirmation writes its own only if the
-│                             Email state is unchanged, one change at a time, #294; Flags.cfg).
+│                             Email state is unchanged, one change at a time, #294; Flags.cfg);
+│                             Contacts.tla (one address book: a full fetch's pages and
+│                             /changes racing a changing server and another sync on the
+│                             cache; the fetch starts over when a page's state moves, a
+│                             save writes only against its base, #295; Contacts.cfg).
 │                             Run by hand with TLC
 ├── tests/
 │   ├── mailbox_query_body.rs    — Session, mailbox, query, body tests

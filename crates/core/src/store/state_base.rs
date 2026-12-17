@@ -10,7 +10,9 @@
 //!
 //! - `Email`: a delta batch, a thread page, a conversation;
 //! - `Mailbox`: a folder listing (full or delta) and a delta that found
-//!   nothing.
+//!   nothing;
+//! - `ContactCard`, per address book account (`check_book`, #295,
+//!   `tla/Contacts.tla`): a full fetch or a page of changes.
 //!
 //! The check is a type (#279): [`check`] gives a [`Current`], borrowed from
 //! the transaction it checked, and every write of server data or of a state
@@ -66,6 +68,22 @@ pub(super) fn check<'t>(
 ) -> Result<Option<Current<'t>>, CacheError> {
     let at_base = do_get_state(tx, account_id, resource)? == base.0;
     Ok(at_base.then_some(Current { tx, resource }))
+}
+
+/// Inside the transaction that writes: a [`Current`] if address book
+/// account `book`'s `ContactCard` state (`contact_books`, #295) is still
+/// `base`, else `None` (the save is stale).
+pub(super) fn check_book<'t>(
+    tx: &'t Transaction<'t>,
+    account_id: &str,
+    book: &str,
+    base: &StateBase,
+) -> Result<Option<Current<'t>>, CacheError> {
+    let at_base = super::contacts::do_state(tx, account_id, book)? == base.0;
+    Ok(at_base.then_some(Current {
+        tx,
+        resource: "ContactCard",
+    }))
 }
 
 /// Set the checked type's state.
