@@ -7,7 +7,7 @@ use super::error::{CacheError, sqlite};
 use rusqlite::{Connection, Transaction};
 
 use super::message_queries::save_messages_in_tx;
-use super::state_base::{Saved, StateBase, still_at};
+use super::state_base::{Saved, StateBase, check, seed_state};
 use crate::engine::models::{
     Coverage, CoverageEnd, CoverageMark, FetchedThreadPage, ThreadPageRequest,
 };
@@ -126,20 +126,16 @@ pub(super) fn do_save_thread_page(
     let tx = conn
         .unchecked_transaction()
         .map_err(sqlite("Cache tx error"))?;
-    if !still_at(&tx, account_id, "Email", base)? {
+    let Some(current) = check(&tx, account_id, "Email", base)? else {
         return Ok(Saved::Stale);
-    }
+    };
 
-    save_messages_in_tx(&tx, account_id, &page.messages)?;
+    save_messages_in_tx(&current, account_id, &page.messages)?;
 
     write_coverage_in_tx(&tx, account_id, mailbox_id, oldest.as_ref(), end)?;
 
     if let Some(state) = &page.email_state {
-        tx.execute(
-            "INSERT OR IGNORE INTO sync_state (account_id, resource, state) VALUES (?1, 'Email', ?2)",
-            rusqlite::params![account_id, state.0],
-        )
-        .map_err(sqlite("seed Email state error"))?;
+        seed_state(&current, account_id, &state.0)?;
     }
 
     tx.commit().map_err(sqlite("Cache commit error"))?;

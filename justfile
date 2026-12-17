@@ -140,6 +140,48 @@ check-architecture:
     hits=$(git ls-files 'crates/core/src/store/*.rs' | xargs grep -nE '\.get(::<.+>)?\([0-9]+\)')
     [ -z "$hits" ] || fail "the store reads rows by column name, row.get(\"column\"), not by position (#159; alias a computed column in the SELECT; for a slice, .first() or an index):"$'\n'"$hits"
 
+    # Server data and state tokens are written only against a checked state
+    # (#279: #269, #271, #274): in the store, an INSERT into the server's
+    # tables, or any write to sync_state, sits in a function taking a
+    # state_base::Current (proof the state was checked in that
+    # transaction), or a test-only one. Exceptions: the schema steps, and
+    # the reset after cannotCalculateChanges, which forgets the Email state
+    # on purpose (#274).
+    hits=$(git ls-files 'crates/core/src/store/*.rs' | grep -vE '_tests\.rs$|/schema\.rs$' | xargs awk '
+        FNR == 1 { sig = ""; fname = ""; insig = 0; test = 0; pending = 0; done = 0 }
+        done { next }
+        /^#\[cfg\(test\)\]$/ { cfgtest = FNR }
+        /^(mod |#\[path)/ && cfgtest == FNR - 1 { done = 1; next }
+        /#\[cfg\((test|any\(test, feature = "server-tests"\))\)\]/ { pending = 1; next }
+        /^[ \t]*(pub(\([^)]*\))? )?fn [a-z_0-9]+/ {
+            fname = $0; sub(/^.*fn /, "", fname); sub(/[^a-z_0-9].*$/, "", fname)
+            sig = $0; insig = ($0 !~ /\{/); test = pending; pending = 0; next
+        }
+        insig { sig = sig " " $0; if ($0 ~ /\{/) insig = 0; next }
+        !/^[ \t]*(\/\/|#\[)/ { pending = 0 }
+        /INSERT[A-Z ]* INTO (messages|folders|message_mailboxes|sync_state)([^a-z_]|$)|(UPDATE|DELETE FROM|REPLACE INTO) sync_state([^a-z_]|$)/ {
+            if (test || sig ~ /Current</) next
+            if (fname == "do_reset_coverage" && $0 ~ /DELETE FROM sync_state/) next
+            line = $0; gsub(/^[ \t]+/, "", line)
+            print FILENAME ":" FNR ": in " fname ": " line
+        }
+    ')
+    [ -z "$hits" ] || fail "server data and state tokens are written only against a checked state (#279): take a state_base::Current from check() in the writing transaction:"$'\n'"$hits"
+
+    # Refresh tokens are written only where a decision was made (#279, #277):
+    # a sign-in's (setup/save.rs), an account's removal (config/file.rs);
+    # oauth_refresh.rs renews them, with the store it's given. Anything else
+    # stores over a sign-in or brings a removed account back.
+    token_refs='crates/core/src/secrets.rs crates/core/src/session.rs crates/core/src/config/file.rs crates/core/src/config/resolve.rs crates/core/src/setup/save.rs'
+    token_writes='crates/core/src/config/file.rs crates/core/src/setup/save.rs'
+    for f in $(git ls-files '*.rs' | grep -v '_tests\.rs$'); do
+        grep -vE '^[[:space:]]*//' "$f" | grep -q 'REFRESH_TOKENS' || continue
+        [[ " $token_refs " == *" $f "* ]] || fail "$f uses REFRESH_TOKENS: only $token_refs do; renew through oauth_refresh (#279)"
+        [[ " $token_writes " == *" $f "* ]] && continue
+        perl -0ne 'exit 1 if /REFRESH_TOKENS\s*\.\s*(set|discard)\s*\(/' "$f" ||
+            fail "$f writes or discards a refresh token: only $token_writes do, and oauth_refresh.rs (#279, #277)"
+    done
+
     # Lint suppressions: each attribute, joined if it spans lines, must be
     # one of these (path, lint, why). New ones need agreement first.
     exceptions='
@@ -161,7 +203,7 @@ check-architecture:
                if ($0 ~ /\)\]/) { print at "\t" text; open = 0 } }
     ' $files)
 
-    [ $rc = 0 ] && echo "architecture ok: dependency rules for every member, HTTP clients, html-safe-md sockets, store rows by name, lint suppressions"
+    [ $rc = 0 ] && echo "architecture ok: dependency rules for every member, HTTP clients, html-safe-md sockets, store rows by name, checked state writes, refresh-token writes, lint suppressions"
     exit $rc
 
 # The Tart image build runs `just all` in a `git archive` export made a repo by

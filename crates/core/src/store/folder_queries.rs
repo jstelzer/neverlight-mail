@@ -3,16 +3,18 @@
 use super::error::{CacheError, sqlite};
 use rusqlite::Connection;
 
-use super::state_base::{Saved, StateBase, still_at};
+use super::state_base::{Current, Saved, StateBase, check, set_state};
 use crate::engine::models::Folder;
 use crate::engine::rights::MailboxRights;
 
-/// Inner save-folders logic that operates on an existing transaction.
+/// Replace the account's folders with the server's listing, in a checked
+/// transaction (#279).
 fn save_folders_in_tx(
-    tx: &rusqlite::Transaction<'_>,
+    current: &Current<'_>,
     account_id: &str,
     folders: &[Folder],
 ) -> Result<(), CacheError> {
+    let tx = current.tx();
     // Prune first: a mailbox recreated under its old name has a new id, and
     // the stale row would collide with it on (account_id, path).
     let server_ids: Vec<&str> = folders.iter().map(|f| f.mailbox_id.as_str()).collect();
@@ -87,9 +89,10 @@ fn save_folders_in_tx(
             .map_err(sqlite("Cache delete error"))?;
     }
 
-    upsert_folders_in_tx(tx, account_id, folders)
+    upsert_folders_in_tx(current, account_id, folders)
 }
 
+#[cfg(any(test, feature = "server-tests"))]
 pub(super) fn do_save_folders(
     conn: &Connection,
     account_id: &str,
@@ -98,7 +101,7 @@ pub(super) fn do_save_folders(
     let tx = conn
         .unchecked_transaction()
         .map_err(sqlite("Cache tx error"))?;
-    save_folders_in_tx(&tx, account_id, folders)?;
+    save_folders_in_tx(&Current::unchecked(&tx, "Mailbox"), account_id, folders)?;
     tx.commit().map_err(sqlite("Cache commit error"))?;
     Ok(())
 }
@@ -115,11 +118,11 @@ pub(super) fn do_save_folders_and_set_state(
     let tx = conn
         .unchecked_transaction()
         .map_err(sqlite("Cache tx error"))?;
-    if !still_at(&tx, account_id, "Mailbox", since)? {
+    let Some(current) = check(&tx, account_id, "Mailbox", since)? else {
         return Ok(Saved::Stale);
-    }
-    save_folders_in_tx(&tx, account_id, folders)?;
-    set_state_in_tx(&tx, account_id, "Mailbox", state)?;
+    };
+    save_folders_in_tx(&current, account_id, folders)?;
+    set_state(&current, account_id, state)?;
     tx.commit().map_err(sqlite("Cache commit error"))?;
     Ok(Saved::Written)
 }
@@ -135,37 +138,22 @@ pub(super) fn do_advance_state(
     let tx = conn
         .unchecked_transaction()
         .map_err(sqlite("Cache tx error"))?;
-    if !still_at(&tx, account_id, resource, since)? {
+    let Some(current) = check(&tx, account_id, resource, since)? else {
         return Ok(Saved::Stale);
-    }
-    set_state_in_tx(&tx, account_id, resource, state)?;
+    };
+    set_state(&current, account_id, state)?;
     tx.commit().map_err(sqlite("Cache commit error"))?;
     Ok(Saved::Written)
 }
 
-/// Set sync state within an existing transaction.
-fn set_state_in_tx(
-    tx: &rusqlite::Transaction<'_>,
-    account_id: &str,
-    resource: &str,
-    state: &str,
-) -> Result<(), CacheError> {
-    tx.execute(
-        "INSERT INTO sync_state (account_id, resource, state) VALUES (?1, ?2, ?3)
-         ON CONFLICT(account_id, resource) DO UPDATE SET state = excluded.state",
-        rusqlite::params![account_id, resource, state],
-    )
-    .map_err(sqlite("set_state error"))?;
-    Ok(())
-}
-
-/// Upsert folders within an existing transaction (no prune).
+/// Upsert folders in a checked transaction (no prune).
 fn upsert_folders_in_tx(
-    tx: &rusqlite::Transaction<'_>,
+    current: &Current<'_>,
     account_id: &str,
     folders: &[Folder],
 ) -> Result<(), CacheError> {
-    let mut stmt = tx
+    let mut stmt = current
+        .tx()
         .prepare(
             "INSERT INTO folders (account_id, path, name, mailbox_id, role, sort_order, unread_count, total_count, parent_id, rights)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
@@ -205,6 +193,7 @@ fn upsert_folders_in_tx(
 /// Unlike `do_save_folders`, this inserts/updates the given folders but does
 /// NOT delete folders missing from the list. Used by delta sync to apply
 /// created/updated mailboxes without affecting the rest.
+#[cfg(any(test, feature = "server-tests"))]
 pub(super) fn do_upsert_folders(
     conn: &Connection,
     account_id: &str,
@@ -252,6 +241,7 @@ pub(super) fn do_upsert_folders(
 }
 
 /// Remove specific folders by mailbox ID, cascading to their messages and attachments.
+#[cfg(any(test, feature = "server-tests"))]
 pub(super) fn do_remove_folders_by_id(
     conn: &Connection,
     account_id: &str,
@@ -368,6 +358,7 @@ pub(super) fn do_get_state(
     }
 }
 
+#[cfg(any(test, feature = "server-tests"))]
 pub(super) fn do_set_state(
     conn: &Connection,
     account_id: &str,

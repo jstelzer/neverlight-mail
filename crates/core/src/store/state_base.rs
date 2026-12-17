@@ -11,10 +11,16 @@
 //! - `Email`: a delta batch, a thread page, a conversation;
 //! - `Mailbox`: a folder listing (full or delta) and a delta that found
 //!   nothing.
+//!
+//! The check is a type (#279): [`check`] gives a [`Current`], borrowed from
+//! the transaction it checked, and every write of server data or of a state
+//! token takes one. A write that skips the check doesn't compile, and `just
+//! check-architecture` refuses that SQL in the store outside a function
+//! taking a `Current`. The only unchecked writes are the test-only saves.
 
-use rusqlite::Connection;
+use rusqlite::Transaction;
 
-use super::error::CacheError;
+use super::error::{CacheError, sqlite};
 use super::folder_queries::do_get_state;
 
 /// The cache's state for a type when a request was sent: `None` before any.
@@ -29,21 +35,76 @@ pub(crate) enum Saved {
     Stale,
 }
 
-/// Whether the cache's `resource` state is still `base`. Call it inside the
-/// transaction that writes, so nothing moves it in between.
-pub(super) fn still_at(
-    conn: &Connection,
+/// Proof that the cache's `resource` state was still a save's base when
+/// checked, in the transaction it borrows: writes made through it land
+/// before anything can move that state.
+pub(super) struct Current<'t> {
+    tx: &'t Transaction<'t>,
+    resource: &'t str,
+}
+
+impl<'t> Current<'t> {
+    /// The checked transaction, to write in.
+    pub(super) fn tx(&self) -> &'t Transaction<'t> {
+        self.tx
+    }
+
+    /// No check: for the test-only saves that fill a cache directly.
+    #[cfg(any(test, feature = "server-tests"))]
+    pub(super) fn unchecked(tx: &'t Transaction<'t>, resource: &'t str) -> Self {
+        Self { tx, resource }
+    }
+}
+
+/// Inside the transaction that writes: a [`Current`] if the cache's
+/// `resource` state is still `base`, else `None` (the save is stale).
+pub(super) fn check<'t>(
+    tx: &'t Transaction<'t>,
     account_id: &str,
-    resource: &str,
+    resource: &'t str,
     base: &StateBase,
-) -> Result<bool, CacheError> {
-    Ok(do_get_state(conn, account_id, resource)? == base.0)
+) -> Result<Option<Current<'t>>, CacheError> {
+    let at_base = do_get_state(tx, account_id, resource)? == base.0;
+    Ok(at_base.then_some(Current { tx, resource }))
+}
+
+/// Set the checked type's state.
+pub(super) fn set_state(
+    current: &Current<'_>,
+    account_id: &str,
+    state: &str,
+) -> Result<(), CacheError> {
+    current
+        .tx
+        .execute(
+            "INSERT INTO sync_state (account_id, resource, state) VALUES (?1, ?2, ?3)
+             ON CONFLICT(account_id, resource) DO UPDATE SET state = excluded.state",
+            rusqlite::params![account_id, current.resource, state],
+        )
+        .map_err(sqlite("set_state error"))?;
+    Ok(())
+}
+
+/// Set the checked type's state if it has none (a page's seed, #269).
+pub(super) fn seed_state(
+    current: &Current<'_>,
+    account_id: &str,
+    state: &str,
+) -> Result<(), CacheError> {
+    current
+        .tx
+        .execute(
+            "INSERT OR IGNORE INTO sync_state (account_id, resource, state) VALUES (?1, ?2, ?3)",
+            rusqlite::params![account_id, current.resource, state],
+        )
+        .map_err(sqlite("seed state error"))?;
+    Ok(())
 }
 
 #[cfg(test)]
 impl StateBase {
     /// The account's `resource` state now: a save based on it is written.
-    pub(crate) fn current(conn: &Connection, account_id: &str, resource: &str) -> Self {
+    pub(crate) fn current(conn: &rusqlite::Connection, account_id: &str, resource: &str) -> Self {
         Self(do_get_state(conn, account_id, resource).expect("state"))
     }
 }

@@ -9,7 +9,7 @@ use super::members::{counts_toward_conversation, excluded_mailboxes, load_member
 use crate::engine::models::MessageSummary;
 use crate::engine::store::error::{CacheError, sqlite};
 use crate::engine::store::message_queries::save_messages_in_tx;
-use crate::engine::store::state_base::{Saved, StateBase, still_at};
+use crate::engine::store::state_base::{Saved, StateBase, check};
 
 /// A thread's cached emails for the conversation view, oldest first. Trash
 /// and Junk are left out unless the viewed mailbox is one of them.
@@ -47,11 +47,11 @@ pub(in crate::engine::store) fn do_save_conversation(
     let tx = conn
         .unchecked_transaction()
         .map_err(sqlite("Cache tx error"))?;
-    if !still_at(&tx, account_id, "Email", base)? {
+    let Some(current) = check(&tx, account_id, "Email", base)? else {
         return Ok(Saved::Stale);
-    }
+    };
 
-    save_messages_in_tx(&tx, account_id, messages)?;
+    save_messages_in_tx(&current, account_id, messages)?;
 
     let live: HashSet<&str> = messages.iter().map(|m| m.email_id.as_str()).collect();
     let cached: Vec<String> = {
