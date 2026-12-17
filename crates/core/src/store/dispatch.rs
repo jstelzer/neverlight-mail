@@ -46,6 +46,7 @@ pub(super) fn run_loop(conn: Connection, mut rx: mpsc::UnboundedReceiver<Queued>
 /// Run one command on the cache's connection and send its reply.
 fn run(conn: &Connection, cmd: CacheCmd) {
     match cmd {
+        #[cfg(any(test, feature = "server-tests"))]
         CacheCmd::SaveFolders {
             account_id,
             folders,
@@ -56,6 +57,7 @@ fn run(conn: &Connection, cmd: CacheCmd) {
         CacheCmd::LoadFolders { account_id, reply } => {
             let _ = reply.send(folder_queries::do_load_folders(conn, &account_id));
         }
+        #[cfg(any(test, feature = "server-tests"))]
         CacheCmd::SaveMessages {
             account_id,
             messages,
@@ -254,6 +256,7 @@ fn run(conn: &Connection, cmd: CacheCmd) {
                 &thread_id,
             ));
         }
+        #[cfg(any(test, feature = "server-tests"))]
         CacheCmd::UpsertFolders {
             account_id,
             folders,
@@ -265,6 +268,7 @@ fn run(conn: &Connection, cmd: CacheCmd) {
                 &folders,
             ));
         }
+        #[cfg(any(test, feature = "server-tests"))]
         CacheCmd::RemoveFolders {
             account_id,
             mailbox_ids,
@@ -286,6 +290,7 @@ fn run(conn: &Connection, cmd: CacheCmd) {
         } => {
             let _ = reply.send(folder_queries::do_get_state(conn, &account_id, &resource));
         }
+        #[cfg(any(test, feature = "server-tests"))]
         CacheCmd::SetState {
             account_id,
             resource,

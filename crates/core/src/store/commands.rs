@@ -19,6 +19,7 @@ use crate::engine::models::{
 
 #[allow(clippy::type_complexity)]
 pub(super) enum CacheCmd {
+    #[cfg(any(test, feature = "server-tests"))]
     SaveFolders {
         account_id: String,
         folders: Vec<Folder>,
@@ -28,6 +29,7 @@ pub(super) enum CacheCmd {
         account_id: String,
         reply: oneshot::Sender<Result<Vec<Folder>, CacheError>>,
     },
+    #[cfg(any(test, feature = "server-tests"))]
     SaveMessages {
         account_id: String,
         messages: Vec<MessageSummary>,
@@ -128,11 +130,13 @@ pub(super) enum CacheCmd {
         thread_id: String,
         reply: oneshot::Sender<Result<Option<ThreadSummary>, CacheError>>,
     },
+    #[cfg(any(test, feature = "server-tests"))]
     UpsertFolders {
         account_id: String,
         folders: Vec<Folder>,
         reply: oneshot::Sender<Result<(), CacheError>>,
     },
+    #[cfg(any(test, feature = "server-tests"))]
     RemoveFolders {
         account_id: String,
         mailbox_ids: Vec<String>,
@@ -147,6 +151,7 @@ pub(super) enum CacheCmd {
         resource: String,
         reply: oneshot::Sender<Result<Option<String>, CacheError>>,
     },
+    #[cfg(any(test, feature = "server-tests"))]
     SetState {
         account_id: String,
         resource: String,
@@ -201,8 +206,10 @@ impl CacheCmd {
     /// The command's name, for the latency log.
     pub(super) fn name(&self) -> &'static str {
         match self {
+            #[cfg(any(test, feature = "server-tests"))]
             CacheCmd::SaveFolders { .. } => "SaveFolders",
             CacheCmd::LoadFolders { .. } => "LoadFolders",
+            #[cfg(any(test, feature = "server-tests"))]
             CacheCmd::SaveMessages { .. } => "SaveMessages",
             CacheCmd::LoadBody { .. } => "LoadBody",
             CacheCmd::SaveBody { .. } => "SaveBody",
@@ -220,10 +227,13 @@ impl CacheCmd {
             CacheCmd::LoadConversation { .. } => "LoadConversation",
             CacheCmd::SaveConversation { .. } => "SaveConversation",
             CacheCmd::LoadThreadRow { .. } => "LoadThreadRow",
+            #[cfg(any(test, feature = "server-tests"))]
             CacheCmd::UpsertFolders { .. } => "UpsertFolders",
+            #[cfg(any(test, feature = "server-tests"))]
             CacheCmd::RemoveFolders { .. } => "RemoveFolders",
             CacheCmd::RemoveAccount { .. } => "RemoveAccount",
             CacheCmd::GetState { .. } => "GetState",
+            #[cfg(any(test, feature = "server-tests"))]
             CacheCmd::SetState { .. } => "SetState",
             CacheCmd::CountMailboxEmails { .. } => "CountMailboxEmails",
             CacheCmd::SaveFoldersAndSetState { .. } => "SaveFoldersAndSetState",

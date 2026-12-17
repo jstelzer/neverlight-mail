@@ -252,7 +252,10 @@ crates/core/
 │       ├── coverage_queries.rs  — Mailbox coverage, thread-page saves
 │       ├── state_base.rs        — StateBase / Saved (#269, #271): server data is written only if
 │       │                          its type's state (Email, Mailbox) is still the one its request
-│       │                          was based on, checked in its transaction
+│       │                          was based on, checked in its transaction. check() gives a
+│       │                          Current, the proof every write of server rows or a state token
+│       │                          takes (#279; just check-architecture refuses that SQL anywhere
+│       │                          else); the unchecked saves are test-only (server-tests)
 │       ├── accounts.rs          — account removal: every account table cleared, later writes refused (#259)
 │       └── folder_queries.rs    — Folder CRUD, sync state
 ├── tla/                    — TLA+ models: Outbox.tla (claims, renew, already_sent, lost replies,

@@ -9,6 +9,7 @@ use crate::engine::store::commands::CacheCmd;
 use crate::engine::store::{Saved, StateBase};
 
 impl CacheHandle {
+    #[cfg(any(test, feature = "server-tests"))]
     pub async fn save_folders(
         &self,
         account_id: String,
@@ -28,6 +29,7 @@ impl CacheHandle {
     }
 
     /// Upsert folders without pruning absent ones (delta sync).
+    #[cfg(any(test, feature = "server-tests"))]
     pub async fn upsert_folders(
         &self,
         account_id: String,
@@ -42,6 +44,7 @@ impl CacheHandle {
     }
 
     /// Remove specific folders by mailbox ID, cascading to messages and attachments.
+    #[cfg(any(test, feature = "server-tests"))]
     pub async fn remove_folders(
         &self,
         account_id: String,
@@ -73,6 +76,7 @@ impl CacheHandle {
         .await
     }
 
+    #[cfg(any(test, feature = "server-tests"))]
     pub async fn set_state(
         &self,
         account_id: String,

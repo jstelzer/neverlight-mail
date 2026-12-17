@@ -49,8 +49,10 @@ workspace crate and is used by the frontends only. `test-support` depends on
   `html-safe-md`, web engines in `html-view`, `keyring` and `dirs` in `oauth`, and anything against the
   dependency flow above. A new member needs one. Code rules: HTTP clients only
   through `http_client_builder()`, no sockets in `html-safe-md`, the store
-  reads rows by column name, never position (#159), no lint suppression
-  outside the recipe's exception list.
+  reads rows by column name, never position (#159), server rows and state
+  tokens written only through a checked `state_base::Current`, refresh
+  tokens written only by a sign-in, an account's removal and `oauth_refresh`
+  (#279), no lint suppression outside the recipe's exception list.
 - **Internal deps use `workspace = true`.** Paths live once, in the root
   `[workspace.dependencies]`. Never add `path = "../..."` deps in member
   manifests.

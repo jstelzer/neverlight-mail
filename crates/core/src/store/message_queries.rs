@@ -2,7 +2,7 @@ use super::error::{CacheError, sqlite};
 use rusqlite::Connection;
 
 use super::flags::{flags_from_u8, flags_to_u8};
-use super::state_base::{Saved, StateBase, still_at};
+use super::state_base::{Current, Saved, StateBase, check, set_state};
 use crate::engine::models::MessageSummary;
 
 /// Shared row-to-struct mapping for `do_load_messages`, `do_search` and
@@ -58,13 +58,14 @@ pub(super) fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Messag
     })
 }
 
-/// Inner save-messages logic that operates on an existing transaction.
-/// Used by `do_save_messages` and the delta and thread-page saves.
+/// Save the server's emails in a checked transaction (#279): the delta,
+/// thread-page and conversation saves, and the test-only `do_save_messages`.
 pub(super) fn save_messages_in_tx(
-    tx: &rusqlite::Transaction<'_>,
+    current: &Current<'_>,
     account_id: &str,
     messages: &[MessageSummary],
 ) -> Result<(), CacheError> {
+    let tx = current.tx();
     // Upsert: insert new messages or update existing ones.
     // Messages with a pending_op get server-side fields updated but keep their
     // local flags and pending_op intact. All other messages get a full upsert
@@ -153,22 +154,7 @@ pub(super) fn save_messages_in_tx(
     Ok(())
 }
 
-/// Set sync state within an existing transaction.
-pub(super) fn set_state_in_tx(
-    tx: &rusqlite::Transaction<'_>,
-    account_id: &str,
-    resource: &str,
-    state: &str,
-) -> Result<(), CacheError> {
-    tx.execute(
-        "INSERT INTO sync_state (account_id, resource, state) VALUES (?1, ?2, ?3)
-         ON CONFLICT(account_id, resource) DO UPDATE SET state = excluded.state",
-        rusqlite::params![account_id, resource, state],
-    )
-    .map_err(sqlite("set_state error"))?;
-    Ok(())
-}
-
+#[cfg(any(test, feature = "server-tests"))]
 pub(super) fn do_save_messages(
     conn: &Connection,
     account_id: &str,
@@ -177,7 +163,7 @@ pub(super) fn do_save_messages(
     let tx = conn
         .unchecked_transaction()
         .map_err(sqlite("Cache tx error"))?;
-    save_messages_in_tx(&tx, account_id, messages)?;
+    save_messages_in_tx(&Current::unchecked(&tx, "Email"), account_id, messages)?;
     tx.commit().map_err(sqlite("Cache commit error"))?;
     Ok(())
 }
@@ -216,9 +202,9 @@ pub(super) fn do_delta_email_batch(
         .unchecked_transaction()
         .map_err(sqlite("Cache tx error"))?;
     // Another sync moved the state since this batch's sinceState (#269).
-    if !still_at(&tx, account_id, "Email", since)? {
+    let Some(current) = check(&tx, account_id, "Email", since)? else {
         return Ok(Saved::Stale);
-    }
+    };
 
     // Remove destroyed emails
     for id in remove_ids {
@@ -239,9 +225,9 @@ pub(super) fn do_delta_email_batch(
         .map_err(sqlite("Cache remove_message error"))?;
     }
 
-    save_messages_in_tx(&tx, account_id, messages)?;
+    save_messages_in_tx(&current, account_id, messages)?;
 
-    set_state_in_tx(&tx, account_id, "Email", state)?;
+    set_state(&current, account_id, state)?;
 
     tx.commit().map_err(sqlite("Cache commit error"))?;
     Ok(Saved::Written)

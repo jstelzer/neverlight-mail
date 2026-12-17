@@ -10,6 +10,7 @@ use crate::engine::store::commands::CacheCmd;
 use crate::engine::store::{Saved, StateBase};
 
 impl CacheHandle {
+    #[cfg(any(test, feature = "server-tests"))]
     pub async fn save_messages(
         &self,
         account_id: String,
