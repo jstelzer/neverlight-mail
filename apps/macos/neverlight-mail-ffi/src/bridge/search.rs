@@ -2,6 +2,7 @@
 //! server's task merges into it, and the calls that feed it (the cache's
 //! search and suggestion, core `email::search_account`).
 
+use super::error::guarded;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -45,60 +46,66 @@ impl FfiJmapSession {
         query: String,
         order: FfiSearchOrder,
     ) -> Result<FfiSearch, FfiError> {
-        let order = core_order(order);
-        let cache = self.cache()?;
-        let found = cache
-            .search(self.account_id.clone(), query.clone(), order)
-            .await?;
-        let suggestion = match found.is_empty() {
-            true => cache
-                .suggest(self.account_id.clone(), query.clone())
-                .await?
-                .map(|s| s.query),
-            false => None,
-        };
-        Ok(FfiSearch::new(
-            SearchQuery::parse(&query),
-            order,
-            self.account_id.clone(),
-            Results::new(order, found),
-            suggestion,
-        ))
+        guarded(async move {
+            let order = core_order(order);
+            let cache = self.cache()?;
+            let found = cache
+                .search(self.account_id.clone(), query.clone(), order)
+                .await?;
+            let suggestion = match found.is_empty() {
+                true => cache
+                    .suggest(self.account_id.clone(), query.clone())
+                    .await?
+                    .map(|s| s.query),
+                false => None,
+            };
+            Ok(FfiSearch::new(
+                SearchQuery::parse(&query),
+                order,
+                self.account_id.clone(),
+                Results::new(order, found),
+                suggestion,
+            ))
+        })
+        .await
     }
 
     pub async fn search_server(&self, search: FfiSearch) -> Result<FfiServerState, FfiError> {
-        let (query, from) = {
+        guarded(async move {
+            let (query, from) = {
+                let mut s = search.lock();
+                if !s.out.insert(self.account_id.clone()) {
+                    return Ok(server_state(&s.results));
+                }
+                let from = s
+                    .results
+                    .more()
+                    .into_iter()
+                    .find(|(account, _)| *account == self.account_id)
+                    .map(|(_, from)| from)
+                    .unwrap_or(SearchFrom::Start(s.order));
+                s.results.asking(&self.account_id);
+                (s.query.clone(), from)
+            };
+            let answer = email::search_account(
+                Some(&self.client),
+                self.cache()?,
+                &self.account_id,
+                &[],
+                &query,
+                &from,
+                PAGE,
+            )
+            .await;
             let mut s = search.lock();
-            if !s.out.insert(self.account_id.clone()) {
-                return Ok(server_state(&s.results));
+            s.out.remove(&self.account_id);
+            match answer {
+                Ok(page) => s.results.server_page(&self.account_id, page),
+                Err(failure) => s.results.server_failed(&self.account_id, failure.recovery),
             }
-            let from = s
-                .results
-                .more()
-                .into_iter()
-                .find(|(account, _)| *account == self.account_id)
-                .map(|(_, from)| from)
-                .unwrap_or(SearchFrom::Start(s.order));
-            s.results.asking(&self.account_id);
-            (s.query.clone(), from)
-        };
-        let answer = email::search_account(
-            Some(&self.client),
-            self.cache()?,
-            &self.account_id,
-            &[],
-            &query,
-            &from,
-            PAGE,
-        )
-        .await;
-        let mut s = search.lock();
-        s.out.remove(&self.account_id);
-        match answer {
-            Ok(page) => s.results.server_page(&self.account_id, page),
-            Err(failure) => s.results.server_failed(&self.account_id, failure.recovery),
-        }
-        Ok(server_state(&s.results))
+            Ok(server_state(&s.results))
+        })
+        .await
     }
 }
 

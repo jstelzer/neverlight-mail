@@ -1,5 +1,6 @@
 //! Contacts (#179) for Swift: core's `contacts` and the cache's lookups.
 
+use super::error::guarded;
 use neverlight_mail_core::contacts::{self, Contact, ContactsSync};
 
 use super::declarations::{FfiContact, FfiContactsSync};
@@ -60,35 +61,44 @@ impl FfiJmapSession {
     }
 
     pub async fn sync_contacts(&self) -> Result<FfiContactsSync, FfiError> {
-        let Some(cache) = &self.cache else {
-            return Ok(FfiContactsSync::NotOffered);
-        };
-        Ok(
-            match contacts::sync(&self.client, cache, &self.account_id).await? {
-                ContactsSync::NotOffered => FfiContactsSync::NotOffered,
-                ContactsSync::Synced { .. } => FfiContactsSync::Synced,
-            },
-        )
+        guarded(async move {
+            let Some(cache) = &self.cache else {
+                return Ok(FfiContactsSync::NotOffered);
+            };
+            Ok(
+                match contacts::sync(&self.client, cache, &self.account_id).await? {
+                    ContactsSync::NotOffered => FfiContactsSync::NotOffered,
+                    ContactsSync::Synced { .. } => FfiContactsSync::Synced,
+                },
+            )
+        })
+        .await
     }
 
     pub async fn suggest_contacts(&self, typed: String) -> Result<FfiContactList, FfiError> {
-        let Some(cache) = &self.cache else {
-            return Ok(FfiContactList::new(Vec::new()));
-        };
-        Ok(FfiContactList::new(
-            cache
-                .suggest_contacts(self.account_id.clone(), typed, SHOWN)
-                .await?,
-        ))
+        guarded(async move {
+            let Some(cache) = &self.cache else {
+                return Ok(FfiContactList::new(Vec::new()));
+            };
+            Ok(FfiContactList::new(
+                cache
+                    .suggest_contacts(self.account_id.clone(), typed, SHOWN)
+                    .await?,
+            ))
+        })
+        .await
     }
 
     pub async fn contacts(&self) -> Result<FfiContactList, FfiError> {
-        let Some(cache) = &self.cache else {
-            return Ok(FfiContactList::new(Vec::new()));
-        };
-        Ok(FfiContactList::new(
-            cache.contacts(self.account_id.clone()).await?,
-        ))
+        guarded(async move {
+            let Some(cache) = &self.cache else {
+                return Ok(FfiContactList::new(Vec::new()));
+            };
+            Ok(FfiContactList::new(
+                cache.contacts(self.account_id.clone()).await?,
+            ))
+        })
+        .await
     }
 }
 

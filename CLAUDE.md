@@ -52,7 +52,9 @@ workspace crate and is used by the frontends only. `test-support` depends on
   reads rows by column name, never position (#159), server rows and state
   tokens written only through a checked `state_base::Current`, refresh
   tokens written only by a sign-in, an account's removal and `oauth_refresh`
-  (#279), no lint suppression outside the recipe's exception list.
+  (#279), every async FFI function's body run through `guarded()` (a panic
+  fails the call instead of leaving Swift waiting, #283), no lint
+  suppression outside the recipe's exception list.
 - **Internal deps use `workspace = true`.** Paths live once, in the root
   `[workspace.dependencies]`. Never add `path = "../..."` deps in member
   manifests.

@@ -193,6 +193,30 @@ public func ffi_fixture_echo_discarded(_ value: FfiDiscarded) -> FfiDiscarded {
 public func ffi_fixture_echo_scope(_ value: FfiReplyScope) -> FfiReplyScope {
     __swift_bridge__$ffi_fixture_echo_scope(value.intoFfiRepr()).intoSwiftRepr()
 }
+public func ffi_fixture_async_panic() async throws -> UInt32 {
+    func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultU32AndFfiError) {
+        let wrapper = Unmanaged<CbWrapper$ffi_fixture_async_panic>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+        switch rustFnRetVal.tag { case __swift_bridge__$ResultU32AndFfiError$ResultOk: wrapper.cb(.success(rustFnRetVal.payload.ok)) case __swift_bridge__$ResultU32AndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+    }
+
+    return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<UInt32, Error>) in
+        let callback = { rustFnRetVal in
+            continuation.resume(with: rustFnRetVal)
+        }
+
+        let wrapper = CbWrapper$ffi_fixture_async_panic(cb: callback)
+        let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+        __swift_bridge__$ffi_fixture_async_panic(wrapperPtr, onComplete)
+    })
+}
+class CbWrapper$ffi_fixture_async_panic {
+    var cb: (Result<UInt32, Error>) -> ()
+
+    public init(cb: @escaping (Result<UInt32, Error>) -> ()) {
+        self.cb = cb
+    }
+}
 public struct FfiFolder {
     public var name: RustString
     public var path: RustString
@@ -5294,13 +5318,13 @@ extension FfiPushWaiterRef {
         __swift_bridge__$FfiPushWaiter$watch(ptr, session.ptr)
     }
 
-    public func wait() async -> FfiPushChange {
-        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$FfiPushChange) {
+    public func wait() async throws -> FfiPushChange {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiPushChangeAndFfiError) {
             let wrapper = Unmanaged<CbWrapper$FfiPushWaiter$wait>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
-            wrapper.cb(.success(rustFnRetVal.intoSwiftRepr()))
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiPushChangeAndFfiError$ResultOk: wrapper.cb(.success(rustFnRetVal.payload.ok.intoSwiftRepr())) case __swift_bridge__$ResultFfiPushChangeAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
         }
 
-        return await withCheckedContinuation({ (continuation: CheckedContinuation<FfiPushChange, Never>) in
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiPushChange, Error>) in
             let callback = { rustFnRetVal in
                 continuation.resume(with: rustFnRetVal)
             }
@@ -5312,9 +5336,9 @@ extension FfiPushWaiterRef {
         })
     }
     class CbWrapper$FfiPushWaiter$wait {
-        var cb: (Result<FfiPushChange, Never>) -> ()
+        var cb: (Result<FfiPushChange, Error>) -> ()
     
-        public init(cb: @escaping (Result<FfiPushChange, Never>) -> ()) {
+        public init(cb: @escaping (Result<FfiPushChange, Error>) -> ()) {
             self.cb = cb
         }
     }

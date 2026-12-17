@@ -1,6 +1,7 @@
 //! Account settings: read and edit accounts as the config file has them, so
 //! the settings screen works for an account that can't connect.
 
+use super::error::guarded;
 use neverlight_mail_core::config::{self, AuthBackend, FileAccountConfig, HistorySync};
 use neverlight_mail_core::setup::{
     FieldId, SetupFields, SetupInput, SetupModel, SetupOutcome, SetupTransition, SignsIn,
@@ -124,9 +125,13 @@ pub fn ffi_oauth_reauth_info(account_id: String) -> Result<FfiOAuthReauthInfo, F
 
 /// Remove an account: its config entry, stored credential, and cached mail.
 pub async fn ffi_remove_account(account_id: String) -> Result<(), FfiError> {
-    config::remove_account(&account_id)?;
-    let cache = super::connect::shared_cache().map_err(|e| format!("Cache not available: {e}"))?;
-    Ok(cache.remove_account(account_id).await?)
+    guarded(async move {
+        config::remove_account(&account_id)?;
+        let cache =
+            super::connect::shared_cache().map_err(|e| format!("Cache not available: {e}"))?;
+        Ok(cache.remove_account(account_id).await?)
+    })
+    .await
 }
 
 #[cfg(test)]

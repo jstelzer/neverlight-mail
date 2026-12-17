@@ -46,3 +46,7 @@ mod declarations;
 
 use declarations::ffi;
 use declarations::{FfiDrained, FfiUnqueued};
+
+#[cfg(test)]
+#[path = "sendable_tests.rs"]
+mod sendable_tests;

@@ -1,3 +1,4 @@
+use super::error::guarded;
 use neverlight_mail_core::backfill::BackfillStep;
 use neverlight_mail_core::config::HistorySync;
 use neverlight_mail_core::error::JmapError;
@@ -20,13 +21,16 @@ fn flag_op(flag: &str, value: bool) -> Result<FlagOp, FfiError> {
 
 impl FfiJmapSession {
     pub async fn fetch_folders(&self) -> Result<FfiFolderList, FfiError> {
-        if let Some(cache) = &self.cache {
-            let folders = sync::sync_mailboxes(&self.client, cache, &self.account_id).await?;
-            return Ok(FfiFolderList::new(folders));
-        }
+        guarded(async move {
+            if let Some(cache) = &self.cache {
+                let folders = sync::sync_mailboxes(&self.client, cache, &self.account_id).await?;
+                return Ok(FfiFolderList::new(folders));
+            }
 
-        let folders = mailbox::fetch_all(&self.client).await?;
-        Ok(FfiFolderList::new(folders))
+            let folders = mailbox::fetch_all(&self.client).await?;
+            Ok(FfiFolderList::new(folders))
+        })
+        .await
     }
 
     pub(super) fn cache(&self) -> Result<&CacheHandle, FfiError> {
@@ -37,8 +41,11 @@ impl FfiJmapSession {
 
     /// Bring the cache up to date with the server's email changes, account-wide.
     pub async fn sync_email_changes(&self) -> Result<(), FfiError> {
-        sync::sync_email_changes(&self.client, self.cache()?, &self.account_id).await?;
-        Ok(())
+        guarded(async move {
+            sync::sync_email_changes(&self.client, self.cache()?, &self.account_id).await?;
+            Ok(())
+        })
+        .await
     }
 
     /// The first page of a mailbox's thread list, fetched from the server as
@@ -48,7 +55,7 @@ impl FfiJmapSession {
         mailbox_id: String,
         limit: u32,
     ) -> Result<FfiThreadList, FfiError> {
-        self.threads_page(mailbox_id, None, limit).await
+        guarded(async move { self.threads_page(mailbox_id, None, limit).await }).await
     }
 
     /// The page after the row with this latest timestamp and thread ID.
@@ -58,12 +65,15 @@ impl FfiJmapSession {
         after_timestamp: i64,
         after_thread_id: String,
     ) -> Result<FfiThreadList, FfiError> {
-        let after = ThreadCursor {
-            latest_ts: after_timestamp,
-            thread_id: after_thread_id,
-        };
-        self.threads_page(mailbox_id, Some(after), threads::THREAD_PAGE_SIZE)
-            .await
+        guarded(async move {
+            let after = ThreadCursor {
+                latest_ts: after_timestamp,
+                thread_id: after_thread_id,
+            };
+            self.threads_page(mailbox_id, Some(after), threads::THREAD_PAGE_SIZE)
+                .await
+        })
+        .await
     }
 
     async fn threads_page(
@@ -90,11 +100,14 @@ impl FfiJmapSession {
         mailbox_id: String,
         limit: u32,
     ) -> Result<FfiThreadList, FfiError> {
-        let page = self
-            .cache()?
-            .load_threads(self.account_id.clone(), mailbox_id, None, limit)
-            .await?;
-        Ok(FfiThreadList::new(page.threads, page.end.offline()))
+        guarded(async move {
+            let page = self
+                .cache()?
+                .load_threads(self.account_id.clone(), mailbox_id, None, limit)
+                .await?;
+            Ok(FfiThreadList::new(page.threads, page.end.offline()))
+        })
+        .await
     }
 
     /// A conversation from the cache, oldest first.
@@ -103,10 +116,17 @@ impl FfiJmapSession {
         thread_id: String,
         mailbox_id: String,
     ) -> Result<FfiMessageList, FfiError> {
-        let messages =
-            threads::cached_conversation(self.cache()?, &self.account_id, &thread_id, &mailbox_id)
-                .await?;
-        Ok(FfiMessageList::new(messages, mailbox_id))
+        guarded(async move {
+            let messages = threads::cached_conversation(
+                self.cache()?,
+                &self.account_id,
+                &thread_id,
+                &mailbox_id,
+            )
+            .await?;
+            Ok(FfiMessageList::new(messages, mailbox_id))
+        })
+        .await
     }
 
     /// A conversation as the server has it (saved to the cache), oldest first.
@@ -115,15 +135,18 @@ impl FfiJmapSession {
         thread_id: String,
         mailbox_id: String,
     ) -> Result<FfiMessageList, FfiError> {
-        let messages = threads::load_conversation(
-            &self.client,
-            self.cache()?,
-            &self.account_id,
-            &thread_id,
-            &mailbox_id,
-        )
-        .await?;
-        Ok(FfiMessageList::new(messages, mailbox_id))
+        guarded(async move {
+            let messages = threads::load_conversation(
+                &self.client,
+                self.cache()?,
+                &self.account_id,
+                &thread_id,
+                &mailbox_id,
+            )
+            .await?;
+            Ok(FfiMessageList::new(messages, mailbox_id))
+        })
+        .await
     }
 
     /// The row's current state from the cache. A row the cache doesn't hold
@@ -153,15 +176,18 @@ impl FfiJmapSession {
         flag: String,
         value: bool,
     ) -> Result<(), FfiError> {
-        let op = flag_op(&flag, value)?;
-        let Some(row) = self.thread_row(&mailbox_id, &thread_id).await? else {
-            return email::set_flags_batch(&self.client, &[(latest_email_id, op)])
+        guarded(async move {
+            let op = flag_op(&flag, value)?;
+            let Some(row) = self.thread_row(&mailbox_id, &thread_id).await? else {
+                return email::set_flags_batch(&self.client, &[(latest_email_id, op)])
+                    .await
+                    .map_err(FfiError::from);
+            };
+            threads::set_thread_flag(&self.client, self.cache()?, &row, op)
                 .await
-                .map_err(FfiError::from);
-        };
-        threads::set_thread_flag(&self.client, self.cache()?, &row, op)
-            .await
-            .map_err(FfiError::from)
+                .map_err(FfiError::from)
+        })
+        .await
     }
 
     /// Move a thread row's emails in `mailbox_id` to `dest_mailbox_id`.
@@ -172,49 +198,59 @@ impl FfiJmapSession {
         latest_email_id: String,
         dest_mailbox_id: String,
     ) -> Result<(), FfiError> {
-        let Some(row) = self.thread_row(&mailbox_id, &thread_id).await? else {
-            // Not cached as a row: move the one email, under the same rules
-            // as a thread move (rights, #103; spam training, #104).
-            let folders = self.cache()?.load_folders(self.account_id.clone()).await?;
-            rights::check_move(&folders, &mailbox_id, &dest_mailbox_id).map_err(JmapError::from)?;
-            let junk = email::JunkTraining::for_move(&folders, &mailbox_id, &dest_mailbox_id);
-            return email::move_batch(
-                &self.client,
-                &[latest_email_id],
-                &mailbox_id,
-                &dest_mailbox_id,
-                junk,
-            )
-            .await
-            .map_err(FfiError::from);
-        };
-        threads::move_thread(&self.client, self.cache()?, &row, &dest_mailbox_id)
-            .await
-            .map_err(FfiError::from)
+        guarded(async move {
+            let Some(row) = self.thread_row(&mailbox_id, &thread_id).await? else {
+                // Not cached as a row: move the one email, under the same rules
+                // as a thread move (rights, #103; spam training, #104).
+                let folders = self.cache()?.load_folders(self.account_id.clone()).await?;
+                rights::check_move(&folders, &mailbox_id, &dest_mailbox_id)
+                    .map_err(JmapError::from)?;
+                let junk = email::JunkTraining::for_move(&folders, &mailbox_id, &dest_mailbox_id);
+                return email::move_batch(
+                    &self.client,
+                    &[latest_email_id],
+                    &mailbox_id,
+                    &dest_mailbox_id,
+                    junk,
+                )
+                .await
+                .map_err(FfiError::from);
+            };
+            threads::move_thread(&self.client, self.cache()?, &row, &dest_mailbox_id)
+                .await
+                .map_err(FfiError::from)
+        })
+        .await
     }
 
     pub async fn fetch_body(&self, email_id: String) -> Result<FfiBodyResult, FfiError> {
-        let (body_markdown, body_plain, attachments) =
-            email::get_body(&self.client, &email_id).await?;
+        guarded(async move {
+            let (body_markdown, body_plain, attachments) =
+                email::get_body(&self.client, &email_id).await?;
 
-        if let Some(cache) = &self.cache {
-            let _ = cache
-                .save_body(
-                    self.account_id.clone(),
-                    email_id,
-                    body_markdown.clone(),
-                    body_plain.clone(),
-                    attachments.clone(),
-                )
-                .await;
-        }
+            if let Some(cache) = &self.cache {
+                let _ = cache
+                    .save_body(
+                        self.account_id.clone(),
+                        email_id,
+                        body_markdown.clone(),
+                        body_plain.clone(),
+                        attachments.clone(),
+                    )
+                    .await;
+            }
 
-        Ok(FfiBodyResult::new(body_markdown, body_plain, attachments))
+            Ok(FfiBodyResult::new(body_markdown, body_plain, attachments))
+        })
+        .await
     }
 
     pub async fn load_cached_folders(&self) -> Result<FfiFolderList, FfiError> {
-        let folders = self.cache()?.load_folders(self.account_id.clone()).await?;
-        Ok(FfiFolderList::new(folders))
+        guarded(async move {
+            let folders = self.cache()?.load_folders(self.account_id.clone()).await?;
+            Ok(FfiFolderList::new(folders))
+        })
+        .await
     }
 
     pub fn sender_address(&self) -> String {
@@ -230,20 +266,23 @@ impl FfiJmapSession {
     /// server's identities (`submit::ordered_senders`). Without the cache, or
     /// if it can't be read, the order without history.
     pub async fn ordered_senders(&self) -> Result<super::types::FfiSenders, FfiError> {
-        let sent_from = match &self.cache {
-            // A cache that can't be read only loses the ordering.
-            Some(cache) => cache
-                .sent_from(self.account_id.clone())
-                .await
-                .unwrap_or_default(),
-            None => Vec::new(),
-        };
-        Ok(super::types::FfiSenders::new(submit::ordered_senders(
-            &sent_from,
-            &self.configured_from,
-            &self.identities,
-            &self.client.signed_in_as(),
-        )))
+        guarded(async move {
+            let sent_from = match &self.cache {
+                // A cache that can't be read only loses the ordering.
+                Some(cache) => cache
+                    .sent_from(self.account_id.clone())
+                    .await
+                    .unwrap_or_default(),
+                None => Vec::new(),
+            };
+            Ok(super::types::FfiSenders::new(submit::ordered_senders(
+                &sent_from,
+                &self.configured_from,
+                &self.identities,
+                &self.client.signed_in_as(),
+            )))
+        })
+        .await
     }
 
     /// The address to reply from given the original's recipients: the first
@@ -283,16 +322,19 @@ impl FfiJmapSession {
     /// The folders to sync history for, Inbox and Sent first. Empty unless
     /// the account opts in (`history_sync`).
     pub async fn history_sync_folders(&self) -> Result<FfiFolderList, FfiError> {
-        if self.history_sync.is_off() {
-            return Ok(FfiFolderList::new(Vec::new()));
-        }
-        let folders = self.cache()?.load_folders(self.account_id.clone()).await?;
-        let order = backfill::backfill_order(&folders);
-        let ordered = order
-            .iter()
-            .filter_map(|id| folders.iter().find(|f| &f.mailbox_id == id).cloned())
-            .collect();
-        Ok(FfiFolderList::new(ordered))
+        guarded(async move {
+            if self.history_sync.is_off() {
+                return Ok(FfiFolderList::new(Vec::new()));
+            }
+            let folders = self.cache()?.load_folders(self.account_id.clone()).await?;
+            let order = backfill::backfill_order(&folders);
+            let ordered = order
+                .iter()
+                .filter_map(|id| folders.iter().find(|f| &f.mailbox_id == id).cloned())
+                .collect();
+            Ok(FfiFolderList::new(ordered))
+        })
+        .await
     }
 
     /// One history sync batch for `mailbox_id`: the next page of older
@@ -301,21 +343,24 @@ impl FfiJmapSession {
         &self,
         mailbox_id: String,
     ) -> Result<super::ffi::FfiBackfillStep, FfiError> {
-        use super::ffi::FfiBackfillStep;
-        let HistorySync::On { max_per_mailbox } = self.history_sync else {
-            return Ok(FfiBackfillStep::Done);
-        };
-        let step = backfill::backfill_batch(
-            &self.client,
-            self.cache()?,
-            &self.account_id,
-            &mailbox_id,
-            max_per_mailbox,
-        )
-        .await?;
-        Ok(match step {
-            BackfillStep::Extended => FfiBackfillStep::Extended,
-            BackfillStep::Done => FfiBackfillStep::Done,
+        guarded(async move {
+            use super::ffi::FfiBackfillStep;
+            let HistorySync::On { max_per_mailbox } = self.history_sync else {
+                return Ok(FfiBackfillStep::Done);
+            };
+            let step = backfill::backfill_batch(
+                &self.client,
+                self.cache()?,
+                &self.account_id,
+                &mailbox_id,
+                max_per_mailbox,
+            )
+            .await?;
+            Ok(match step {
+                BackfillStep::Extended => FfiBackfillStep::Extended,
+                BackfillStep::Done => FfiBackfillStep::Done,
+            })
         })
+        .await
     }
 }

@@ -2,6 +2,7 @@
 //! and says what the server suggests; `save_new_account` saves it with what
 //! the user confirmed. Declared in `declarations/setup.rs`.
 
+use super::error::guarded;
 use neverlight_mail_core::setup::{
     self, AccountChoices, Credential, OAuthGrant, SignIn, Verified, parse_email_list,
 };
@@ -29,9 +30,12 @@ pub async fn ffi_setup_verify(
     username: String,
     token: String,
 ) -> Result<FfiVerifiedAccount, FfiError> {
-    verify(SignIn {
-        jmap_url,
-        credential: Credential::Token { username, token },
+    guarded(async move {
+        verify(SignIn {
+            jmap_url,
+            credential: Credential::Token { username, token },
+        })
+        .await
     })
     .await
 }
@@ -42,24 +46,27 @@ pub async fn ffi_setup_verify_oauth(
     access_token: String,
     refresh_token: String,
 ) -> Result<FfiVerifiedAccount, FfiError> {
-    let FfiOAuthGrant {
-        issuer,
-        client_id,
-        resource,
-        token_endpoint,
-        scope,
-    } = grant;
-    verify(SignIn {
-        jmap_url,
-        credential: Credential::OAuth(OAuthGrant {
+    guarded(async move {
+        let FfiOAuthGrant {
             issuer,
             client_id,
             resource,
             token_endpoint,
-            access_token,
-            refresh_token,
             scope,
-        }),
+        } = grant;
+        verify(SignIn {
+            jmap_url,
+            credential: Credential::OAuth(OAuthGrant {
+                issuer,
+                client_id,
+                resource,
+                token_endpoint,
+                access_token,
+                refresh_token,
+                scope,
+            }),
+        })
+        .await
     })
     .await
 }

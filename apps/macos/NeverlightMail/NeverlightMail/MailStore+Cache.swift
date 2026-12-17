@@ -124,7 +124,13 @@ extension MailStore {
         for session in snapshot.values {
             waiter.watch(session)
         }
-        return Self.pushNews(await waiter.wait(), from: waiter)
+        do {
+            return Self.pushNews(try await waiter.wait(), from: waiter)
+        } catch {
+            // A bug in the wait (#283): poll, as when a server has no push,
+            // rather than wait again at once.
+            return PushNews(accountId: "", kind: .poll(message: errorMessage(error)), count: 0, waiter: waiter)
+        }
     }
 
     nonisolated static func pushNews(_ change: FfiPushChange, from waiter: FfiPushWaiter) -> PushNews? {

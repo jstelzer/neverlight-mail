@@ -13,6 +13,7 @@
 //! account in a task group held one account's change until every other
 //! account's wait ended (#253).
 
+use super::error::guarded;
 use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
 use std::time::Duration;
@@ -23,6 +24,7 @@ use tokio::sync::watch;
 use tokio::task::AbortHandle;
 
 use super::declarations::{FfiPushChange, FfiPushKind};
+use super::ffi::FfiError;
 use super::types::FfiJmapSession;
 
 /// How long a wait waits before it returns `Nothing`: the idle loop's
@@ -207,8 +209,8 @@ impl FfiPushWaiter {
 
     /// The first account with something unhandled, watching each that
     /// isn't; `Nothing` after `WAIT`.
-    pub async fn wait(&self) -> FfiPushChange {
-        self.wait_for(WAIT).await
+    pub async fn wait(&self) -> Result<FfiPushChange, FfiError> {
+        guarded(async move { Ok(self.wait_for(WAIT).await) }).await
     }
 
     /// That account's push is handled up to `count`.

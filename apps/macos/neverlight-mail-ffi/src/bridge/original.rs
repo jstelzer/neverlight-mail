@@ -1,5 +1,6 @@
 //! The original HTML (#35) for Swift: core's `email::get_original`.
 
+use super::error::guarded;
 use neverlight_mail_core::email::{self, InlinePart, Original, OriginalBody};
 
 use super::declarations::FfiOriginalKind;
@@ -73,8 +74,11 @@ impl FfiOriginal {
 
 impl FfiJmapSession {
     pub async fn fetch_original(&self, email_id: String) -> Result<FfiOriginal, FfiError> {
-        let body = email::get_original(&self.client, &email_id).await?;
-        Ok(FfiOriginal::new(body))
+        guarded(async move {
+            let body = email::get_original(&self.client, &email_id).await?;
+            Ok(FfiOriginal::new(body))
+        })
+        .await
     }
 }
 

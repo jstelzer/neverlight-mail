@@ -1,5 +1,6 @@
 //! The auto-reply (#178) for Swift: core's `vacation`.
 
+use super::error::guarded;
 use neverlight_mail_core::vacation::{
     self, AutoReply, VacationError, VacationForm, VacationResponse,
 };
@@ -59,22 +60,28 @@ impl FfiVacation {
 
 impl FfiJmapSession {
     pub async fn vacation(&self) -> Result<FfiVacation, FfiError> {
-        Ok(FfiVacation {
-            found: vacation::get(&self.client).await?,
+        guarded(async move {
+            Ok(FfiVacation {
+                found: vacation::get(&self.client).await?,
+            })
         })
+        .await
     }
 
     pub async fn save_vacation(&self, vacation: FfiVacation) -> Result<FfiVacation, FfiError> {
-        let Some(response) = vacation.found.as_ref() else {
-            return Err(VacationError::NotOffered.to_string().into());
-        };
-        vacation::set(&self.client, response)
-            .await
-            .map_err(|e| match e {
-                VacationError::Server(e) => FfiError::from(e),
-                refused => FfiError::from(refused.to_string()),
-            })?;
-        Ok(vacation)
+        guarded(async move {
+            let Some(response) = vacation.found.as_ref() else {
+                return Err(VacationError::NotOffered.to_string().into());
+            };
+            vacation::set(&self.client, response)
+                .await
+                .map_err(|e| match e {
+                    VacationError::Server(e) => FfiError::from(e),
+                    refused => FfiError::from(refused.to_string()),
+                })?;
+            Ok(vacation)
+        })
+        .await
     }
 }
 
