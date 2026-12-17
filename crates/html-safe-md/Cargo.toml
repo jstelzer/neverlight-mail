@@ -17,6 +17,9 @@ html2text = "0.14"
 # The original HTML (#35): a streaming rewriter that passes every byte it
 # doesn't change through as it was.
 lol_html = "3"
+# Finding a message's links in the markdown it renders, as COSMIC's renderer
+# (iced's) reads them (#281). No defaults: the parser alone.
+pulldown-cmark = { version = "0.12", default-features = false }
 
 [dev-dependencies]
 # The markdown parser COSMIC renders with (iced's), already in Cargo.lock:

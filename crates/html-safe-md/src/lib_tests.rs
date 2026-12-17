@@ -394,3 +394,31 @@ fn output_limit_counts_chars() {
     };
     assert_eq!(sanitize_html_with("<p>éèêë</p>", &config), "éèê");
 }
+
+// ── link schemes ────────────────────────────────────────────
+
+/// A message's links go to the web or to mail, as the original view's
+/// (the helpers' LINK_SCHEMES): a click on any other scheme hands it to
+/// whatever the system opens it with, an SMB mount (which connects to the
+/// sender's host), a local file, another app. Plain text and HTML alike.
+#[test]
+fn a_message_links_only_to_the_web_and_mail() {
+    let plain = "Pay at <smb://files.example/share>, or see [the invoice](file:///etc/hosts) \
+                 and [the portal](ms-word:ofe|u|https://docs.example/x.docx). \
+                 Or [the shop](https://shop.example/) and <mailto:a@example.com>.";
+    let html = r#"<p><a href="ssh://h.example">Log in</a> <a href="ftp://f.example/x">a file</a>
+        <a href="https://shop.example/">the shop</a> <a href="mailto:a@example.com">mail</a></p>"#;
+    for md in [
+        render_email(Some(plain), None),
+        render_email(None, Some(html)),
+    ] {
+        for scheme in ["smb:", "file:", "ms-word:", "ssh:", "ftp:"] {
+            assert!(
+                !md.contains(&format!("]({scheme}")) && !md.contains(&format!("<{scheme}")),
+                "a {scheme} link survives:\n{md}"
+            );
+        }
+        assert!(md.contains("](https://shop.example/)"), "{md}");
+        assert!(md.contains("mailto:a@example.com"), "{md}");
+    }
+}

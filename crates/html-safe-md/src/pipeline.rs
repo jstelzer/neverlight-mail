@@ -191,7 +191,14 @@ pub(crate) fn clean_html(html: &str, config: &Config) -> String {
     let mut tags: HashSet<&str> = ALLOWED_TAGS.iter().copied().collect();
     let extras: Vec<&str> = config.extra_tags.iter().map(|s| s.as_str()).collect();
     tags.extend(extras);
-    let clean = ammonia::Builder::new().tags(tags).clean(html).to_string();
+    // Links to the web and mail only (#281), for both renders: a relative
+    // one has no base in a message, and would open as a local path.
+    let clean = ammonia::Builder::new()
+        .tags(tags)
+        .url_schemes(HashSet::from(["http", "https", "mailto"]))
+        .url_relative(ammonia::UrlRelative::Deny)
+        .clean(html)
+        .to_string();
     limit_depth(&clean, MAX_DEPTH)
 }
 

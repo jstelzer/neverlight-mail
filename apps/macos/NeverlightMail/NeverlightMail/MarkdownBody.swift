@@ -154,6 +154,13 @@ struct MarkdownBody: View {
         Text(text)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
+            // Core's markdown links to the web and mail only; this is the
+            // check at the click (#281).
+            .environment(
+                \.openURL,
+                OpenURLAction { url in
+                    MessageLinks.followable(url) ? .systemAction : .discarded
+                })
     }
 
     // Attributes are set by key type: the `text.font = …` shorthand forms a

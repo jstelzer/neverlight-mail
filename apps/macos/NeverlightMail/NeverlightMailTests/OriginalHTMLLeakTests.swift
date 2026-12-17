@@ -105,6 +105,37 @@ final class OriginalHTMLLeakTests: XCTestCase {
         XCTAssertEqual(shown.view.url, OriginalHTML.messageURL)
     }
 
+    /// Only web and mail links go to the app, as on Linux (the helper's
+    /// LINK_SCHEMES): any other scheme would be opened by whatever the
+    /// system has for it, an SMB mount connecting to the sender's host.
+    func testALinkToAnotherSchemeIsntFollowed() async throws {
+        let html = #"""
+            <a id="smb" href="smb://files.nl-test.invalid/share">Invoice</a>
+            <a id="web" href="https://shop.example/order">Order</a>
+            """#
+        let shown = await show(html, remote: .blocked)
+        _ = try await shown.view.evaluateJavaScript(
+            "document.getElementById('smb').click(); document.getElementById('web').click()")
+        let web = URL(string: "https://shop.example/order")!
+        for _ in 0..<100 where !shown.links.urls.contains(web) {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(shown.links.urls, [web])
+        XCTAssertTrue(
+            shown.navigation.refused.contains("link smb://files.nl-test.invalid/share"),
+            "\(shown.navigation.refused)")
+    }
+
+    func testOnlyWebAndMailLinksAreFollowable() {
+        for link in ["https://a.example/", "HTTP://a.example/", "mailto:a@example.com"] {
+            XCTAssertTrue(MessageLinks.followable(URL(string: link)!), link)
+        }
+        for link in ["smb://h/s", "file:///etc/hosts", "ms-word:ofe|u|https://d.example/x", "javascript:x()"] {
+            guard let url = URL(string: link) else { continue }
+            XCTAssertFalse(MessageLinks.followable(url), link)
+        }
+    }
+
     // MARK: - Showing a message
 
     /// The links the view handed to the app.

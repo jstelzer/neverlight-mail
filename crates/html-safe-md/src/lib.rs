@@ -31,6 +31,7 @@
 //! ```
 
 mod depth;
+mod links;
 mod original;
 mod original_links;
 mod pipeline;
@@ -38,11 +39,13 @@ mod raw_depth;
 mod reflow;
 mod urls;
 
+pub use links::is_followable;
 pub use original::{OriginalError, prepare_original};
 pub use original_links::{OriginalLink, original_links};
 
 use std::collections::HashSet;
 
+use links::unlink_unfollowable;
 use reflow::unwrap_hard_wrapped;
 use urls::shorten_bare_urls;
 
@@ -138,7 +141,7 @@ pub fn sanitize_html(html: &str) -> String {
 pub fn sanitize_html_with(html: &str, config: &Config) -> String {
     let clean = clean_html(&prepare(html, config), config);
     let md = to_markdown(&clean);
-    let mut md = shorten_bare_urls(&post_process_md(&md));
+    let mut md = unlink_unfollowable(&shorten_bare_urls(&post_process_md(&md)));
     truncate_chars(&mut md, config.max_md_chars);
     md
 }
@@ -213,7 +216,7 @@ pub fn render_email_with(
 ) -> String {
     if let Some(plain) = text_plain {
         if !is_junk_plain(plain) {
-            return shorten_bare_urls(&unwrap_hard_wrapped(plain));
+            return unlink_unfollowable(&shorten_bare_urls(&unwrap_hard_wrapped(plain)));
         }
     }
 
@@ -222,7 +225,7 @@ pub fn render_email_with(
     }
 
     if let Some(plain) = text_plain {
-        return shorten_bare_urls(&unwrap_hard_wrapped(plain));
+        return unlink_unfollowable(&shorten_bare_urls(&unwrap_hard_wrapped(plain)));
     }
 
     "[No displayable content]".to_string()

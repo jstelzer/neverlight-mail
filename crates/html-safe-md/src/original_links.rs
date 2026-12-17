@@ -5,10 +5,6 @@ use std::cell::RefCell;
 
 use lol_html::{RewriteStrSettings, element, rewrite_str, text};
 
-/// The schemes a listed link may have: the web and mail. Anything else
-/// (`javascript:`, `data:`, `file:`) isn't listed.
-const SCHEMES: [&str; 3] = ["https:", "http:", "mailto:"];
-
 /// The most characters of a link's text kept.
 const TEXT_CHARS: usize = 80;
 
@@ -41,10 +37,8 @@ pub fn original_links(html: &str) -> Vec<OriginalLink> {
     let current = RefCell::new(None::<usize>);
     let open = |href: Option<String>, alt: Option<String>| {
         let url = href.map(|h| decode_entities(h.trim()));
-        let listed = url.filter(|url| {
-            let lower = url.to_ascii_lowercase();
-            SCHEMES.iter().any(|s| lower.starts_with(s))
-        });
+        // The web and mail only (`is_followable`, #281).
+        let listed = url.filter(|url| crate::is_followable(url));
         let Some(url) = listed else {
             *current.borrow_mut() = None;
             return;

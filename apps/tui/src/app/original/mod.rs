@@ -230,8 +230,10 @@ impl App {
                 self.status = String::new();
             }
             Update::Link(url) => {
-                open_link(&url);
-                self.status = format!("Opened {url}");
+                self.status = match open_link(&url) {
+                    Ok(()) => format!("Opened {url}"),
+                    Err(refused) => refused.to_string(),
+                };
             }
             Update::Closed => self.close_original(),
             Update::NoOriginal(why) => {
@@ -280,10 +282,10 @@ impl App {
                     .and_then(|n| n.checked_sub(1))
                     .and_then(|i| view.links.get(i));
                 self.status = match chosen {
-                    Some(link) => {
-                        open_link(&link.url);
-                        format!("Opened {}", link.url)
-                    }
+                    Some(link) => match open_link(&link.url) {
+                        Ok(()) => format!("Opened {}", link.url),
+                        Err(refused) => refused.to_string(),
+                    },
                     None => format!("No link {typed}"),
                 };
             }
