@@ -266,7 +266,7 @@ struct __swift_bridge__$FfiReplyRecipients __swift_bridge__$FfiJmapSession$reply
 void __swift_bridge__$FfiJmapSession$save_draft(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$save_draft$async(void* callback_wrapper, struct __swift_bridge__$ResultVoidAndFfiError ret), void* self, struct __swift_bridge__$FfiDraft draft);
 void* __swift_bridge__$FfiJmapSession$attachment_refusal(void* self, uint64_t attached_bytes, void* filename, uint64_t size);
 void __swift_bridge__$FfiJmapSession$set_draft_attachments(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$set_draft_attachments$async(void* callback_wrapper, struct __swift_bridge__$ResultVoidAndFfiError ret), void* self, void* draft_id, void* attachments);
-void __swift_bridge__$FfiJmapSession$push_draft(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$push_draft$async(void* callback_wrapper, struct __swift_bridge__$ResultVoidAndFfiError ret), void* self, void* draft_id);
+void __swift_bridge__$FfiJmapSession$push_draft(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$push_draft$async(void* callback_wrapper, struct __swift_bridge__$ResultStringAndFfiError ret), void* self, void* draft_id);
 void __swift_bridge__$FfiJmapSession$push_pending_drafts(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$push_pending_drafts$async(void* callback_wrapper, struct __swift_bridge__$ResultU32AndFfiError ret), void* self);
 void __swift_bridge__$FfiJmapSession$load_draft(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$load_draft$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiResumedDraftAndFfiError ret), void* self, void* draft_id);
 void __swift_bridge__$FfiJmapSession$discard_draft(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$discard_draft$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiDiscardedAndFfiError ret), void* self, void* draft_id);
@@ -353,6 +353,9 @@ typedef struct __swift_bridge__$ResultFfiBodyResultAndFfiError{__swift_bridge__$
 typedef enum __swift_bridge__$ResultFfiSendersAndFfiError$Tag {__swift_bridge__$ResultFfiSendersAndFfiError$ResultOk, __swift_bridge__$ResultFfiSendersAndFfiError$ResultErr} __swift_bridge__$ResultFfiSendersAndFfiError$Tag;
 union __swift_bridge__$ResultFfiSendersAndFfiError$Fields {void* ok; struct __swift_bridge__$FfiError err;};
 typedef struct __swift_bridge__$ResultFfiSendersAndFfiError{__swift_bridge__$ResultFfiSendersAndFfiError$Tag tag; union __swift_bridge__$ResultFfiSendersAndFfiError$Fields payload;} __swift_bridge__$ResultFfiSendersAndFfiError;
+typedef enum __swift_bridge__$ResultStringAndFfiError$Tag {__swift_bridge__$ResultStringAndFfiError$ResultOk, __swift_bridge__$ResultStringAndFfiError$ResultErr} __swift_bridge__$ResultStringAndFfiError$Tag;
+union __swift_bridge__$ResultStringAndFfiError$Fields {void* ok; struct __swift_bridge__$FfiError err;};
+typedef struct __swift_bridge__$ResultStringAndFfiError{__swift_bridge__$ResultStringAndFfiError$Tag tag; union __swift_bridge__$ResultStringAndFfiError$Fields payload;} __swift_bridge__$ResultStringAndFfiError;
 typedef enum __swift_bridge__$ResultU32AndFfiError$Tag {__swift_bridge__$ResultU32AndFfiError$ResultOk, __swift_bridge__$ResultU32AndFfiError$ResultErr} __swift_bridge__$ResultU32AndFfiError$Tag;
 union __swift_bridge__$ResultU32AndFfiError$Fields {uint32_t ok; struct __swift_bridge__$FfiError err;};
 typedef struct __swift_bridge__$ResultU32AndFfiError{__swift_bridge__$ResultU32AndFfiError$Tag tag; union __swift_bridge__$ResultU32AndFfiError$Fields payload;} __swift_bridge__$ResultU32AndFfiError;

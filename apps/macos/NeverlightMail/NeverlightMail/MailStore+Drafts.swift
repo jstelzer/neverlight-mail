@@ -91,8 +91,11 @@ extension MailStore {
     }
 
     /// Copy a saved draft to the Drafts mailbox (no-op when it's current).
-    func pushDraft(accountId: String, draftId: String) async throws {
-        try await draftSession(accountId).push_draft(draftId)
+    /// Returns what to tell the user about the copy it replaced (#296):
+    /// sent already, or edited on another device.
+    func pushDraft(accountId: String, draftId: String) async throws -> String? {
+        let notice = try await draftSession(accountId).push_draft(draftId).toString()
+        return notice.isEmpty ? nil : notice
     }
 
     /// Delete a draft here and on the server. Returns why its server copy

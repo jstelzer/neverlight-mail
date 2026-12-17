@@ -31,6 +31,9 @@ pub(crate) enum Fault {
     },
     /// The connection closes before any response.
     Drop,
+    /// The method is answered as scripted (whatever it does, done), then
+    /// the connection closes before the response: a lost reply.
+    LostReply,
     /// `200 OK` with a body that isn't JSON (a proxy's error page).
     Garbled,
     /// `200 OK` with JSON that isn't a JMAP response.
@@ -317,6 +320,12 @@ fn respond(script: &Mutex<Script>, seen: Seen) -> Reply {
                 retry_after,
             }) => return Reply::Json(status, retry_after, json!({})),
             Some(Fault::Drop) => return Reply::Close,
+            Some(Fault::LostReply) => {
+                if let Some(answer) = script.answers.get_mut(method) {
+                    let _ = answer(args);
+                }
+                return Reply::Close;
+            }
             Some(Fault::Garbled) => return Reply::Raw("<html>Bad Gateway</html>"),
             Some(Fault::Redirect { status, to }) => return Reply::Redirect(status, to),
             Some(Fault::WrongShape) => return Reply::Json(200, None, json!({ "ok": true })),

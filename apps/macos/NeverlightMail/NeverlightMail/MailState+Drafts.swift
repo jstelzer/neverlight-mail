@@ -181,7 +181,9 @@ extension MailState {
         lastDraftPush = Date()
         let opId = beginOperation("draft-push", ["accountId": accountId])
         do {
-            try await store.pushDraft(accountId: accountId, draftId: draftId)
+            if let notice = try await store.pushDraft(accountId: accountId, draftId: draftId) {
+                status = notice
+            }
             trace(opId, "succeeded")
         } catch {
             trace(opId, "failed", ["error": errorMessage(error)])

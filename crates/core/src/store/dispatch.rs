@@ -8,6 +8,7 @@ use super::body_queries;
 use super::commands::{CacheCmd, Queued};
 use super::contacts;
 use super::coverage_queries;
+use super::draft_copies;
 use super::draft_sync;
 use super::drafts;
 use super::flag_queries;
@@ -377,6 +378,7 @@ fn run(conn: &Connection, cmd: CacheCmd) {
         }
         CacheCmd::Drafts(cmd) => drafts::run(conn, cmd),
         CacheCmd::DraftSync(cmd) => draft_sync::run(conn, cmd),
+        CacheCmd::DraftCopy(cmd) => draft_copies::run(conn, cmd),
         CacheCmd::Outbox(cmd) => outbox::run(conn, cmd),
         CacheCmd::SentFrom(cmd) => sent_from::run(conn, cmd),
         CacheCmd::MaskedEmail(cmd) => masked_emails::run(conn, cmd),

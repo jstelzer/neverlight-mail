@@ -53,7 +53,7 @@ pub(super) async fn already_sent(
 
 /// Where a server copy stands, as far as sending goes.
 #[derive(Debug, PartialEq, Eq)]
-enum Copy {
+pub(super) enum Copy {
     /// Still a draft in Drafts.
     Draft,
     /// Moved out of Drafts, or no longer a draft: sent.
@@ -61,7 +61,7 @@ enum Copy {
     Gone,
 }
 
-async fn copy_state(
+pub(super) async fn copy_state(
     client: &JmapClient,
     email_id: &str,
     drafts_mailbox: &str,

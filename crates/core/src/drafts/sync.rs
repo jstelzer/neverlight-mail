@@ -3,19 +3,31 @@
 
 use serde_json::{Value, json};
 
-use super::{AttachmentRefusal, Draft, DraftId, DraftSync, ImportedDraft, Marked, SavedDraft};
-use crate::engine::address::{format_address, parse_unfinished_address_list};
+use super::fields::{draft_body, draft_recipients};
+use super::sweep::{self, Sweep, Swept};
+use super::{
+    AttachmentRefusal, Draft, DraftId, DraftSync, ImportedDraft, Marked, PushNotice, PushOutcome,
+    SavedDraft,
+};
+use crate::engine::address::parse_unfinished_address_list;
 use crate::engine::client::JmapClient;
 use crate::engine::error::{JmapError, SetErrorKind, check_set, response};
 use crate::engine::models::AttachmentData;
 use crate::engine::store::CacheHandle;
 
-/// Copy a draft to the Drafts mailbox `drafts_mailbox_id`, replacing its
-/// last server copy in the same request. Attachments are uploaded once; each
-/// push then records the new copy's attachment blobs, which last as long as
-/// that copy does, and the next push reuses them. Pushes may overlap (an
-/// autosave in flight when compose sends): the newest copy is kept and the
-/// others destroyed.
+/// Copy a draft to the Drafts mailbox `drafts_mailbox_id`, then remove the
+/// copy it replaces (#296, `sweep.rs`): read first, it's destroyed only if
+/// still a draft. One sent meanwhile (from another device, or by a send
+/// whose reply was lost) stays, and the edit is a new draft:
+/// `PushNotice::AlreadySent`. One another device replaced or discarded:
+/// both versions stay, `PushNotice::ChangedElsewhere`. The draft's own
+/// copies left by a push that didn't finish are swept too, by Message-ID,
+/// even when it's already synced.
+///
+/// Attachments are uploaded once; each push then records the new copy's
+/// attachment blobs, which last as long as that copy does, and the next
+/// push reuses them. Pushes may overlap (an autosave in flight when compose
+/// sends): the newest copy is kept and the others destroyed.
 ///
 /// Returns where the draft stands afterwards: `Synced`, or `Behind` if it
 /// was edited during the push. `None` if there's no such draft, including
@@ -25,12 +37,26 @@ pub async fn push(
     cache: &CacheHandle,
     id: &DraftId,
     drafts_mailbox_id: &str,
-) -> Result<Option<DraftSync>, JmapError> {
+) -> Result<Option<PushOutcome>, JmapError> {
     let Some(plan) = cache.draft_push_plan(id.clone()).await? else {
         return Ok(None);
     };
     let replaces = match &plan.saved.sync {
-        DraftSync::Synced { .. } => return Ok(Some(plan.saved.sync)),
+        DraftSync::Synced { server_email_id } => {
+            let unswept = cache.unswept_draft_copies(id.clone()).await?;
+            if !unswept.is_empty() {
+                let up_to = Some(plan.saved.updated_at);
+                let keep = Some(server_email_id.as_str());
+                if let Err(e) = sweep::own_copies(client, cache, id, &unswept, keep, up_to).await {
+                    // Still noted: the next push sweeps them.
+                    log::warn!("Copies an earlier push left are swept later: {e}");
+                }
+            }
+            return Ok(Some(PushOutcome {
+                sync: plan.saved.sync,
+                notice: None,
+            }));
+        }
         DraftSync::Behind { server_email_id } => Some(server_email_id.clone()),
         DraftSync::LocalOnly => None,
     };
@@ -54,18 +80,45 @@ pub async fn push(
             .await?;
     }
 
-    let mut args = json!({
-        "create": { "draft": email_create(&plan.saved, &blob_ids, drafts_mailbox_id) },
-    });
-    if let Some(old) = &replaces {
-        args["destroy"] = json!([old]);
+    // Read before anything is made: a crash after the create doesn't lose
+    // the notice.
+    let mut notice = match &replaces {
+        Some(old) => sweep::replaced_notice(client, cache, id, old, drafts_mailbox_id).await?,
+        None => None,
+    };
+
+    let updated_at = plan.saved.updated_at;
+    let mut email = email_create(&plan.saved, &blob_ids, drafts_mailbox_id);
+    let message_id = sweep::new_message_id(&plan.saved.draft.from);
+    let note = async |message_id: &str| {
+        let account_id = plan.saved.draft.account_id.clone();
+        cache
+            .note_draft_copy(id.clone(), account_id, message_id.to_owned(), updated_at)
+            .await
+    };
+    if let Some(message_id) = &message_id {
+        note(message_id).await?;
+        email["messageId"] = json!([message_id]);
     }
     // `Email/set` alone: a back-referenced `Email/get` of the new copy
     // (`#ids` -> `/created/draft/id`, a string, not an array) is refused by
     // Fastmail after the copy exists, which left the copy behind unrecorded.
-    let resp = client
+    // It creates only: the replaced copy is read before it's destroyed.
+    let args = json!({ "create": { "draft": email } });
+    let resp = match client
         .call(vec![client.method("Email/set", args, "s")])
-        .await?;
+        .await
+    {
+        Ok(resp) => resp,
+        Err(e) => {
+            // It may have landed: noted again, in case a sweep meanwhile
+            // dropped the note.
+            if let Some(message_id) = &message_id {
+                note(message_id).await?;
+            }
+            return Err(e);
+        }
+    };
     let set = response(&resp, "s", "Email/set")?;
     if let Err(e) = check_set(&json!({ "notCreated": set["notCreated"] }), "Email/set") {
         let JmapError::SetFailed { kind, .. } = &e else {
@@ -96,30 +149,63 @@ pub async fn push(
     else {
         return Err(JmapError::Protocol("Email/set created no draft".into()));
     };
-    if let Some(old) = &replaces {
-        warn_not_destroyed(set, old);
-    }
 
     // Record the copy before anything else can fail, so it's never orphaned.
-    let sync = match cache
-        .mark_draft_synced(id.clone(), server_email_id.clone(), plan.saved.updated_at)
-        .await?
-    {
+    let marked = cache
+        .mark_draft_synced(id.clone(), server_email_id.clone(), updated_at)
+        .await?;
+    let sync = match marked {
         Marked::Recorded { sync, superseded } => {
-            // An overlapping push recorded a copy this one didn't replace.
-            if let Some(stray) = superseded.filter(|s| Some(s) != replaces.as_ref()) {
-                destroy_server_copy(client, &stray).await?;
+            // The copy it replaced, one an overlapping push recorded, and
+            // its own left by earlier pushes.
+            let mut copies: Vec<String> = replaces.iter().cloned().collect();
+            copies.extend(superseded.filter(|s| Some(s) != replaces.as_ref()));
+            let own = cache
+                .unswept_draft_copies(id.clone())
+                .await?
+                .into_iter()
+                .filter(|c| {
+                    c.updated_at <= updated_at && Some(&c.message_id) != message_id.as_ref()
+                })
+                .map(|c| c.message_id)
+                .collect();
+            let cleanup = Sweep {
+                copies,
+                own,
+                keep: Some(&server_email_id),
+            };
+            // The copy is recorded: a failed sweep leaves the rest noted, for
+            // the next push.
+            match sweep::sweep(client, &cleanup).await {
+                Ok(swept) => {
+                    if let Swept::SomeSent = swept {
+                        notice = Some(PushNotice::AlreadySent);
+                    }
+                    cache
+                        .draft_copies_swept(id.clone(), Some(updated_at))
+                        .await?;
+                }
+                Err(e) => log::warn!("Draft copies left for the next push: {e}"),
             }
             sync
         }
-        // Another push of this version or a newer one won: drop this copy.
-        Marked::Stale(sync) => {
-            destroy_server_copy(client, &server_email_id).await?;
-            return Ok(Some(sync));
-        }
-        Marked::Gone => {
-            destroy_server_copy(client, &server_email_id).await?;
-            return Ok(None);
+        // Another push of this version or a newer one won, or the draft
+        // was discarded: drop this copy, if it's still a draft (it may have
+        // been resumed elsewhere and sent).
+        Marked::Stale(_) | Marked::Gone => {
+            let new = Sweep {
+                copies: vec![server_email_id.clone()],
+                own: Vec::new(),
+                keep: None,
+            };
+            sweep::sweep(client, &new).await?;
+            if let Some(message_id) = message_id {
+                cache.forget_draft_copy(message_id).await?;
+            }
+            return Ok(match marked {
+                Marked::Stale(sync) => Some(PushOutcome { sync, notice }),
+                _ => None,
+            });
         }
     };
 
@@ -134,7 +220,7 @@ pub async fn push(
         )
         .await?;
     }
-    Ok(Some(sync))
+    Ok(Some(PushOutcome { sync, notice }))
 }
 
 /// Remember the blob IDs of a pushed copy's attachments (the server gives
@@ -290,19 +376,24 @@ pub async fn resume(
 
 /// Push each of an account's drafts that the server doesn't have as it is
 /// here: ones saved offline, or before the app quit. Returns how many.
+/// Copies a push left are swept too (#296): a synced draft's, and those of
+/// drafts discarded or sent since.
 pub async fn push_pending(
     client: &JmapClient,
     cache: &CacheHandle,
     account_id: &str,
     drafts_mailbox_id: &str,
 ) -> Result<usize, JmapError> {
+    for gone in cache.abandoned_draft_copies(account_id.to_owned()).await? {
+        let unswept = cache.unswept_draft_copies(gone.clone()).await?;
+        sweep::own_copies(client, cache, &gone, &unswept, None, None).await?;
+    }
     let mut pushed = 0;
     for summary in cache.list_drafts(account_id.to_owned()).await? {
-        if let DraftSync::Synced { .. } = summary.sync {
-            continue;
-        }
         push(client, cache, &summary.id, drafts_mailbox_id).await?;
-        pushed += 1;
+        if !matches!(summary.sync, DraftSync::Synced { .. }) {
+            pushed += 1;
+        }
     }
     Ok(pushed)
 }
@@ -359,70 +450,6 @@ fn recipients(input: &str) -> Value {
         .collect()
 }
 
-/// A draft's text from its `textBody` parts, with LF line endings as the
-/// editors keep them. Servers differ: Stalwart and Cyrus give back what was
-/// sent, James converts it to CRLF, as a message on the wire has it.
-fn draft_body(email: &Value) -> String {
-    email["textBody"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|part| part["partId"].as_str())
-        .filter_map(|part_id| email["bodyValues"][part_id]["value"].as_str())
-        .collect::<Vec<_>>()
-        .join("\n")
-        .replace("\r\n", "\n")
-}
-
-/// A JMAP address list in the form people type: `Name <addr>, addr`.
-/// A draft's recipients as the user typed them. The server's parsed list
-/// (`to`, `cc`) has names decoded, but servers differ on an entry that isn't
-/// an address yet (`jo`): Stalwart keeps it, Cyrus drops it. So go by the
-/// raw header, in its order, taking each entry the server parsed from its
-/// parsed list and keeping the rest as typed.
-fn draft_recipients(parsed: &Value, raw: Option<&str>) -> String {
-    let parsed: Vec<(Option<&str>, &str)> = parsed
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|a| Some((a["name"].as_str(), a["email"].as_str()?)))
-        .collect();
-    let unfolded = raw.unwrap_or_default().replace(['\r', '\n'], " ");
-    let mut taken = vec![false; parsed.len()];
-    let mut out = Vec::new();
-    for typed in parse_unfinished_address_list(&unfolded) {
-        // Stalwart writes an unfinished entry as `<jo>`.
-        let email = typed.email.trim_start_matches('<').trim_end_matches('>');
-        let found = parsed
-            .iter()
-            .enumerate()
-            .position(|(i, (_, parsed))| !taken[i] && parsed.eq_ignore_ascii_case(email));
-        match found {
-            Some(i) => {
-                taken[i] = true;
-                out.push(format_address(parsed[i].0, parsed[i].1));
-            }
-            None => out.push(format_address(typed.name.as_deref(), email)),
-        }
-    }
-    // Anything parsed that the raw header didn't yield (no raw header).
-    for (i, (name, email)) in parsed.iter().enumerate() {
-        if !taken[i] {
-            out.push(format_address(*name, email));
-        }
-    }
-    out.join(", ")
-}
-
-fn warn_not_destroyed(set: &Value, old: &str) {
-    let Some(err) = set["notDestroyed"].get(old) else {
-        return;
-    };
-    if err["type"].as_str() != Some("notFound") {
-        log::warn!("Draft's old server copy {old} not destroyed: {err}");
-    }
-}
-
 /// Upload one attachment. A 413 means the server's real limit is lower
 /// than it said: say which file.
 async fn upload_attachment(
@@ -444,3 +471,7 @@ async fn upload_attachment(
 #[cfg(test)]
 #[path = "sync_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "sync_race_tests.rs"]
+mod race_tests;

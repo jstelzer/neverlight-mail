@@ -7,7 +7,7 @@ use super::error::{ACCOUNT_REMOVED, CacheError, sqlite};
 /// Every table that holds an account's rows: children before parents (a
 /// draft's attachments cascade). A table with an `account_id` column must be
 /// here (`every_account_table_is_cleared_and_guarded`).
-pub(super) const ACCOUNT_TABLES: [&str; 12] = [
+pub(super) const ACCOUNT_TABLES: [&str; 13] = [
     "mailbox_coverage",
     "mailbox_threads",
     "message_mailboxes",
@@ -19,6 +19,7 @@ pub(super) const ACCOUNT_TABLES: [&str; 12] = [
     "contact_addresses",
     "contact_books",
     "drafts.draft",
+    "drafts.draft_copy",
     "drafts.sent_from",
 ];
 

@@ -88,9 +88,9 @@ pub mod datefmt {
 pub mod drafts {
     pub use crate::engine::drafts::{
         AttachmentLimits, AttachmentRefusal, Discarded, Draft, DraftId, DraftSync,
-        MAX_ATTACHMENT_BYTES, OutboxItem, RespondsTo, SavedDraft, SendError, SendMailboxes,
-        SendRefusal, SendState, destroy_server_copy, discard, import, push, push_pending, resume,
-        send,
+        MAX_ATTACHMENT_BYTES, OutboxItem, PushNotice, PushOutcome, RespondsTo, SavedDraft,
+        SendError, SendMailboxes, SendRefusal, SendState, destroy_server_copy, discard, import,
+        push, push_pending, resume, send,
     };
     pub mod outbox {
         pub use crate::engine::drafts::outbox::{Drained, drain, list, queue, retry, unqueue};

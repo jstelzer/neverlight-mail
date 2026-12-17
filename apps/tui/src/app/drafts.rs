@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use neverlight_mail_core::attachment;
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::drafts::{
-    self, AttachmentLimits, Discarded, Draft, DraftId, SavedDraft, outbox,
+    self, AttachmentLimits, Discarded, Draft, DraftId, PushNotice, SavedDraft, outbox,
 };
 use neverlight_mail_core::mailbox::find_by_role;
 use neverlight_mail_core::models::AttachmentData;
@@ -30,7 +30,8 @@ const PUSH_INTERVAL: Duration = Duration::from_secs(30);
 pub enum DraftResult {
     /// The save delay after edit number `.0` ran out.
     SaveDue(u64),
-    Saved(Result<(), String>),
+    /// Saved; pushed, if it was, with what the push found (#296).
+    Saved(Result<Option<PushNotice>, String>),
     /// A file read for Ctrl-A.
     Attached(Result<AttachmentData, String>),
     Resumed(Result<Box<SavedDraft>, String>),
@@ -60,7 +61,8 @@ impl App {
                     self.spawn_save(Push::WhenDue);
                 }
             }
-            DraftResult::Saved(Ok(())) => {}
+            DraftResult::Saved(Ok(None)) => {}
+            DraftResult::Saved(Ok(Some(notice))) => self.status = notice.message().into(),
             DraftResult::Saved(Err(e)) => {
                 // Save the attachments again with the next save.
                 if let Some(state) = self.compose.as_mut() {
@@ -228,7 +230,8 @@ impl App {
         tokio::spawn(async move {
             let id = draft.id.clone();
             let result = match save(&cache, draft, attachments, None).await {
-                Ok(()) => outbox::queue(&cache, &id).await.map_err(|e| e.to_string()),
+                // Not pushed (no target): nothing to tell.
+                Ok(_) => outbox::queue(&cache, &id).await.map_err(|e| e.to_string()),
                 Err(e) => Err(e),
             };
             let _ = tx.send(BgResult::Draft(DraftResult::Queued(account, result)));
@@ -382,13 +385,14 @@ impl App {
 
 /// Save a draft here, with its attachments if given, then push it to
 /// `target` if given. A failed push is only logged: the draft is safe here
-/// and goes up with the next push, or when the account next connects.
+/// and goes up with the next push, or when the account next connects. What
+/// the push found about the copy it replaced is returned, for the user.
 async fn save(
     cache: &CacheHandle,
     draft: Draft,
     attachments: Option<Vec<AttachmentData>>,
     target: Option<(JmapClient, String)>,
-) -> Result<(), String> {
+) -> Result<Option<PushNotice>, String> {
     let id = draft.id.clone();
     cache
         .save_draft(draft)
@@ -400,10 +404,14 @@ async fn save(
             .await
             .map_err(|e| format!("Couldn't save the attachments: {e}"))?;
     }
-    if let Some((client, mailbox)) = target
-        && let Err(e) = drafts::push(&client, cache, &id, &mailbox).await
-    {
-        log::warn!("Draft push failed: {e}");
+    let Some((client, mailbox)) = target else {
+        return Ok(None);
+    };
+    match drafts::push(&client, cache, &id, &mailbox).await {
+        Ok(pushed) => Ok(pushed.and_then(|p| p.notice)),
+        Err(e) => {
+            log::warn!("Draft push failed: {e}");
+            Ok(None)
+        }
     }
-    Ok(())
 }

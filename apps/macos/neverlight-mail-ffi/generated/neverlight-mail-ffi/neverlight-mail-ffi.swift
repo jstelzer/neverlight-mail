@@ -1781,13 +1781,13 @@ extension FfiJmapSessionRef {
         }
     }
 
-    public func push_draft<GenericIntoRustString: IntoRustString>(_ draft_id: GenericIntoRustString) async throws -> () {
-        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultVoidAndFfiError) {
+    public func push_draft<GenericIntoRustString: IntoRustString>(_ draft_id: GenericIntoRustString) async throws -> RustString {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultStringAndFfiError) {
             let wrapper = Unmanaged<CbWrapper$FfiJmapSession$push_draft>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
-            switch rustFnRetVal.tag { case __swift_bridge__$ResultVoidAndFfiError$ResultOk: wrapper.cb(.success(())) case __swift_bridge__$ResultVoidAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultStringAndFfiError$ResultOk: wrapper.cb(.success(RustString(ptr: rustFnRetVal.payload.ok))) case __swift_bridge__$ResultStringAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
         }
 
-        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<(), Error>) in
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<RustString, Error>) in
             let callback = { rustFnRetVal in
                 continuation.resume(with: rustFnRetVal)
             }
@@ -1799,9 +1799,9 @@ extension FfiJmapSessionRef {
         })
     }
     class CbWrapper$FfiJmapSession$push_draft {
-        var cb: (Result<(), Error>) -> ()
+        var cb: (Result<RustString, Error>) -> ()
     
-        public init(cb: @escaping (Result<(), Error>) -> ()) {
+        public init(cb: @escaping (Result<RustString, Error>) -> ()) {
             self.cb = cb
         }
     }

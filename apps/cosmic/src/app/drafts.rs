@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 use cosmic::app::Task;
 use cosmic::widget::text_editor;
 use neverlight_mail_core::client::JmapClient;
-use neverlight_mail_core::drafts::{self, Discarded, Draft, DraftId, SavedDraft, outbox};
+use neverlight_mail_core::drafts::{
+    self, Discarded, Draft, DraftId, PushNotice, SavedDraft, outbox,
+};
 use neverlight_mail_core::mailbox::find_by_role;
 use neverlight_mail_core::models::AttachmentData;
 use neverlight_mail_core::store::CacheHandle;
@@ -71,7 +73,8 @@ pub enum DraftMsg {
     SaveDue(u64),
     /// The user changed the Cc field.
     CcChanged(String),
-    Saved(Result<(), String>),
+    /// Saved; pushed, if it was, with what the push found (#296).
+    Saved(Result<Option<PushNotice>, String>),
     /// Open the selected Drafts-folder message in compose.
     Edit,
     Resumed(Result<Box<SavedDraft>, String>),
@@ -98,7 +101,8 @@ impl AppModel {
                 let edited = self.draft_edited();
                 return Task::batch([edited, self.suggest(crate::app::RecipientField::Cc)]);
             }
-            DraftMsg::Saved(Ok(())) => {}
+            DraftMsg::Saved(Ok(None)) => {}
+            DraftMsg::Saved(Ok(Some(notice))) => self.status_message = notice.message().into(),
             DraftMsg::Saved(Err(e)) => {
                 self.compose_draft.attachments = Attachments::Changed;
                 log::error!("{e}");
@@ -253,7 +257,8 @@ impl AppModel {
         cosmic::task::future(async move {
             let id = draft.id.clone();
             let result = match save(&cache, draft, attachments, None).await {
-                Ok(()) => outbox::queue(&cache, &id).await.map_err(|e| e.to_string()),
+                // Not pushed (no target): nothing to tell.
+                Ok(_) => outbox::queue(&cache, &id).await.map_err(|e| e.to_string()),
                 Err(e) => Err(e),
             };
             Message::Draft(DraftMsg::Queued(account_id, result))
@@ -422,7 +427,7 @@ async fn save(
     draft: Draft,
     attachments: Option<Vec<AttachmentData>>,
     target: Option<(JmapClient, String)>,
-) -> Result<(), String> {
+) -> Result<Option<PushNotice>, String> {
     let id = draft.id.clone();
     let failed =
         |e: neverlight_mail_core::store::CacheError| format!("Couldn't save the draft: {e}");
@@ -433,10 +438,14 @@ async fn save(
             .await
             .map_err(failed)?;
     }
-    if let Some((client, mailbox)) = target
-        && let Err(e) = drafts::push(&client, cache, &id, &mailbox).await
-    {
-        log::warn!("Draft push failed: {e}");
+    let Some((client, mailbox)) = target else {
+        return Ok(None);
+    };
+    match drafts::push(&client, cache, &id, &mailbox).await {
+        Ok(pushed) => Ok(pushed.and_then(|p| p.notice)),
+        Err(e) => {
+            log::warn!("Draft push failed: {e}");
+            Ok(None)
+        }
     }
-    Ok(())
 }

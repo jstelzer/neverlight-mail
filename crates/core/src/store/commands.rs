@@ -1,4 +1,5 @@
 use super::contacts::ContactCmd;
+use super::draft_copies::DraftCopyCmd;
 use super::draft_sync::DraftSyncCmd;
 use super::drafts::DraftCmd;
 use super::error::CacheError;
@@ -197,6 +198,7 @@ pub(super) enum CacheCmd {
     },
     Drafts(DraftCmd),
     DraftSync(DraftSyncCmd),
+    DraftCopy(DraftCopyCmd),
     Outbox(OutboxCmd),
     SentFrom(SentFromCmd),
     MaskedEmail(MaskedEmailCmd),
@@ -243,6 +245,7 @@ impl CacheCmd {
             CacheCmd::ExpirePendingOps { .. } => "ExpirePendingOps",
             CacheCmd::Drafts(_) => "Drafts",
             CacheCmd::DraftSync(_) => "DraftSync",
+            CacheCmd::DraftCopy(_) => "DraftCopy",
             CacheCmd::Outbox(_) => "Outbox",
             CacheCmd::SentFrom(_) => "SentFrom",
             CacheCmd::MaskedEmail(_) => "MaskedEmail",

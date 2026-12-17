@@ -114,11 +114,17 @@ impl FfiJmapSession {
     }
 
     /// Copy a saved draft to the Drafts mailbox, replacing its last copy.
-    pub async fn push_draft(&self, draft_id: String) -> Result<(), FfiError> {
+    /// Returns what to tell the user about the copy it replaced (core
+    /// `PushNotice`, #296: sent already, or edited on another device), or ""
+    /// when there's nothing to say (swift-bridge can't return an async
+    /// `Option<String>`).
+    pub async fn push_draft(&self, draft_id: String) -> Result<String, FfiError> {
         guarded(async move {
             let mailbox = self.drafts_mailbox()?;
-            drafts::push(&self.client, self.cache()?, &DraftId(draft_id), mailbox).await?;
-            Ok(())
+            let pushed =
+                drafts::push(&self.client, self.cache()?, &DraftId(draft_id), mailbox).await?;
+            let notice = pushed.and_then(|p| p.notice);
+            Ok(notice.map(|n| n.message().to_owned()).unwrap_or_default())
         })
         .await
     }

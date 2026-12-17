@@ -178,7 +178,7 @@ email::get_body(&client, &email_id) -> Result<(String, String, Vec<AttachmentDat
 // Drafts and sending (#10; app/drafts.rs). Compose is always a draft; Send
 // queues it in the outbox (app/outbox.rs), Close keeps it, Discard deletes it.
 CacheHandle::save_draft / set_draft_attachments / discard_draft
-drafts::push(&client, &cache, &draft_id, &drafts_mailbox) -> Result<Option<DraftSync>>
+drafts::push(&client, &cache, &draft_id, &drafts_mailbox) -> Result<Option<PushOutcome>>  // notice: AlreadySent / ChangedElsewhere (#296), shown
 drafts::discard / drafts::resume / drafts::push_pending (after folders load)
 drafts::outbox::queue / drain / retry / unqueue / list   // Send queues; drains send (#11)
 submit::get_identities(&client) -> Result<Vec<Identity>>

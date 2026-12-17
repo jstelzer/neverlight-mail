@@ -2,7 +2,8 @@
 
 use serde_json::{Value, json};
 
-use super::{AttachmentRefusal, DraftId, DraftSync, RespondsTo, destroy_server_copy, push};
+use super::sweep::{self, Sweep};
+use super::{AttachmentRefusal, DraftId, DraftSync, RespondsTo, push};
 use crate::engine::address::parse_address_list;
 use crate::engine::client::{JmapClient, MethodCall};
 use crate::engine::error::{Failure, JmapError, Recovery, SetErrorKind, check_set, response};
@@ -228,7 +229,10 @@ pub(super) async fn push_for_sending(
 
     // The copy pushed now is the one sent, even if compose saves again
     // meanwhile.
-    let email_id = match push(client, cache, id, mailboxes.drafts).await? {
+    let email_id = match push(client, cache, id, mailboxes.drafts)
+        .await?
+        .map(|pushed| pushed.sync)
+    {
         Some(DraftSync::Synced { server_email_id } | DraftSync::Behind { server_email_id }) => {
             server_email_id
         }
@@ -289,6 +293,14 @@ pub(super) async fn submit_pushed(
             .into());
         }
         other => other?,
+    }
+    // The draft's copies a push left (#296): the sent one stays. Failing
+    // leaves them noted for push_pending; the message is sent either way.
+    let unswept = cache.unswept_draft_copies(id.clone()).await?;
+    if !unswept.is_empty()
+        && let Err(e) = sweep::own_copies(client, cache, id, &unswept, Some(&email_id), None).await
+    {
+        log::warn!("Sent; its draft's other copies are left for later: {e}");
     }
     // Sent: the server copy is the sent message now, so it isn't destroyed.
     // The next new message starts on this From (#152); failing to note it
@@ -357,23 +369,39 @@ pub enum Discarded {
     },
 }
 
-/// Delete a draft here, then its server copy. Offline, the local draft
-/// still goes; the server copy stays in Drafts, where it can be deleted
-/// like any message.
+/// Delete a draft here, then its server copies: the recorded one, and any
+/// a push left (#296). Each is read first and destroyed only if it's still
+/// a draft: one sent meanwhile, from another device or by a send whose
+/// reply was lost, stays sent. Offline, the local draft still goes; the
+/// server copy stays in Drafts, where it can be deleted like any message,
+/// and copies a push left are swept by the next `push_pending`.
 pub async fn discard(
     client: &JmapClient,
     cache: &CacheHandle,
     id: &DraftId,
 ) -> Result<Discarded, CacheError> {
-    let Some(server_email_id) = cache.discard_draft(id.clone()).await? else {
-        return Ok(Discarded::Everywhere);
+    let recorded = cache.discard_draft(id.clone()).await?;
+    let unswept = cache.unswept_draft_copies(id.clone()).await?;
+    let copies = Sweep {
+        copies: recorded.iter().cloned().collect(),
+        own: unswept.into_iter().map(|c| c.message_id).collect(),
+        keep: None,
     };
-    match destroy_server_copy(client, &server_email_id).await {
-        Ok(()) => Ok(Discarded::Everywhere),
-        Err(e) => Ok(Discarded::ServerCopyLeft {
-            server_email_id,
-            failure: e.into(),
-        }),
+    match sweep::sweep(client, &copies).await {
+        Ok(_) => {
+            cache.draft_copies_swept(id.clone(), None).await?;
+            Ok(Discarded::Everywhere)
+        }
+        Err(e) => match recorded {
+            Some(server_email_id) => Ok(Discarded::ServerCopyLeft {
+                server_email_id,
+                failure: e.into(),
+            }),
+            None => {
+                log::warn!("Discarded; copies a push left are swept later: {e}");
+                Ok(Discarded::Everywhere)
+            }
+        },
     }
 }
 

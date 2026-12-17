@@ -389,7 +389,7 @@ pub(super) mod ffi {
             draft_id: String,
             attachments: &FfiOutgoingAttachments,
         ) -> Result<(), FfiError>;
-        async fn push_draft(&self, draft_id: String) -> Result<(), FfiError>;
+        async fn push_draft(&self, draft_id: String) -> Result<String, FfiError>;
         async fn push_pending_drafts(&self) -> Result<u32, FfiError>;
         async fn load_draft(&self, draft_id: String) -> Result<FfiResumedDraft, FfiError>;
         async fn discard_draft(&self, draft_id: String) -> Result<FfiDiscarded, FfiError>;
