@@ -164,8 +164,9 @@ crates/core/
 │   │                         `state` or `no` (CloseAfter), as Stalwart and James require (#110).
 │   │                         `listen` fails with PushError; `watch` listens again by itself and
 │   │                         returns only to reconnect or poll (PushStop): every frontend runs it;
-│   │                         each reopened stream is reported as a `ChangeCause::Reopened` change
-│   │                         (#257): nothing replays what changed while it was down
+│   │                         each time a stream opens it's reported as a `ChangeCause::Opened`
+│   │                         change: nothing replays what changed while it was down (#257), or
+│   │                         before a new watch's first open (#297)
 │   ├── parse.rs            — RFC 5322 body extraction via mail-parser
 │   ├── mime.rs             — render_body, render_body_markdown, open_link
 │   ├── config/             — mod.rs re-exports; file.rs (config.json: accounts, credential storage),
@@ -294,7 +295,11 @@ crates/core/
 │                             pushes on one, lost replies, crashes, send and discard:
 │                             a copy is destroyed only after a read finds it a draft,
 │                             with ifInState; a push's lost copy is swept by its
-│                             Message-ID; a sent draft stays sent, #296; Drafts.cfg).
+│                             Message-ID; a sent draft stays sent, #296; Drafts.cfg);
+│                             Refresh.tla (liveness: push, the refresh gate, SyncRetry
+│                             and each frontend's driver as constants; every server
+│                             change is eventually shown, under fairness; a new
+│                             watch's first open is reported, #297; Refresh.cfg).
 │                             Run by hand with TLC
 ├── tests/
 │   ├── mailbox_query_body.rs    — Session, mailbox, query, body tests
@@ -392,10 +397,14 @@ work): a routine refresh every `POLL_INTERVAL` (1 min), push tried again
 after `PUSH_REPROBE_AFTER` (15 min). `push::watch` runs that loop, so a
 frontend only handles `PushStop::Reconnect` and `PushStop::Poll`. A server
 needn't send anything when a stream opens, and replays missed changes only
-for a `Last-Event-ID` (RFC 8620 §7.3), which we don't send; so once a
-reopened stream is open, `watch` reports a change with
-`ChangeCause::Reopened` and no types (#257), and the frontend refreshes
-everything: the FFI reports it as `*`, which the Mac reads as folders too.
+for a `Last-Event-ID` (RFC 8620 §7.3), which we don't send; so each time
+a stream is open, `watch` reports a change with `ChangeCause::Opened` and
+no types, and the frontend refreshes everything: the FFI reports it as
+`*`, which the Mac reads as folders too. That covers a stream reopened
+after a drop (#257) and a new watch's first open (#297: at connect, after
+a reconnect, when polling tries push again), which starts after the
+frontend's last sync; without it a change in between was shown only with
+the next one (the TUI and the Mac have no timer; COSMIC's is 5 min).
 
 ### Config resolution order
 

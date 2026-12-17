@@ -161,13 +161,13 @@ impl Push {
     }
 }
 
-/// The types a change reports. A reopened stream reports `*`, as the
+/// The types a change reports. An opened stream reports `*`, as the
 /// subscription names every type: anything may have changed while it was
-/// down (#257).
+/// down (#257), or before a new watch opened (#297).
 pub(crate) fn changed_types(change: StateChange) -> Vec<String> {
     match change.cause {
         ChangeCause::Pushed => change.changed.into_keys().collect(),
-        ChangeCause::Reopened => vec!["*".to_owned()],
+        ChangeCause::Opened => vec!["*".to_owned()],
     }
 }
 

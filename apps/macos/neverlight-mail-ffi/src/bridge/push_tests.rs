@@ -128,7 +128,7 @@ fn a_reopened_stream_reports_every_type() {
     assert_eq!(changed_types(pushed), ["Email"]);
     let reopened = StateChange {
         changed: Default::default(),
-        cause: ChangeCause::Reopened,
+        cause: ChangeCause::Opened,
     };
     assert_eq!(changed_types(reopened), ["*"]);
 }
