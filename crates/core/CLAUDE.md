@@ -52,7 +52,8 @@ crates/core/
 │   │                         per account, in this process and across processes sharing its keyring
 │   │                         entry (#174: a lock file in the config directory, oauth-refresh-<id>.lock,
 │   │                         where the store's lock_dir says), the stored refresh token, the new one
-│   │                         stored before the access token is used, the sign-in's granted scope
+│   │                         stored before the access token is used, and only over the token it
+│   │                         replaces (#277: a sign-in made meanwhile stays), the sign-in's granted scope
 │   │                         asked for again (#176: the config's `scope`; older accounts: mail), a
 │   │                         refused one discarded only if it's still the stored one (a newer one
 │   │                         is tried instead; SignedOut after); kept by secrets.rs
@@ -261,7 +262,9 @@ crates/core/
 │                             cannotCalculateChanges reset drops what it can't vouch for,
 │                             #274; Sync.cfg);
 │                             Mailboxes.tla (the folder sync, the same for the Mailbox state,
-│                             #271; Mailboxes.cfg).
+│                             #271; Mailboxes.cfg); Auth.tla (OAuth refresh across processes,
+│                             a rotating server, sign-ins, lost replies; a renewal never
+│                             stores over a sign-in made meanwhile, #277; Auth.cfg).
 │                             Run by hand with TLC
 ├── tests/
 │   ├── mailbox_query_body.rs    — Session, mailbox, query, body tests

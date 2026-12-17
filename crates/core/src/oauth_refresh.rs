@@ -9,7 +9,10 @@
 //!   (`SecretStore::lock_dir`);
 //! - the refresh token read from where it's stored now, not from the copy
 //!   loaded at startup, which a refresh since may have superseded;
-//! - a new refresh token stored before the access token is used;
+//! - a new refresh token stored before the access token is used, and only
+//!   over the token it replaces: a sign-in stores its token without the
+//!   lock, and one made while a renewal waited stays (#277,
+//!   `tla/Auth.tla`);
 //! - a refresh token the server refused (`invalid_grant`, `invalid_client`)
 //!   discarded, so the account asks for a new sign-in instead of trying it
 //!   again; but only if it's still the stored one. If another was stored
@@ -114,14 +117,35 @@ pub(crate) async fn refresh(
     if let Some(new) = tokens.refresh_token.as_deref()
         && new != current
     {
-        store
-            .set(grant.account_id, new)
-            .map_err(ConnectError::TokenStore)?;
+        store_over(store, grant.account_id, &current, new)?;
     }
     Ok(Fresh {
         access_token: tokens.access_token,
         expires_in: tokens.expires_in,
     })
+}
+
+/// Store `new` only if `current`, the token it replaces, is still the
+/// stored one. Anything else got there while the renewal waited: a sign-in
+/// (setup's re-auth, the Masked Email offer), which stays, or nothing, the
+/// account removed, which isn't written back. Either way the renewal's
+/// access token still works for now.
+fn store_over(
+    store: &(impl SecretStore + ?Sized),
+    account_id: &str,
+    current: &str,
+    new: &str,
+) -> Result<(), ConnectError> {
+    match store.get(account_id).map_err(ConnectError::TokenStore)? {
+        Some(now) if now == current => store.set(account_id, new).map_err(ConnectError::TokenStore),
+        _ => {
+            log::info!(
+                "The stored refresh token changed while it was renewed (a sign-in, or the \
+                 account removed); not storing over it"
+            );
+            Ok(())
+        }
+    }
 }
 
 async fn renew(grant: &Grant<'_>, refresh_token: &str) -> Result<TokenSet, OAuthError> {

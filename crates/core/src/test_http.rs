@@ -16,6 +16,9 @@ use crate::engine::session::JmapSession;
 pub(crate) enum Step {
     Send(Vec<u8>),
     Wait(Duration),
+    /// Hold here until the test says (or drops the sender): a reply that
+    /// arrives exactly when the test wants, with no timing.
+    Until(tokio::sync::oneshot::Receiver<()>),
 }
 
 impl Step {
@@ -74,6 +77,9 @@ pub(crate) async fn serve_each(
                         let _ = stream.flush().await;
                     }
                     Step::Wait(d) => tokio::time::sleep(d).await,
+                    Step::Until(go) => {
+                        let _ = go.await;
+                    }
                 }
             }
         }
