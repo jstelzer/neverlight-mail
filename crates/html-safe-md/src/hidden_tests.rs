@@ -98,3 +98,18 @@ fn nothing_hidden_is_unchanged() {
     let html = "<p>Plain <b>mail</b></p>";
     assert_eq!(drop_hidden(html, &Config::default()), html);
 }
+
+/// The first parse copies a misnested formatting element per block it
+/// reopens in; its long style must not be written out with every copy.
+#[test]
+fn copied_styles_stay_small() {
+    let style = format!("color: red; {}", "x".repeat(50_000));
+    let html = format!(r#"<b style="{style}">{}</b>"#, "<p>para".repeat(200));
+    let parsed = parse(&html, &Config::default());
+    assert!(parsed.len() < 20_000, "{} bytes", parsed.len());
+    let hidden = format!(r#"<b style="display:none; {style}">x</b><p>shown</p>"#);
+    assert_eq!(
+        parse(&hidden, &Config::default()),
+        r#"<b style="display:none">x</b><p>shown</p>"#
+    );
+}

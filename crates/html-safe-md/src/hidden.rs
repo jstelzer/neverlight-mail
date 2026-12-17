@@ -77,15 +77,30 @@ pub(crate) fn drop_hidden(html: &str, config: &Config) -> String {
 
 /// The HTML as html5ever parses it, every element ended explicitly, with the
 /// tags the pipeline reads and the attributes that hide kept.
+///
+/// Only as markers, a few bytes each: a style that hides becomes
+/// `display:none`, any other is dropped, and `hidden` loses its value. The
+/// parser copies a misnested formatting element (`<b>`, `<font>`, …) with
+/// its attributes each time it reopens it, so a long style kept as sent
+/// would be written out once per copy, far past the input cap.
 fn parse(html: &str, config: &Config) -> String {
     let mut tags: HashSet<&str> = ALLOWED_TAGS.iter().chain(LAYOUT_TAGS).copied().collect();
     tags.extend(config.extra_tags.iter().map(String::as_str));
     ammonia::Builder::new()
         .tags(tags)
         .add_generic_attributes(["style", "hidden"])
+        .attribute_filter(|_, attribute, value| match attribute {
+            "style" if hides(value) => Some(HIDES.into()),
+            "style" => None,
+            "hidden" => Some("".into()),
+            _ => Some(value.into()),
+        })
         .clean(html)
         .to_string()
 }
+
+/// The style a hidden element carries out of [`parse`].
+const HIDES: &str = "display:none";
 
 /// Whether an inline style sets `display: none`, as the cascade within one
 /// `style` attribute decides it.
