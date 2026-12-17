@@ -31,7 +31,7 @@ use std::collections::HashSet;
 
 use lol_html::{RewriteStrSettings, element, rewrite_str};
 
-use crate::pipeline::has_text;
+use crate::pipeline::{has_text, serialize_bounded};
 use crate::{ALLOWED_TAGS, Config};
 
 /// Layout tags the pipeline strips later but that carry the hiding in real
@@ -82,11 +82,13 @@ pub(crate) fn drop_hidden(html: &str, config: &Config) -> String {
 /// `display:none`, any other is dropped, and `hidden` loses its value. The
 /// parser copies a misnested formatting element (`<b>`, `<font>`, …) with
 /// its attributes each time it reopens it, so a long style kept as sent
-/// would be written out once per copy, far past the input cap.
+/// would be written out once per copy, far past the input cap. The other
+/// attributes the pipeline reads (`href`, `title`) are copied the same way,
+/// so the output is cut where `clean_html`'s is (#290).
 fn parse(html: &str, config: &Config) -> String {
     let mut tags: HashSet<&str> = ALLOWED_TAGS.iter().chain(LAYOUT_TAGS).copied().collect();
     tags.extend(config.extra_tags.iter().map(String::as_str));
-    ammonia::Builder::new()
+    let doc = ammonia::Builder::new()
         .tags(tags)
         .add_generic_attributes(["style", "hidden"])
         .attribute_filter(|_, attribute, value| match attribute {
@@ -95,8 +97,8 @@ fn parse(html: &str, config: &Config) -> String {
             "hidden" => Some("".into()),
             _ => Some(value.into()),
         })
-        .clean(html)
-        .to_string()
+        .clean(html);
+    serialize_bounded(&doc, config)
 }
 
 /// The style a hidden element carries out of [`parse`].

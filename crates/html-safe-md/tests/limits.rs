@@ -212,6 +212,16 @@ fn many_tags_and_attributes_stay_within_memory() {
                 "<p>b</p>".repeat(4_000)
             ),
         ),
+        // The same through the pass that drops hidden elements (#288),
+        // which parses first and runs on mail that mentions `display`.
+        (
+            "a copied attribute, hidden pass",
+            format!(
+                "<p style=\"display:block\"><b title=\"{}\">a</p>{}",
+                "x".repeat(50_000),
+                "<p>b</p>".repeat(4_000)
+            ),
+        ),
         (
             "long url",
             format!("<p>https://click.example/{}</p>", ")".repeat(400_000)),
