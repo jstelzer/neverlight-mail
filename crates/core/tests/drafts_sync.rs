@@ -2,7 +2,8 @@
 
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::drafts::{
-    self, AttachmentRefusal, Discarded, Draft, DraftId, DraftSync, RespondsTo, SendMailboxes,
+    self, AttachmentRefusal, Discarded, Draft, DraftId, DraftSync, PushOutcome, RespondsTo,
+    SendMailboxes,
 };
 use neverlight_mail_core::error::JmapError;
 use neverlight_mail_core::models::AttachmentData;
@@ -49,7 +50,7 @@ async fn server_copy(client: &JmapClient, email_id: &str) -> Option<Value> {
             json!({
                 "ids": [email_id],
                 "properties": ["subject", "keywords", "mailboxIds", "to", "header:To:asRaw",
-                               "attachments"],
+                               "attachments", "messageId"],
             }),
             "g",
         )])
@@ -183,9 +184,13 @@ async fn create_original(client: &JmapClient, drafts_id: &str, nonce: u128) -> S
         .to_owned()
 }
 
-fn synced_id(sync: Option<DraftSync>) -> String {
-    match sync {
-        Some(DraftSync::Synced { server_email_id }) => server_email_id,
+/// The copy a push made, with nothing to tell the user (#296).
+fn synced_id(pushed: Option<PushOutcome>) -> String {
+    match pushed {
+        Some(PushOutcome {
+            sync: DraftSync::Synced { server_email_id },
+            notice: None,
+        }) => server_email_id,
         other => panic!("expected a synced draft, got {other:?}"),
     }
 }
@@ -196,6 +201,7 @@ async fn a_push_replaces_the_last_server_copy() {
     let mailbox_id = drafts_mailbox(&client).await;
     let cache = CacheHandle::open_in_memory().expect("cache");
     let mut d = draft("[neverlight test] draft push");
+    d.from = "me@neverlight.test".into();
     cache.save_draft(d.clone()).await.expect("save");
 
     let first = synced_id(
@@ -207,6 +213,13 @@ async fn a_push_replaces_the_last_server_copy() {
     assert_eq!(copy["subject"], d.subject.as_str());
     assert_eq!(copy["keywords"]["$draft"], true);
     assert_eq!(copy["mailboxIds"][&mailbox_id], true);
+    // Its own Message-ID, by which a copy whose reply was lost is found
+    // (#296).
+    let message_id = copy["messageId"][0].as_str().unwrap_or_default();
+    assert!(
+        message_id.ends_with("@neverlight.test"),
+        "the copy keeps its Message-ID: {message_id}"
+    );
     // Kept in the header. Whether the server's parsed `to` lists it is up
     // to the server (Stalwart does, Cyrus doesn't); resume reads the header.
     let raw_to = copy["header:To:asRaw"].as_str().unwrap_or_default();
@@ -264,7 +277,7 @@ async fn attachments_upload_once_and_a_draft_resumes_elsewhere() {
             .expect("push"),
     );
     // The second push reuses the first copy's attachment blob, from the copy
-    // it destroys in the same request.
+    // it replaces.
     d.body.push_str("\nThird line");
     here.save_draft(d.clone()).await.expect("edit");
     let second = synced_id(

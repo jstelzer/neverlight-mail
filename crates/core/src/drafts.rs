@@ -13,10 +13,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::models::AttachmentData;
 
+mod fields;
 mod limits;
 pub(crate) mod outbox;
 mod reconcile;
 mod send;
+mod sweep;
 mod sync;
 
 pub use limits::{AttachmentLimits, AttachmentRefusal};
@@ -104,6 +106,38 @@ pub enum DraftSync {
     Behind { server_email_id: String },
     /// The server copy `server_email_id` matches the local one.
     Synced { server_email_id: String },
+}
+
+/// What a push did: where the draft stands, and what the user should be
+/// told (#296).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PushOutcome {
+    pub sync: DraftSync,
+    pub notice: Option<PushNotice>,
+}
+
+/// Something a push found about the copy it replaced (#296): the edit was
+/// kept as a draft either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PushNotice {
+    /// It was sent (from another device, or a send whose reply was lost):
+    /// this edit is a new draft, not the message that went.
+    AlreadySent,
+    /// Another device replaced or discarded it: Drafts may hold its
+    /// version too.
+    ChangedElsewhere,
+}
+
+impl PushNotice {
+    /// What every app tells the user.
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::AlreadySent => "This draft was already sent. Your edit is kept as a new draft.",
+            Self::ChangedElsewhere => {
+                "This draft was also edited on another device. Both versions are in Drafts."
+            }
+        }
+    }
 }
 
 /// A draft as stored: its content, attachments and sync state.

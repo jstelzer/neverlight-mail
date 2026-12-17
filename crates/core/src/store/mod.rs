@@ -4,6 +4,7 @@ mod commands;
 mod contacts;
 mod coverage_queries;
 mod dispatch;
+mod draft_copies;
 mod draft_sync;
 mod drafts;
 mod error;
@@ -27,6 +28,7 @@ mod test_support;
 mod thread_index;
 mod thread_queries;
 
+pub(crate) use draft_copies::UnsweptCopy;
 pub use error::CacheError;
 pub(crate) use flags::flags_to_u8;
 pub use handle::CacheHandle;

@@ -173,7 +173,15 @@ crates/core/
 │   │                         (runtime AccountConfig), layout.rs (pane layout), view.rs (view choices:
 │   │                         where the TUI's `O` shows the original); tests in *_tests.rs
 │   ├── drafts.rs           — Drafts (#10): types
-│   ├── drafts/sync.rs      — push a draft to the server, import one, destroy a copy
+│   ├── drafts/sync.rs      — push a draft to the server, import one, destroy a copy; a push reads
+│   │                         the copy it replaces first and says if it was sent or changed
+│   │                         elsewhere (PushOutcome, PushNotice::message, #296); fields.rs:
+│   │                         a server draft's text and recipients for import
+│   ├── drafts/sweep.rs     — removing a draft's old copies (#296): read first, only those still
+│   │                         drafts destroyed, with ifInState (read again on a mismatch); every
+│   │                         copy has a random Message-ID noted before its create, so one whose
+│   │                         reply was lost is found by listing the drafts; a push, send and
+│   │                         discard sweep, push_pending the copies of drafts gone since
 │   ├── drafts/outbox.rs    — the outbox (#11): every send is queued, then drained; claims (a token,
 │   │                         renewed just before submitting: a send that outlived its claim stops,
 │   │                         #258, outbox_claim_tests.rs), backoff,
@@ -222,6 +230,8 @@ crates/core/
 │       ├── dispatch.rs          — Background thread run_loop
 │       ├── drafts.rs            — Drafts: CacheHandle methods, DraftCmd, queries (attached drafts db)
 │       ├── draft_sync.rs        — Draft sync bookkeeping: push plan, blobs, server copy, import
+│       ├── draft_copies.rs      — The copies pushes made and no sweep has removed yet (#296),
+│       │                          by Message-ID; a row outlives its draft until swept
 │       ├── outbox.rs            — Outbox queries (#11): queue, claim, due, requeue, fail, unqueue
 │       ├── masked_emails.rs     — Each account's masked addresses (#177), replaced whole on each
 │       │                          save, so a message shows its site offline
@@ -279,7 +289,12 @@ crates/core/
 │                             Contacts.tla (one address book: a full fetch's pages and
 │                             /changes racing a changing server and another sync on the
 │                             cache; the fetch starts over when a page's state moves, a
-│                             save writes only against its base, #295; Contacts.cfg).
+│                             save writes only against its base, #295; Contacts.cfg);
+│                             Drafts.tla (one draft on two devices or overlapping
+│                             pushes on one, lost replies, crashes, send and discard:
+│                             a copy is destroyed only after a read finds it a draft,
+│                             with ifInState; a push's lost copy is swept by its
+│                             Message-ID; a sent draft stays sent, #296; Drafts.cfg).
 │                             Run by hand with TLC
 ├── tests/
 │   ├── mailbox_query_body.rs    — Session, mailbox, query, body tests

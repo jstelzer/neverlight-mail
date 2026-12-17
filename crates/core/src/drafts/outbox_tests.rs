@@ -284,7 +284,10 @@ pub(super) fn sending_server(fake: &FakeJmap) {
     .on(
         "EmailSubmission/set",
         |_| json!({ "created": { "send": { "id": "S1" } } }),
-    );
+    )
+    // Listing the drafts for copies a push left (#296): none.
+    .on("Email/query", |_| json!({ "ids": [] }))
+    .on("Email/get", |_| json!({ "state": "e1", "list": [] }));
 }
 
 /// Queue `d1` and drain once, losing the submission's reply: the message
