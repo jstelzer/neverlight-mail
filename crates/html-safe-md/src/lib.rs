@@ -31,6 +31,7 @@
 //! ```
 
 mod depth;
+mod junk;
 mod links;
 mod original;
 mod original_links;
@@ -39,6 +40,7 @@ mod raw_depth;
 mod reflow;
 mod urls;
 
+pub use junk::is_junk_plain;
 pub use links::is_followable;
 pub use original::{OriginalError, prepare_original};
 pub use original_links::{OriginalLink, original_links};
@@ -264,18 +266,6 @@ pub fn render_email_plain(text_plain: Option<&str>, text_html: Option<&str>) -> 
     }
 
     "[No displayable content]".to_string()
-}
-
-/// Returns true if the plain-text part looks like a stub or tracking junk
-/// rather than real email content.
-///
-/// Heuristics:
-/// - Empty or whitespace-only
-/// - Under 40 characters
-/// - Two or fewer lines
-pub fn is_junk_plain(s: &str) -> bool {
-    let t = s.trim();
-    t.is_empty() || t.len() < 40 || t.lines().count() <= 2
 }
 
 #[cfg(test)]

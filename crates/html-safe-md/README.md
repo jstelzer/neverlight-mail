@@ -178,7 +178,9 @@ Many emails include both `text/plain` and `text/html`. The plain version is pref
 View this email in your browser
 ```
 
-`render_email` detects these stubs (empty, under 40 chars, or ≤2 lines) and falls through to the HTML sanitization pipeline.
+Others send the HTML version's source as the plain part: hundreds of lines of its stylesheet, then the text (#285).
+
+`render_email` and `render_email_plain` detect both (empty, under 40 chars, ≤2 lines, or more than half the non-blank lines CSS or HTML tags) and fall through to the HTML sanitization pipeline. With no HTML, the plain part is shown as it is.
 
 ## Design Principles
 

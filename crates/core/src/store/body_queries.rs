@@ -107,7 +107,9 @@ pub(super) fn do_save_body(
 /// newsletter's "view in browser" part. They were saved before
 /// `render_email_plain` skipped such a part for the HTML (#233), so search
 /// indexed the stub. Dropped, the next view fetches and renders them again.
-/// A short plain-only message is dropped too and comes back the same.
+/// A short plain-only message is dropped too and comes back the same. Run
+/// again whenever `is_junk_plain` rejects more (#285: a plain part that's
+/// the HTML's stylesheet).
 pub(super) fn drop_stub_bodies(tx: &Transaction) -> rusqlite::Result<()> {
     let stubs: Vec<i64> = tx
         .prepare("SELECT rowid, body_rendered FROM messages WHERE body_rendered IS NOT NULL")?
