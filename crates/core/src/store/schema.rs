@@ -38,6 +38,12 @@ pub(super) const STEPS: &[Step] = &[
         "re-render stub bodies",
         super::body_queries::drop_stub_bodies,
     ),
+    // is_junk_plain also skips a plain part that's its HTML's stylesheet
+    // (#285): the same step finds those now.
+    (
+        "re-render stylesheet bodies",
+        super::body_queries::drop_stub_bodies,
+    ),
 ];
 
 /// The drafts database's migrations (#10), attached as `drafts`. Same rule:

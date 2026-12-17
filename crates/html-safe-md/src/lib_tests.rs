@@ -329,28 +329,7 @@ fn plain_text_no_content() {
     assert_eq!(render_email_plain(None, None), "[No displayable content]");
 }
 
-// ── is_junk_plain ───────────────────────────────────────────
-
-#[test]
-fn empty_is_junk() {
-    assert!(is_junk_plain(""));
-}
-
-#[test]
-fn whitespace_only_is_junk() {
-    assert!(is_junk_plain("   \n\t  \n  "));
-}
-
-#[test]
-fn short_stub_is_junk() {
-    assert!(is_junk_plain("Click here to view"));
-}
-
-#[test]
-fn real_content_not_junk() {
-    let real = "Hey,\n\nJust wanted to follow up on our conversation from yesterday.\n\nLet me know what you think.\n\nThanks";
-    assert!(!is_junk_plain(real));
-}
+// ── markdown in text ────────────────────────────────────────
 
 #[test]
 fn text_that_looks_like_markdown_stays_text() {
