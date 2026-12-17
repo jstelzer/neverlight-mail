@@ -182,6 +182,17 @@ check-architecture:
             fail "$f writes or discards a refresh token: only $token_writes do, and oauth_refresh.rs (#279, #277)"
     done
 
+    # Every async call the FFI bridge makes runs through guarded() (#283): a
+    # panic in one would otherwise end swift-bridge's task without resuming
+    # Swift's await, and the caller would wait forever.
+    hits=$(git ls-files 'apps/macos/neverlight-mail-ffi/src/bridge/*.rs' | grep -vE '_tests\.rs$|/declarations/' | xargs awk '
+        FNR == 1 { insig = 0; body = 0 }
+        /pub async fn [a-z_0-9]+/ { insig = 1; at = FILENAME ":" FNR; name = $0; sub(/^.*fn /, "", name); sub(/[^a-z_0-9].*$/, "", name) }
+        insig && /\{[ \t]*$/ { insig = 0; body = 1; next }
+        body && NF { body = 0; if ($0 !~ /^[ \t]*guarded\(/) print at ": " name " does not start with guarded(" }
+    ')
+    [ -z "$hits" ] || fail "every async FFI function runs its body through guarded(async move { ... }).await, so a panic fails the call instead of leaving Swift waiting (#283):"$'\n'"$hits"
+
     # Lint suppressions: each attribute, joined if it spans lines, must be
     # one of these (path, lint, why). New ones need agreement first.
     exceptions='
@@ -203,7 +214,7 @@ check-architecture:
                if ($0 ~ /\)\]/) { print at "\t" text; open = 0 } }
     ' $files)
 
-    [ $rc = 0 ] && echo "architecture ok: dependency rules for every member, HTTP clients, html-safe-md sockets, store rows by name, checked state writes, refresh-token writes, lint suppressions"
+    [ $rc = 0 ] && echo "architecture ok: dependency rules for every member, HTTP clients, html-safe-md sockets, store rows by name, checked state writes, refresh-token writes, guarded async FFI calls, lint suppressions"
     exit $rc
 
 # The Tart image build runs `just all` in a `git archive` export made a repo by

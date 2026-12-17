@@ -3,6 +3,7 @@
 //! Bridge code lives in `bridge/push.rs`.
 
 use super::super::*;
+use super::ffi::FfiError;
 
 #[swift_bridge::bridge]
 mod ffi_push {
@@ -35,6 +36,9 @@ mod ffi_push {
         type FfiJmapSession;
     }
 
+    #[swift_bridge(already_declared)]
+    enum FfiError {}
+
     extern "Rust" {
         type FfiPushWaiter;
 
@@ -44,7 +48,7 @@ mod ffi_push {
         fn watch(&self, session: &FfiJmapSession);
         // The first account with something unhandled, or Nothing after five
         // quiet minutes.
-        async fn wait(&self) -> FfiPushChange;
+        async fn wait(&self) -> Result<FfiPushChange, FfiError>;
         // That account's push is handled up to `count` (from this waiter's
         // change; a newer one stays).
         fn seen(&self, account_id: String, count: u64);

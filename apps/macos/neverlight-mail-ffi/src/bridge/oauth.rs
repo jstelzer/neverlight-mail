@@ -1,3 +1,4 @@
+use super::error::guarded;
 use neverlight_mail_core::session::{OAUTH_SCOPE, SIGN_IN_SCOPES};
 use neverlight_mail_core::setup::{OAuthGrant, save_reauth};
 use neverlight_mail_oauth::{
@@ -12,28 +13,31 @@ pub async fn ffi_oauth_start(
     jmap_url: String,
     redirect_uri: String,
 ) -> Result<ffi::FfiOAuthStartResult, FfiError> {
-    let app_info = AppInfo {
-        client_name: "Neverlight Mail".to_string(),
-        client_uri: "https://neverlight.com".to_string(),
-        software_id: "neverlight-mail".to_string(),
-        software_version: env!("CARGO_PKG_VERSION").to_string(),
-        redirect_uri: redirect_uri.clone(),
-    };
-    let flow = OAuthFlow::discover_and_register(&jmap_url, &app_info, SIGN_IN_SCOPES).await?;
+    guarded(async move {
+        let app_info = AppInfo {
+            client_name: "Neverlight Mail".to_string(),
+            client_uri: "https://neverlight.com".to_string(),
+            software_id: "neverlight-mail".to_string(),
+            software_version: env!("CARGO_PKG_VERSION").to_string(),
+            redirect_uri: redirect_uri.clone(),
+        };
+        let flow = OAuthFlow::discover_and_register(&jmap_url, &app_info, SIGN_IN_SCOPES).await?;
 
-    let auth_url = flow.authorization_url();
+        let auth_url = flow.authorization_url();
 
-    Ok(ffi::FfiOAuthStartResult {
-        auth_url,
-        state: flow.state().to_string(),
-        client_id: flow.client_id().to_string(),
-        token_endpoint: flow.token_endpoint().to_string(),
-        issuer: flow.issuer().to_string(),
-        issuer_parameter: flow.issuer_parameter().into(),
-        resource: flow.resource().to_string(),
-        pkce_verifier: flow.pkce_verifier().to_string(),
-        optional_scope: flow.optional_scope(),
+        Ok(ffi::FfiOAuthStartResult {
+            auth_url,
+            state: flow.state().to_string(),
+            client_id: flow.client_id().to_string(),
+            token_endpoint: flow.token_endpoint().to_string(),
+            issuer: flow.issuer().to_string(),
+            issuer_parameter: flow.issuer_parameter().into(),
+            resource: flow.resource().to_string(),
+            pkce_verifier: flow.pkce_verifier().to_string(),
+            optional_scope: flow.optional_scope(),
+        })
     })
+    .await
 }
 
 /// Finish a sign-in from the URL the sign-in page sent the system back to:
@@ -42,42 +46,45 @@ pub async fn ffi_oauth_start(
 pub async fn ffi_oauth_complete(
     response: ffi::FfiOAuthCallback,
 ) -> Result<ffi::FfiTokenResult, FfiError> {
-    let ffi::FfiOAuthCallback {
-        callback_url,
-        redirect_uri,
-        state,
-        issuer,
-        issuer_parameter,
-        token_endpoint,
-        client_id,
-        resource,
-        pkce_verifier,
-        optional_scope,
-    } = response;
-    let Some(redirect) = Redirect::from_url(&callback_url) else {
-        return Err("The sign-in page came back without a code or an error".into());
-    };
-    let expected = ExpectedRedirect {
-        state: &state,
-        issuer: &issuer,
-        issuer_parameter: issuer_parameter.into(),
-    };
-    let code = accept_redirect(&redirect, &expected)?;
-    let token_set = exchange_code(
-        &token_endpoint,
-        &client_id,
-        &code,
-        &redirect_uri,
-        &pkce_verifier,
-        &resource,
-        ScopeRequest {
-            required: OAUTH_SCOPE,
-            optional: &optional_scope,
-        },
-    )
-    .await?;
+    guarded(async move {
+        let ffi::FfiOAuthCallback {
+            callback_url,
+            redirect_uri,
+            state,
+            issuer,
+            issuer_parameter,
+            token_endpoint,
+            client_id,
+            resource,
+            pkce_verifier,
+            optional_scope,
+        } = response;
+        let Some(redirect) = Redirect::from_url(&callback_url) else {
+            return Err("The sign-in page came back without a code or an error".into());
+        };
+        let expected = ExpectedRedirect {
+            state: &state,
+            issuer: &issuer,
+            issuer_parameter: issuer_parameter.into(),
+        };
+        let code = accept_redirect(&redirect, &expected)?;
+        let token_set = exchange_code(
+            &token_endpoint,
+            &client_id,
+            &code,
+            &redirect_uri,
+            &pkce_verifier,
+            &resource,
+            ScopeRequest {
+                required: OAUTH_SCOPE,
+                optional: &optional_scope,
+            },
+        )
+        .await?;
 
-    token_result(token_set)
+        token_result(token_set)
+    })
+    .await
 }
 
 impl From<IssuerParameter> for ffi::FfiIssuerParameter {

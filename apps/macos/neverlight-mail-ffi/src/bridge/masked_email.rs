@@ -3,6 +3,7 @@
 //! server, and changed with each change the server takes. A failed write is
 //! dropped, as `fetch_body`'s is: the next read from the server replaces it.
 
+use super::error::guarded;
 use neverlight_mail_core::masked_email::{
     self, MaskedEmail, MaskedEmailAccess, MaskedEmailError, MaskedState, NewMaskedEmail, Purpose,
 };
@@ -91,26 +92,32 @@ impl FfiJmapSession {
     }
 
     pub async fn cached_masked_emails(&self) -> Result<FfiMaskedList, FfiError> {
-        let Some(cache) = &self.cache else {
-            return Ok(FfiMaskedList::new(Vec::new()));
-        };
-        Ok(FfiMaskedList::new(
-            cache.masked_emails(self.account_id.clone()).await?,
-        ))
+        guarded(async move {
+            let Some(cache) = &self.cache else {
+                return Ok(FfiMaskedList::new(Vec::new()));
+            };
+            Ok(FfiMaskedList::new(
+                cache.masked_emails(self.account_id.clone()).await?,
+            ))
+        })
+        .await
     }
 
     pub async fn masked_emails(&self) -> Result<FfiMaskedList, FfiError> {
-        if self.masked_access != MaskedEmailAccess::Offered {
-            return Ok(FfiMaskedList::new(Vec::new()));
-        }
-        let read = self.masked_cache.reading().await;
-        let list = masked_email::list(&self.client).await?.unwrap_or_default();
-        if let Some(cache) = &self.cache {
-            self.masked_cache
-                .save_read(cache, &self.account_id, read, list.clone())
-                .await;
-        }
-        Ok(FfiMaskedList::new(list))
+        guarded(async move {
+            if self.masked_access != MaskedEmailAccess::Offered {
+                return Ok(FfiMaskedList::new(Vec::new()));
+            }
+            let read = self.masked_cache.reading().await;
+            let list = masked_email::list(&self.client).await?.unwrap_or_default();
+            if let Some(cache) = &self.cache {
+                self.masked_cache
+                    .save_read(cache, &self.account_id, read, list.clone())
+                    .await;
+            }
+            Ok(FfiMaskedList::new(list))
+        })
+        .await
     }
 
     pub async fn set_masked_state(
@@ -118,17 +125,20 @@ impl FfiJmapSession {
         id: String,
         state: FfiMaskedState,
     ) -> Result<FfiMaskedState, FfiError> {
-        let state = core_state(state);
-        masked_email::set_state(&self.client, &id, state)
-            .await
-            .map_err(ffi_error)?;
-        self.change_cached(|list| {
-            if let Some(m) = list.iter_mut().find(|m| m.id == id) {
-                m.state = state;
-            }
+        guarded(async move {
+            let state = core_state(state);
+            masked_email::set_state(&self.client, &id, state)
+                .await
+                .map_err(ffi_error)?;
+            self.change_cached(|list| {
+                if let Some(m) = list.iter_mut().find(|m| m.id == id) {
+                    m.state = state;
+                }
+            })
+            .await;
+            Ok(ffi_state(state))
         })
-        .await;
-        Ok(ffi_state(state))
+        .await
     }
 
     pub async fn create_masked_email(
@@ -136,13 +146,16 @@ impl FfiJmapSession {
         site: String,
         note: String,
     ) -> Result<FfiMaskedEmail, FfiError> {
-        let new = NewMaskedEmail::for_site(&site, &note).map_err(|e| e.to_string())?;
-        let made = masked_email::create(&self.client, &new)
-            .await
-            .map_err(ffi_error)?;
-        let ffi = ffi_masked(&made);
-        self.change_cached(|list| list.push(made)).await;
-        Ok(ffi)
+        guarded(async move {
+            let new = NewMaskedEmail::for_site(&site, &note).map_err(|e| e.to_string())?;
+            let made = masked_email::create(&self.client, &new)
+                .await
+                .map_err(ffi_error)?;
+            let ffi = ffi_masked(&made);
+            self.change_cached(|list| list.push(made)).await;
+            Ok(ffi)
+        })
+        .await
     }
 
     pub async fn edit_masked_email(
@@ -151,17 +164,20 @@ impl FfiJmapSession {
         site: String,
         note: String,
     ) -> Result<FfiMaskedPurpose, FfiError> {
-        let purpose = Purpose::typed(&site, &note).map_err(|e| e.to_string())?;
-        masked_email::edit(&self.client, &id, &purpose)
-            .await
-            .map_err(ffi_error)?;
-        self.change_cached(|list| {
-            if let Some(m) = list.iter_mut().find(|m| m.id == id) {
-                *m = m.with_purpose(&purpose);
-            }
+        guarded(async move {
+            let purpose = Purpose::typed(&site, &note).map_err(|e| e.to_string())?;
+            masked_email::edit(&self.client, &id, &purpose)
+                .await
+                .map_err(ffi_error)?;
+            self.change_cached(|list| {
+                if let Some(m) = list.iter_mut().find(|m| m.id == id) {
+                    *m = m.with_purpose(&purpose);
+                }
+            })
+            .await;
+            Ok(ffi_purpose(&purpose))
         })
-        .await;
-        Ok(ffi_purpose(&purpose))
+        .await
     }
 
     /// A change the server took, made to the cached list too.

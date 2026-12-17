@@ -67,9 +67,8 @@ pub(super) mod ffi {
         reply_to: Option<String>,
     }
 
-    // A row of a mailbox's thread list. Its newest in-mailbox email comes
-    // from FfiThreadList::latest_at. `participants` is ", "-joined
-    // (Vec<String> can't cross in a transparent struct).
+    // A row of a mailbox's thread list; its newest in-mailbox email comes from
+    // latest_at. `participants` is ", "-joined (no Vec in a transparent struct).
     #[swift_bridge(swift_repr = "struct")]
     struct FfiThreadSummary {
         thread_id: String,
@@ -466,9 +465,9 @@ pub(super) mod ffi {
         fn attachment_bytes_at(&self, index: usize) -> Vec<u8>;
     }
 
-    // Fixed values and echoes for the Swift boundary tests (fixtures.rs,
-    // #33). In every build, so the bindings don't differ; the app never
-    // calls them.
+    // Fixed values and echoes for the Swift boundary tests (fixtures.rs, #33),
+    // and an async call that panics (#283). In every build, so the bindings
+    // don't differ; the app never calls them.
     extern "Rust" {
         fn ffi_fixture_folders() -> FfiFolderList;
         fn ffi_fixture_senders() -> FfiSenders;
@@ -486,6 +485,7 @@ pub(super) mod ffi {
         fn ffi_fixture_echo_callback(value: FfiOAuthCallback) -> FfiOAuthCallback;
         fn ffi_fixture_echo_discarded(value: FfiDiscarded) -> FfiDiscarded;
         fn ffi_fixture_echo_scope(value: FfiReplyScope) -> FfiReplyScope;
+        async fn ffi_fixture_async_panic() -> Result<u32, FfiError>;
     }
 
     extern "Rust" {

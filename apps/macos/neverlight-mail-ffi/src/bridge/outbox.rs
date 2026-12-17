@@ -1,5 +1,6 @@
 //! The outbox (#11) for Swift: every send is queued, then drained.
 
+use super::error::guarded;
 use neverlight_mail_core::drafts::{self, DraftId, OutboxItem, SendState};
 use neverlight_mail_core::store::Unqueued;
 
@@ -62,37 +63,53 @@ fn count(n: usize) -> u32 {
 impl FfiJmapSession {
     /// Queue a saved draft; returns the outbox.
     pub async fn queue_draft(&self, draft_id: String) -> Result<FfiOutboxList, FfiError> {
-        drafts::outbox::queue(self.cache()?, &DraftId(draft_id)).await?;
-        self.outbox().await
+        guarded(async move {
+            drafts::outbox::queue(self.cache()?, &DraftId(draft_id)).await?;
+            self.outbox().await
+        })
+        .await
     }
 
     pub async fn drain_outbox(&self) -> Result<FfiDrained, FfiError> {
-        let drained = drafts::outbox::drain(&self.client, self.cache()?, &self.account_id).await?;
-        Ok(FfiDrained {
-            sent: count(drained.sent.len()),
-            failed: count(drained.failed.len()),
-            next_attempt_at: drained.next_attempt_at,
+        guarded(async move {
+            let drained =
+                drafts::outbox::drain(&self.client, self.cache()?, &self.account_id).await?;
+            Ok(FfiDrained {
+                sent: count(drained.sent.len()),
+                failed: count(drained.failed.len()),
+                next_attempt_at: drained.next_attempt_at,
+            })
         })
+        .await
     }
 
     /// Queue a failed or waiting message to go now; returns the outbox.
     pub async fn retry_outbox(&self, draft_id: String) -> Result<FfiOutboxList, FfiError> {
-        drafts::outbox::retry(self.cache()?, &DraftId(draft_id)).await?;
-        self.outbox().await
+        guarded(async move {
+            drafts::outbox::retry(self.cache()?, &DraftId(draft_id)).await?;
+            self.outbox().await
+        })
+        .await
     }
 
     pub async fn unqueue_outbox(&self, draft_id: String) -> Result<FfiUnqueued, FfiError> {
-        Ok(
-            match drafts::outbox::unqueue(self.cache()?, &DraftId(draft_id)).await? {
-                Unqueued::Done => FfiUnqueued::Done,
-                Unqueued::Sending => FfiUnqueued::Sending,
-                Unqueued::NotQueued => FfiUnqueued::NotQueued,
-            },
-        )
+        guarded(async move {
+            Ok(
+                match drafts::outbox::unqueue(self.cache()?, &DraftId(draft_id)).await? {
+                    Unqueued::Done => FfiUnqueued::Done,
+                    Unqueued::Sending => FfiUnqueued::Sending,
+                    Unqueued::NotQueued => FfiUnqueued::NotQueued,
+                },
+            )
+        })
+        .await
     }
 
     pub async fn outbox(&self) -> Result<FfiOutboxList, FfiError> {
-        let items = drafts::outbox::list(self.cache()?, &self.account_id).await?;
-        Ok(FfiOutboxList::new(items))
+        guarded(async move {
+            let items = drafts::outbox::list(self.cache()?, &self.account_id).await?;
+            Ok(FfiOutboxList::new(items))
+        })
+        .await
     }
 }

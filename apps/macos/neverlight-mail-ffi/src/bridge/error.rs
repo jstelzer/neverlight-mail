@@ -116,6 +116,49 @@ impl From<ConfigNeedsInput> for FfiError {
     }
 }
 
+/// Run an async bridge call, a panic in it becoming `FfiError::Failed`
+/// (#283). swift-bridge runs each call as a task and resumes Swift's await
+/// from the task's end; a panic ends the task without that, and the Swift
+/// caller waits forever, with nothing reported. Every `pub async fn` the
+/// bridge declares runs its body through this (`just check-architecture`).
+pub(crate) async fn guarded<T>(
+    call: impl std::future::Future<Output = Result<T, FfiError>>,
+) -> Result<T, FfiError> {
+    match (CatchUnwind(Box::pin(call))).await {
+        Ok(result) => result,
+        Err(panic) => {
+            let why = panic
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| panic.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "no message".into());
+            Err(FfiError::Failed {
+                message: format!("Internal error (a bug in the app): {why}"),
+            })
+        }
+    }
+}
+
+/// A future that ends with the panic of the one it wraps, if it panics.
+struct CatchUnwind<F>(std::pin::Pin<Box<F>>);
+
+impl<F: std::future::Future> std::future::Future for CatchUnwind<F> {
+    type Output = std::thread::Result<F::Output>;
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        let inner = self.0.as_mut();
+        // Not polled again after a panic: it's returned as the output.
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| inner.poll(cx))) {
+            Ok(std::task::Poll::Pending) => std::task::Poll::Pending,
+            Ok(std::task::Poll::Ready(output)) => std::task::Poll::Ready(Ok(output)),
+            Err(panic) => std::task::Poll::Ready(Err(panic)),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

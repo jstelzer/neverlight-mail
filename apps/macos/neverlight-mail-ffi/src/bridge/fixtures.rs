@@ -8,6 +8,7 @@
 //! the bindings are committed and must not differ between debug and release.
 //! The app never calls them.
 
+use super::error::guarded;
 use neverlight_mail_core::drafts::{Draft, DraftId, RespondsTo};
 use neverlight_mail_core::models::{
     AttachmentData, Folder, MessageSummary, PageEnd, ThreadCursor, ThreadSummary,
@@ -405,4 +406,12 @@ pub fn ffi_fixture_search() -> super::FfiSearch {
         results,
         Some("keys".to_owned()),
     )
+}
+
+/// Panics, as a bug in an async call would.
+pub async fn ffi_fixture_async_panic() -> Result<u32, FfiError> {
+    guarded(async move {
+        panic!("a bug in an async call");
+    })
+    .await
 }
