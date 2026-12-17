@@ -197,9 +197,62 @@ pub(crate) fn clean_html(html: &str, config: &Config) -> String {
         .tags(tags)
         .url_schemes(HashSet::from(["http", "https", "mailto"]))
         .url_relative(ammonia::UrlRelative::Deny)
-        .clean(html)
-        .to_string();
-    limit_depth(&clean, MAX_DEPTH)
+        .clean(html);
+    limit_depth(&serialize_bounded(&clean, config), MAX_DEPTH)
+}
+
+/// How many times the input cap ammonia's output may reach. Mail comes out
+/// smaller than it went in (attributes and stripped tags go), so this only
+/// cuts a message built to grow.
+const MAX_EXPANSION: usize = 4;
+
+/// ammonia's output, cut at [`MAX_EXPANSION`] times the input cap (#290).
+///
+/// The parser reopens a formatting element (`<b>`, `<a>`, `<font>`, …) left
+/// open by an early paragraph end in every paragraph after it, copying its
+/// attributes. The tree shares their text, but serializing writes each copy
+/// in full: a 50 KB `title` and 4,000 paragraphs came out as 200 MB. Cut
+/// there, the converters read a prefix of the message, in bounded memory.
+pub(crate) fn serialize_bounded(doc: &ammonia::Document, config: &Config) -> String {
+    let mut out = Capped {
+        buf: Vec::new(),
+        room: config.max_html_bytes.saturating_mul(MAX_EXPANSION),
+    };
+    // An error is the cap reached (writing to memory fails no other way):
+    // what was written is the prefix to keep.
+    let _ = doc.write_to(&mut out);
+    match String::from_utf8(out.buf) {
+        Ok(s) => s,
+        Err(e) => {
+            // Cut inside a character: keep the whole ones.
+            let valid = e.utf8_error().valid_up_to();
+            let mut bytes = e.into_bytes();
+            bytes.truncate(valid);
+            String::from_utf8(bytes).unwrap_or_default()
+        }
+    }
+}
+
+/// A writer that takes `room` bytes, then refuses.
+struct Capped {
+    buf: Vec<u8>,
+    room: usize,
+}
+
+impl std::io::Write for Capped {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        let take = data.len().min(self.room);
+        if take == 0 && !data.is_empty() {
+            return Err(std::io::ErrorKind::WriteZero.into());
+        }
+        self.buf.extend_from_slice(&data[..take]);
+        self.room -= take;
+        Ok(take)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 /// Post-process markdown output from htmd.

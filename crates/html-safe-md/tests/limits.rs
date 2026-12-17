@@ -201,6 +201,17 @@ fn many_tags_and_attributes_stay_within_memory() {
             ),
         ),
         ("long unbroken line", "x".repeat(500_000)),
+        // The parser reopens a formatting element left open in each
+        // paragraph after it, attributes and all (#290): 82 KB came out of
+        // ammonia as 200 MB of HTML, and at the input cap it is gigabytes.
+        (
+            "a copied attribute",
+            format!(
+                "<p><b title=\"{}\">a</p>{}",
+                "x".repeat(50_000),
+                "<p>b</p>".repeat(4_000)
+            ),
+        ),
         (
             "long url",
             format!("<p>https://click.example/{}</p>", ")".repeat(400_000)),
