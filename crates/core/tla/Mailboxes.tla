@@ -21,8 +21,7 @@
 (* A mailbox's version counts its changes; the server's Mailbox state is  *)
 (* the number of changes so far.                                           *)
 (*                                                                         *)
-(* Run (Java and tla2tools.jar; not in CI):                               *)
-(*   java -cp tla2tools.jar tlc2.TLC -workers auto -config Mailboxes.cfg Mailboxes.tla *)
+(* Run by hand, never in CI (#298): just tla Mailboxes                     *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, FiniteSets
 

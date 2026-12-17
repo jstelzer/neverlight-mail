@@ -36,8 +36,7 @@
 (* Content is a version; each edit makes a new one from the device's, so  *)
 (* anc[v] is v and every version it was edited from.                      *)
 (*                                                                         *)
-(* Run (Java and tla2tools.jar; not in CI, #298):                         *)
-(*   java -cp tla2tools.jar tlc2.TLC -workers auto -config Drafts.cfg Drafts.tla *)
+(* Run by hand, never in CI (#298): just tla Drafts                        *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets
 

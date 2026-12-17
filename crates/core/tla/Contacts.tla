@@ -18,8 +18,8 @@
 (* server can change between any two.                                     *)
 (*                                                                         *)
 (* A card's version counts its changes; the server's state is the number  *)
-(* of changes so far. Run (Java and tla2tools.jar; not in CI, #298):      *)
-(*   java -cp tla2tools.jar tlc2.TLC -workers auto -config Contacts.cfg Contacts.tla *)
+(* of changes so far. Run by hand, never in CI (#298):                     *)
+(*   just tla Contacts                                                     *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, FiniteSets
 

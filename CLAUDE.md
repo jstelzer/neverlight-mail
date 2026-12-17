@@ -89,6 +89,7 @@ workspace crate and is used by the frontends only. `test-support` depends on
 just all            # everything this host can build + test (what CI runs)
 just check          # file sizes, Tart export, architecture, fmt --check, clippy -D warnings, workspace tests (minus FFI), ruff on the Linux HTML view helper
 just test-wpe       # the Linux HTML view helper's tests (needs WPE WebKit 2.0: abyss, not CI)
+just tla Drafts     # model-check a TLA+ model (crates/core/tla) by hand; never in CI (#298): needs Java and tla2tools.jar
 just check-architecture # crate boundaries (each member's deny.toml) and code rules (#32)
 just clippy-ffi     # FFI crate clippy -D warnings (macOS; part of `just all`)
 just mac lint       # swift-format check of the Swift sources (macOS; part of `just all`); `just mac fmt` fixes

@@ -300,7 +300,7 @@ crates/core/
 │                             and each frontend's driver as constants; every server
 │                             change is eventually shown, under fairness; a new
 │                             watch's first open is reported, #297; Refresh.cfg).
-│                             Run by hand with TLC
+│                             Run by hand, never in CI (#298): `just tla Drafts`
 ├── tests/
 │   ├── mailbox_query_body.rs    — Session, mailbox, query, body tests
 │   ├── flags_move_delete.rs     — Flag ops, move/trash, mailbox CRUD

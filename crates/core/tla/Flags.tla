@@ -18,9 +18,8 @@
 (* lost after the server applied the patch, and the server can change    *)
 (* between any two steps.                                                  *)
 (*                                                                         *)
-(* All fix constants FALSE is the code before #294. Run (Java and         *)
-(* tla2tools.jar; not in CI, #298):                                        *)
-(*   java -cp tla2tools.jar tlc2.TLC -workers auto -config Flags.cfg Flags.tla *)
+(* All fix constants FALSE is the code before #294. Run by hand, never     *)
+(* in CI (#298): just tla Flags                                            *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets
 
