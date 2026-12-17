@@ -161,6 +161,31 @@ fn bodies_cached_before_htmd_are_rendered_again() {
     );
 }
 
+/// Bodies rendered before html-safe-md dropped hidden elements (#288) and
+/// bounded its output (#290) are rendered again; the messages stay.
+#[test]
+fn bodies_cached_before_hidden_elements_are_rendered_again() {
+    let mut conn = Connection::open_in_memory().expect("open in-memory db");
+    let before = STEPS
+        .iter()
+        .position(|(name, _)| *name == "re-render bodies: hidden elements")
+        .expect("the hidden elements step");
+    run(&mut conn, "main", &STEPS[..before]).expect("migrate to the step before");
+    conn.execute_batch(
+        "INSERT INTO messages (account_id, email_id, subject, body_rendered, body_markdown)
+             VALUES ('a', 'opened', 'Order', 'Order W123 Order W123', 'Order W123 Order W123'),
+                    ('a', 'unopened', 'Later', NULL, NULL);",
+    )
+    .expect("cached bodies");
+
+    migrate(&mut conn).expect("migrate");
+    let rendered = "SELECT COUNT(*) AS n FROM messages WHERE body_rendered IS NOT NULL OR body_markdown IS NOT NULL";
+    assert_eq!(count(&conn, rendered), 0);
+    assert_eq!(count(&conn, "SELECT COUNT(*) AS n FROM messages"), 2);
+    let indexed = "SELECT COUNT(*) AS n FROM message_fts WHERE message_fts MATCH 'W123'";
+    assert_eq!(count(&conn, indexed), 0, "search forgets the old text");
+}
+
 #[test]
 fn fts_triggers_work() {
     let conn = migrated_in_memory();
