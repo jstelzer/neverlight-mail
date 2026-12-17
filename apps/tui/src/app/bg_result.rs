@@ -44,7 +44,6 @@ pub enum BgResult {
     /// Flag change on a thread row completed (or failed: roll back)
     FlagOp {
         account_id: String,
-        lane_epoch: u64,
         thread_id: String,
         /// The changed emails' previous flags, restored on failure
         rollback: Vec<ThreadEmail>,
@@ -53,7 +52,6 @@ pub enum BgResult {
     /// Move operation completed (or failed — revert optimistic removal)
     MoveOp {
         account_id: String,
-        lane_epoch: u64,
         destination_name: String,
         /// The row and the list it left, to put back on failure.
         thread: Box<Option<actions::MovedRow>>,

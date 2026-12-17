@@ -112,6 +112,7 @@ fn run(conn: &Connection, cmd: CacheCmd) {
             account_id,
             email_id,
             flags_server,
+            base,
             reply,
         } => {
             let _ = reply.send(flag_queries::do_clear_pending_op(
@@ -119,6 +120,7 @@ fn run(conn: &Connection, cmd: CacheCmd) {
                 &account_id,
                 &email_id,
                 flags_server,
+                &base,
             ));
         }
         CacheCmd::RevertPendingOp {

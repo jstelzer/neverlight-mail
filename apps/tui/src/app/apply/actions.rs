@@ -6,20 +6,18 @@ use neverlight_mail_core::policy::Doing;
 use neverlight_mail_core::models::ThreadEmail;
 
 use crate::app::actions::MovedRow;
-use crate::app::{App, Lane, Phase};
+use crate::app::{App, Phase};
 
 impl App {
     pub(super) fn apply_flag_op(
         &mut self,
         account_id: String,
-        lane_epoch: u64,
         thread_id: String,
         rollback: Vec<ThreadEmail>,
         result: Result<(), Failure>,
     ) {
-        if lane_epoch != self.account_lane_epoch(&account_id, Lane::Flag) {
-            return;
-        }
+        // Every change reports: they run one at a time per account, none
+        // superseded (#294).
         if let Err(e) = result {
             self.phase = Phase::Error;
             if let Some(thread) = self
@@ -39,14 +37,10 @@ impl App {
     pub(super) fn apply_move_op(
         &mut self,
         account_id: String,
-        lane_epoch: u64,
         destination_name: String,
         thread: Box<Option<MovedRow>>,
         result: Result<(), Failure>,
     ) {
-        if lane_epoch != self.account_lane_epoch(&account_id, Lane::Mutation) {
-            return;
-        }
         match result {
             Ok(()) => {
                 self.phase = Phase::Idle;

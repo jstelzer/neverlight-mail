@@ -389,7 +389,9 @@ Flag changes show before the server confirms them. Three columns per email:
 └─────┬───┬───┘
       │   │ Server rejects → revert_pending_op: flags_local := flags_server
       │   └────────────────────────────────────────────► Idle
-      │ Server confirms → clear_pending_op(new flags): both := new flags
+      │ Server confirms → clear_pending_op(new flags, base):
+      │   Email state still base → both := new flags
+      │   else                   → flags_local := flags_server
       └────────────────────────────────────────────────► Idle
 ```
 
@@ -400,7 +402,15 @@ leave a flag stuck.
 **Sync during a pending op**: saving an email with a pending op updates its
 server fields and `flags_server`, and keeps `flags_local`, `is_read`,
 `is_starred` and the op. A background sync never clobbers an optimistic
-change.
+change, and the change always settles to what the server last said
+(#294, `tla/Flags.tla`): that save moves the Email state past these flags,
+so no later sync brings them again. So revert and expiry go back to
+`flags_server` as the sync left it, and a confirmation writes its own
+flags (a guess: the row's flags when the change started) only if the
+Email state is still `base`, the one `set_thread_flag` read before the
+change (`state_base::check`); after a sync it settles to `flags_server`.
+Each client runs one flag change per account at a time and never abandons
+one mid-request (an abandoned one could land after the next).
 
 **`is_read` / `is_starred`** duplicate the effective flags so queries need no
 bit arithmetic. Invariant: `is_read == (effective & 1 != 0)` and

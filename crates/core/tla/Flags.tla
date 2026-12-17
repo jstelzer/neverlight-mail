@@ -18,7 +18,7 @@
 (* lost after the server applied the patch, and the server can change    *)
 (* between any two steps.                                                  *)
 (*                                                                         *)
-(* All fix constants FALSE is the code as it is. Run (Java and            *)
+(* All fix constants FALSE is the code before #294. Run (Java and         *)
 (* tla2tools.jar; not in CI, #298):                                        *)
 (*   java -cp tla2tools.jar tlc2.TLC -workers auto -config Flags.cfg Flags.tla *)
 (***************************************************************************)
@@ -34,8 +34,10 @@ CONSTANTS
     SyncKeepsServer, \* a sync under a pending op still writes flags_server
     ClearOwnFlag,    \* clear applies only its op's flag to flags_server
     OwnOpOnly,       \* clear and revert settle only the op that is pending
-    SettleChecksState \* clear writes flags_server only if the cache's Email
+    SettleChecksState, \* clear writes flags_server only if the cache's Email
                       \* state is still the one read when the op started (#269's rule)
+    OneAtATime        \* an op starts only when no other is out (every client's
+                      \* lane since #294; the TUI used to abort the previous one)
 
 Flags == {"read", "starred"}
 None == "none"
@@ -102,6 +104,7 @@ Init ==
 \* already has the value.
 Start(o) ==
     /\ opc[o] = "idle"
+    /\ OneAtATime => \A p \in Ops : opc[p] = "idle"
     /\ now < MaxChanges
     /\ \E f \in Flags, v \in BOOLEAN :
         /\ (f \in Shown) # v
@@ -155,8 +158,8 @@ Settle(o) ==
     /\ result' = [result EXCEPT ![o] = None]
     /\ UNCHANGED <<keywords, now, intent, contested, state, opFlag, opVal, snap, based, spc, since, sChanged, sGot, sNew>>
 
-\* The app dies mid-op: the cache keeps the pending op, which expiry
-\* reverts in view. The wish may not have reached the server, so it counts
+\* The app dies mid-op (or, before #294, the TUI aborted it): the cache
+\* keeps the pending op, which expiry reverts in view. The wish may not have reached the server, so it counts
 \* as a failure for LastWishWins.
 Crash(o) ==
     /\ opc[o] # "idle"

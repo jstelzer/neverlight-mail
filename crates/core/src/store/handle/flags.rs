@@ -5,6 +5,7 @@ use crate::engine::store::CacheHandle;
 use crate::engine::store::error::CacheError;
 
 use crate::engine::store::commands::CacheCmd;
+use crate::engine::store::state_base::StateBase;
 
 impl CacheHandle {
     pub async fn update_flags(
@@ -24,16 +25,18 @@ impl CacheHandle {
         .await
     }
 
-    pub async fn clear_pending_op(
+    pub(crate) async fn clear_pending_op(
         &self,
         account_id: String,
         email_id: String,
         flags_server: u8,
+        base: StateBase,
     ) -> Result<(), CacheError> {
         self.ask(|reply| CacheCmd::ClearPendingOp {
             account_id,
             email_id,
             flags_server,
+            base,
             reply,
         })
         .await

@@ -5,7 +5,7 @@ use neverlight_mail_core::policy::{
     Finish, REFRESH_STUCK_AFTER, RefreshDecision, RefreshTicket, Urgency,
 };
 
-use super::{App, BgResult, Lane};
+use super::{AccountLane, App, BgResult, Lane};
 
 impl App {
     /// Refresh the active account (folders, then its thread list) if the
@@ -155,71 +155,37 @@ impl App {
         }
     }
 
-    pub(super) fn account_lane_epoch(&self, account_id: &str, lane: Lane) -> u64 {
-        match lane {
-            Lane::Flag => *self.account_lane_epochs.flag.get(account_id).unwrap_or(&0),
-            Lane::Mutation => *self
-                .account_lane_epochs
-                .mutation
-                .get(account_id)
-                .unwrap_or(&0),
-            _ => self.lane_epoch(lane),
-        }
-    }
-
-    pub(super) fn start_account_lane(&mut self, account_id: &str, lane: Lane) -> u64 {
-        match lane {
-            Lane::Flag => {
-                if let Some(handle) = self.account_lane_tasks.flag.remove(account_id) {
-                    handle.abort();
-                }
-                self.diagnostics.next_op_id = self.diagnostics.next_op_id.saturating_add(1);
+    /// Queue a flag change or move on `account_id`'s lane (#294,
+    /// tla/Flags.tla): the task it returns runs `work` once the account's
+    /// previous one on that lane has finished. Changes run one at a time per
+    /// account, in order, and none is abandoned: one aborted mid-request
+    /// could stop after the server applied it and before the cache settled
+    /// it, or never be sent with its row already changed on screen, or land
+    /// after the next change to the same flag.
+    pub(super) fn queue_account_lane<F>(&mut self, account_id: &str, lane: AccountLane, work: F)
+    where
+        F: std::future::Future<Output = ()> + Send + 'static,
+    {
+        self.diagnostics.next_op_id = self.diagnostics.next_op_id.saturating_add(1);
+        let tasks = match lane {
+            AccountLane::Flag => {
                 self.set_current_op_id(Lane::Flag, self.diagnostics.next_op_id);
-                let slot = self
-                    .account_lane_epochs
-                    .flag
-                    .entry(account_id.to_string())
-                    .or_insert(0);
-                *slot = slot.saturating_add(1);
-                *slot
+                &mut self.account_lane_tasks.flag
             }
-            Lane::Mutation => {
-                if let Some(handle) = self.account_lane_tasks.mutation.remove(account_id) {
-                    handle.abort();
-                }
-                self.diagnostics.next_op_id = self.diagnostics.next_op_id.saturating_add(1);
+            AccountLane::Mutation => {
                 self.set_current_op_id(Lane::Mutation, self.diagnostics.next_op_id);
-                let slot = self
-                    .account_lane_epochs
-                    .mutation
-                    .entry(account_id.to_string())
-                    .or_insert(0);
-                *slot = slot.saturating_add(1);
-                *slot
+                &mut self.account_lane_tasks.mutation
             }
-            _ => self.start_lane(lane),
-        }
-    }
-
-    pub(super) fn register_account_lane_task(
-        &mut self,
-        account_id: &str,
-        lane: Lane,
-        handle: tokio::task::JoinHandle<()>,
-    ) {
-        match lane {
-            Lane::Flag => {
-                self.account_lane_tasks
-                    .flag
-                    .insert(account_id.to_string(), handle);
+        };
+        let previous = tasks.remove(account_id);
+        let handle = tokio::spawn(async move {
+            if let Some(previous) = previous {
+                // Its result was sent; a panic in it doesn't stop this one.
+                let _ = previous.await;
             }
-            Lane::Mutation => {
-                self.account_lane_tasks
-                    .mutation
-                    .insert(account_id.to_string(), handle);
-            }
-            _ => self.register_lane_task(lane, handle),
-        }
+            work.await;
+        });
+        tasks.insert(account_id.to_string(), handle);
     }
 
     pub(super) fn revalidate_selection(&mut self) {

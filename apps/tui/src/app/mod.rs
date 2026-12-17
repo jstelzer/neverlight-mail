@@ -199,7 +199,6 @@ pub struct App {
     pub(super) view: neverlight_mail_core::config::ViewConfig,
     pub(super) lane_epochs: LaneEpochs,
     pub(super) lane_tasks: LaneTasks,
-    pub(super) account_lane_epochs: AccountLaneEpochs,
     pub(super) account_lane_tasks: AccountLaneTasks,
     /// At most one delayed reconnect task per account.
     pub(super) reconnect_tasks: HashMap<usize, JoinHandle<()>>,
@@ -270,12 +269,14 @@ pub(super) struct LaneTasks {
     pub mutation: Option<JoinHandle<()>>,
 }
 
-#[derive(Default)]
-pub(super) struct AccountLaneEpochs {
-    pub flag: HashMap<String, u64>,
-    pub mutation: HashMap<String, u64>,
+/// The per-account lanes: each runs its account's changes one at a time.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum AccountLane {
+    Flag,
+    Mutation,
 }
 
+/// Each account's last task on a lane, which the next one waits for.
 #[derive(Default)]
 pub(super) struct AccountLaneTasks {
     pub flag: HashMap<String, JoinHandle<()>>,
@@ -440,7 +441,6 @@ impl App {
             view,
             lane_epochs: LaneEpochs::default(),
             lane_tasks: LaneTasks::default(),
-            account_lane_epochs: AccountLaneEpochs::default(),
             account_lane_tasks: AccountLaneTasks::default(),
             reconnect_tasks: HashMap::new(),
             refresh_gate: RefreshGate::new(),

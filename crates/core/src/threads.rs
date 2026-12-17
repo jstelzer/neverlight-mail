@@ -252,6 +252,9 @@ pub async fn set_thread_flag(
     }
     let folders = cache.load_folders(thread.account_id.clone()).await?;
     rights::check_flag(&folders, &thread.mailbox_id, op)?;
+    // What the cache knew of the server before the change: its
+    // confirmation writes the server's flags only if that's still so (#294).
+    let base = email_base(cache, &thread.account_id).await?;
     let pending_op = match op {
         FlagOp::SetSeen(true) => "mark-read",
         FlagOp::SetSeen(false) => "mark-unread",
@@ -280,6 +283,7 @@ pub async fn set_thread_flag(
                         thread.account_id.clone(),
                         change.email_id.clone(),
                         store::flags_to_u8(change.is_read, change.is_starred),
+                        base.clone(),
                     )
                     .await
             }
@@ -325,6 +329,10 @@ pub async fn move_thread(
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "threads_flag_tests.rs"]
+mod flag_tests;
 
 #[cfg(test)]
 mod tests {
