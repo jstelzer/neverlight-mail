@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::engine::error::Recovery;
-use crate::test_http::serve_each;
+use crate::test_http::{Step, serve_each};
 use crate::test_secrets::{Memory, Writes, answer, tokens};
 
 fn grant<'a>(account_id: &'a str, endpoint: &'a str) -> Grant<'a> {
@@ -55,6 +55,60 @@ async fn an_access_token_whose_refresh_token_cant_be_stored_isnt_used() {
     assert!(matches!(err, ConnectError::TokenStore(_)), "{err}");
     assert_eq!(err.recovery(), Recovery::RetryLater);
     assert_eq!(store.stored("cant-store").as_deref(), Some("r1"));
+}
+
+/// The user signs in again (the Masked Email offer, setup's re-auth) while
+/// a renewal is waiting on the token endpoint. The sign-in is stored at
+/// once, without the renewal's lock; the renewal's answer, a token of the
+/// older sign-in, must not replace it (tla/Auth.tla, StoreGuard).
+#[tokio::test]
+async fn a_renewal_doesnt_store_over_a_sign_in_made_while_it_waited() {
+    let (go, held) = tokio::sync::oneshot::channel();
+    let mut reply = vec![Step::Until(held)];
+    reply.extend(tokens("a2", "r2"));
+    let (base, mut bodies) = serve_each(vec![reply]).await;
+    let endpoint = format!("{base}/token");
+    let store = Memory::holding("signs-in", "r1");
+
+    let renewal = async {
+        refresh(&grant("signs-in", &endpoint), &store)
+            .await
+            .expect("refreshed")
+            .access_token
+    };
+    let sign_in = async {
+        assert_eq!(sent(&bodies.recv().await.unwrap()), "r1");
+        store.set("signs-in", "signed-in").expect("stored");
+        go.send(()).expect("released");
+    };
+    let (access, ()) = tokio::join!(renewal, sign_in);
+
+    assert_eq!(access, "a2", "the older sign-in's access token still works");
+    assert_eq!(store.stored("signs-in").as_deref(), Some("signed-in"));
+}
+
+/// An account removed while its renewal waited stays removed: its new
+/// refresh token isn't written back (#277).
+#[tokio::test]
+async fn a_renewal_doesnt_store_for_an_account_removed_while_it_waited() {
+    let (go, held) = tokio::sync::oneshot::channel();
+    let mut reply = vec![Step::Until(held)];
+    reply.extend(tokens("a2", "r2"));
+    let (base, mut bodies) = serve_each(vec![reply]).await;
+    let endpoint = format!("{base}/token");
+    let store = Memory::holding("removed", "r1");
+
+    let grant = grant("removed", &endpoint);
+    let renewal = refresh(&grant, &store);
+    let removal = async {
+        bodies.recv().await.unwrap();
+        store.discard("removed").expect("discarded");
+        go.send(()).expect("released");
+    };
+    let (renewed, ()) = tokio::join!(renewal, removal);
+
+    renewed.expect("refreshed");
+    assert_eq!(store.stored("removed"), None);
 }
 
 /// Two connects at once: the second waits, then presents the token the
