@@ -71,18 +71,20 @@ pub struct StateChange {
 pub enum ChangeCause {
     /// The server pushed it: `changed` says what.
     Pushed,
-    /// The stream was opened again (#257). What changed while it was down
-    /// isn't pushed (RFC 8620 §7.3 sends missed changes only for a
-    /// `Last-Event-ID`), so anything may have: `changed` is empty, and the
-    /// frontend refreshes everything.
-    Reopened,
+    /// The stream opened: again after it ended (#257), or for the first
+    /// time in a new watch (#297). What changed before it was open isn't
+    /// pushed (RFC 8620 §7.3 sends missed changes only for a
+    /// `Last-Event-ID`), and a new watch starts after the frontend's last
+    /// sync, so anything may have: `changed` is empty, and the frontend
+    /// refreshes everything.
+    Opened,
 }
 
 impl StateChange {
-    fn reopened() -> Self {
+    fn opened() -> Self {
         Self {
             changed: HashMap::new(),
-            cause: ChangeCause::Reopened,
+            cause: ChangeCause::Opened,
         }
     }
 }
@@ -357,26 +359,22 @@ async fn listen_heard(
 /// after a drop), and return only when the frontend must act. All three
 /// frontends run this, so they all treat a dropped stream the same way.
 ///
-/// Each time the stream opens again, `on_change` gets a
-/// `ChangeCause::Reopened` change (#257): nothing replays what changed
-/// while it was down. It comes once the new stream is open, so a change
-/// after the frontend's refresh is still pushed.
+/// Each time the stream opens, `on_change` gets a `ChangeCause::Opened`
+/// change: nothing replays what changed while it was down (#257), or
+/// between the frontend's last sync and a new watch's first open (#297,
+/// `tla/Refresh.tla`: at connect, after a reconnect, when polling tries
+/// push again). It comes once the stream is open, so a change after the
+/// frontend's refresh is still pushed.
 pub async fn watch(
     client: &JmapClient,
     config: &EventSourceConfig,
     mut on_change: impl FnMut(StateChange),
 ) -> PushStop {
     let mut failures: u32 = 0;
-    let mut opened_before = false;
     loop {
         let mut delivered = false;
         let result = listen_heard(client, config, |heard| match heard {
-            Heard::Opened => {
-                if opened_before {
-                    on_change(StateChange::reopened());
-                }
-                opened_before = true;
-            }
+            Heard::Opened => on_change(StateChange::opened()),
             Heard::Changed(change) => {
                 delivered = true;
                 on_change(change);
