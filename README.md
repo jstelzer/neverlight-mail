@@ -31,7 +31,11 @@ What the clients promise, and what holds them to it:
   avatars, no favicons, no link previews, no analytics. The one exception is
   opt-in: push notifications on macOS and iOS, off until you turn them on,
   go through a relay that carries only ciphertext it can't read and keeps
-  nothing; see [Push notifications](docs/push-notifications.md).
+  nothing; see [Push notifications](docs/push-notifications.md). The other
+  is update checks in the macOS app, also off until you turn them on
+  (Settings → Updates): once a day it asks GitHub for the latest release's
+  `appcast.xml`, which tells GitHub your address and the app's version, and
+  nothing else. Check for Updates… in the app menu asks only when you do.
 - **Senders learn nothing from your reading.** No read receipts, no remote
   content, nothing loaded when a message opens.
 - **Secrets never touch the disk in clear text.** Tokens and passwords live
@@ -158,6 +162,14 @@ The DMG and the app inside it are signed with a Developer ID and notarized by
 Apple; macOS checks both on first launch, and
 `spctl --assess --type open --context context:primary-signature -v <dmg>`
 checks the DMG by hand.
+
+The macOS app updates itself through [Sparkle](https://sparkle-project.org),
+from the release's `appcast.xml`. The app installs an update only if the feed
+and the DMG are both signed with the release's Ed25519 update key (its public
+half is in the app's Info.plist, `SUPublicEDKey`) and the app inside is signed
+by the same Apple developer team. Sparkle is the app's one Swift package,
+pinned by commit in `apps/macos/NeverlightMail/project.yml`; `cargo deny`
+doesn't see it, so a bump is reviewed by hand (MIT, with BSD and zlib parts).
 
 Report security problems as described in [SECURITY.md](SECURITY.md).
 

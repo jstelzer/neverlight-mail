@@ -194,6 +194,23 @@ verify_dmg() {
     grep -q '^source=Notarized Developer ID$' "$work/err" || fail "Gatekeeper accepts the app, but not as notarized: $(cat "$work/err")"
     ok "app signed by $team with the hardened runtime, notarized and stapled; Gatekeeper accepts it"
 
+    # Updates (Sparkle): the app carries the framework and our key and
+    # requires a signed feed; the release's appcast.xml offers this DMG,
+    # signed, and is signed itself.
+    local feed="$dir/appcast.xml" plist="$app/Contents/Info.plist" size
+    [ -d "$app/Contents/Frameworks/Sparkle.framework" ] || fail "the app has no Sparkle.framework"
+    [ -n "$(plutil -extract SUPublicEDKey raw -o - "$plist" 2>/dev/null)" ] || fail "the app has no SUPublicEDKey"
+    [ "$(plutil -extract SURequireSignedFeed raw -o - "$plist" 2>/dev/null)" = true ] ||
+        fail "the app doesn't require a signed update feed"
+    [ -f "$feed" ] || fail "no appcast.xml beside the DMG"
+    size=$(stat -f %z "$dmg")
+    grep -qF "url=\"https://github.com/jstelzer/neverlight-mail/releases/download/$version/$(basename "$dmg")\"" "$feed" ||
+        fail "appcast.xml doesn't offer this DMG"
+    grep -qF "length=\"$size\"" "$feed" || fail "appcast.xml's length isn't the DMG's ($size bytes)"
+    grep -q 'sparkle:edSignature="' "$feed" || fail "appcast.xml has no signature for the DMG"
+    grep -q 'sparkle-signatures:' "$feed" || fail "appcast.xml isn't signed"
+    ok "app has Sparkle, our update key and a signed feed required; appcast.xml offers this DMG, signed"
+
     # The programs the app carries in Contents/Helpers: the HTML view helper
     # (#36), where crates/html-view's locate() looks, and the terminal
     # client, which people link onto their PATH. Each is started with nothing

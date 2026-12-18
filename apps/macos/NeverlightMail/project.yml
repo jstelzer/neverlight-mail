@@ -6,6 +6,14 @@ options:
     iOS: "17.0"
   createIntermediateGroups: true
 
+# Sparkle (macOS updates, opt-in): pinned to the 2.11.0 tag's commit, whose
+# Package.swift carries the checksum of the prebuilt framework it fetches.
+# Package.resolved isn't kept (the project is generated): the pin is here.
+packages:
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    revision: bef2743ccad93e1c04e70c44cd80252d90d2637f
+
 targets:
   NeverlightMail:
     type: application
@@ -38,6 +46,9 @@ targets:
       base:
         FFI_TARGET_DIR: $(PROJECT_DIR)/../../../target
         PRODUCT_BUNDLE_IDENTIFIER: com.neverlight.mail
+        # The update-signing key's public half (Ed25519); the private half is
+        # in 1Password and the release environment (SPARKLE_ED_KEY).
+        SPARKLE_PUBLIC_KEY: 3t5PfEVz2SP85bpYesX5Ha8Juo+CxmOiqtcsUjcE1wc=
         # Overridden by `just mac dist-macos` from the release tag.
         MARKETING_VERSION: "0.0.0"
         CURRENT_PROJECT_VERSION: "1"
@@ -78,6 +89,18 @@ targets:
             UTTypeConformsTo:
               - public.data
             UTTypeTagSpecification: {}
+        # Updates (Sparkle): the feed is the latest release's appcast.xml;
+        # an update installs only if this key signed it (and it's signed by
+        # our Apple team). Automatic checks are off until turned on in
+        # Settings, and Sparkle never asks; no system profile is sent.
+        SUFeedURL: https://github.com/jstelzer/neverlight-mail/releases/latest/download/appcast.xml
+        SUPublicEDKey: $(SPARKLE_PUBLIC_KEY)
+        SUEnableAutomaticChecks: false
+        SUEnableSystemProfiling: false
+        # The feed must carry our key's signature, and an update's is checked
+        # before it's opened.
+        SURequireSignedFeed: true
+        SUVerifyUpdateBeforeExtraction: true
     # The terminal client rides in the release's app too (Contents/Helpers),
     # signed and notarized with it: `just mac tui-dist` builds it, and an
     # archive (only `just mac dist-macos` makes one) copies and signs it
@@ -109,6 +132,8 @@ targets:
         codeSign: true
       # Names the account in a push's banner (#311): Contents/PlugIns.
       - target: NotificationService
+      # Updates (Contents/Frameworks), opt-in: Updates.swift.
+      - package: Sparkle
     entitlements:
       path: NeverlightMail/NeverlightMail.entitlements
       properties:

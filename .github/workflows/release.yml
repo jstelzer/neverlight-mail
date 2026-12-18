@@ -203,6 +203,8 @@ jobs:
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          # Signs the DMG and the update feed (appcast.xml) for Sparkle.
+          SPARKLE_ED_KEY: ${{ secrets.SPARKLE_ED_KEY }}
         run: just mac dist-macos "$VERSION"
       # On the Tart runner builds go to the image's warm CARGO_TARGET_DIR, so
       # the DMG is in its dist/; upload from ./target/dist either way.
@@ -212,7 +214,7 @@ jobs:
           src="${CARGO_TARGET_DIR:-target}/dist"
           if [ "$src" != target/dist ]; then
             mkdir -p target/dist
-            cp "$src"/*.dmg "$src"/*.dmg.sha256 target/dist/
+            cp "$src"/*.dmg "$src"/*.dmg.sha256 "$src"/appcast.xml target/dist/
           fi
 
       - name: SBOM (the Rust library linked into the app)
@@ -224,6 +226,7 @@ jobs:
           path: |
             target/dist/*.dmg
             target/dist/*.dmg.sha256
+            target/dist/appcast.xml
             target/dist/*.cdx.json
           if-no-files-found: error
           retention-days: 7
