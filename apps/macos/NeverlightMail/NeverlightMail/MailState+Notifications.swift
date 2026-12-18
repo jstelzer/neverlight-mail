@@ -73,7 +73,7 @@ extension MailState {
     /// pushes new mail (#311) is left out: the push has its banner, so two
     /// would show, whether or not the app is running or in front.
     func checkAndNotifyNewMail() async {
-        guard await notificationsEnabled() else { return }
+        guard bannerChoice == .on, await notificationsEnabled() else { return }
         let delta = await store.unreadDeltaSinceBaseline(skipping: pushPreferences.pushedAccounts)
         await Self.notify(delta)
     }
@@ -154,11 +154,14 @@ extension MailState {
         // server pushes new mail (#311).
         let delta = MailStore.unreadDelta(
             folders: liveFolders, baseline: previousCounts, skipping: PushPreferences().pushedAccounts)
+        // No banners unless chosen (#323); the badge is kept either way.
+        let banners = await settledBannerChoice() == .on
         #if os(iOS)
-        if delta.totalNew == 0 {
+        if delta.totalNew == 0 || !banners {
             try? await UNUserNotificationCenter.current().setBadgeCount(delta.totalInboxUnread)
         }
         #endif
+        guard banners else { return }
         await notify(delta)
     }
 

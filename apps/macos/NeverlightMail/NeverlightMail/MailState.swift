@@ -95,6 +95,14 @@ final class MailState {
     var showSettings: Bool = false
     var settingsFollowUp: SettingsFollowUp = .none
 
+    // Banners for new mail the app finds (#323): opt-in, settled at connect
+    var bannerChoice: BannerChoice = BannerPreferences().choice ?? .off
+    @ObservationIgnored let bannerPreferences = BannerPreferences()
+    /// The first-run flow (#323), shown once after a connect that reached an account.
+    var showingFirstRun = false
+    /// Notification choices, one at a time in the order made (#323).
+    @ObservationIgnored let notificationLane = NotificationChoiceLane()
+
     // Push through the APNs relay (#311): opt-in, from Settings
     var pushPhase: PushPhase = .off
     var pushAccounts: [String: PushAccountState] = [:]

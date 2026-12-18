@@ -131,6 +131,9 @@ struct NeverlightMailApp: App {
             ContentView(state: state)
                 .frame(minWidth: 800, minHeight: 500)
                 .task { PushRouter.state = state }
+                .sheet(isPresented: $state.showingFirstRun, onDismiss: { state.finishFirstRun() }) {
+                    FirstRunView(state: state, updates: updates)
+                }
         }
         .defaultSize(width: 1100, height: 700)
         .commands {
@@ -154,6 +157,9 @@ struct NeverlightMailApp: App {
         WindowGroup {
             ContentView(state: state)
                 .task { PushRouter.state = state }
+                .sheet(isPresented: $state.showingFirstRun, onDismiss: { state.finishFirstRun() }) {
+                    FirstRunView(state: state)
+                }
         }
         #endif
     }

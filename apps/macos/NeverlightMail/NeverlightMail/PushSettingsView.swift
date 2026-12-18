@@ -19,8 +19,23 @@ struct PushSettingsView: View {
         )
     }
 
+    private var bannersOn: Binding<Bool> {
+        Binding(
+            get: { state.bannerChoice == .on },
+            set: { state.requestBannerChoice($0 ? .on : .off) }
+        )
+    }
+
     var body: some View {
         Form {
+            Section {
+                Toggle("Show a banner when the app finds new mail", isOn: bannersOn)
+            } footer: {
+                Text(
+                    "Off until you turn it on. The first time, the system asks whether Neverlight Mail may notify you."
+                )
+            }
+
             Section {
                 Toggle("Notify me of new mail when the app isn't running", isOn: isOn)
                     .disabled(isBusy)
@@ -31,26 +46,8 @@ struct PushSettingsView: View {
                 )
             }
 
-            Section("What it sends, and who can read it") {
-                Text(
-                    "Your mail server sends a notice to the relay at \(PushRelay.base.host() ?? "the relay"), which passes it to Apple, which delivers it to this device."
-                )
-                Text(
-                    "**The relay can't read it, and neither can Apple.** Your mail server encrypts each notice to a key that exists only on this device. Nobody but this device ever sees who wrote to you, the subject, or anything in the message."
-                )
-                Text(
-                    "To pass a notice on, the relay sees that one arrived, when, and which device it's for. It keeps none of it: it stores nothing and logs nothing."
-                )
-                Text(
-                    "The banner names the account and says it has new mail. This device puts the name in; the notice doesn't carry it."
-                )
-                Link(
-                    "How it works, and running your own relay",
-                    destination: URL(
-                        string: "https://github.com/jstelzer/neverlight-mail/blob/main/docs/push-notifications.md")!
-                )
-            }
-            .font(.callout)
+            Section("What it sends, and who can read it") { PushExplainer() }
+                .font(.callout)
 
             if !state.pushAccounts.isEmpty {
                 Section("Accounts") {
@@ -114,5 +111,29 @@ struct PushSettingsView: View {
         case .failed(let message):
             Text(message).foregroundStyle(.red)
         }
+    }
+}
+
+/// What push sends and who can read it: the Notifications pane and the
+/// first run's notifications step say it in the same words (#323).
+struct PushExplainer: View {
+    var body: some View {
+        Text(
+            "Your mail server sends a notice to the relay at \(PushRelay.base.host() ?? "the relay"), which passes it to Apple, which delivers it to this device."
+        )
+        Text(
+            "**The relay can't read it, and neither can Apple.** Your mail server encrypts each notice to a key that exists only on this device. Nobody but this device ever sees who wrote to you, the subject, or anything in the message."
+        )
+        Text(
+            "To pass a notice on, the relay sees that one arrived, when, and which device it's for. It keeps none of it: it stores nothing and logs nothing."
+        )
+        Text(
+            "The banner names the account and says it has new mail. This device puts the name in; the notice doesn't carry it."
+        )
+        Link(
+            "How it works, and running your own relay",
+            destination: URL(
+                string: "https://github.com/jstelzer/neverlight-mail/blob/main/docs/push-notifications.md")!
+        )
     }
 }
