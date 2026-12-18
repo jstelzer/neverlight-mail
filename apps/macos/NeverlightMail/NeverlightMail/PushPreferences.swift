@@ -56,6 +56,12 @@ struct PushPreferences {
         nonmutating set { defaults.set(newValue, forKey: Key.pending) }
     }
 
+    /// The accounts whose server pushes new mail: verified subscriptions.
+    /// Their banners come from the push, not the app's refresh (#311).
+    var pushedAccounts: Set<String> {
+        choice == .on ? Set(verified.keys) : []
+    }
+
     /// The accounts this install made a subscription on, verified or not.
     var holding: Set<String> {
         Set(verified.keys).union(pending.values)

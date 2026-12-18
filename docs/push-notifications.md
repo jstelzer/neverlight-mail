@@ -22,6 +22,12 @@ gives it background time), and talks to no server but your mail server.
    find the device, and hands the encrypted notice to Apple, which delivers
    it.
 
+Once an account's server has confirmed its subscription, that account's new
+mail is announced by the push alone, whether the app is running, in front or
+not: the app's own check for new mail leaves the account out, so you never get
+two banners for one message. Accounts without push are announced as before,
+when the app finds their new mail.
+
 Turning it off deletes every subscription this device made on your servers,
 and the key.
 
