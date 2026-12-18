@@ -26,21 +26,29 @@ extension MailState {
         bannerChoice = await Self.settledBannerChoice()
     }
 
+    /// Settings' banner switch, in its turn after any choice under way.
     func requestBannerChoice(_ choice: BannerChoice) {
-        Task { await setBannerChoice(choice) }
+        Task { await notificationLane.apply(choice, notificationEffects) }
     }
 
-    /// The first run's notifications step: banners, then push, each changed
-    /// only if it differs from what's set.
-    func requestNotificationLevel(_ level: NotificationLevel) {
-        Task {
-            if level.banners != bannerChoice { await setBannerChoice(level.banners) }
-            guard level.push != pushPreferences.choice else { return }
-            switch level.push {
-            case .on: await turnPushOn()
-            case .off: await turnPushOff()
+    /// The first run's notifications step: returns once it's applied (the
+    /// system's prompt answered), after any choice made before it.
+    func applyNotificationLevel(_ level: NotificationLevel) async {
+        await notificationLane.apply(level, notificationEffects)
+    }
+
+    private var notificationEffects: NotificationChoiceLane.Effects {
+        NotificationChoiceLane.Effects(
+            banners: { [unowned self] in bannerChoice },
+            push: { [unowned self] in pushPreferences.choice },
+            setBanners: { [unowned self] in await setBannerChoice($0) },
+            setPush: { [unowned self] choice in
+                switch choice {
+                case .on: await turnPushOn()
+                case .off: await turnPushOff()
+                }
             }
-        }
+        )
     }
 
     private func setBannerChoice(_ choice: BannerChoice) async {
@@ -50,9 +58,14 @@ extension MailState {
         await requestNotificationPermission()
     }
 
-    /// After the first connect: the flow, if this install hasn't seen it.
-    func showFirstRunIfDue() {
-        guard FirstRunPreferences().isDue else { return }
+    /// After a connect: the flow, if this install hasn't seen it and an
+    /// account is actually connected (not a connect where every one failed).
+    func showFirstRunIfDue() async {
+        let connected = await store.sessionCount()
+        guard
+            FirstRunFlow.shouldShow(
+                isDue: FirstRunPreferences().isDue, isShowing: showingFirstRun, connectedAccounts: connected)
+        else { return }
         showingFirstRun = true
     }
 

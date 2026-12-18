@@ -83,7 +83,7 @@ extension MailState {
             #if os(iOS)
             Self.scheduleBackgroundRefresh()
             #endif
-            if !hasPerformedInitialConnect { showFirstRunIfDue() }
+            await showFirstRunIfDue()
             hasPerformedInitialConnect = true
         } catch {
             let msg = errorMessage(error)

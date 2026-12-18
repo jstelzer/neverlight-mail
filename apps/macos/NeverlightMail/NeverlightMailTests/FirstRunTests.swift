@@ -75,10 +75,66 @@ final class FirstRunTests: XCTestCase {
         XCTAssertEqual(NotificationLevel(banners: .off, push: .on), .alsoClosed)
     }
 
+    /// A connect where no account was reached doesn't show the flow: its
+    /// choices act on connected accounts.
+    func testTheFlowWaitsForAConnectedAccount() {
+        XCTAssertFalse(FirstRunFlow.shouldShow(isDue: true, isShowing: false, connectedAccounts: 0))
+        XCTAssertTrue(FirstRunFlow.shouldShow(isDue: true, isShowing: false, connectedAccounts: 1))
+        XCTAssertFalse(
+            FirstRunFlow.shouldShow(isDue: true, isShowing: true, connectedAccounts: 1), "a reconnect while it's up")
+        XCTAssertFalse(FirstRunFlow.shouldShow(isDue: false, isShowing: false, connectedAccounts: 1), "seen")
+    }
+
     func testTheFlowIsShownOnce() throws {
         let prefs = FirstRunPreferences(defaults: try defaults())
         XCTAssertTrue(prefs.isDue)
         prefs.markSeen()
         XCTAssertFalse(prefs.isDue)
+    }
+}
+
+/// Notification choices made while an earlier one waits on the system's
+/// prompt (#324 review): the last one made is what's set.
+@MainActor
+final class NotificationChoiceLaneTests: XCTestCase {
+    /// Banners and push as a fake MailState keeps them. Turning banners on
+    /// waits, like the system's prompt, until the test lets it go on.
+    private final class Fake {
+        var banners = BannerChoice.off
+        var push = PushChoice.off
+        var prompt: CheckedContinuation<Void, Never>?
+
+        var effects: NotificationChoiceLane.Effects {
+            NotificationChoiceLane.Effects(
+                banners: { self.banners },
+                push: { self.push },
+                setBanners: { choice in
+                    self.banners = choice
+                    guard choice == .on else { return }
+                    await withCheckedContinuation { self.prompt = $0 }
+                },
+                setPush: { self.push = $0 }
+            )
+        }
+    }
+
+    private func waitForPrompt(_ fake: Fake) async {
+        while fake.prompt == nil { await Task.yield() }
+    }
+
+    func testAChoiceMadeDuringThePromptIsTheOneSet() async {
+        let lane = NotificationChoiceLane()
+        let fake = Fake()
+        // Also when it's closed: the system's prompt is up...
+        let first = Task { await lane.apply(.alsoClosed, fake.effects) }
+        await waitForPrompt(fake)
+        // ...and None is chosen before it's answered.
+        let second = Task { await lane.apply(.none, fake.effects) }
+        for _ in 0..<50 { await Task.yield() }
+        fake.prompt?.resume()
+        await first.value
+        await second.value
+        XCTAssertEqual(fake.banners, .off, "None was chosen last")
+        XCTAssertEqual(fake.push, .off, "None was chosen last: push mustn't be turned on after it")
     }
 }

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The first-run flow (#323): the opt-ins, once, after the first connect.
 /// Each step starts at what's set now and changes it only on Continue, through
-/// the same calls as its Settings pane.
+/// the same calls as its Settings pane; Continue waits until it's applied.
 struct FirstRunView: View {
     @Bindable var state: MailState
     #if os(macOS)
@@ -11,6 +11,9 @@ struct FirstRunView: View {
     #endif
     @State private var flow: FirstRunFlow
     @State private var level: NotificationLevel
+    /// A step's choice is being applied (the system's prompt may be up):
+    /// nothing moves until it's done.
+    @State private var applying = false
 
     #if os(macOS)
     init(state: MailState, updates: AppUpdates) {
@@ -35,6 +38,7 @@ struct FirstRunView: View {
             Divider()
             buttons.padding()
         }
+        .interactiveDismissDisabled(applying)
         #if os(macOS)
         .frame(width: 560, height: 520)
         #endif
@@ -101,6 +105,9 @@ struct FirstRunView: View {
                 Button("Not Now") { state.finishFirstRun() }
             }
             Spacer()
+            if applying {
+                ProgressView().controlSize(.small)
+            }
             if flow.canGoBack {
                 Button("Back") { flow.back() }
             }
@@ -108,17 +115,21 @@ struct FirstRunView: View {
                 Button("Done") { state.finishFirstRun() }
                     .keyboardShortcut(.defaultAction)
             } else {
-                Button("Continue") { apply() }
+                Button("Continue") { Task { await apply() } }
                     .keyboardShortcut(.defaultAction)
             }
         }
+        .disabled(applying)
     }
 
-    /// The step's choice, through the same calls as Settings, then on.
-    private func apply() {
+    /// The step's choice, through the same calls as Settings; the flow moves
+    /// on only once it's applied.
+    private func apply() async {
+        applying = true
+        defer { applying = false }
         switch flow.step {
         case .notifications:
-            state.requestNotificationLevel(level)
+            await state.applyNotificationLevel(level)
         case .updates:
             #if os(macOS)
             updates.setChecks(checks)

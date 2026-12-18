@@ -19,6 +19,13 @@ struct FirstRunFlow: Equatable, Sendable {
         steps = offersUpdates ? [.notifications, .updates, .done] : [.notifications, .done]
     }
 
+    /// Whether a connect shows the flow: once, while it isn't up, and only
+    /// with an account connected, so its choices (push subscribes each
+    /// account) have something to act on.
+    static func shouldShow(isDue: Bool, isShowing: Bool, connectedAccounts: Int) -> Bool {
+        isDue && !isShowing && connectedAccounts > 0
+    }
+
     var step: FirstRunStep { steps[index] }
     var canGoBack: Bool { index > 0 && step != .done }
     var isFinished: Bool { step == .done }
