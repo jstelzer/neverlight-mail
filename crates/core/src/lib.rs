@@ -32,6 +32,7 @@ mod engine {
     pub(crate) mod parse;
     pub(crate) mod policy;
     pub(crate) mod push;
+    pub(crate) mod push_subscription;
     pub(crate) mod reply;
     pub(crate) mod rights;
     pub(crate) mod search;
@@ -216,6 +217,12 @@ pub mod masked_email {
     pub use crate::engine::masked_email::{
         BadSite, MaskedEmail, MaskedEmailAccess, MaskedEmailError, MaskedState, NewMaskedEmail,
         Purpose, access, create, edit, list, recipients, sent_to, set_state,
+    };
+}
+
+pub mod push_subscription {
+    pub use crate::engine::push_subscription::{
+        PushTarget, Subscribed, subscribe, unsubscribe, verify,
     };
 }
 
