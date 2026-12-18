@@ -65,8 +65,9 @@ struct PushPreferences {
         choice == .on ? Set(verified.keys) : []
     }
 
-    /// Accounts a reset couldn't reach: their server still has this
-    /// install's old subscription, until it's next told.
+    /// Accounts a reset or a subscribe pass couldn't reach (or that failed
+    /// there): their server may still have this install's old subscription,
+    /// until it's next told.
     var leftover: Set<String> {
         get { Set(defaults.stringArray(forKey: Key.leftover) ?? []) }
         nonmutating set { defaults.set(newValue.sorted(), forKey: Key.leftover) }
@@ -83,6 +84,28 @@ struct PushPreferences {
         verified[accountId] = nil
         pending = pending.filter { $0.value != accountId }
         leftover.remove(accountId)
+    }
+
+    /// What a subscribe pass made of each account it reached. One that held a
+    /// subscription and isn't subscribed now (not connected, or it failed)
+    /// still has it on its server: it stays held, as left over, so turning
+    /// off or the next subscribe there still reaches it.
+    func record(_ states: [String: PushAccountState]) {
+        let held = holding
+        var verified: [String: String] = [:]
+        var pending: [String: String] = [:]
+        for (accountId, state) in states {
+            switch state {
+            case .subscribed(let id): verified[accountId] = id
+            case .awaitingVerification(let id): pending[id] = accountId
+            case .failed: break
+            }
+        }
+        let subscribed = Set(verified.keys).union(pending.values)
+        self.verified = verified
+        self.pending = pending
+        // A subscribe replaces what was left: same install id.
+        leftover = held.subtracting(subscribed)
     }
 
     /// The endpoint made for `token`, if it's the last one made.
