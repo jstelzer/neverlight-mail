@@ -31,6 +31,13 @@ when the app finds their new mail.
 Turning it off deletes every subscription this device made on your servers,
 and the key.
 
+**Reset Notifications…** (under the switch) starts over: it deletes this
+device's subscriptions from every server it can reach and forgets everything
+kept for push on the device (the key, the account names, the relay URL). If
+notifications are on, each account subscribes again with a new key and its
+server confirms it again. A server that can't be reached keeps the old
+subscription until it can be; it's replaced or deleted then.
+
 ## Who can see what
 
 **The relay can't read anything, and neither can Apple.** Each notice is

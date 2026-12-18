@@ -140,6 +140,30 @@ final class PushTests: XCTestCase {
         XCTAssertEqual(none.totalNew, 0)
     }
 
+    /// A reset leaves accounts it couldn't reach as holding a subscription,
+    /// so turning off or subscribing again still reaches them.
+    func testAResetsLeftoverAccountsAreHeldUntilTold() throws {
+        let prefs = try preferences()
+        prefs.leftover = ["c"]
+        XCTAssertEqual(prefs.holding, ["c"])
+        XCTAssertEqual(prefs.pushedAccounts, [], "a leftover subscription announces nothing")
+        prefs.forget(accountId: "c")
+        XCTAssertEqual(prefs.holding, [])
+        prefs.leftover = ["c"]
+        prefs.clear()
+        XCTAssertEqual(prefs.leftover, [])
+    }
+
+    /// The new identity after a reset: new keys, the same install id, so a
+    /// server's old subscription under it is replaced by the next subscribe.
+    func testAResetIdentityKeepsTheInstallId() {
+        let old = PushKeys.generate()
+        let new = PushKeys.generate(installId: old.installId)
+        XCTAssertEqual(new.deviceClientId, old.deviceClientId)
+        XCTAssertNotEqual(new.p256dh, old.p256dh)
+        XCTAssertNotEqual(new.auth, old.auth)
+    }
+
     func testClearingKeepsTheChoice() throws {
         let prefs = try preferences()
         prefs.choice = .on

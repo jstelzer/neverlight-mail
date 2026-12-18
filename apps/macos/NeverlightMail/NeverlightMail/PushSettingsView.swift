@@ -4,6 +4,13 @@ import SwiftUI
 /// plainly what the relay can and can't see.
 struct PushSettingsView: View {
     @Bindable var state: MailState
+    @State private var confirmingReset = false
+
+    private var resetMessage: String {
+        state.pushPreferences.choice == .on
+            ? "Each account subscribes again with new keys, and its server confirms it again."
+            : "Notifications stay off."
+    }
 
     private var isOn: Binding<Bool> {
         Binding(
@@ -16,7 +23,7 @@ struct PushSettingsView: View {
         Form {
             Section {
                 Toggle("Notify me of new mail when the app isn't running", isOn: isOn)
-                    .disabled(state.pushPhase == .starting || state.pushPhase == .stopping)
+                    .disabled(isBusy)
                 phaseRow
             } footer: {
                 Text(
@@ -54,8 +61,31 @@ struct PushSettingsView: View {
                     }
                 }
             }
+
+            Section {
+                Button("Reset Notifications…", role: .destructive) { confirmingReset = true }
+                    .disabled(isBusy)
+                    .confirmationDialog(
+                        "Reset notifications?", isPresented: $confirmingReset, titleVisibility: .visible
+                    ) {
+                        Button("Reset", role: .destructive) { state.requestPushReset() }
+                    } message: {
+                        Text(resetMessage)
+                    }
+            } footer: {
+                Text(
+                    "Removes this device's subscriptions from your mail servers and forgets its push keys and everything kept for them. If notifications are on, they start again with new keys."
+                )
+            }
         }
         .formStyle(.grouped)
+    }
+
+    private var isBusy: Bool {
+        switch state.pushPhase {
+        case .starting, .stopping, .resetting: true
+        case .off, .on, .failed: false
+        }
     }
 
     @ViewBuilder
@@ -67,6 +97,8 @@ struct PushSettingsView: View {
             Label("Turning on…", systemImage: "hourglass")
         case .stopping:
             Label("Turning off…", systemImage: "hourglass")
+        case .resetting:
+            Label("Resetting…", systemImage: "hourglass")
         case .failed(let message):
             Label(message, systemImage: "exclamationmark.triangle")
                 .foregroundStyle(.red)
