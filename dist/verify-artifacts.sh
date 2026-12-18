@@ -29,6 +29,9 @@
 #     each signed as itself by the same team with the hardened runtime, no
 #     build machine paths; the helper says hello in protocol 1, the client
 #     runs (its usage).
+#   - updates: Sparkle in the app, its update key, a signed feed required;
+#     appcast.xml offers this DMG, and its signature and the DMG's verify
+#     with the app's key (verify-update-signatures.swift).
 set -euo pipefail
 
 version=${1:?usage: verify-artifacts.sh VERSION [DIR]}
@@ -195,11 +198,11 @@ verify_dmg() {
     ok "app signed by $team with the hardened runtime, notarized and stapled; Gatekeeper accepts it"
 
     # Updates (Sparkle): the app carries the framework and our key and
-    # requires a signed feed; the release's appcast.xml offers this DMG,
-    # signed, and is signed itself.
-    local feed="$dir/appcast.xml" plist="$app/Contents/Info.plist" size
+    # requires a signed feed; the release's appcast.xml offers this DMG, and
+    # both signatures verify with the key the app ships (the public key only).
+    local feed="$dir/appcast.xml" plist="$app/Contents/Info.plist" size update_key
     [ -d "$app/Contents/Frameworks/Sparkle.framework" ] || fail "the app has no Sparkle.framework"
-    [ -n "$(plutil -extract SUPublicEDKey raw -o - "$plist" 2>/dev/null)" ] || fail "the app has no SUPublicEDKey"
+    update_key=$(plutil -extract SUPublicEDKey raw -o - "$plist" 2>/dev/null) || fail "the app has no SUPublicEDKey"
     [ "$(plutil -extract SURequireSignedFeed raw -o - "$plist" 2>/dev/null)" = true ] ||
         fail "the app doesn't require a signed update feed"
     [ -f "$feed" ] || fail "no appcast.xml beside the DMG"
@@ -207,9 +210,9 @@ verify_dmg() {
     grep -qF "url=\"https://github.com/jstelzer/neverlight-mail/releases/download/$version/$(basename "$dmg")\"" "$feed" ||
         fail "appcast.xml doesn't offer this DMG"
     grep -qF "length=\"$size\"" "$feed" || fail "appcast.xml's length isn't the DMG's ($size bytes)"
-    grep -q 'sparkle:edSignature="' "$feed" || fail "appcast.xml has no signature for the DMG"
-    grep -q 'sparkle-signatures:' "$feed" || fail "appcast.xml isn't signed"
-    ok "app has Sparkle, our update key and a signed feed required; appcast.xml offers this DMG, signed"
+    xcrun swift "$(dirname "$0")/verify-update-signatures.swift" "$update_key" "$feed" "$dmg" >/dev/null 2>"$work/err" ||
+        fail "$(cat "$work/err")"
+    ok "app has Sparkle, its update key and a signed feed required; appcast.xml offers this DMG, and both signatures verify with that key"
 
     # The programs the app carries in Contents/Helpers: the HTML view helper
     # (#36), where crates/html-view's locate() looks, and the terminal
