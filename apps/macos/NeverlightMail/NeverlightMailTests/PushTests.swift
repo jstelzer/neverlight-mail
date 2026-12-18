@@ -156,6 +156,26 @@ final class PushTests: XCTestCase {
 
     /// The new identity after a reset: new keys, the same install id, so a
     /// server's old subscription under it is replaced by the next subscribe.
+    /// A subscribe pass reaches only connected accounts. One that held a
+    /// subscription and wasn't reached, or failed, still holds it on its
+    /// server: turning off must still tell that server.
+    func testAnAccountTheSubscribeDidntReachStillHoldsItsSubscription() throws {
+        let prefs = try preferences()
+        prefs.record(["a": .subscribed(id: "s-a"), "b": .awaitingVerification(id: "s-b")])
+        XCTAssertEqual(prefs.holding, ["a", "b"])
+
+        // Next connect: "a" isn't connected, "b" failed, "c" is new.
+        prefs.record(["b": .failed("server unreachable"), "c": .subscribed(id: "s-c")])
+        XCTAssertEqual(prefs.holding, ["a", "b", "c"], "a and b still hold subscriptions on their servers")
+        XCTAssertEqual(prefs.pushedAccounts, [], "push is off in this test")
+        XCTAssertEqual(prefs.verified, ["c": "s-c"], "only a subscription this pass saw is announced by push")
+
+        // "a" connects again and subscribes: it's verified, no longer left over.
+        prefs.record(["a": .subscribed(id: "s-a2"), "b": .failed("still"), "c": .subscribed(id: "s-c")])
+        XCTAssertEqual(prefs.holding, ["a", "b", "c"])
+        XCTAssertEqual(prefs.leftover, ["b"])
+    }
+
     func testAResetIdentityKeepsTheInstallId() {
         let old = PushKeys.generate()
         let new = PushKeys.generate(installId: old.installId)

@@ -233,19 +233,7 @@ extension MailState {
 
     private func record(_ states: [String: PushAccountState]) {
         pushAccounts = states
-        var verified: [String: String] = [:]
-        var pending: [String: String] = [:]
-        for (accountId, state) in states {
-            switch state {
-            case .subscribed(let id): verified[accountId] = id
-            case .awaitingVerification(let id): pending[id] = accountId
-            case .failed: break
-            }
-        }
-        pushPreferences.verified = verified
-        pushPreferences.pending = pending
-        // A subscribe replaces what a reset left: same install id.
-        pushPreferences.leftover.subtract(Set(verified.keys).union(pending.values))
+        pushPreferences.record(states)
     }
 
     /// Destroy this install's subscriptions everywhere. Keys and bookkeeping
