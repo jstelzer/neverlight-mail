@@ -138,6 +138,7 @@ dist-macos version: bridge-dist tui-dist xcodegen
     : "${ASC_KEY_PATH:?set ASC_KEY_PATH to the App Store Connect API key (.p8)}"
     : "${ASC_KEY_ID:?set ASC_KEY_ID}"
     : "${ASC_ISSUER_ID:?set ASC_ISSUER_ID}"
+    : "${SPARKLE_ED_KEY:?set SPARKLE_ED_KEY to the update-signing key (Ed25519 seed, base64)}"
     team="38HTR6NG9Q"
     profile="Neverlight Mail Developer ID"
     ext_profile="Neverlight Mail Notifications Developer ID"
@@ -160,6 +161,7 @@ dist-macos version: bridge-dist tui-dist xcodegen
         -destination 'generic/platform=macOS' \
         ARCHS=arm64 \
         -archivePath "${work}/NeverlightMail.xcarchive" \
+        -clonedSourcePackagesDirPath "${work}/packages" \
         CODE_SIGN_STYLE=Manual \
         CODE_SIGN_IDENTITY="Developer ID Application" \
         DEVELOPMENT_TEAM="${team}" \
@@ -231,6 +233,35 @@ dist-macos version: bridge-dist tui-dist xcodegen
     spctl --assess --type open --context context:primary-signature --verbose=2 "${dist}/${name}.dmg"
 
     (cd "${dist}" && shasum -a 256 "${name}.dmg" > "${name}.dmg.sha256")
+
+    # The update feed (Sparkle): this release only, its DMG signed with the
+    # update key, and the feed signed too (the app requires both). The
+    # release attaches it, so .../releases/latest/download/appcast.xml is
+    # always the newest. The key comes on stdin, never in a file.
+    sign_update="${work}/packages/artifacts/sparkle/Sparkle/bin/sign_update"
+    enclosure="$(printf '%s' "${SPARKLE_ED_KEY}" | "${sign_update}" --ed-key-file - "${dist}/${name}.dmg")"
+    repo="https://github.com/jstelzer/neverlight-mail"
+    published="$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')"
+    cat > "${dist}/appcast.xml" <<XML
+    <?xml version="1.0" encoding="utf-8"?>
+    <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+      <channel>
+        <title>Neverlight Mail</title>
+        <item>
+          <title>${version}</title>
+          <pubDate>${published}</pubDate>
+          <sparkle:version>${build_number}</sparkle:version>
+          <sparkle:shortVersionString>${marketing}</sparkle:shortVersionString>
+          <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+          <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+          <sparkle:fullReleaseNotesLink>${repo}/releases/tag/${version}</sparkle:fullReleaseNotesLink>
+          <enclosure url="${repo}/releases/download/${version}/${name}.dmg" ${enclosure} type="application/octet-stream"/>
+        </item>
+      </channel>
+    </rss>
+    XML
+    printf '%s' "${SPARKLE_ED_KEY}" | "${sign_update}" --ed-key-file - "${dist}/appcast.xml"
+
     rm -rf "${work}"
     echo "${dist}/${name}.dmg"
 

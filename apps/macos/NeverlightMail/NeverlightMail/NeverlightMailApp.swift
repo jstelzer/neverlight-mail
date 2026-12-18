@@ -96,6 +96,7 @@ struct NeverlightMailApp: App {
     @State private var state = MailState()
     #if os(macOS)
     @NSApplicationDelegateAdaptor(PushAppDelegate.self) private var pushDelegate
+    @State private var updates = AppUpdates()
     #else
     @UIApplicationDelegateAdaptor(PushAppDelegate.self) private var pushDelegate
     #endif
@@ -134,6 +135,7 @@ struct NeverlightMailApp: App {
         .defaultSize(width: 1100, height: 700)
         .commands {
             MailCommands()
+            UpdateCommands(updates: updates)
         }
 
         Settings {
@@ -143,6 +145,9 @@ struct NeverlightMailApp: App {
                 PushSettingsView(state: state)
                     .frame(width: 680, height: 460)
                     .tabItem { Label("Notifications", systemImage: "bell.badge") }
+                UpdateSettingsView(updates: updates)
+                    .frame(width: 680, height: 460)
+                    .tabItem { Label("Updates", systemImage: "arrow.down.circle") }
             }
         }
         #else
