@@ -1,0 +1,6 @@
+{
+  "name": "neverlight-push-relay",
+  "private": true,
+  "type": "module",
+  "description": "The APNs relay for JMAP push (#311). No dependencies."
+}
