@@ -92,6 +92,8 @@ extension MailState {
                 endpoint: endpoint, keys: keys, verified: pushPreferences.verified)
             record(states)
             pushPhase = .on
+            await nameAccountsForBanners()
+            pushEarlyCodes.merge(PushKeychain.takeVerificationCodes()) { early, _ in early }
             await verifyEarlyCodes()
         } catch {
             pushPhase = .failed(String(describing: error))
@@ -107,13 +109,8 @@ extension MailState {
     /// is sent back; new mail is the app's own to show while it runs, so
     /// nothing from the relay is shown over it.
     func remotePushArrived(carried: String?) async {
-        guard let carried, let body = Base64URL.decode(carried),
-            let keys = try? PushKeychain.load(),
-            let plain = try? WebPush.decrypt(body, keys: keys),
-            let notice = try? JSONSerialization.jsonObject(with: plain) as? [String: Any],
-            notice["@type"] as? String == "PushVerification",
-            let id = notice["pushSubscriptionId"] as? String,
-            let code = notice["verificationCode"] as? String
+        guard let keys = try? PushKeychain.load(),
+            case .verification(let id, let code) = PushNotice(carried: carried, keys: keys)
         else { return }
         await inPushLane { await self.verifyPush(id: id, code: code) }
     }
@@ -153,8 +150,26 @@ extension MailState {
             }
             self.pushPreferences.forget(accountId: accountId)
             self.pushAccounts[accountId] = nil
+            await self.nameAccountsForBanners()
         }
         return failure
+    }
+
+    /// Tell the notification extension each subscribed account's name, by
+    /// the id its server's notices use. A failure is shown: banners would
+    /// say only "Neverlight Mail".
+    private func nameAccountsForBanners() async {
+        let serverIds = await store.pushServerAccountIds()
+        var names: [String: String] = [:]
+        for account in accounts where pushPreferences.holding.contains(account.id) {
+            guard let serverId = serverIds[account.id] else { continue }
+            names[serverId] = account.label
+        }
+        do {
+            try PushKeychain.setAccountNames(names)
+        } catch {
+            pushPhase = .failed("Banners can't name the account: \(error)")
+        }
     }
 
     /// Codes that came before their subscription's id did.

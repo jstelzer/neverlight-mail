@@ -37,13 +37,20 @@ struct PushKeys: Sendable {
     }
 }
 
-/// Where the identity is kept: one keychain item, readable after the first
-/// unlock (a push often arrives while the device is locked), never backed up
-/// or moved to another device. The app's keychain group, which a
-/// notification extension joins.
+/// What the app and its notification extension share (#311), in the app's
+/// keychain group: readable after the first unlock (a push often arrives
+/// while the device is locked), never backed up or moved to another device.
+/// - the identity: the keys a push is encrypted to;
+/// - the account names: what a banner says, by the server's account id;
+/// - the verification codes the extension received, for the app to send back.
 enum PushKeychain {
     private static let service = "neverlight-mail-push"
-    private static let account = "web-push-identity"
+
+    private enum Item: String {
+        case identity = "web-push-identity"
+        case accountNames = "account-names"
+        case verificationCodes = "verification-codes"
+    }
 
     private struct Stored: Codable {
         let key: Data
@@ -66,23 +73,39 @@ enum PushKeychain {
         }
     }
 
-    private static var query: [String: Any] {
+    private static func query(_ item: Item) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+            kSecAttrAccount as String: item.rawValue,
             kSecUseDataProtectionKeychain as String: true,
         ]
     }
 
+    private static func read(_ item: Item) throws -> Data? {
+        var query = query(item)
+        query[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data else { throw Failure.keychain(status) }
+        return data
+    }
+
+    private static func write(_ item: Item, _ data: Data) throws {
+        let found = SecItemUpdate(query(item) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if found == errSecSuccess { return }
+        guard found == errSecItemNotFound else { throw Failure.keychain(found) }
+        var add = query(item)
+        add[kSecValueData as String] = data
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let status = SecItemAdd(add as CFDictionary, nil)
+        guard status == errSecSuccess else { throw Failure.keychain(status) }
+    }
+
     /// The stored identity; nil if there is none.
     static func load() throws -> PushKeys? {
-        var query = query
-        query[kSecReturnData as String] = true
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let data = item as? Data else { throw Failure.keychain(status) }
+        guard let data = try read(.identity) else { return nil }
         guard let stored = try? JSONDecoder().decode(Stored.self, from: data),
             let key = try? P256.KeyAgreement.PrivateKey(rawRepresentation: stored.key)
         else { throw Failure.unreadable }
@@ -94,17 +117,44 @@ enum PushKeychain {
         if let keys = try load() { return keys }
         let keys = PushKeys.generate()
         let stored = Stored(key: keys.privateKey.rawRepresentation, auth: keys.authSecret, install: keys.installId)
-        var item = query
-        item[kSecValueData as String] = try JSONEncoder().encode(stored)
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        let status = SecItemAdd(item as CFDictionary, nil)
-        guard status == errSecSuccess else { throw Failure.keychain(status) }
+        try write(.identity, JSONEncoder().encode(stored))
         return keys
     }
 
-    /// Forget the identity (push turned off): the next one is new.
+    /// Account names by the server's account id, for the banner.
+    static func accountNames() -> [String: String] {
+        guard let data = try? read(.accountNames) else { return [:] }
+        return (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
+    }
+
+    static func setAccountNames(_ names: [String: String]) throws {
+        try write(.accountNames, JSONEncoder().encode(names))
+    }
+
+    /// Keep a verification code the extension received, by subscription id.
+    static func stashVerification(id: String, code: String) throws {
+        var codes = verificationCodes()
+        codes[id] = code
+        try write(.verificationCodes, JSONEncoder().encode(codes))
+    }
+
+    /// The codes the extension kept, now the app's to send back.
+    static func takeVerificationCodes() -> [String: String] {
+        let codes = verificationCodes()
+        SecItemDelete(query(.verificationCodes) as CFDictionary)
+        return codes
+    }
+
+    private static func verificationCodes() -> [String: String] {
+        guard let data = try? read(.verificationCodes) else { return [:] }
+        return (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
+    }
+
+    /// Forget everything (push turned off): the next identity is new.
     static func delete() {
-        SecItemDelete(query as CFDictionary)
+        for item in [Item.identity, .accountNames, .verificationCodes] {
+            SecItemDelete(query(item) as CFDictionary)
+        }
     }
 }
 

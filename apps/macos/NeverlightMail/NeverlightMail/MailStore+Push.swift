@@ -66,6 +66,11 @@ extension MailStore {
         return failed
     }
 
+    /// Each connected account's id on its server, which its notices name.
+    func pushServerAccountIds() -> [String: String] {
+        sessions.mapValues { $0.push_account_id().toString() }
+    }
+
     nonisolated static func pushState(_ subscribed: FfiSubscribed) -> PushAccountState {
         let id = subscribed.id.toString()
         switch subscribed.state {

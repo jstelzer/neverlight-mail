@@ -5683,6 +5683,10 @@ extension FfiJmapSessionRef {
             self.cb = cb
         }
     }
+
+    public func push_account_id() -> RustString {
+        RustString(ptr: __swift_bridge__$FfiJmapSession$push_account_id(ptr))
+    }
 }
 
 
