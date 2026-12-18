@@ -194,3 +194,20 @@ test("APNs out of reach answers 502", async () => {
   };
   assert.equal((await push(url, new Uint8Array(10))).status, 502);
 });
+
+test("a chunked notice with no length stops being read past 4 KB", async () => {
+  const { url } = await makeEndpoint();
+  let pulled = 0;
+  const stream = new ReadableStream({
+    pull(controller) {
+      pulled++;
+      if (pulled > 1024) controller.close();
+      else controller.enqueue(new Uint8Array(1024));
+    },
+  });
+  const request = new Request(url, { method: "POST", body: stream, duplex: "half", headers: { "content-encoding": "aes128gcm" } });
+  assert.equal(request.headers.get("content-length"), null);
+  assert.equal((await worker.fetch(request, env)).status, 413);
+  assert.ok(pulled < 10, `read ${pulled} KB of a 1 MB body`);
+  assert.equal(sent.length, 0);
+});

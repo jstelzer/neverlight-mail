@@ -58,8 +58,8 @@ async function notice(request, env, capability) {
   if (!device) return new Response(null, { status: 404 });
   const declared = Number(request.headers.get("content-length") ?? "0");
   if (declared > MAX_NOTICE_BYTES) return new Response(null, { status: 413 });
-  const body = new Uint8Array(await request.arrayBuffer());
-  if (body.length > MAX_NOTICE_BYTES) return new Response(null, { status: 413 });
+  const body = await readCapped(request.body, MAX_NOTICE_BYTES);
+  if (!body) return new Response(null, { status: 413 });
   const ttl = Number.parseInt(request.headers.get("ttl") ?? "0", 10) || 0;
   const now = Math.floor(Date.now() / 1000);
   let sent;
@@ -71,4 +71,30 @@ async function notice(request, env, capability) {
     return new Response(null, { status: 502 });
   }
   return new Response(null, { status: answer(sent) });
+}
+
+/** The whole body, or null once it passes `max` bytes: a chunked body has no
+ * length to check first, so stop reading rather than buffer it. */
+async function readCapped(stream, max) {
+  if (!stream) return new Uint8Array(0);
+  const reader = stream.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > max) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.length;
+  }
+  return out;
 }
