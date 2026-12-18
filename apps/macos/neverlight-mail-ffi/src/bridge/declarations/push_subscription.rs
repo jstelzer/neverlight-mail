@@ -66,6 +66,13 @@ mod ffi_push_subscription {
             device_client_id: String,
         ) -> Result<FfiUnsubscribed, FfiError>;
     }
+
+    // For the Swift boundary tests (fixtures.rs, #33).
+    extern "Rust" {
+        fn ffi_fixture_subscribed(state: FfiSubscriptionState) -> FfiSubscribed;
+        fn ffi_fixture_echo_push_target(value: FfiPushTarget) -> FfiPushTarget;
+        fn ffi_fixture_echo_unsubscribed(value: FfiUnsubscribed) -> FfiUnsubscribed;
+    }
 }
 
 pub(in crate::bridge) use ffi_push_subscription::{

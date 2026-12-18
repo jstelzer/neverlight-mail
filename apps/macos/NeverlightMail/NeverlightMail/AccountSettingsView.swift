@@ -119,6 +119,12 @@ struct AccountSettingsView: View {
                         state.addAccountFromSettings()
                     }
                 }
+                Section {
+                    NavigationLink("Notifications") {
+                        PushSettingsView(state: state)
+                            .navigationTitle("Notifications")
+                    }
+                }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)

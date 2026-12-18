@@ -1,0 +1,173 @@
+import CryptoKit
+import Foundation
+import Security
+
+/// This install's Web Push identity (RFC 8291, #311): the P-256 key a mail
+/// server encrypts each push to, and the auth secret mixed into it. Only
+/// this device holds them, so the relay that forwards a push (and Apple)
+/// sees ciphertext. One identity per install, for every account.
+struct PushKeys: Sendable {
+    let privateKey: P256.KeyAgreement.PrivateKey
+    let authSecret: Data
+    /// The install's own id, in every subscription it makes.
+    let installId: String
+
+    /// The public key a subscription sends (`p256dh`): the uncompressed
+    /// point, base64url.
+    var p256dh: String { Base64URL.encode(privateKey.publicKey.x963Representation) }
+    var auth: String { Base64URL.encode(authSecret) }
+
+    var deviceClientId: String {
+        #if os(macOS)
+        "neverlight-macos-\(installId)"
+        #else
+        "neverlight-ios-\(installId)"
+        #endif
+    }
+
+    static func generate() -> PushKeys {
+        var secret = Data(count: 16)
+        let status = secret.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 16, $0.baseAddress!) }
+        precondition(status == errSecSuccess, "SecRandomCopyBytes failed: \(status)")
+        return PushKeys(
+            privateKey: P256.KeyAgreement.PrivateKey(),
+            authSecret: secret,
+            installId: UUID().uuidString.lowercased()
+        )
+    }
+}
+
+/// Where the identity is kept: one keychain item, readable after the first
+/// unlock (a push often arrives while the device is locked), never backed up
+/// or moved to another device. The app's keychain group, which a
+/// notification extension joins.
+enum PushKeychain {
+    private static let service = "neverlight-mail-push"
+    private static let account = "web-push-identity"
+
+    private struct Stored: Codable {
+        let key: Data
+        let auth: Data
+        let install: String
+    }
+
+    enum Failure: Error, CustomStringConvertible {
+        case keychain(OSStatus)
+        case unreadable
+
+        var description: String {
+            switch self {
+            case .keychain(let status):
+                let text = SecCopyErrorMessageString(status, nil) as String? ?? "status \(status)"
+                return "The keychain refused the push keys: \(text)"
+            case .unreadable:
+                return "The stored push keys can't be read"
+            }
+        }
+    }
+
+    private static var query: [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecUseDataProtectionKeychain as String: true,
+        ]
+    }
+
+    /// The stored identity; nil if there is none.
+    static func load() throws -> PushKeys? {
+        var query = query
+        query[kSecReturnData as String] = true
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = item as? Data else { throw Failure.keychain(status) }
+        guard let stored = try? JSONDecoder().decode(Stored.self, from: data),
+            let key = try? P256.KeyAgreement.PrivateKey(rawRepresentation: stored.key)
+        else { throw Failure.unreadable }
+        return PushKeys(privateKey: key, authSecret: stored.auth, installId: stored.install)
+    }
+
+    /// The stored identity, made and stored first if there is none.
+    static func loadOrCreate() throws -> PushKeys {
+        if let keys = try load() { return keys }
+        let keys = PushKeys.generate()
+        let stored = Stored(key: keys.privateKey.rawRepresentation, auth: keys.authSecret, install: keys.installId)
+        var item = query
+        item[kSecValueData as String] = try JSONEncoder().encode(stored)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let status = SecItemAdd(item as CFDictionary, nil)
+        guard status == errSecSuccess else { throw Failure.keychain(status) }
+        return keys
+    }
+
+    /// Forget the identity (push turned off): the next one is new.
+    static func delete() {
+        SecItemDelete(query as CFDictionary)
+    }
+}
+
+/// Decrypting a push (RFC 8291 over RFC 8188 `aes128gcm`, one record).
+enum WebPush {
+    enum Failure: Error, Equatable {
+        case truncated
+        case badSenderKey
+        /// More than one record: a push this small never needs two.
+        case multipleRecords
+        case badPadding
+    }
+
+    static func decrypt(_ body: Data, keys: PushKeys) throws -> Data {
+        try decrypt(body, privateKey: keys.privateKey, authSecret: keys.authSecret)
+    }
+
+    static func decrypt(_ body: Data, privateKey: P256.KeyAgreement.PrivateKey, authSecret: Data) throws -> Data {
+        let bytes = [UInt8](body)
+        guard bytes.count > 21 else { throw Failure.truncated }
+        let salt = Data(bytes[0..<16])
+        let recordSize = bytes[16..<20].reduce(0) { $0 << 8 | Int($1) }
+        let idLength = Int(bytes[20])
+        guard bytes.count >= 21 + idLength + 17 else { throw Failure.truncated }
+        guard bytes.count <= 21 + idLength + recordSize else { throw Failure.multipleRecords }
+        let senderPublic = Data(bytes[21..<(21 + idLength)])
+        let ciphertext = Data(bytes[(21 + idLength)...])
+
+        guard let sender = try? P256.KeyAgreement.PublicKey(x963Representation: senderPublic) else {
+            throw Failure.badSenderKey
+        }
+        let shared = try privateKey.sharedSecretFromKeyAgreement(with: sender)
+        let keyInfo = Data("WebPush: info\0".utf8) + privateKey.publicKey.x963Representation + senderPublic
+        let ikm = shared.hkdfDerivedSymmetricKey(
+            using: SHA256.self, salt: authSecret, sharedInfo: keyInfo, outputByteCount: 32)
+        let cek = HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: ikm, salt: salt, info: Data("Content-Encoding: aes128gcm\0".utf8),
+            outputByteCount: 16)
+        let nonce = HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: ikm, salt: salt, info: Data("Content-Encoding: nonce\0".utf8), outputByteCount: 12)
+        let box = try AES.GCM.SealedBox(
+            nonce: AES.GCM.Nonce(data: nonce.withUnsafeBytes { Data($0) }),
+            ciphertext: ciphertext.dropLast(16),
+            tag: ciphertext.suffix(16)
+        )
+        let padded = try AES.GCM.open(box, using: cek)
+        // The data, then the last record's delimiter (2), then zeros.
+        guard let end = padded.lastIndex(where: { $0 != 0 }), padded[end] == 2 else { throw Failure.badPadding }
+        return padded[padded.startIndex..<end]
+    }
+}
+
+enum Base64URL {
+    static func encode(_ data: Data) -> String {
+        data.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    static func decode(_ text: String) -> Data? {
+        var base64 = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        base64 += String(repeating: "=", count: (4 - base64.count % 4) % 4)
+        return Data(base64Encoded: base64)
+    }
+}

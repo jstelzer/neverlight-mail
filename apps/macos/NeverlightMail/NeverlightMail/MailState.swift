@@ -94,6 +94,15 @@ final class MailState {
     var settingsStatus: SettingsStatus = .idle
     var showSettings: Bool = false
     var settingsFollowUp: SettingsFollowUp = .none
+
+    // Push through the APNs relay (#311): opt-in, from Settings
+    var pushPhase: PushPhase = .off
+    var pushAccounts: [String: PushAccountState] = [:]
+    @ObservationIgnored let pushPreferences = PushPreferences()
+    /// Verification codes pushed before their subscription's id came back.
+    @ObservationIgnored var pushEarlyCodes: [String: String] = [:]
+    /// The last push step asked for (`inPushLane`).
+    @ObservationIgnored var pushLane: Task<Void, Never>?
     var needsToken: Bool = false
     var tokenPromptUsername: String = ""
     var tokenPromptJmapUrl: String = ""

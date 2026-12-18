@@ -803,6 +803,9 @@ typedef struct __swift_bridge__$Option$FfiUnsubscribed { bool is_some; __swift_b
 void __swift_bridge__$FfiJmapSession$push_subscribe(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$push_subscribe$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiSubscribedAndFfiError ret), void* self, struct __swift_bridge__$FfiPushTarget target, void* verified);
 void __swift_bridge__$FfiJmapSession$push_verify(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$push_verify$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiSubscribedAndFfiError ret), void* self, void* id, void* code);
 void __swift_bridge__$FfiJmapSession$push_unsubscribe(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$push_unsubscribe$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiUnsubscribedAndFfiError ret), void* self, void* device_client_id);
+struct __swift_bridge__$FfiSubscribed __swift_bridge__$ffi_fixture_subscribed(struct __swift_bridge__$FfiSubscriptionState state);
+struct __swift_bridge__$FfiPushTarget __swift_bridge__$ffi_fixture_echo_push_target(struct __swift_bridge__$FfiPushTarget value);
+struct __swift_bridge__$FfiUnsubscribed __swift_bridge__$ffi_fixture_echo_unsubscribed(struct __swift_bridge__$FfiUnsubscribed value);
 typedef enum __swift_bridge__$ResultFfiSubscribedAndFfiError$Tag {__swift_bridge__$ResultFfiSubscribedAndFfiError$ResultOk, __swift_bridge__$ResultFfiSubscribedAndFfiError$ResultErr} __swift_bridge__$ResultFfiSubscribedAndFfiError$Tag;
 union __swift_bridge__$ResultFfiSubscribedAndFfiError$Fields {struct __swift_bridge__$FfiSubscribed ok; struct __swift_bridge__$FfiError err;};
 typedef struct __swift_bridge__$ResultFfiSubscribedAndFfiError{__swift_bridge__$ResultFfiSubscribedAndFfiError$Tag tag; union __swift_bridge__$ResultFfiSubscribedAndFfiError$Fields payload;} __swift_bridge__$ResultFfiSubscribedAndFfiError;

@@ -5398,6 +5398,15 @@ extension FfiPushWaiter: Vectorizable {
 
 
 
+public func ffi_fixture_subscribed(_ state: FfiSubscriptionState) -> FfiSubscribed {
+    __swift_bridge__$ffi_fixture_subscribed(state.intoFfiRepr()).intoSwiftRepr()
+}
+public func ffi_fixture_echo_push_target(_ value: FfiPushTarget) -> FfiPushTarget {
+    __swift_bridge__$ffi_fixture_echo_push_target(value.intoFfiRepr()).intoSwiftRepr()
+}
+public func ffi_fixture_echo_unsubscribed(_ value: FfiUnsubscribed) -> FfiUnsubscribed {
+    __swift_bridge__$ffi_fixture_echo_unsubscribed(value.intoFfiRepr()).intoSwiftRepr()
+}
 public struct FfiPushTarget {
     public var device_client_id: RustString
     public var url: RustString
