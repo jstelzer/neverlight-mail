@@ -31,7 +31,12 @@ log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2; }
 fetch_ref() {
     mkdir -p "$NL_HOME"
     [ -d "$NL_REPO" ] || git init -q --bare "$NL_REPO"
-    git -C "$NL_REPO" fetch -q --force "$NL_REPO_URL" "+$1:refs/ci/head" &&
+    # A stalled connection fails the fetch instead of holding the runner loop
+    # (no VM is started until it returns): under 1 KB/s for 30 s gives up, and
+    # the caller falls back to the newest image. 2026-12-18: one fetch sat on
+    # an open connection with nothing received, and jobs queued behind it.
+    git -C "$NL_REPO" -c http.lowSpeedLimit=1024 -c http.lowSpeedTime=30 \
+        fetch -q --force "$NL_REPO_URL" "+$1:refs/ci/head" &&
         git -C "$NL_REPO" rev-parse refs/ci/head
 }
 
