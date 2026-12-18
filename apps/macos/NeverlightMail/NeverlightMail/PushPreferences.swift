@@ -56,6 +56,17 @@ struct PushPreferences {
         nonmutating set { defaults.set(newValue, forKey: Key.pending) }
     }
 
+    /// The accounts this install made a subscription on, verified or not.
+    var holding: Set<String> {
+        Set(verified.keys).union(pending.values)
+    }
+
+    /// An account's subscription is gone.
+    func forget(accountId: String) {
+        verified[accountId] = nil
+        pending = pending.filter { $0.value != accountId }
+    }
+
     /// The endpoint made for `token`, if it's the last one made.
     func endpoint(for token: Data) -> String? {
         guard defaults.data(forKey: Key.endpointToken) == token else { return nil }

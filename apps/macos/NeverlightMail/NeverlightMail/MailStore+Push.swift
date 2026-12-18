@@ -47,11 +47,16 @@ extension MailStore {
         _ = try await session.push_unsubscribe(deviceClientId)
     }
 
-    /// Destroy this install's subscriptions on every connected account; the
-    /// accounts that failed, with why.
-    func pushUnsubscribeAll(deviceClientId: String) async -> [String: String] {
+    /// Destroy this install's subscriptions on every connected account and
+    /// every account `holding` one; the accounts that failed, with why. One
+    /// holding a subscription but not connected has failed: it's still there.
+    func pushUnsubscribeAll(deviceClientId: String, holding: Set<String>) async -> [String: String] {
         var failed: [String: String] = [:]
-        for (accountId, session) in sessions {
+        for accountId in holding.union(sessions.keys) {
+            guard let session = sessions[accountId] else {
+                failed[accountId] = storeErrorMessage(MailStoreError.noSession)
+                continue
+            }
             do {
                 _ = try await session.push_unsubscribe(deviceClientId)
             } catch {

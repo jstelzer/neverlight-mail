@@ -12,6 +12,9 @@ import UIKit
 /// each server pushes its verification code, which the app sends back.
 /// Off, every subscription this install made is destroyed and its keys
 /// forgotten.
+///
+/// Every step runs in one lane (`inPushLane`), in order: turning push off
+/// waits for a subscribe already under way, then destroys what it made.
 extension MailState {
     func requestPushChoice(_ choice: PushChoice) {
         Task {
@@ -20,6 +23,17 @@ extension MailState {
             case .off: await turnPushOff()
             }
         }
+    }
+
+    /// Run `work` after every push step asked for before it.
+    func inPushLane(_ work: @escaping @MainActor () async -> Void) async {
+        let previous = pushLane
+        let task = Task { @MainActor in
+            await previous?.value
+            await work()
+        }
+        pushLane = task
+        await task.value
     }
 
     func turnPushOn() async {
@@ -37,7 +51,7 @@ extension MailState {
         pushPreferences.choice = .off
         pushPhase = .stopping
         Self.unregisterForRemotePushes()
-        await removePushSubscriptions()
+        await inPushLane { await self.removePushSubscriptions() }
     }
 
     /// After every connect: subscribe again if push is on (a new account, a
@@ -53,13 +67,17 @@ extension MailState {
                 pushPhase = .off
                 return
             }
-            await removePushSubscriptions()
+            await inPushLane { await self.removePushSubscriptions() }
         }
     }
 
     /// The system gave this device's APNs token: get the relay endpoint for
     /// it and subscribe every account there.
     func pushTokenArrived(_ token: Data) async {
+        await inPushLane { await self.subscribeAll(token: token) }
+    }
+
+    private func subscribeAll(token: Data) async {
         guard pushPreferences.choice == .on else { return }
         do {
             let keys = try PushKeychain.loadOrCreate()
@@ -97,7 +115,7 @@ extension MailState {
             let id = notice["pushSubscriptionId"] as? String,
             let code = notice["verificationCode"] as? String
         else { return }
-        await verifyPush(id: id, code: code)
+        await inPushLane { await self.verifyPush(id: id, code: code) }
     }
 
     func verifyPush(id: String, code: String) async {
@@ -118,12 +136,25 @@ extension MailState {
     }
 
     /// Before an account is removed: its subscription goes first, or its
-    /// server would keep pushing for it.
-    func removePushSubscription(accountId: String) async {
-        guard let keys = try? PushKeychain.load() else { return }
-        try? await store.pushUnsubscribe(accountId: accountId, deviceClientId: keys.deviceClientId)
-        pushPreferences.verified[accountId] = nil
-        pushAccounts[accountId] = nil
+    /// server would keep pushing for it after its credentials are gone. A
+    /// failure stops the removal; nil when there was nothing to destroy or
+    /// it's destroyed.
+    func removePushSubscription(accountId: String) async -> String? {
+        var failure: String?
+        await inPushLane {
+            guard let keys = try? PushKeychain.load() else { return }
+            do {
+                try await self.store.pushUnsubscribe(accountId: accountId, deviceClientId: keys.deviceClientId)
+            } catch MailStoreError.noSession where !self.pushPreferences.holding.contains(accountId) {
+                // Never connected here, and nothing recorded: nothing to destroy.
+            } catch {
+                failure = errorMessage(error)
+                return
+            }
+            self.pushPreferences.forget(accountId: accountId)
+            self.pushAccounts[accountId] = nil
+        }
+        return failure
     }
 
     /// Codes that came before their subscription's id did.
@@ -160,8 +191,12 @@ extension MailState {
             pushPhase = .off
             return
         }
-        let failed = await store.pushUnsubscribeAll(deviceClientId: keys.deviceClientId)
+        let failed = await store.pushUnsubscribeAll(
+            deviceClientId: keys.deviceClientId, holding: pushPreferences.holding)
         pushAccounts = failed.mapValues { .failed($0) }
+        for accountId in pushPreferences.holding where failed[accountId] == nil {
+            pushPreferences.forget(accountId: accountId)
+        }
         guard failed.isEmpty else {
             pushPhase = .failed(
                 "Push is off, but some accounts couldn't be told yet; they'll be told after the next connect.")

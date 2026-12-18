@@ -47,7 +47,12 @@ extension MailState {
 
     func removeAccount(_ accountId: String) async {
         settingsStatus = .working
-        await removePushSubscription(accountId: accountId)
+        if let failure = await removePushSubscription(accountId: accountId) {
+            settingsStatus = .failed(
+                "The account wasn't removed: its server still pushes to this device, and that couldn't be stopped (\(failure)). Try again once it connects."
+            )
+            return
+        }
         do {
             try await ffi_remove_account(accountId)
         } catch {

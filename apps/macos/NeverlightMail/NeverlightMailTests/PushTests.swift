@@ -99,6 +99,16 @@ final class PushTests: XCTestCase {
         XCTAssertNil(prefs.endpoint(for: Data([3])))
     }
 
+    func testHoldingIsVerifiedAndPendingUntilForgotten() throws {
+        let prefs = try preferences()
+        prefs.verified = ["a": "s1"]
+        prefs.pending = ["s2": "b", "s3": "a"]
+        XCTAssertEqual(prefs.holding, ["a", "b"])
+        prefs.forget(accountId: "a")
+        XCTAssertEqual(prefs.holding, ["b"])
+        XCTAssertEqual(prefs.pending, ["s2": "b"])
+    }
+
     func testClearingKeepsTheChoice() throws {
         let prefs = try preferences()
         prefs.choice = .on
@@ -117,6 +127,28 @@ final class PushTests: XCTestCase {
 /// can be before the call that made it returns the id (#311).
 @MainActor
 final class PushVerificationOrderTests: XCTestCase {
+    /// Turning push off waits for a subscribe under way, so it destroys
+    /// what that subscribe made instead of racing it.
+    func testPushStepsRunInOrder() async {
+        let state = MailState()
+        var order: [String] = []
+        async let first: Void = state.inPushLane {
+            try? await Task.sleep(for: .milliseconds(100))
+            order.append("subscribe")
+        }
+        try? await Task.sleep(for: .milliseconds(10))
+        await state.inPushLane { order.append("unsubscribe") }
+        await first
+        XCTAssertEqual(order, ["subscribe", "unsubscribe"])
+    }
+
+    /// Turning off with an account that holds a subscription but isn't
+    /// connected: it isn't done, so the keys must stay.
+    func testAnUnconnectedAccountHoldingASubscriptionFails() async {
+        let failed = await MailStore().pushUnsubscribeAll(deviceClientId: "neverlight-ios-1", holding: ["acct"])
+        XCTAssertEqual(Set(failed.keys), ["acct"])
+    }
+
     func testACodeBeforeItsSubscriptionIsKept() async {
         let state = MailState()
         await state.verifyPush(id: "sub-early", code: "1234")
