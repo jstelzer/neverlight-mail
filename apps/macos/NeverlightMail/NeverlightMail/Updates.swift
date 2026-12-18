@@ -34,8 +34,9 @@ final class AppUpdates {
         self.controller = controller
         checks = controller.updater.automaticallyChecksForUpdates ? .automatic : .manual
         canCheckObservation = controller.updater.observe(\.canCheckForUpdates, options: [.initial, .new]) {
-            [weak self] updater, _ in
-            let canCheck = updater.canCheckForUpdates
+            [weak self] _, change in
+            // The change carries the value: KVO calls this off the main actor.
+            let canCheck = change.newValue ?? false
             Task { @MainActor in self?.canCheck = canCheck }
         }
         #endif
@@ -90,17 +91,23 @@ struct UpdateSettingsView: View {
                     Text("A development build doesn't update itself.")
                 }
             }
-            Section("What a check sends") {
-                Text(
-                    "Once a day (or when you choose Check for Updates…), the app asks GitHub for the latest release's list of updates. GitHub sees this Mac's address and the app's version. Nothing else is sent: no account, no mail, no system details."
-                )
-                Text(
-                    "An update installs only when you say so, and only if it's signed with Neverlight Mail's update key and by its Apple developer team."
-                )
-            }
-            .font(.callout)
+            Section("What a check sends") { UpdateExplainer() }
+                .font(.callout)
         }
         .formStyle(.grouped)
+    }
+}
+
+/// What an update check sends and what installs: the Updates pane and the
+/// first run's updates step say it in the same words (#323).
+struct UpdateExplainer: View {
+    var body: some View {
+        Text(
+            "Once a day (or when you choose Check for Updates…), the app asks GitHub for the latest release's list of updates. GitHub sees this Mac's address and the app's version. Nothing else is sent: no account, no mail, no system details."
+        )
+        Text(
+            "An update installs only when you say so, and only if it's signed with Neverlight Mail's update key and by its Apple developer team."
+        )
     }
 }
 #endif

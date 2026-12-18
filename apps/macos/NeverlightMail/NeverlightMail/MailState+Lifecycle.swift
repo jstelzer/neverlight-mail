@@ -68,7 +68,9 @@ extension MailState {
             }
             await store.snapshotUnreadBaseline()
             updateApplicationBadge()
-            await requestNotificationPermission()
+            // The system is asked only for banners chosen (#323), never cold.
+            await settleBannerChoice()
+            if Self.asksPermissionAtLaunch(bannerChoice) { await requestNotificationPermission() }
             diagnosticsIdleAvailable = true
             await refreshDiagnosticsSnapshot()
             startIdleWatch()
@@ -81,6 +83,7 @@ extension MailState {
             #if os(iOS)
             Self.scheduleBackgroundRefresh()
             #endif
+            if !hasPerformedInitialConnect { showFirstRunIfDue() }
             hasPerformedInitialConnect = true
         } catch {
             let msg = errorMessage(error)
