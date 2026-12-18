@@ -27,6 +27,7 @@ apps/
   html-view-wpe/        nl-html-view on Linux: the HTML view helper, WPE WebKit via PyGObject (uv, ruff)
   macos/                SwiftUI app (macOS + iOS) + Xcode project (xcodegen)
     neverlight-mail-ffi/   swift-bridge FFI crate, a workspace member
+  push-relay/           the APNs relay for iOS push (#311): a Cloudflare Worker at apn.neverlight.com, plain JS, no deps
 ```
 
 Dependency flow: `html-safe-md`, `oauth` -> `core` -> the three frontends
@@ -73,7 +74,7 @@ workspace crate and is used by the frontends only. `test-support` depends on
   targets aren't listed (Linux doesn't need them); add them with
   `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`.
 - **Tools:** `mise.toml` + `mise.lock` pin `just`, `jq` (the interop
-  recipes), `cargo-deny` and `osv-scanner` (`check-security`), and `uv` and `ruff` (the Linux
+  recipes), `node` (the push relay's tests), `cargo-deny` and `osv-scanner` (`check-security`), and `uv` and `ruff` (the Linux
   HTML view helper), plus (macOS only)
   `xcodegen` and `ripgrep` (the macOS justfile pipes xcodebuild through
   `rg`). The interop recipes also need Docker with Compose. Run `mise install`. Bump with `mise lock --platform
@@ -87,7 +88,7 @@ workspace crate and is used by the frontends only. `test-support` depends on
 
 ```sh
 just all            # everything this host can build + test (what CI runs)
-just check          # file sizes, Tart export, architecture, fmt --check, clippy -D warnings, workspace tests (minus FFI), ruff on the Linux HTML view helper
+just check          # file sizes, Tart export, architecture, fmt --check, clippy -D warnings, workspace tests (minus FFI), ruff on the Linux HTML view helper, the push relay's tests
 just test-wpe       # the Linux HTML view helper's tests (needs WPE WebKit 2.0: abyss, not CI)
 just tla Drafts     # model-check a TLA+ model (crates/core/tla) by hand; never in CI (#298): needs Java and tla2tools.jar
 just check-architecture # crate boundaries (each member's deny.toml) and code rules (#32)
@@ -99,6 +100,8 @@ just test-cyrus     # the same suites (minus OAuth and the vacation response, of
 just test-james     # the same suites (minus OAuth and James's known differences) against a throwaway Apache James (Docker Compose; amd64, emulated on Apple silicon)
 just test-interop   # all three, one after the other (what the Interop workflow runs)
 just test-fastmail  # the same suites against Fastmail as two test users (1Password or env tokens; the Fastmail workflow)
+just relay-test     # the APNs relay's tests (Node; part of `just check`)
+just relay-deploy   # deploy the relay to Cloudflare (CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID)
 just check-security # cargo deny: advisories, licenses, bans, sources (deny.toml); osv-scanner on the Linux HTML view helper's uv.lock (needs network)
 just linux just check   # the Linux checks (COSMIC included) in a container, from macOS too
 just linux-shell    # a shell in it; `just linux <cmd>` runs any command there

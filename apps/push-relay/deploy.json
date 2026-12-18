@@ -1,0 +1,10 @@
+{
+  "main_module": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "bindings": [
+    { "type": "plain_text", "name": "APNS_TEAM_ID", "text": "38HTR6NG9Q" },
+    { "type": "plain_text", "name": "APNS_TOPIC", "text": "com.neverlight.mail" }
+  ],
+  "keep_bindings": ["secret_text"],
+  "observability": { "enabled": false, "logs": { "enabled": false, "invocation_logs": false } }
+}

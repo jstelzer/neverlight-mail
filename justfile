@@ -14,7 +14,7 @@ default: check
 all: check apple
 
 # file sizes, fmt check, clippy (warnings are errors), workspace tests
-check: file-size tart-export-check check-architecture fmt clippy test lint-wpe
+check: file-size tart-export-check check-architecture fmt clippy test lint-wpe relay-test
 
 # Fail on a tracked .rs file over 500 lines or .swift file over 400
 # (docs/code-conventions.md). Files that were already over when the check
@@ -90,6 +90,41 @@ tla model *args:
     trap 'rm -rf "$meta"; rm -f {{model}}_TTrace_*' EXIT
     java -XX:+UseParallelGC -cp "$jar" tlc2.TLC -workers auto -metadir "$meta" \
         -config "{{model}}.cfg" {{args}} "{{model}}.tla"
+
+# The APNs relay's tests (apps/push-relay, #311), on Node's own runner
+relay-test:
+    cd apps/push-relay && node --test test/*.test.js
+
+# Its modules and deploy.json's settings; secrets set before are kept.
+# Needs CLOUDFLARE_API_TOKEN (Workers Scripts: Edit) and CLOUDFLARE_ACCOUNT_ID.
+# Deploy the APNs relay to Cloudflare (apn.neverlight.com)
+relay-deploy: relay-test
+    #!/usr/bin/env bash
+    set -euo pipefail
+    : "${CLOUDFLARE_API_TOKEN:?set CLOUDFLARE_API_TOKEN (Workers Scripts: Edit)}"
+    : "${CLOUDFLARE_ACCOUNT_ID:?set CLOUDFLARE_ACCOUNT_ID}"
+    cd apps/push-relay
+    curl -fsS -X PUT -o /dev/null -w "deployed: HTTP %{http_code}\n" \
+        -H @<(printf 'Authorization: Bearer %s\n' "$CLOUDFLARE_API_TOKEN") \
+        "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/scripts/neverlight-push-relay" \
+        -F "metadata=<deploy.json;type=application/json" \
+        -F "worker.js=@src/worker.js;type=application/javascript+module" \
+        -F "apns.js=@src/apns.js;type=application/javascript+module" \
+        -F "capability.js=@src/capability.js;type=application/javascript+module"
+
+# The value comes from stdin, never an argument:
+# `op read op://… | just relay-secret APNS_KEY`.
+# Set one of the relay's secrets (RELAY_KEY, APNS_KEY, APNS_KEY_ID)
+relay-secret name:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    : "${CLOUDFLARE_API_TOKEN:?set CLOUDFLARE_API_TOKEN (Workers Scripts: Edit)}"
+    : "${CLOUDFLARE_ACCOUNT_ID:?set CLOUDFLARE_ACCOUNT_ID}"
+    jq -Rs --arg name "{{name}}" '{name: $name, text: ., type: "secret_text"}' |
+        curl -fsS -X PUT -o /dev/null -w "{{name}}: HTTP %{http_code}\n" \
+            -H @<(printf 'Authorization: Bearer %s\n' "$CLOUDFLARE_API_TOKEN") \
+            -H 'Content-Type: application/json' --data-binary @- \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/scripts/neverlight-push-relay/secrets"
 
 clippy:
     cargo clippy --locked --workspace --exclude neverlight-mail-ffi --all-targets -- -D warnings

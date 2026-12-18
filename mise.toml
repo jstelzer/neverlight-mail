@@ -32,6 +32,10 @@ osv-scanner = "2.7.1"
 uv = "0.13.15"
 ruff = "0.17.7"
 
+# apps/push-relay (#311): the APNs relay's tests (`just relay-test`, node
+# --test; the relay has no dependencies).
+node = "24.22.2"
+
 # apps/macos: xcodegen generates the Xcode project; the justfile filters
 # xcodebuild output through rg.
 xcodegen = { version = "2.49.0", os = ["macos"] }
