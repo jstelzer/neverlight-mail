@@ -69,32 +69,31 @@ extension MailState {
     }
 
     /// Compare current unread counts to snapshot, notify if new mail arrived
+    /// A banner for new mail the refresh found. An account whose server
+    /// pushes new mail (#311) is left out: the push has its banner, so two
+    /// would show, whether or not the app is running or in front.
     func checkAndNotifyNewMail() async {
         guard await notificationsEnabled() else { return }
-        let delta = await store.unreadDeltaSinceBaseline()
-        guard delta.totalNew > 0 else { return }
+        let delta = await store.unreadDeltaSinceBaseline(skipping: pushPreferences.pushedAccounts)
+        await Self.notify(delta)
+    }
 
+    static func notify(_ delta: MailStoreUnreadDelta) async {
+        guard delta.totalNew > 0 else { return }
         let content = UNMutableNotificationContent()
         content.sound = .default
+        content.title = "New Mail"
         if delta.inboxNew > 0 {
-            content.title = "New Mail"
             content.body =
                 delta.inboxNew == 1
                 ? "1 new message in Inbox"
                 : "\(delta.inboxNew) new messages in Inbox"
         } else {
-            content.title = "New Mail"
             content.body = "\(delta.totalNew) new message\(delta.totalNew == 1 ? "" : "s")"
         }
-
-        // Update badge to total unread across all inboxes
+        // The badge: unread across every inbox.
         content.badge = NSNumber(value: delta.totalInboxUnread)
-
-        let request = UNNotificationRequest(
-            identifier: UUID().uuidString,
-            content: content,
-            trigger: nil
-        )
+        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         try? await UNUserNotificationCenter.current().add(request)
     }
 
@@ -151,49 +150,16 @@ extension MailState {
             }
         }
 
-        // Compare live vs cached and notify
-        var totalNew: UInt32 = 0
-        var inboxNew: UInt32 = 0
-        for (accountId, folders) in liveFolders {
-            for folder in folders {
-                let key = "\(folder.mailboxId)-\(accountId)"
-                let previous = previousCounts[key] ?? 0
-                if folder.unreadCount > previous {
-                    let delta = folder.unreadCount - previous
-                    totalNew += delta
-                    if folder.name.uppercased() == "INBOX" {
-                        inboxNew += delta
-                    }
-                }
-            }
+        // Compare live vs cached and notify, but not for accounts whose
+        // server pushes new mail (#311).
+        let delta = MailStore.unreadDelta(
+            folders: liveFolders, baseline: previousCounts, skipping: PushPreferences().pushedAccounts)
+        #if os(iOS)
+        if delta.totalNew == 0 {
+            try? await UNUserNotificationCenter.current().setBadgeCount(delta.totalInboxUnread)
         }
-
-        guard totalNew > 0 else { return }
-
-        let content = UNMutableNotificationContent()
-        content.sound = .default
-        if inboxNew > 0 {
-            content.title = "New Mail"
-            content.body =
-                inboxNew == 1
-                ? "1 new message in Inbox"
-                : "\(inboxNew) new messages in Inbox"
-        } else {
-            content.title = "New Mail"
-            content.body = "\(totalNew) new message\(totalNew == 1 ? "" : "s")"
-        }
-
-        let totalUnread = liveFolders.values.flatMap { $0 }
-            .filter { $0.name.uppercased() == "INBOX" }
-            .reduce(0) { $0 + Int($1.unreadCount) }
-        content.badge = NSNumber(value: totalUnread)
-
-        let request = UNNotificationRequest(
-            identifier: UUID().uuidString,
-            content: content,
-            trigger: nil
-        )
-        try? await UNUserNotificationCenter.current().add(request)
+        #endif
+        await notify(delta)
     }
 
     #if os(iOS)

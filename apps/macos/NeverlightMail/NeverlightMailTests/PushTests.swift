@@ -109,6 +109,37 @@ final class PushTests: XCTestCase {
         XCTAssertEqual(prefs.pending, ["s2": "b"])
     }
 
+    func testOnlyVerifiedAccountsArePushedAndOnlyWhileOn() throws {
+        let prefs = try preferences()
+        prefs.verified = ["a": "s1"]
+        prefs.pending = ["s2": "b"]
+        XCTAssertEqual(prefs.pushedAccounts, [], "off")
+        prefs.choice = .on
+        XCTAssertEqual(prefs.pushedAccounts, ["a"], "b's server pushes nothing until it's verified")
+    }
+
+    // MARK: - No duplicate banners
+
+    private func inbox(_ account: String, unread: UInt32) -> FolderInfo {
+        FolderInfo(
+            name: "Inbox", path: "Inbox", unreadCount: unread, totalCount: 10, mailboxId: "in-\(account)",
+            accountId: account, role: "inbox", sortOrder: 0)
+    }
+
+    /// A pushed account's new mail has the push's banner: the refresh's
+    /// leaves it out, but its unread still counts toward the badge.
+    func testThePushedAccountsNewMailIsLeftToThePush() {
+        let folders = ["a": [inbox("a", unread: 5)], "b": [inbox("b", unread: 3)]]
+        let baseline = ["in-a-a": 2, "in-b-b": 1] as [String: UInt32]
+        let all = MailStore.unreadDelta(folders: folders, baseline: baseline, skipping: [])
+        XCTAssertEqual([all.totalNew, all.inboxNew], [5, 5])
+        let notPushed = MailStore.unreadDelta(folders: folders, baseline: baseline, skipping: ["a"])
+        XCTAssertEqual([notPushed.totalNew, notPushed.inboxNew], [2, 2])
+        XCTAssertEqual(notPushed.totalInboxUnread, 8)
+        let none = MailStore.unreadDelta(folders: folders, baseline: baseline, skipping: ["a", "b"])
+        XCTAssertEqual(none.totalNew, 0)
+    }
+
     func testClearingKeepsTheChoice() throws {
         let prefs = try preferences()
         prefs.choice = .on

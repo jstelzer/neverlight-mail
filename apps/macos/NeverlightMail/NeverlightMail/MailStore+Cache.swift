@@ -193,33 +193,32 @@ extension MailStore {
         unreadBaseline = snapshot
     }
 
-    func unreadDeltaSinceBaseline() -> MailStoreUnreadDelta {
+    /// New unread mail since the baseline, but none in `pushed`: accounts
+    /// whose server pushes new mail, which has its own banner (#311).
+    func unreadDeltaSinceBaseline(skipping pushed: Set<String>) -> MailStoreUnreadDelta {
+        Self.unreadDelta(folders: foldersByAccount, baseline: unreadBaseline, skipping: pushed)
+    }
+
+    /// `baseline` is keyed "mailboxId-accountId". The badge's inbox total
+    /// counts every account; the new mail, every account but `pushed`.
+    nonisolated static func unreadDelta(
+        folders: [String: [FolderInfo]], baseline: [String: UInt32], skipping pushed: Set<String>
+    ) -> MailStoreUnreadDelta {
         var totalNew: UInt32 = 0
         var inboxNew: UInt32 = 0
         var totalInboxUnread = 0
-
-        for (accountId, folders) in foldersByAccount {
-            for folder in folders {
-                let key = "\(folder.mailboxId)-\(accountId)"
-                let previous = unreadBaseline[key] ?? 0
-                if folder.unreadCount > previous {
-                    let delta = folder.unreadCount - previous
-                    totalNew += delta
-                    if folder.role == "inbox" || folder.name.uppercased() == "INBOX" {
-                        inboxNew += delta
-                    }
-                }
-                if folder.role == "inbox" || folder.name.uppercased() == "INBOX" {
-                    totalInboxUnread += Int(folder.unreadCount)
-                }
+        for (accountId, accountFolders) in folders {
+            for folder in accountFolders {
+                let isInbox = folder.role == "inbox" || folder.name.uppercased() == "INBOX"
+                if isInbox { totalInboxUnread += Int(folder.unreadCount) }
+                let previous = baseline["\(folder.mailboxId)-\(accountId)"] ?? 0
+                guard !pushed.contains(accountId), folder.unreadCount > previous else { continue }
+                let delta = folder.unreadCount - previous
+                totalNew += delta
+                if isInbox { inboxNew += delta }
             }
         }
-
-        return MailStoreUnreadDelta(
-            totalNew: totalNew,
-            inboxNew: inboxNew,
-            totalInboxUnread: totalInboxUnread
-        )
+        return MailStoreUnreadDelta(totalNew: totalNew, inboxNew: inboxNew, totalInboxUnread: totalInboxUnread)
     }
 
     func applyUnreadDelta(accountId: String, mailboxId: String, delta: Int32) {

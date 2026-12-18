@@ -20,7 +20,7 @@ struct PushSettingsView: View {
                 phaseRow
             } footer: {
                 Text(
-                    "Off until you turn it on. While Neverlight Mail is running it finds new mail itself; this is for when it isn't."
+                    "Off until you turn it on. Without it, Neverlight Mail finds new mail only while it runs. With it, an account's new mail is announced by the push alone, running or not, so it's never announced twice."
                 )
             }
 

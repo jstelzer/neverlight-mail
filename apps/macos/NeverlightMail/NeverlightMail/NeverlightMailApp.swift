@@ -13,11 +13,13 @@ class NotificationDelegate: NSObject, @preconcurrency UNUserNotificationCenterDe
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        // A push through the relay (#311): a verification code is sent back,
-        // and new mail is the running app's own to show, so it isn't shown.
+        // A push through the relay (#311). New mail shows: it's the only
+        // banner for a pushed account (the app's refresh leaves those out).
+        // A verification code is sent back and not shown.
         if notification.request.trigger is UNPushNotificationTrigger {
-            PushRouter.arrived(notification.request.content.userInfo)
-            completionHandler([])
+            let userInfo = notification.request.content.userInfo
+            PushRouter.arrived(userInfo)
+            completionHandler(PushRouter.isVerification(userInfo) ? [] : [.banner, .list, .sound])
             return
         }
         completionHandler([.banner, .sound, .badge])
@@ -46,8 +48,17 @@ enum PushRouter {
 
     /// A push through the relay: only its ciphertext (`nl.c`) goes on.
     static func arrived(_ userInfo: [AnyHashable: Any]) {
-        let carried = (userInfo["nl"] as? [String: Any])?["c"] as? String
+        let carried = PushNotice.carried(in: userInfo)
         Task { await state?.remotePushArrived(carried: carried) }
+    }
+
+    /// A server's verification code: nothing to show. A push that can't be
+    /// read shows as it came.
+    static func isVerification(_ userInfo: [AnyHashable: Any]) -> Bool {
+        guard let keys = try? PushKeychain.load(),
+            case .verification = PushNotice(carried: PushNotice.carried(in: userInfo), keys: keys)
+        else { return false }
+        return true
     }
 }
 
