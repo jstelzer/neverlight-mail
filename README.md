@@ -28,7 +28,10 @@ What the clients promise, and what holds them to it:
   changes.
 - **The only server is yours.** Every connection goes through one HTTP client
   builder, to your account's JMAP server and its sign-in endpoints. No
-  avatars, no favicons, no link previews, no analytics.
+  avatars, no favicons, no link previews, no analytics. The one exception is
+  opt-in: push notifications on macOS and iOS, off until you turn them on,
+  go through a relay that carries only ciphertext it can't read and keeps
+  nothing; see [Push notifications](docs/push-notifications.md).
 - **Senders learn nothing from your reading.** No read receipts, no remote
   content, nothing loaded when a message opens.
 - **Secrets never touch the disk in clear text.** Tokens and passwords live

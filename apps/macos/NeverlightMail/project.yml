@@ -29,8 +29,12 @@ targets:
       configs:
         Debug:
           FFI_PROFILE: debug
+          # The APNs environment (#311): a Debug build's device token is the
+          # sandbox's; PushRelay.environment says the same to the relay.
+          APS_ENVIRONMENT: development
         Release:
           FFI_PROFILE: release
+          APS_ENVIRONMENT: production
       base:
         FFI_TARGET_DIR: $(PROJECT_DIR)/../../../target
         PRODUCT_BUNDLE_IDENTIFIER: com.neverlight.mail
@@ -109,6 +113,8 @@ targets:
         com.apple.security.network.client: true
         keychain-access-groups:
           - $(AppIdentifierPrefix)com.neverlight.mail
+        # Push through the APNs relay (#311), opt-in in Settings.
+        com.apple.developer.aps-environment: $(APS_ENVIRONMENT)
 
   # nl-html-view: a message's original HTML in WKWebView for clients that
   # don't link WebKit, over crates/html-view's protocol (#36). Built from the
@@ -152,6 +158,11 @@ targets:
       - path: ../neverlight-mail-ffi/generated/neverlight-mail-ffi/neverlight-mail-ffi.swift
         group: Bridge
     settings:
+      configs:
+        Debug:
+          APS_ENVIRONMENT: development
+        Release:
+          APS_ENVIRONMENT: production
       base:
         # The FFI static library, linked where cargo builds it for the SDK
         # (release only: the iOS recipes build no debug library).
@@ -217,6 +228,8 @@ targets:
       properties:
         keychain-access-groups:
           - $(AppIdentifierPrefix)com.neverlight.mail
+        # Push through the APNs relay (#311), opt-in in Settings.
+        aps-environment: $(APS_ENVIRONMENT)
 
   NeverlightMailTests:
     type: bundle.unit-test

@@ -415,3 +415,36 @@ pub async fn ffi_fixture_async_panic() -> Result<u32, FfiError> {
     })
     .await
 }
+
+/// Core's `Subscribed` in `state`, through the real conversion (#311).
+pub fn ffi_fixture_subscribed(
+    state: super::declarations::FfiSubscriptionState,
+) -> super::declarations::FfiSubscribed {
+    use super::declarations::FfiSubscriptionState;
+    use neverlight_mail_core::push_subscription::Subscribed;
+    let id = "sub-1".to_owned();
+    match state {
+        FfiSubscriptionState::Verified => Subscribed::Verified { id },
+        FfiSubscriptionState::AwaitsVerification => Subscribed::AwaitsVerification { id },
+    }
+    .into()
+}
+
+/// A push target through core's `PushTarget` and back.
+pub fn ffi_fixture_echo_push_target(
+    value: super::declarations::FfiPushTarget,
+) -> super::declarations::FfiPushTarget {
+    let target = neverlight_mail_core::push_subscription::PushTarget::from(value);
+    super::declarations::FfiPushTarget {
+        device_client_id: target.device_client_id,
+        url: target.url,
+        p256dh: target.p256dh,
+        auth: target.auth,
+    }
+}
+
+pub fn ffi_fixture_echo_unsubscribed(
+    value: super::declarations::FfiUnsubscribed,
+) -> super::declarations::FfiUnsubscribed {
+    value
+}

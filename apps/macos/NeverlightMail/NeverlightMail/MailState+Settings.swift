@@ -47,6 +47,7 @@ extension MailState {
 
     func removeAccount(_ accountId: String) async {
         settingsStatus = .working
+        await removePushSubscription(accountId: accountId)
         do {
             try await ffi_remove_account(accountId)
         } catch {

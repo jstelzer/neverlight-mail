@@ -1,0 +1,125 @@
+import CryptoKit
+import XCTest
+
+@testable import NeverlightMail
+
+/// Push through the APNs relay (#311): decrypting what a server pushes, the
+/// bridge types, and the bookkeeping kept between launches.
+final class PushTests: XCTestCase {
+    // RFC 8291 §5, checked against an independent decryptor.
+    private let vectorPrivate = "q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94"
+    private let vectorPublic =
+        "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4"
+    private let vectorAuth = "BTBZMqHH6r4Tts7J_aSIgg"
+    private let vectorBody =
+        "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN"
+
+    private func vectorKey() throws -> P256.KeyAgreement.PrivateKey {
+        try P256.KeyAgreement.PrivateKey(rawRepresentation: XCTUnwrap(Base64URL.decode(vectorPrivate)))
+    }
+
+    func testTheRFC8291VectorDecrypts() throws {
+        let key = try vectorKey()
+        XCTAssertEqual(Base64URL.encode(key.publicKey.x963Representation), vectorPublic)
+        let plain = try WebPush.decrypt(
+            XCTUnwrap(Base64URL.decode(vectorBody)), privateKey: key,
+            authSecret: XCTUnwrap(Base64URL.decode(vectorAuth)))
+        XCTAssertEqual(String(decoding: plain, as: UTF8.self), "When I grow up, I want to be a watermelon")
+    }
+
+    func testAChangedByteOrAnotherKeyFails() throws {
+        var body = try XCTUnwrap(Base64URL.decode(vectorBody))
+        body[body.count - 20] ^= 1
+        let auth = try XCTUnwrap(Base64URL.decode(vectorAuth))
+        XCTAssertThrowsError(try WebPush.decrypt(body, privateKey: vectorKey(), authSecret: auth))
+        let original = try XCTUnwrap(Base64URL.decode(vectorBody))
+        XCTAssertThrowsError(
+            try WebPush.decrypt(original, privateKey: P256.KeyAgreement.PrivateKey(), authSecret: auth))
+    }
+
+    func testAShortBodyIsTruncated() {
+        XCTAssertThrowsError(
+            try WebPush.decrypt(
+                Data(count: 30), privateKey: P256.KeyAgreement.PrivateKey(), authSecret: Data(count: 16))
+        ) { error in
+            XCTAssertEqual(error as? WebPush.Failure, .truncated)
+        }
+    }
+
+    func testANewIdentityPublishesWhatASubscriptionSends() throws {
+        let keys = PushKeys.generate()
+        XCTAssertEqual(Base64URL.decode(keys.p256dh)?.count, 65)
+        XCTAssertEqual(Base64URL.decode(keys.auth)?.count, 16)
+        XCTAssertTrue(keys.deviceClientId.hasSuffix(keys.installId))
+    }
+
+    // MARK: - The bridge (#33)
+
+    func testASubscriptionCrossesInBothStates() {
+        XCTAssertEqual(MailStore.pushState(ffi_fixture_subscribed(.Verified)), .subscribed(id: "sub-1"))
+        XCTAssertEqual(
+            MailStore.pushState(ffi_fixture_subscribed(.AwaitsVerification)), .awaitingVerification(id: "sub-1"))
+    }
+
+    func testAPushTargetCrossesBothWays() {
+        let echoed = ffi_fixture_echo_push_target(
+            FfiPushTarget(
+                device_client_id: RustString("neverlight-ios-1"),
+                url: RustString("https://apn.example/p/é"),
+                p256dh: RustString("BPUB"),
+                auth: RustString("AUTH")
+            ))
+        XCTAssertEqual(echoed.device_client_id.toString(), "neverlight-ios-1")
+        XCTAssertEqual(echoed.url.toString(), "https://apn.example/p/é")
+        XCTAssertEqual(echoed.p256dh.toString(), "BPUB")
+        XCTAssertEqual(echoed.auth.toString(), "AUTH")
+        XCTAssertEqual(ffi_fixture_echo_unsubscribed(FfiUnsubscribed(destroyed: 7)).destroyed, 7)
+    }
+
+    // MARK: - Bookkeeping
+
+    private func preferences() throws -> PushPreferences {
+        let name = "push-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        return PushPreferences(defaults: defaults)
+    }
+
+    func testOffUntilTurnedOn() throws {
+        let prefs = try preferences()
+        XCTAssertEqual(prefs.choice, .off)
+        prefs.choice = .on
+        XCTAssertEqual(prefs.choice, .on)
+    }
+
+    func testAnEndpointIsReusedOnlyForItsToken() throws {
+        let prefs = try preferences()
+        prefs.remember(endpoint: "https://apn.example/p/a", for: Data([1, 2]))
+        XCTAssertEqual(prefs.endpoint(for: Data([1, 2])), "https://apn.example/p/a")
+        XCTAssertNil(prefs.endpoint(for: Data([3])))
+    }
+
+    func testClearingKeepsTheChoice() throws {
+        let prefs = try preferences()
+        prefs.choice = .on
+        prefs.verified = ["acct": "s1"]
+        prefs.pending = ["s2": "acct"]
+        prefs.remember(endpoint: "https://apn.example/p/a", for: Data([1]))
+        prefs.clear()
+        XCTAssertEqual(prefs.choice, .on)
+        XCTAssertEqual(prefs.verified, [:])
+        XCTAssertEqual(prefs.pending, [:])
+        XCTAssertNil(prefs.endpoint(for: Data([1])))
+    }
+}
+
+/// A server pushes its code as soon as it makes the subscription, which
+/// can be before the call that made it returns the id (#311).
+@MainActor
+final class PushVerificationOrderTests: XCTestCase {
+    func testACodeBeforeItsSubscriptionIsKept() async {
+        let state = MailState()
+        await state.verifyPush(id: "sub-early", code: "1234")
+        XCTAssertEqual(state.pushEarlyCodes, ["sub-early": "1234"])
+    }
+}

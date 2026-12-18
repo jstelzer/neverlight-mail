@@ -1,0 +1,76 @@
+import Foundation
+
+/// Whether this install asked for push through the relay (#311). Off until
+/// the user turns it on in Settings.
+enum PushChoice: String, Sendable {
+    case on
+    case off
+}
+
+/// What the settings pane shows about push as a whole.
+enum PushPhase: Equatable, Sendable {
+    case off
+    /// Turning on, or subscribing the accounts.
+    case starting
+    case on
+    /// Turning off, unsubscribing the accounts.
+    case stopping
+    case failed(String)
+}
+
+/// Push's bookkeeping, none of it secret (the keys are in the keychain,
+/// `PushKeychain`): the choice, each account's verified subscription, the
+/// subscriptions waiting for their code, and the relay endpoint for the
+/// current device token. The endpoint is kept because the relay seals each
+/// one afresh: a new endpoint every launch would replace every subscription
+/// and wait for its code again.
+struct PushPreferences {
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    private enum Key {
+        static let choice = "push.choice"
+        static let verified = "push.verified"
+        static let pending = "push.pending"
+        static let endpointToken = "push.endpoint.token"
+        static let endpointURL = "push.endpoint.url"
+    }
+
+    var choice: PushChoice {
+        get { defaults.string(forKey: Key.choice).flatMap(PushChoice.init(rawValue:)) ?? .off }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: Key.choice) }
+    }
+
+    /// Account id → the subscription it verified.
+    var verified: [String: String] {
+        get { defaults.dictionary(forKey: Key.verified) as? [String: String] ?? [:] }
+        nonmutating set { defaults.set(newValue, forKey: Key.verified) }
+    }
+
+    /// Subscription id → its account, until its code is sent back.
+    var pending: [String: String] {
+        get { defaults.dictionary(forKey: Key.pending) as? [String: String] ?? [:] }
+        nonmutating set { defaults.set(newValue, forKey: Key.pending) }
+    }
+
+    /// The endpoint made for `token`, if it's the last one made.
+    func endpoint(for token: Data) -> String? {
+        guard defaults.data(forKey: Key.endpointToken) == token else { return nil }
+        return defaults.string(forKey: Key.endpointURL)
+    }
+
+    func remember(endpoint: String, for token: Data) {
+        defaults.set(token, forKey: Key.endpointToken)
+        defaults.set(endpoint, forKey: Key.endpointURL)
+    }
+
+    /// Forget everything but the choice.
+    func clear() {
+        for key in [Key.verified, Key.pending, Key.endpointToken, Key.endpointURL] {
+            defaults.removeObject(forKey: key)
+        }
+    }
+}

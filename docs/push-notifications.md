@@ -1,0 +1,65 @@
+# Push notifications (macOS and iOS)
+
+The Apple apps can tell you about new mail while they aren't running. It's
+**off until you turn it on**: Settings → Notifications ("Notify me of new
+mail when the app isn't running"). Leave it off and nothing below happens:
+the app finds new mail itself while it runs (and, on iOS, when the system
+gives it background time), and talks to no server but your mail server.
+
+## How it works
+
+1. When you turn it on, the app makes a key pair and a secret that exist
+   only on this device (kept in its keychain, never backed up or synced),
+   and asks Apple for a device token.
+2. It sends the device token to the relay, `apn.neverlight.com`, which gives
+   back a URL with the token sealed inside it. The relay keeps nothing.
+3. It asks each of your mail servers to push to that URL when new mail
+   arrives (a JMAP `PushSubscription`, RFC 8620 §7.2), with the public half
+   of the key. The server confirms it by pushing a code, which the app sends
+   back.
+4. When mail arrives, your server encrypts a short notice to the device's key
+   (Web Push, RFC 8291) and posts it to the URL. The relay opens the URL to
+   find the device, and hands the encrypted notice to Apple, which delivers
+   it.
+
+Turning it off deletes every subscription this device made on your servers,
+and the key.
+
+## Who can see what
+
+**The relay can't read anything, and neither can Apple.** Each notice is
+encrypted by your mail server to a key that never leaves this device. The
+relay and Apple carry ciphertext. The notice itself says only which kinds of
+data changed (JMAP's `StateChange`): no sender, no subject, no message.
+
+- **The relay** sees that a notice arrived, when, and the device token it
+  goes to (only while passing it on). It stores nothing and logs nothing:
+  no database, no request logs. The URL is the only place the token lives,
+  sealed with a key only the relay has.
+- **Apple** sees what it sees for any push: that this app got one, and when.
+- **Your mail server** sees the relay URL and the public key, and pushes to
+  it. It already knows when your mail arrives.
+
+The banner says only that new mail arrived.
+
+## Running your own relay
+
+The relay is `apps/push-relay`, a small Cloudflare Worker with no
+dependencies; its `CLAUDE.md` covers deploying it. Apple delivers a push only
+when it's signed by the developer team that owns the app, so a relay of your
+own also needs your own build of the app:
+
+1. Build the app under your own Apple developer team and bundle ID
+   (`apps/macos/NeverlightMail/project.yml`), with the Push Notifications
+   capability.
+2. Make an APNs key for that team, and deploy the relay with it, your team
+   ID and your bundle ID (`deploy.json`, `just relay-secret`).
+3. Point the app at your relay: `PushRelay.base` in
+   `apps/macos/NeverlightMail/NeverlightMail/PushRelay.swift`.
+
+## Servers
+
+Push needs a server that supports JMAP `PushSubscription` and new-mail
+pushes (`EmailDelivery`). Fastmail does. A server that refuses a
+subscription shows why under Settings → Notifications; the app still finds
+new mail while it runs.

@@ -77,6 +77,7 @@ extension MailState {
             checkAllAutoReplies()
             checkAllMaskedEmails()
             syncAllContacts()
+            await startPushIfChosen()
             #if os(iOS)
             Self.scheduleBackgroundRefresh()
             #endif

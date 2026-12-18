@@ -13,6 +13,13 @@ class NotificationDelegate: NSObject, @preconcurrency UNUserNotificationCenterDe
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
+        // A push through the relay (#311): a verification code is sent back,
+        // and new mail is the running app's own to show, so it isn't shown.
+        if notification.request.trigger is UNPushNotificationTrigger {
+            PushRouter.arrived(notification.request.content.userInfo)
+            completionHandler([])
+            return
+        }
         completionHandler([.banner, .sound, .badge])
     }
 
@@ -25,9 +32,48 @@ class NotificationDelegate: NSObject, @preconcurrency UNUserNotificationCenterDe
         #if os(macOS)
         NSApp.activate(ignoringOtherApps: true)
         #endif
+        if response.notification.request.trigger is UNPushNotificationTrigger {
+            PushRouter.arrived(response.notification.request.content.userInfo)
+        }
         completionHandler()
     }
 }
+
+/// Where the system's push callbacks reach the app's state (#311).
+@MainActor
+enum PushRouter {
+    static weak var state: MailState?
+
+    /// A push through the relay: only its ciphertext (`nl.c`) goes on.
+    static func arrived(_ userInfo: [AnyHashable: Any]) {
+        let carried = (userInfo["nl"] as? [String: Any])?["c"] as? String
+        Task { await state?.remotePushArrived(carried: carried) }
+    }
+}
+
+#if os(macOS)
+final class PushAppDelegate: NSObject, NSApplicationDelegate {
+    func application(_ application: NSApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
+        Task { await PushRouter.state?.pushTokenArrived(token) }
+    }
+
+    func application(_ application: NSApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        let message = error.localizedDescription
+        Task { PushRouter.state?.pushRegistrationFailed(message) }
+    }
+}
+#else
+final class PushAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
+        Task { await PushRouter.state?.pushTokenArrived(token) }
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        let message = error.localizedDescription
+        Task { PushRouter.state?.pushRegistrationFailed(message) }
+    }
+}
+#endif
 
 @main
 struct NeverlightMailApp: App {
@@ -37,6 +83,11 @@ struct NeverlightMailApp: App {
 
     // Owned here so the main window and Settings share one state.
     @State private var state = MailState()
+    #if os(macOS)
+    @NSApplicationDelegateAdaptor(PushAppDelegate.self) private var pushDelegate
+    #else
+    @UIApplicationDelegateAdaptor(PushAppDelegate.self) private var pushDelegate
+    #endif
 
     init() {
         UNUserNotificationCenter.current().delegate = Self.notificationDelegate
@@ -67,6 +118,7 @@ struct NeverlightMailApp: App {
         Window("Neverlight Mail", id: "main") {
             ContentView(state: state)
                 .frame(minWidth: 800, minHeight: 500)
+                .task { PushRouter.state = state }
         }
         .defaultSize(width: 1100, height: 700)
         .commands {
@@ -74,11 +126,18 @@ struct NeverlightMailApp: App {
         }
 
         Settings {
-            AccountSettingsView(state: state)
+            TabView {
+                AccountSettingsView(state: state)
+                    .tabItem { Label("Accounts", systemImage: "person.crop.circle") }
+                PushSettingsView(state: state)
+                    .frame(width: 680, height: 460)
+                    .tabItem { Label("Notifications", systemImage: "bell.badge") }
+            }
         }
         #else
         WindowGroup {
             ContentView(state: state)
+                .task { PushRouter.state = state }
         }
         #endif
     }
