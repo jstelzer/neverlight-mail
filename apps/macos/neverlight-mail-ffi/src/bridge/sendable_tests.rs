@@ -61,6 +61,7 @@ fn the_list_covers_every_opaque_type_swift_marks_sendable() {
         include_str!("declarations/outbox.rs"),
         include_str!("declarations/policy.rs"),
         include_str!("declarations/push.rs"),
+        include_str!("declarations/push_subscription.rs"),
         include_str!("declarations/search.rs"),
         include_str!("declarations/setup.rs"),
         include_str!("declarations/vacation.rs"),

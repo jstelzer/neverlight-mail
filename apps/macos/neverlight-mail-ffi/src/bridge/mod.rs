@@ -9,6 +9,7 @@ mod original;
 mod outbox;
 mod policy;
 mod push;
+mod push_subscription;
 mod search;
 mod session;
 mod settings;

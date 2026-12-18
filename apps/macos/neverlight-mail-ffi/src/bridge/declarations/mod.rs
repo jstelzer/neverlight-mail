@@ -1,9 +1,6 @@
 //! The swift-bridge declarations, alone so the lint expectation in `bridge/mod.rs`
-//! covers only bridges and their glue. One bridge per file: this one, `outbox.rs`
-//! (#11), `policy.rs` (#17), `setup.rs` (#128), `vacation.rs` (#178), `masked_email.rs` (#177), `contacts.rs` (#179) and
-//! `original.rs` (#35), `search.rs` (#222) and `push.rs` (#253),
-//! which reuse its types
-//! (`already_declared`).
+//! covers only bridges and their glue. One bridge per file: this one, and the
+//! others (one per feature, named for it), which reuse its types (`already_declared`).
 
 use super::*;
 
@@ -13,6 +10,7 @@ mod original;
 mod outbox;
 mod policy;
 mod push;
+mod push_subscription;
 mod search;
 mod setup;
 mod vacation;
@@ -24,6 +22,7 @@ pub(super) use policy::{
     FfiDoing, FfiFinish, FfiRecovery, FfiRefreshDecision, FfiResponse, FfiRetry, FfiUrgency,
 };
 pub(super) use push::{FfiPushChange, FfiPushKind};
+pub(super) use push_subscription::*;
 pub(super) use search::{
     FfiFound, FfiSearchOrder, FfiSearchRow, FfiServerState, FfiSnippetKind, FfiSnippetPart,
 };

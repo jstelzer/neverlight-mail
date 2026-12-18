@@ -5398,6 +5398,285 @@ extension FfiPushWaiter: Vectorizable {
 
 
 
+public struct FfiPushTarget {
+    public var device_client_id: RustString
+    public var url: RustString
+    public var p256dh: RustString
+    public var auth: RustString
+
+    public init(device_client_id: RustString,url: RustString,p256dh: RustString,auth: RustString) {
+        self.device_client_id = device_client_id
+        self.url = url
+        self.p256dh = p256dh
+        self.auth = auth
+    }
+
+    @inline(__always)
+    func intoFfiRepr() -> __swift_bridge__$FfiPushTarget {
+        { let val = self; return __swift_bridge__$FfiPushTarget(device_client_id: { let rustString = val.device_client_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), url: { let rustString = val.url.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), p256dh: { let rustString = val.p256dh.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), auth: { let rustString = val.auth.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); }()
+    }
+}
+extension __swift_bridge__$FfiPushTarget {
+    @inline(__always)
+    func intoSwiftRepr() -> FfiPushTarget {
+        { let val = self; return FfiPushTarget(device_client_id: RustString(ptr: val.device_client_id), url: RustString(ptr: val.url), p256dh: RustString(ptr: val.p256dh), auth: RustString(ptr: val.auth)); }()
+    }
+}
+extension __swift_bridge__$Option$FfiPushTarget {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiPushTarget> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiPushTarget>) -> __swift_bridge__$Option$FfiPushTarget {
+        if let v = val {
+            return __swift_bridge__$Option$FfiPushTarget(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiPushTarget(is_some: false, val: __swift_bridge__$FfiPushTarget())
+        }
+    }
+}
+public enum FfiSubscriptionState {
+    case Verified
+    case AwaitsVerification
+}
+extension FfiSubscriptionState {
+    func intoFfiRepr() -> __swift_bridge__$FfiSubscriptionState {
+        switch self {
+            case FfiSubscriptionState.Verified:
+                return __swift_bridge__$FfiSubscriptionState(tag: __swift_bridge__$FfiSubscriptionState$Verified)
+            case FfiSubscriptionState.AwaitsVerification:
+                return __swift_bridge__$FfiSubscriptionState(tag: __swift_bridge__$FfiSubscriptionState$AwaitsVerification)
+        }
+    }
+}
+extension __swift_bridge__$FfiSubscriptionState {
+    func intoSwiftRepr() -> FfiSubscriptionState {
+        switch self.tag {
+            case __swift_bridge__$FfiSubscriptionState$Verified:
+                return FfiSubscriptionState.Verified
+            case __swift_bridge__$FfiSubscriptionState$AwaitsVerification:
+                return FfiSubscriptionState.AwaitsVerification
+            default:
+                fatalError("Unreachable")
+        }
+    }
+}
+extension __swift_bridge__$Option$FfiSubscriptionState {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiSubscriptionState> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiSubscriptionState>) -> __swift_bridge__$Option$FfiSubscriptionState {
+        if let v = val {
+            return __swift_bridge__$Option$FfiSubscriptionState(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiSubscriptionState(is_some: false, val: __swift_bridge__$FfiSubscriptionState())
+        }
+    }
+}
+extension FfiSubscriptionState: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiSubscriptionState$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiSubscriptionState$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: Self) {
+        __swift_bridge__$Vec_FfiSubscriptionState$push(vecPtr, value.intoFfiRepr())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiSubscriptionState$pop(vecPtr)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiSubscriptionState$get(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiSubscriptionState$get_mut(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<Self> {
+        UnsafePointer<Self>(OpaquePointer(__swift_bridge__$Vec_FfiSubscriptionState$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiSubscriptionState$len(vecPtr)
+    }
+}
+public struct FfiSubscribed {
+    public var id: RustString
+    public var state: FfiSubscriptionState
+
+    public init(id: RustString,state: FfiSubscriptionState) {
+        self.id = id
+        self.state = state
+    }
+
+    @inline(__always)
+    func intoFfiRepr() -> __swift_bridge__$FfiSubscribed {
+        { let val = self; return __swift_bridge__$FfiSubscribed(id: { let rustString = val.id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), state: val.state.intoFfiRepr()); }()
+    }
+}
+extension __swift_bridge__$FfiSubscribed {
+    @inline(__always)
+    func intoSwiftRepr() -> FfiSubscribed {
+        { let val = self; return FfiSubscribed(id: RustString(ptr: val.id), state: val.state.intoSwiftRepr()); }()
+    }
+}
+extension __swift_bridge__$Option$FfiSubscribed {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiSubscribed> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiSubscribed>) -> __swift_bridge__$Option$FfiSubscribed {
+        if let v = val {
+            return __swift_bridge__$Option$FfiSubscribed(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiSubscribed(is_some: false, val: __swift_bridge__$FfiSubscribed())
+        }
+    }
+}
+public struct FfiUnsubscribed {
+    public var destroyed: UInt32
+
+    public init(destroyed: UInt32) {
+        self.destroyed = destroyed
+    }
+
+    @inline(__always)
+    func intoFfiRepr() -> __swift_bridge__$FfiUnsubscribed {
+        { let val = self; return __swift_bridge__$FfiUnsubscribed(destroyed: val.destroyed); }()
+    }
+}
+extension __swift_bridge__$FfiUnsubscribed {
+    @inline(__always)
+    func intoSwiftRepr() -> FfiUnsubscribed {
+        { let val = self; return FfiUnsubscribed(destroyed: val.destroyed); }()
+    }
+}
+extension __swift_bridge__$Option$FfiUnsubscribed {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiUnsubscribed> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiUnsubscribed>) -> __swift_bridge__$Option$FfiUnsubscribed {
+        if let v = val {
+            return __swift_bridge__$Option$FfiUnsubscribed(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiUnsubscribed(is_some: false, val: __swift_bridge__$FfiUnsubscribed())
+        }
+    }
+}
+
+
+extension FfiJmapSessionRef {
+    public func push_subscribe<GenericIntoRustString: IntoRustString>(_ target: FfiPushTarget, _ verified: Optional<GenericIntoRustString>) async throws -> FfiSubscribed {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiSubscribedAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$push_subscribe>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiSubscribedAndFfiError$ResultOk: wrapper.cb(.success(rustFnRetVal.payload.ok.intoSwiftRepr())) case __swift_bridge__$ResultFfiSubscribedAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiSubscribed, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$push_subscribe(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$push_subscribe(wrapperPtr, onComplete, ptr, target.intoFfiRepr(), { if let rustString = optionalStringIntoRustString(verified) { rustString.isOwned = false; return rustString.ptr } else { return nil } }())
+        })
+    }
+    class CbWrapper$FfiJmapSession$push_subscribe {
+        var cb: (Result<FfiSubscribed, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiSubscribed, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+
+    public func push_verify<GenericIntoRustString: IntoRustString>(_ id: GenericIntoRustString, _ code: GenericIntoRustString) async throws -> FfiSubscribed {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiSubscribedAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$push_verify>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiSubscribedAndFfiError$ResultOk: wrapper.cb(.success(rustFnRetVal.payload.ok.intoSwiftRepr())) case __swift_bridge__$ResultFfiSubscribedAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiSubscribed, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$push_verify(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$push_verify(wrapperPtr, onComplete, ptr, { let rustString = id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { let rustString = code.intoRustString(); rustString.isOwned = false; return rustString.ptr }())
+        })
+    }
+    class CbWrapper$FfiJmapSession$push_verify {
+        var cb: (Result<FfiSubscribed, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiSubscribed, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+
+    public func push_unsubscribe<GenericIntoRustString: IntoRustString>(_ device_client_id: GenericIntoRustString) async throws -> FfiUnsubscribed {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiUnsubscribedAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$push_unsubscribe>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiUnsubscribedAndFfiError$ResultOk: wrapper.cb(.success(rustFnRetVal.payload.ok.intoSwiftRepr())) case __swift_bridge__$ResultFfiUnsubscribedAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiUnsubscribed, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$push_unsubscribe(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$push_unsubscribe(wrapperPtr, onComplete, ptr, { let rustString = device_client_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }())
+        })
+    }
+    class CbWrapper$FfiJmapSession$push_unsubscribe {
+        var cb: (Result<FfiUnsubscribed, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiUnsubscribed, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+}
+
+
 public func ffi_fixture_search() -> FfiSearch {
     FfiSearch(ptr: __swift_bridge__$ffi_fixture_search())
 }

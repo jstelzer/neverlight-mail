@@ -167,6 +167,13 @@ crates/core/
 │   │                         each time a stream opens it's reported as a `ChangeCause::Opened`
 │   │                         change: nothing replays what changed while it was down (#257), or
 │   │                         before a new watch's first open (#297)
+│   ├── push_subscription.rs — Push to a device that isn't connected (RFC 8620 §7.2, #311): the
+│   │                         iOS app's subscription through the APNs relay, for new mail only
+│   │                         (`EmailDelivery`), encrypted to the install's key (RFC 8291). One per
+│   │                         install, found by its deviceClientId; core keeps no state: subscribe
+│   │                         keeps the one the frontend last verified at the same url (extended
+│   │                         when under 48 h from expiring), replaces any other; verify sends the
+│   │                         pushed code back; unsubscribe destroys the install's
 │   ├── parse.rs            — RFC 5322 body extraction via mail-parser
 │   ├── mime.rs             — render_body, render_body_markdown, open_link
 │   ├── config/             — mod.rs re-exports; file.rs (config.json: accounts, credential storage),

@@ -31,11 +31,15 @@ extension FfiMaskedPurpose: @unchecked Sendable {}
 extension FfiPushChange: @unchecked Sendable {}
 extension FfiContact: @unchecked Sendable {}
 extension FfiDraft: @unchecked Sendable {}
+extension FfiPushTarget: @unchecked Sendable {}
+extension FfiSubscribed: @unchecked Sendable {}
+extension FfiUnsubscribed: @unchecked Sendable {}
 
 // Shared enums are plain values, but the generated type doesn't declare it.
 extension FfiBackfillStep: @unchecked Sendable {}
 extension FfiIssuerParameter: @unchecked Sendable {}
 extension FfiError: @unchecked Sendable {}
+extension FfiSubscriptionState: @unchecked Sendable {}
 extension FfiRecovery: @unchecked Sendable {}
 extension FfiDoing: @unchecked Sendable {}
 extension FfiResponse: @unchecked Sendable {}
