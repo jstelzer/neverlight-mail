@@ -3,7 +3,7 @@
 
 use neverlight_mail_core::push_subscription::{self, PushTarget, Subscribed};
 
-use super::declarations::{FfiPushTarget, FfiSubscribed, FfiSubscriptionState};
+use super::declarations::{FfiPushTarget, FfiSubscribed, FfiSubscriptionState, FfiUnsubscribed};
 use super::error::guarded;
 use super::ffi::FfiError;
 use super::types::FfiJmapSession;
@@ -49,18 +49,23 @@ impl FfiJmapSession {
         .await
     }
 
-    pub async fn push_verify(&self, id: String, code: String) -> Result<(), FfiError> {
+    pub async fn push_verify(&self, id: String, code: String) -> Result<FfiSubscribed, FfiError> {
         guarded(async move {
             push_subscription::verify(&self.client, &id, &code).await?;
-            Ok(())
+            Ok(Subscribed::Verified { id }.into())
         })
         .await
     }
 
-    pub async fn push_unsubscribe(&self, device_client_id: String) -> Result<u32, FfiError> {
+    pub async fn push_unsubscribe(
+        &self,
+        device_client_id: String,
+    ) -> Result<FfiUnsubscribed, FfiError> {
         guarded(async move {
             let destroyed = push_subscription::unsubscribe(&self.client, &device_client_id).await?;
-            Ok(u32::try_from(destroyed).unwrap_or(u32::MAX))
+            Ok(FfiUnsubscribed {
+                destroyed: u32::try_from(destroyed).unwrap_or(u32::MAX),
+            })
         })
         .await
     }

@@ -22,7 +22,7 @@ pub(super) use policy::{
     FfiDoing, FfiFinish, FfiRecovery, FfiRefreshDecision, FfiResponse, FfiRetry, FfiUrgency,
 };
 pub(super) use push::{FfiPushChange, FfiPushKind};
-pub(super) use push_subscription::{FfiPushTarget, FfiSubscribed, FfiSubscriptionState};
+pub(super) use push_subscription::*;
 pub(super) use search::{
     FfiFound, FfiSearchOrder, FfiSearchRow, FfiServerState, FfiSnippetKind, FfiSnippetPart,
 };

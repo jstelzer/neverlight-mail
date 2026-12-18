@@ -5560,6 +5560,43 @@ extension __swift_bridge__$Option$FfiSubscribed {
         }
     }
 }
+public struct FfiUnsubscribed {
+    public var destroyed: UInt32
+
+    public init(destroyed: UInt32) {
+        self.destroyed = destroyed
+    }
+
+    @inline(__always)
+    func intoFfiRepr() -> __swift_bridge__$FfiUnsubscribed {
+        { let val = self; return __swift_bridge__$FfiUnsubscribed(destroyed: val.destroyed); }()
+    }
+}
+extension __swift_bridge__$FfiUnsubscribed {
+    @inline(__always)
+    func intoSwiftRepr() -> FfiUnsubscribed {
+        { let val = self; return FfiUnsubscribed(destroyed: val.destroyed); }()
+    }
+}
+extension __swift_bridge__$Option$FfiUnsubscribed {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiUnsubscribed> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiUnsubscribed>) -> __swift_bridge__$Option$FfiUnsubscribed {
+        if let v = val {
+            return __swift_bridge__$Option$FfiUnsubscribed(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiUnsubscribed(is_some: false, val: __swift_bridge__$FfiUnsubscribed())
+        }
+    }
+}
 
 
 extension FfiJmapSessionRef {
@@ -5588,13 +5625,13 @@ extension FfiJmapSessionRef {
         }
     }
 
-    public func push_verify<GenericIntoRustString: IntoRustString>(_ id: GenericIntoRustString, _ code: GenericIntoRustString) async throws -> () {
-        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultVoidAndFfiError) {
+    public func push_verify<GenericIntoRustString: IntoRustString>(_ id: GenericIntoRustString, _ code: GenericIntoRustString) async throws -> FfiSubscribed {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiSubscribedAndFfiError) {
             let wrapper = Unmanaged<CbWrapper$FfiJmapSession$push_verify>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
-            switch rustFnRetVal.tag { case __swift_bridge__$ResultVoidAndFfiError$ResultOk: wrapper.cb(.success(())) case __swift_bridge__$ResultVoidAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiSubscribedAndFfiError$ResultOk: wrapper.cb(.success(rustFnRetVal.payload.ok.intoSwiftRepr())) case __swift_bridge__$ResultFfiSubscribedAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
         }
 
-        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<(), Error>) in
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiSubscribed, Error>) in
             let callback = { rustFnRetVal in
                 continuation.resume(with: rustFnRetVal)
             }
@@ -5606,20 +5643,20 @@ extension FfiJmapSessionRef {
         })
     }
     class CbWrapper$FfiJmapSession$push_verify {
-        var cb: (Result<(), Error>) -> ()
+        var cb: (Result<FfiSubscribed, Error>) -> ()
     
-        public init(cb: @escaping (Result<(), Error>) -> ()) {
+        public init(cb: @escaping (Result<FfiSubscribed, Error>) -> ()) {
             self.cb = cb
         }
     }
 
-    public func push_unsubscribe<GenericIntoRustString: IntoRustString>(_ device_client_id: GenericIntoRustString) async throws -> UInt32 {
-        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultU32AndFfiError) {
+    public func push_unsubscribe<GenericIntoRustString: IntoRustString>(_ device_client_id: GenericIntoRustString) async throws -> FfiUnsubscribed {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiUnsubscribedAndFfiError) {
             let wrapper = Unmanaged<CbWrapper$FfiJmapSession$push_unsubscribe>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
-            switch rustFnRetVal.tag { case __swift_bridge__$ResultU32AndFfiError$ResultOk: wrapper.cb(.success(rustFnRetVal.payload.ok)) case __swift_bridge__$ResultU32AndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiUnsubscribedAndFfiError$ResultOk: wrapper.cb(.success(rustFnRetVal.payload.ok.intoSwiftRepr())) case __swift_bridge__$ResultFfiUnsubscribedAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
         }
 
-        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<UInt32, Error>) in
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiUnsubscribed, Error>) in
             let callback = { rustFnRetVal in
                 continuation.resume(with: rustFnRetVal)
             }
@@ -5631,9 +5668,9 @@ extension FfiJmapSessionRef {
         })
     }
     class CbWrapper$FfiJmapSession$push_unsubscribe {
-        var cb: (Result<UInt32, Error>) -> ()
+        var cb: (Result<FfiUnsubscribed, Error>) -> ()
     
-        public init(cb: @escaping (Result<UInt32, Error>) -> ()) {
+        public init(cb: @escaping (Result<FfiUnsubscribed, Error>) -> ()) {
             self.cb = cb
         }
     }

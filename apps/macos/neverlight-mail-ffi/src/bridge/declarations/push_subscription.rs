@@ -31,6 +31,12 @@ mod ffi_push_subscription {
         state: FfiSubscriptionState,
     }
 
+    // How many of this install's subscriptions push_unsubscribe destroyed.
+    #[swift_bridge(swift_repr = "struct")]
+    struct FfiUnsubscribed {
+        destroyed: u32,
+    }
+
     #[swift_bridge(already_declared)]
     enum FfiError {}
 
@@ -46,20 +52,22 @@ mod ffi_push_subscription {
             target: FfiPushTarget,
             verified: Option<String>,
         ) -> Result<FfiSubscribed, FfiError>;
-        // Send back the code the server pushed for subscription `id`.
+        // Send back the code the server pushed for subscription `id`;
+        // returns it, verified. (Each bridge's return types are its own:
+        // Result<(), _> and Result<u32, _> are declared in mod.rs already.)
         async fn push_verify(
             self: &FfiJmapSession,
             id: String,
             code: String,
-        ) -> Result<(), FfiError>;
-        // Destroy this install's subscriptions; returns how many.
+        ) -> Result<FfiSubscribed, FfiError>;
+        // Destroy this install's subscriptions.
         async fn push_unsubscribe(
             self: &FfiJmapSession,
             device_client_id: String,
-        ) -> Result<u32, FfiError>;
+        ) -> Result<FfiUnsubscribed, FfiError>;
     }
 }
 
 pub(in crate::bridge) use ffi_push_subscription::{
-    FfiPushTarget, FfiSubscribed, FfiSubscriptionState,
+    FfiPushTarget, FfiSubscribed, FfiSubscriptionState, FfiUnsubscribed,
 };
