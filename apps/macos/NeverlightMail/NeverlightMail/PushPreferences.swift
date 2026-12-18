@@ -15,6 +15,8 @@ enum PushPhase: Equatable, Sendable {
     case on
     /// Turning off, unsubscribing the accounts.
     case stopping
+    /// Unsubscribing the accounts and forgetting everything, to start over.
+    case resetting
     case failed(String)
 }
 
@@ -35,6 +37,7 @@ struct PushPreferences {
         static let choice = "push.choice"
         static let verified = "push.verified"
         static let pending = "push.pending"
+        static let leftover = "push.leftover"
         static let endpointToken = "push.endpoint.token"
         static let endpointURL = "push.endpoint.url"
     }
@@ -62,15 +65,24 @@ struct PushPreferences {
         choice == .on ? Set(verified.keys) : []
     }
 
-    /// The accounts this install made a subscription on, verified or not.
+    /// Accounts a reset couldn't reach: their server still has this
+    /// install's old subscription, until it's next told.
+    var leftover: Set<String> {
+        get { Set(defaults.stringArray(forKey: Key.leftover) ?? []) }
+        nonmutating set { defaults.set(newValue.sorted(), forKey: Key.leftover) }
+    }
+
+    /// The accounts this install made a subscription on, verified or not,
+    /// and those a reset left one on.
     var holding: Set<String> {
-        Set(verified.keys).union(pending.values)
+        Set(verified.keys).union(pending.values).union(leftover)
     }
 
     /// An account's subscription is gone.
     func forget(accountId: String) {
         verified[accountId] = nil
         pending = pending.filter { $0.value != accountId }
+        leftover.remove(accountId)
     }
 
     /// The endpoint made for `token`, if it's the last one made.
@@ -86,7 +98,7 @@ struct PushPreferences {
 
     /// Forget everything but the choice.
     func clear() {
-        for key in [Key.verified, Key.pending, Key.endpointToken, Key.endpointURL] {
+        for key in [Key.verified, Key.pending, Key.leftover, Key.endpointToken, Key.endpointURL] {
             defaults.removeObject(forKey: key)
         }
     }

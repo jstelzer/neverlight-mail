@@ -25,14 +25,17 @@ struct PushKeys: Sendable {
         #endif
     }
 
-    static func generate() -> PushKeys {
+    /// A new identity. A reset keeps `installId`: a server it couldn't
+    /// reach still has a subscription under it, which the next subscribe
+    /// there replaces.
+    static func generate(installId: String = UUID().uuidString.lowercased()) -> PushKeys {
         var secret = Data(count: 16)
         let status = secret.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 16, $0.baseAddress!) }
         precondition(status == errSecSuccess, "SecRandomCopyBytes failed: \(status)")
         return PushKeys(
             privateKey: P256.KeyAgreement.PrivateKey(),
             authSecret: secret,
-            installId: UUID().uuidString.lowercased()
+            installId: installId
         )
     }
 }
@@ -116,9 +119,13 @@ enum PushKeychain {
     static func loadOrCreate() throws -> PushKeys {
         if let keys = try load() { return keys }
         let keys = PushKeys.generate()
+        try store(keys)
+        return keys
+    }
+
+    static func store(_ keys: PushKeys) throws {
         let stored = Stored(key: keys.privateKey.rawRepresentation, auth: keys.authSecret, install: keys.installId)
         try write(.identity, JSONEncoder().encode(stored))
-        return keys
     }
 
     /// Account names by the server's account id, for the banner.

@@ -25,6 +25,56 @@ extension MailState {
         }
     }
 
+    /// Start over: destroy this install's subscriptions on every account
+    /// that can be reached, forget everything kept on this device (keys,
+    /// account names, codes, subscription ids, the relay endpoint), and, if
+    /// push is on, subscribe again with new keys. An account that can't be
+    /// reached keeps its old subscription until it's next told: the install
+    /// id is kept for that, so the next subscribe there replaces it.
+    func resetPush() async {
+        let choice = pushPreferences.choice
+        pushPhase = .resetting
+        var unreached: [String: String] = [:]
+        var keyFailure: String?
+        await inPushLane {
+            let old = try? PushKeychain.load()
+            if let old {
+                unreached = await self.store.pushUnsubscribeAll(
+                    deviceClientId: old.deviceClientId, holding: self.pushPreferences.holding)
+            }
+            PushKeychain.delete()
+            self.pushPreferences.clear()
+            self.pushEarlyCodes = [:]
+            self.pushAccounts = unreached.mapValues { .failed($0) }
+            guard let old, choice == .on || !unreached.isEmpty else { return }
+            self.pushPreferences.leftover = Set(unreached.keys)
+            do {
+                try PushKeychain.store(PushKeys.generate(installId: old.installId))
+            } catch {
+                keyFailure = String(describing: error)
+            }
+        }
+        if let keyFailure {
+            pushPhase = .failed("Reset, but new push keys couldn't be stored: \(keyFailure)")
+            return
+        }
+        switch choice {
+        case .on:
+            pushPhase = .starting
+            Self.registerForRemotePushes()
+        case .off:
+            pushPhase =
+                unreached.isEmpty
+                ? .off
+                : .failed(
+                    "Reset, but some accounts couldn't be told yet; they'll be told after the next connect.")
+        }
+    }
+
+    func requestPushReset() {
+        Task { await resetPush() }
+    }
+
     /// Run `work` after every push step asked for before it.
     func inPushLane(_ work: @escaping @MainActor () async -> Void) async {
         let previous = pushLane
@@ -194,6 +244,8 @@ extension MailState {
         }
         pushPreferences.verified = verified
         pushPreferences.pending = pending
+        // A subscribe replaces what a reset left: same install id.
+        pushPreferences.leftover.subtract(Set(verified.keys).union(pending.values))
     }
 
     /// Destroy this install's subscriptions everywhere. Keys and bookkeeping
