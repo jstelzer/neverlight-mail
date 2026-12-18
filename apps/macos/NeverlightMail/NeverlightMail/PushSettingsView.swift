@@ -34,7 +34,9 @@ struct PushSettingsView: View {
                 Text(
                     "To pass a notice on, the relay sees that one arrived, when, and which device it's for. It keeps none of it: it stores nothing and logs nothing."
                 )
-                Text("The banner says only that new mail arrived.")
+                Text(
+                    "The banner names the account and says it has new mail. This device puts the name in; the notice doesn't carry it."
+                )
                 Link(
                     "How it works, and running your own relay",
                     destination: URL(

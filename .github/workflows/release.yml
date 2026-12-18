@@ -166,6 +166,8 @@ jobs:
           MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
           MACOS_PROVISION_PROFILE: ${{ secrets.MACOS_PROVISION_PROFILE }}
+          # The notification extension's (#311).
+          MACOS_EXT_PROVISION_PROFILE: ${{ secrets.MACOS_EXT_PROVISION_PROFILE }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
           set -euo pipefail
@@ -184,12 +186,14 @@ jobs:
           read -r -a keychains <<< "$(security list-keychains -d user | tr -d '"' | xargs)"
           security list-keychains -d user -s "$keychain" "${keychains[@]}"
 
-          profile="$RUNNER_TEMP/profile.provisionprofile"
-          echo "$MACOS_PROVISION_PROFILE" | base64 --decode > "$profile"
-          uuid="$(security cms -D -i "$profile" | plutil -extract UUID raw -o - -)"
-          for dir in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" \
-                     "$HOME/Library/MobileDevice/Provisioning Profiles"; do
-            mkdir -p "$dir" && cp "$profile" "$dir/$uuid.provisionprofile"
+          for encoded in "$MACOS_PROVISION_PROFILE" "$MACOS_EXT_PROVISION_PROFILE"; do
+            profile="$RUNNER_TEMP/profile.provisionprofile"
+            echo "$encoded" | base64 --decode > "$profile"
+            uuid="$(security cms -D -i "$profile" | plutil -extract UUID raw -o - -)"
+            for dir in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" \
+                       "$HOME/Library/MobileDevice/Provisioning Profiles"; do
+              mkdir -p "$dir" && cp "$profile" "$dir/$uuid.provisionprofile"
+            done
           done
 
           echo "$ASC_KEY_P8" | base64 --decode > "$RUNNER_TEMP/asc_key.p8"
@@ -264,6 +268,8 @@ jobs:
           IOS_CERT_P12: ${{ secrets.IOS_CERT_P12 }}
           IOS_CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
           IOS_PROVISION_PROFILE: ${{ secrets.IOS_PROVISION_PROFILE }}
+          # The notification extension's (#311).
+          IOS_EXT_PROVISION_PROFILE: ${{ secrets.IOS_EXT_PROVISION_PROFILE }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
           set -euo pipefail
@@ -282,12 +288,14 @@ jobs:
           read -r -a keychains <<< "$(security list-keychains -d user | tr -d '"' | xargs)"
           security list-keychains -d user -s "$keychain" "${keychains[@]}"
 
-          profile="$RUNNER_TEMP/profile.mobileprovision"
-          echo "$IOS_PROVISION_PROFILE" | base64 --decode > "$profile"
-          uuid="$(security cms -D -i "$profile" | plutil -extract UUID raw -o - -)"
-          for dir in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" \
-                     "$HOME/Library/MobileDevice/Provisioning Profiles"; do
-            mkdir -p "$dir" && cp "$profile" "$dir/$uuid.mobileprovision"
+          for encoded in "$IOS_PROVISION_PROFILE" "$IOS_EXT_PROVISION_PROFILE"; do
+            profile="$RUNNER_TEMP/profile.mobileprovision"
+            echo "$encoded" | base64 --decode > "$profile"
+            uuid="$(security cms -D -i "$profile" | plutil -extract UUID raw -o - -)"
+            for dir in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" \
+                       "$HOME/Library/MobileDevice/Provisioning Profiles"; do
+              mkdir -p "$dir" && cp "$profile" "$dir/$uuid.mobileprovision"
+            done
           done
 
           echo "$ASC_KEY_P8" | base64 --decode > "$RUNNER_TEMP/asc_key.p8"

@@ -65,6 +65,9 @@ mod ffi_push_subscription {
             self: &FfiJmapSession,
             device_client_id: String,
         ) -> Result<FfiUnsubscribed, FfiError>;
+        // The server's own id for this account: what its notices name, so
+        // the notification extension can tell which account has new mail.
+        fn push_account_id(self: &FfiJmapSession) -> String;
     }
 
     // For the Swift boundary tests (fixtures.rs, #33).

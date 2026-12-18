@@ -40,7 +40,9 @@ data changed (JMAP's `StateChange`): no sender, no subject, no message.
 - **Your mail server** sees the relay URL and the public key, and pushes to
   it. It already knows when your mail arrives.
 
-The banner says only that new mail arrived.
+The banner names the account and says it has new mail. The relay's push
+carries only a generic banner; a notification extension in the app decrypts
+the notice on the device and puts the account's name in.
 
 ## Running your own relay
 

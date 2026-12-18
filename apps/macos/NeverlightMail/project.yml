@@ -107,6 +107,8 @@ targets:
           destination: wrapper
           subpath: Contents/Helpers
         codeSign: true
+      # Names the account in a push's banner (#311): Contents/PlugIns.
+      - target: NotificationService
     entitlements:
       path: NeverlightMail/NeverlightMail.entitlements
       properties:
@@ -176,6 +178,9 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: 38HTR6NG9Q
         CODE_SIGN_IDENTITY: "Apple Development"
+        # The release's profiles, from `just mac testflight`, one per
+        # target: on xcodebuild's command line one would reach the extension.
+        PROVISIONING_PROFILE_SPECIFIER: $(NL_APP_PROFILE)
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_OBJC_BRIDGING_HEADER: BridgeImport-iOS/bridging-header.h
         "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(FFI_TARGET_DIR)/aarch64-apple-ios/release
@@ -223,6 +228,8 @@ targets:
             UTTypeConformsTo:
               - public.data
             UTTypeTagSpecification: {}
+    dependencies:
+      - target: NotificationService-iOS
     entitlements:
       path: NeverlightMail/NeverlightMail-iOS.entitlements
       properties:
@@ -230,6 +237,70 @@ targets:
           - $(AppIdentifierPrefix)com.neverlight.mail
         # Push through the APNs relay (#311), opt-in in Settings.
         aps-environment: $(APS_ENVIRONMENT)
+
+  # The notification service extension (#311): decrypts a push from the
+  # relay with this install's keys (the app's keychain group) and names the
+  # account in its banner. Only the push code; no FFI.
+  NotificationService:
+    type: app-extension
+    platform: macOS
+    sources: &nse_sources
+      - NotificationService
+      - path: NeverlightMail/PushCrypto.swift
+      - path: NeverlightMail/PushNotice.swift
+    settings:
+      base: &nse_settings
+        PRODUCT_NAME: NotificationService
+        PRODUCT_BUNDLE_IDENTIFIER: com.neverlight.mail.notifications
+        # The app's; the release recipes set both from the tag.
+        MARKETING_VERSION: "0.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: 38HTR6NG9Q
+        CODE_SIGN_IDENTITY: "Apple Development"
+        # The release's profile for the extension, from the release recipes.
+        PROVISIONING_PROFILE_SPECIFIER: $(NL_EXT_PROFILE)
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.9"
+        SWIFT_STRICT_CONCURRENCY: complete
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+        GCC_TREAT_WARNINGS_AS_ERRORS: YES
+        ENABLE_APP_INTENTS_METADATA_GENERATION: NO
+    info:
+      path: Support/macOS/NotificationService-Info.plist
+      properties: &nse_info
+        CFBundleDisplayName: Neverlight Mail Notifications
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    entitlements:
+      path: NotificationService/NotificationService.entitlements
+      properties:
+        # An app extension on macOS must be sandboxed. It reads the keychain
+        # and nothing else: no network, no files.
+        com.apple.security.app-sandbox: true
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.neverlight.mail
+
+  NotificationService-iOS:
+    type: app-extension
+    platform: iOS
+    sources: *nse_sources
+    settings:
+      base:
+        <<: *nse_settings
+        TARGETED_DEVICE_FAMILY: "1,2"
+        EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+    info:
+      path: Support/iOS/NotificationService-Info.plist
+      properties: *nse_info
+    entitlements:
+      path: NotificationService/NotificationService-iOS.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.neverlight.mail
 
   NeverlightMailTests:
     type: bundle.unit-test
