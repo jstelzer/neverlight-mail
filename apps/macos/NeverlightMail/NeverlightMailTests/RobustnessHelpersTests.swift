@@ -159,6 +159,14 @@ final class RobustnessHelpersTests: XCTestCase {
             FocusedReconcilePlanner.plan(selected: selected, inbox: otherInbox).map(\.id),
             [selected.id, otherInbox.id]
         )
+
+        // After a push the refresh reloads the selected folder: only an
+        // inbox that isn't it is reconciled.
+        XCTAssertEqual(FocusedReconcilePlanner.afterPush(selected: nil, inbox: nil).count, 0)
+        XCTAssertEqual(FocusedReconcilePlanner.afterPush(selected: selected, inbox: sameInbox).count, 0)
+        XCTAssertEqual(
+            FocusedReconcilePlanner.afterPush(selected: selected, inbox: otherInbox).map(\.id), [otherInbox.id])
+        XCTAssertEqual(FocusedReconcilePlanner.afterPush(selected: nil, inbox: otherInbox).map(\.id), [otherInbox.id])
     }
 
     func testActionErrorStateMachinePresentRetryClearTransitions() {

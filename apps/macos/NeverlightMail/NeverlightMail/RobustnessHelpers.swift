@@ -127,6 +127,16 @@ enum FocusedReconcilePlanner {
         }
         return result
     }
+
+    /// After a push: the inbox only, and not when it's the selected folder,
+    /// which the push's refresh reloads.
+    static func afterPush(selected: FolderInfo?, inbox: FolderInfo?) -> [FolderInfo] {
+        guard let inbox else { return [] }
+        if let selected, selected.accountId == inbox.accountId, selected.mailboxId == inbox.mailboxId {
+            return []
+        }
+        return [inbox]
+    }
 }
 
 struct ActionErrorState: Equatable, Sendable {

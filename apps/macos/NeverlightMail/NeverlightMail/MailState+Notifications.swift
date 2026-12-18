@@ -116,7 +116,7 @@ extension MailState {
     /// Lightweight refresh for background: reconnect + fetch folder counts only
     func backgroundRefresh() async {
         await store.snapshotUnreadBaseline()
-        foldersByAccount = await store.fetchFoldersForAllAccountsWithReconnect()
+        foldersByAccount = await store.fetchFoldersWithReconnect()
 
         await checkAndNotifyNewMail()
         updateApplicationBadge()

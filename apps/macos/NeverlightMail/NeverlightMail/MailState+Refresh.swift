@@ -20,7 +20,9 @@ extension MailState {
         }
     }
 
-    func refresh(opId: String? = nil, changedTypes: String? = nil) async {
+    /// `accountId`: the account a push named; only its folders are fetched.
+    /// Nil fetches every account's.
+    func refresh(opId: String? = nil, changedTypes: String? = nil, accountId: String? = nil) async {
         let op = opId ?? beginOperation("refresh")
         let ticket = await store.beginOperationTicket()
         await projectRefreshLaneDiagnostics(opId: op)
@@ -50,7 +52,7 @@ extension MailState {
 
         await store.snapshotUnreadBaseline()
         if !skipFolderSync {
-            foldersByAccount = await store.fetchFoldersForAllAccountsWithReconnect()
+            foldersByAccount = await store.fetchFoldersWithReconnect(only: accountId)
         }
         guard await store.isCurrentOperationTicket(ticket) else {
             let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(ticket: refreshTicket)
@@ -58,6 +60,10 @@ extension MailState {
             trace(op, "discard-stale-operation")
             return
         }
+        // New mail is told from the folders' unread counts, which are in
+        // now: the reloads below don't wait in front of the notification.
+        await checkAndNotifyNewMail()
+        updateApplicationBadge()
         if selectedFolder != nil {
             guard enforceSelectedFolderCanonicalOrEvict(source: "refresh", opId: op),
                 let canonicalFolder = selectedFolder
@@ -95,8 +101,6 @@ extension MailState {
             trace(op, "discard-stale-operation")
             return
         }
-        await checkAndNotifyNewMail()
-        updateApplicationBadge()
         drainAllOutboxes()
         checkAllAutoReplies()
         checkAllMaskedEmails()
@@ -274,9 +278,9 @@ extension MailState {
                 switch news.kind {
                 case .changed(let types):
                     trace(idleOp, "changed", ["accountId": news.accountId, "types": types])
-                    await reconcileFocusedFoldersOnIOS(
-                        reason: "idle-change", preferredAccountId: news.accountId, opId: idleOp)
-                    await enqueueRefresh(force: true, changedTypes: types)
+                    // The refresh first: it notifies once the counts are in.
+                    await enqueueRefresh(force: true, changedTypes: types, accountId: news.accountId)
+                    await reconcileInboxAfterPushOnIOS(accountId: news.accountId, opId: idleOp)
                 case .reconnect(let message):
                     // Core's push::watch stops only to reconnect (the stream
                     // was refused) or to poll (no push here), #17.

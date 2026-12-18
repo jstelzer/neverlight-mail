@@ -308,6 +308,18 @@ extension MailState {
         return true
     }
 
+    /// After a push: the changed account's inbox, unless it's the selected
+    /// folder, which the push's refresh reloads itself.
+    func reconcileInboxAfterPushOnIOS(accountId: String, opId: String) async {
+        #if os(iOS)
+        let selected = selectedFolder.flatMap { resolveFolderSelection($0) }
+        let inbox = inboxFolder(preferredAccountId: accountId)
+        for folder in FocusedReconcilePlanner.afterPush(selected: selected, inbox: inbox) {
+            await reconcileFolderTOCOnIOS(folder, reason: "idle-change", opId: opId)
+        }
+        #endif
+    }
+
     func reconcileFocusedFoldersOnIOS(reason: String, preferredAccountId: String? = nil, opId: String? = nil) async {
         #if os(iOS)
         let op = opId ?? beginOperation("focused-reconcile", ["reason": reason])
