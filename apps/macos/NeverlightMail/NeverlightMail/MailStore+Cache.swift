@@ -96,21 +96,56 @@ extension MailStore {
         return foldersByAccount
     }
 
-    func fetchFoldersForAllAccountsWithReconnect() async -> [String: [FolderInfo]] {
-        for account in accounts {
-            let session: FfiJmapSession
-            if let existing = sessions[account.id] {
-                session = existing
-            } else {
-                guard let reconnected = try? await ffi_connect_account(account.id) else { continue }
-                sessions[account.id] = reconnected
-                session = reconnected
+    /// The folders of `accountId`, or of every account when nil, connecting
+    /// an account that has no session. The accounts are fetched at once, so
+    /// one slow server doesn't hold the others' counts back.
+    func fetchFoldersWithReconnect(only accountId: String? = nil) async -> [String: [FolderInfo]] {
+        let wanted = accounts.filter { accountId == nil || $0.id == accountId }
+        let fetched = await withTaskGroup(of: FetchedFolders.self) { group in
+            for account in wanted {
+                let id = account.id
+                let existing = sessions[id]
+                group.addTask {
+                    let session: FfiJmapSession
+                    if let existing {
+                        session = existing
+                    } else {
+                        guard let connected = try? await ffi_connect_account(id) else {
+                            return FetchedFolders(accountId: id, connected: nil, folders: nil)
+                        }
+                        session = connected
+                    }
+                    let folders = (try? await session.fetch_folders()).map {
+                        Self.convertFolders($0, accountId: id)
+                    }
+                    return FetchedFolders(
+                        accountId: id, connected: existing == nil ? session : nil, folders: folders)
+                }
             }
-            if let folderList = try? await session.fetch_folders() {
-                foldersByAccount[account.id] = Self.convertFolders(folderList, accountId: account.id)
+            var all: [FetchedFolders] = []
+            for await one in group {
+                all.append(one)
+            }
+            return all
+        }
+        for one in fetched {
+            // A session made meanwhile (a reconnect) wins over this one.
+            if let connected = one.connected, sessions[one.accountId] == nil {
+                sessions[one.accountId] = connected
+            }
+            if let folders = one.folders {
+                foldersByAccount[one.accountId] = folders
             }
         }
         return foldersByAccount
+    }
+
+    /// One account's part of `fetchFoldersWithReconnect`.
+    struct FetchedFolders: Sendable {
+        let accountId: String
+        /// A session this fetch connected, to keep.
+        let connected: FfiJmapSession?
+        let folders: [FolderInfo]?
     }
 
     /// The first account with unhandled push, or nil after five quiet

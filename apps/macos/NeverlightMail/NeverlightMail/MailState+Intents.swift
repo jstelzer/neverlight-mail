@@ -93,9 +93,12 @@ extension MailState {
     }
 
     @discardableResult
-    func enqueueRefresh(force: Bool, changedTypes: String? = nil) async -> RefreshRequestDecision {
+    func enqueueRefresh(
+        force: Bool, changedTypes: String? = nil, accountId: String? = nil
+    ) async -> RefreshRequestDecision {
         let opId = beginOperation("refresh")
         let decision = await store.requestRefreshDecision(force: force)
+        var onlyAccount = accountId
         switch decision {
         case .queued:
             trace(opId, "queued-while-refreshing")
@@ -108,13 +111,16 @@ extension MailState {
         case .restarted:
             diagnosticsRefreshStuckCount += 1
             trace(opId, "restarted-stuck-refresh")
+            // The stuck refresh may have been another account's: fetch all.
+            onlyAccount = nil
         case .startNow:
             break
         }
         await projectRefreshLaneDiagnostics(opId: opId)
         let types = changedTypes
+        let account = onlyAccount
         await store.scheduleLatestRefreshIntent {
-            await self.refresh(opId: opId, changedTypes: types)
+            await self.refresh(opId: opId, changedTypes: types, accountId: account)
         }
         return decision
     }
