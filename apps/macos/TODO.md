@@ -37,7 +37,7 @@
 - [x] Keychain entitlements (`keychain-access-groups` in entitlements + project.yml)
 - [x] Offline mode: cache-first folder + message loading, graceful fallback
 
-- [x] Auto-mark read after 5 seconds of previewing (cancels on message change)
+- [x] Auto-mark read after 5 seconds of previewing (cancels on message change); the wait is a setting (#325)
 - [x] Sidebar unread badges update on read/delete/move/auto-read
 
 - [x] Background refresh (2-minute periodic timer, starts after connect)

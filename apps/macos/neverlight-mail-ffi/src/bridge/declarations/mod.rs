@@ -19,7 +19,8 @@ pub(super) use masked_email::{FfiMaskedAccess, FfiMaskedEmail, FfiMaskedPurpose,
 pub(super) use original::FfiOriginalKind;
 pub(super) use outbox::{FfiDrained, FfiOutboxItem, FfiSendState, FfiUnqueued};
 pub(super) use policy::{
-    FfiDoing, FfiFinish, FfiRecovery, FfiRefreshDecision, FfiResponse, FfiRetry, FfiUrgency,
+    FfiDoing, FfiFinish, FfiMarkRead, FfiRecovery, FfiRefreshDecision, FfiResponse, FfiRetry,
+    FfiUrgency,
 };
 pub(super) use push::{FfiPushChange, FfiPushKind};
 pub(super) use push_subscription::*;

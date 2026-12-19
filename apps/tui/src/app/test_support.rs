@@ -1,7 +1,9 @@
 //! An `App` for tests: an in-memory cache, accounts that never connect,
 //! nothing started.
 
-use neverlight_mail_core::config::{AccountCapabilities, AuthMethod, HistorySync, ViewConfig};
+use neverlight_mail_core::config::{
+    AccountCapabilities, AuthMethod, ClientPrefs, HistorySync, ViewConfig,
+};
 use neverlight_mail_core::email::{SearchHit, SearchPage, Snippet, SnippetPart};
 use neverlight_mail_core::search::{Results, SearchOrder};
 
@@ -33,7 +35,12 @@ pub(crate) fn app(accounts: Vec<(&str, Vec<Folder>)>) -> App {
             }
         })
         .collect();
-    App::new(cache, accounts, ViewConfig::default())
+    App::new(
+        cache,
+        accounts,
+        ViewConfig::default(),
+        ClientPrefs::default(),
+    )
 }
 
 pub(crate) fn folder(mailbox_id: &str, name: &str, role: Option<&str>) -> Folder {

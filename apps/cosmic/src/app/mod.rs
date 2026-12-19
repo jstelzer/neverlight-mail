@@ -12,6 +12,7 @@ mod navigation;
 pub(crate) mod original;
 mod outbox;
 pub(crate) mod search;
+mod settings;
 mod setup;
 mod subscriptions;
 mod sync;
@@ -27,6 +28,7 @@ pub use masked_email::{MaskedEmails, MaskedMsg};
 pub use navigation::{KeyHelp, Triage};
 pub use original::OriginalMsg;
 pub use outbox::{Outbox, OutboxMsg};
+pub use settings::{SettingsDialog, SettingsMsg};
 pub use types::*;
 pub use vacation::{AutoReplyMsg, AutoReplyState};
 
@@ -91,6 +93,7 @@ impl cosmic::Application for AppModel {
             Message::Draft(m) => self.handle_draft(m),
             Message::Outbox(m) => self.handle_outbox(m),
             Message::AutoReply(m) => self.handle_auto_reply(m),
+            Message::Settings(m) => self.handle_settings(m),
             Message::MaskedEmail(m) => self.handle_masked_email(m),
             Message::Contacts(m) => self.handle_contacts(m),
             Message::Original(m) => self.handle_original(m),

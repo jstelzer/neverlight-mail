@@ -10,6 +10,7 @@ pub use contacts::{BOOK_KEYS, Book, ContactsPanel};
 mod drafts;
 mod images;
 mod lanes;
+mod mark_read;
 mod masked_email;
 pub use masked_email::{
     FormFor, MASKED_KEYS, MaskedList, MaskedPanel, NewField, NewForm, SIGN_IN_KEYS, Sending,
@@ -197,6 +198,11 @@ pub struct App {
     pub(super) original_sessions: u64,
     /// Saved view choices: where `O` shows the original.
     pub(super) view: neverlight_mail_core::config::ViewConfig,
+    /// The TUI's own choices (#325: when an opened conversation is marked read).
+    pub(super) prefs: neverlight_mail_core::config::ClientPrefs,
+    /// Bumped by each conversation opened and each `R`: a mark-read wait
+    /// started under an older one does nothing.
+    pub(super) mark_read_epoch: u64,
     pub(super) lane_epochs: LaneEpochs,
     pub(super) lane_tasks: LaneTasks,
     pub(super) account_lane_tasks: AccountLaneTasks,
@@ -388,6 +394,9 @@ impl App {
             cache,
             account_states,
             neverlight_mail_core::config::ViewConfig::load(),
+            neverlight_mail_core::config::ClientPrefs::load(
+                neverlight_mail_core::config::Client::Tui,
+            ),
         );
         app.spawn_load_folders();
         app.spawn_watchers();
@@ -400,6 +409,7 @@ impl App {
         cache: CacheHandle,
         accounts: Vec<AccountState>,
         view: neverlight_mail_core::config::ViewConfig,
+        prefs: neverlight_mail_core::config::ClientPrefs,
     ) -> App {
         let (bg_tx, bg_rx) = mpsc::unbounded_channel();
         let (img_resize_tx, img_resize_rx) = mpsc::unbounded_channel();
@@ -439,6 +449,8 @@ impl App {
             original: None,
             original_sessions: 0,
             view,
+            prefs,
+            mark_read_epoch: 0,
             lane_epochs: LaneEpochs::default(),
             lane_tasks: LaneTasks::default(),
             account_lane_tasks: AccountLaneTasks::default(),

@@ -6,8 +6,10 @@ use neverlight_mail_core::{rights, threads};
 use super::{AccountLane, App, BgResult};
 
 impl App {
-    /// Mark the selected thread read, or unread if it has nothing unread.
+    /// Mark the selected thread read, or unread if it has nothing unread. A
+    /// pending mark-read wait is dropped: this is the answer now.
     pub(super) fn toggle_read(&mut self) {
+        self.cancel_mark_read();
         let Some(thread) = self.selected() else {
             return;
         };

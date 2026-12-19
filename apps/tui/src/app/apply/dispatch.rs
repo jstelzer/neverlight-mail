@@ -39,6 +39,9 @@ impl App {
                 thread_id,
                 result,
             } => self.apply_conversation(account_id, lane_epoch, thread_id, result),
+            BgResult::MarkReadDue { thread_id, epoch } => {
+                self.apply_mark_read_due(thread_id, epoch)
+            }
             BgResult::FlagOp {
                 account_id,
                 thread_id,

@@ -237,9 +237,9 @@ extension MailState {
     }
 
     private func scheduleAutoRead(message: MessageInfo) {
-        guard message.unreadCount > 0 else { return }
+        guard let wait = Self.markReadWait(markReadChoice, unreadCount: message.unreadCount) else { return }
         autoReadTask = Task {
-            try? await Task.sleep(for: .seconds(5))
+            try? await Task.sleep(for: wait)
             guard !Task.isCancelled else { return }
             guard self.selectedMessage?.id == message.id else { return }
             await markRead(message)
