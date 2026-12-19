@@ -98,6 +98,9 @@ final class MailState {
     // Banners for new mail the app finds (#323): opt-in, settled at connect
     var bannerChoice: BannerChoice = BannerPreferences().choice ?? .off
     @ObservationIgnored let bannerPreferences = BannerPreferences()
+    // When an opened conversation is marked read (#325): this device's own
+    var markReadChoice: FfiMarkRead = MarkReadPreferences().choice
+    @ObservationIgnored let markReadPreferences = MarkReadPreferences()
     /// The first-run flow (#323), shown once after a connect that reached an account.
     var showingFirstRun = false
     /// Notification choices, one at a time in the order made (#323).

@@ -110,7 +110,9 @@ crates/core/
 │   │                         reads.rs (ReadGuard: a list read sent before a change the app
 │   │                         applied doesn't replace the list, #256),
 │   │                         refresh.rs (RefreshGate: start, queue, throttle,
-│   │                         stuck), push.rs (push_ended; poll every minute without push). Frontends keep the tasks; Swift calls it via the FFI
+│   │                         stuck), mark_read.rs (MarkRead, #325: when an opened conversation is
+│   │                         marked read: the choices, default 5 s, each one's delay; each client
+│   │                         stores its own), push.rs (push_ended; poll every minute without push). Frontends keep the tasks; Swift calls it via the FFI
 │   ├── datefmt.rs          — Display dates in local time (list and full forms)
 │   ├── search/             — The search language (#222), parsed once for both searches:
 │   │                         query.rs (SearchQuery::parse: words, "phrases", from: to: cc:
@@ -179,7 +181,8 @@ crates/core/
 │   ├── config/             — mod.rs re-exports; file.rs (config.json: accounts, credential storage),
 │   │                         resolve.rs (env → file+keyring → ConfigNeedsInput), account.rs
 │   │                         (runtime AccountConfig), layout.rs (pane layout), view.rs (view choices:
-│   │                         where the TUI's `O` shows the original); tests in *_tests.rs
+│   │                         where the TUI's `O` shows the original), client.rs (ClientPrefs:
+│   │                         a client's own choices in its own file, cosmic.json or tui.json, #325); tests in *_tests.rs
 │   ├── drafts.rs           — Drafts (#10): types
 │   ├── drafts/sync.rs      — push a draft to the server, import one, destroy a copy; a push reads
 │   │                         the copy it replaces first and says if it was sent or changed

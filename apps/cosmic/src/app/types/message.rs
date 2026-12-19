@@ -143,6 +143,8 @@ pub enum Message {
     Outbox(crate::app::OutboxMsg),
     /// The auto-reply (#178).
     AutoReply(crate::app::AutoReplyMsg),
+    /// The Settings dialog (#325).
+    Settings(crate::app::SettingsMsg),
     /// Masked Email (#177).
     MaskedEmail(crate::app::MaskedMsg),
     /// Contacts: compose's suggestions (#179).

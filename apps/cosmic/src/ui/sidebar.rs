@@ -243,6 +243,12 @@ pub fn view<'a>(
                 .on_press(Message::AccountAdd)
                 .width(Length::Fill),
         );
+        col = col.push(widget::space().height(4));
+        col = col.push(
+            widget::button::standard("Settings")
+                .on_press(Message::Settings(crate::app::SettingsMsg::Open))
+                .width(Length::Fill),
+        );
     }
 
     let scrollable_folders = widget::scrollable(col).height(Length::Fill);

@@ -75,10 +75,10 @@ pub mod client {
 
 pub mod config {
     pub use crate::engine::config::{
-        AccountCapabilities, AccountConfig, AccountId, AuthBackend, AuthMethod, ConfigNeedsInput,
-        DEFAULT_JMAP_SESSION_URL, FileAccountConfig, HistorySync, LayoutConfig,
-        MultiAccountFileConfig, OriginalPlace, ViewConfig, new_account_id, remove_account,
-        resolve_all_accounts,
+        AccountCapabilities, AccountConfig, AccountId, AuthBackend, AuthMethod, Client,
+        ClientPrefs, ConfigNeedsInput, DEFAULT_JMAP_SESSION_URL, FileAccountConfig, HistorySync,
+        LayoutConfig, MultiAccountFileConfig, OriginalPlace, ViewConfig, new_account_id,
+        remove_account, resolve_all_accounts,
     };
 }
 
@@ -139,7 +139,7 @@ pub mod models {
 
 pub mod policy {
     pub use crate::engine::policy::{
-        Doing, Finish, POLL_INTERVAL, PUSH_REPROBE_AFTER, REFRESH_STUCK_AFTER, ReadGuard,
+        Doing, Finish, MarkRead, POLL_INTERVAL, PUSH_REPROBE_AFTER, REFRESH_STUCK_AFTER, ReadGuard,
         ReadTicket, RefreshDecision, RefreshGate, RefreshTicket, Response, Retry, RetryTicket,
         SyncRetry, Urgency, reconnect_delay, respond,
     };

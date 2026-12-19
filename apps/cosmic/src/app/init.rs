@@ -47,6 +47,9 @@ impl AppModel {
         };
 
         let mut app = AppModel::build(core, cache.clone(), &LayoutConfig::load());
+        app.prefs = neverlight_mail_core::config::ClientPrefs::load(
+            neverlight_mail_core::config::Client::Cosmic,
+        );
         let title_task = app.set_window_title("Nevermail".into());
         let mut tasks = vec![title_task];
 
@@ -192,6 +195,8 @@ impl AppModel {
 
             folder_drag_target: None,
             auto_read_suppressed: false,
+            prefs: Default::default(),
+            settings_dialog: Default::default(),
 
             panes,
             diagnostics_collapsed: true,

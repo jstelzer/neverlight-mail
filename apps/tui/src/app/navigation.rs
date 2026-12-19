@@ -147,6 +147,7 @@ impl App {
                 self.show_original(original::Wanted::Only(OriginalPlace::Inline));
             }
             KeyCode::Char('P') => self.switch_original_place(),
+            KeyCode::Char('T') => self.next_mark_read(),
             KeyCode::Char('L') => self.load_original_remote(),
             KeyCode::Char(n @ '1'..='9') => {
                 let idx = (n as usize) - ('1' as usize);

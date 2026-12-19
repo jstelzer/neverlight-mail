@@ -234,6 +234,7 @@ impl App {
         self.phase = Phase::Loading;
         self.status = "Loading conversation…".into();
         self.open_thread = Some(thread.thread_id.clone());
+        self.start_mark_read(&thread);
 
         let Some(client) = self.accounts[account_idx].client.clone() else {
             self.status = "No connection — waiting for reconnect…".into();
