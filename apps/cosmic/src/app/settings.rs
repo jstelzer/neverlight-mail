@@ -7,7 +7,7 @@ use cosmic::app::Task;
 use cosmic::widget;
 use neverlight_mail_core::config::Client;
 use neverlight_mail_core::models::ThreadSummary;
-use neverlight_mail_core::policy::MarkRead;
+use neverlight_mail_core::policy::{MarkRead, Notify};
 use std::time::Duration;
 
 use super::{AppModel, Message};
@@ -24,6 +24,7 @@ pub enum SettingsMsg {
     Open,
     Close,
     MarkRead(MarkRead),
+    Notify(Notify),
 }
 
 impl AppModel {
@@ -33,16 +34,30 @@ impl AppModel {
             SettingsMsg::Close => self.settings_dialog = SettingsDialog::Hidden,
             SettingsMsg::MarkRead(choice) => {
                 self.prefs.mark_read = choice;
-                self.status_message = match self.prefs.save(Client::Cosmic) {
-                    Ok(()) => format!("Mark opened conversations read: {}", choice.label()),
-                    Err(e) => format!(
-                        "Mark opened conversations read: {} (not saved: {e})",
-                        choice.label()
-                    ),
+                self.save_prefs(format!(
+                    "Mark opened conversations read: {}",
+                    choice.label()
+                ));
+            }
+            SettingsMsg::Notify(choice) => {
+                self.prefs.notify = choice;
+                let state = match choice {
+                    Notify::On => "on",
+                    Notify::Off => "off",
                 };
+                self.save_prefs(format!("New-mail notifications: {state}"));
             }
         }
         Task::none()
+    }
+
+    /// Save the choices; the status line says `done`, or that it's only for
+    /// this run.
+    fn save_prefs(&mut self, done: String) {
+        self.status_message = match self.prefs.save(Client::Cosmic) {
+            Ok(()) => done,
+            Err(e) => format!("{done} (not saved: {e})"),
+        };
     }
 
     pub(super) fn settings_view(&self) -> Option<Element<'_, Message>> {
@@ -60,6 +75,19 @@ impl AppModel {
                 |c| Message::Settings(SettingsMsg::MarkRead(c)),
             ));
         }
+        choices = choices
+            .push(widget::text::heading("Notifications"))
+            .push(
+                widget::toggler(self.prefs.notify == Notify::On)
+                    .label("Notify when new mail arrives".to_string())
+                    .on_toggle(|on| {
+                        let choice = if on { Notify::On } else { Notify::Off };
+                        Message::Settings(SettingsMsg::Notify(choice))
+                    }),
+            )
+            .push(widget::text::caption(
+                "While the app runs. Shows the account and how many, never who or what.",
+            ));
         Some(
             widget::dialog()
                 .title("Settings")

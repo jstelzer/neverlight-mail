@@ -115,7 +115,9 @@ crates/core/
 │   │                         reads.rs (ReadGuard: a list read sent before a change the app
 │   │                         applied doesn't replace the list, #256),
 │   │                         refresh.rs (RefreshGate: start, queue, throttle,
-│   │                         stuck), mark_read.rs (MarkRead, #325: when an opened conversation is
+│   │                         stuck), new_mail.rs (NewMailWatch, Notify,
+│   │                         #329: new mail told from unread counts across a folder sync, less the
+│   │                         client's own changes; the notice's text), mark_read.rs (MarkRead, #325: when an opened conversation is
 │   │                         marked read: the choices, default 5 s, each one's delay; each client
 │   │                         stores its own), push.rs (push_ended; poll every minute without push). Frontends keep the tasks; Swift calls it via the FFI
 │   ├── datefmt.rs          — Display dates in local time (list and full forms)

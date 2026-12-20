@@ -9,7 +9,7 @@ use std::sync::atomic::AtomicBool;
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::config::AccountConfig;
 use neverlight_mail_core::models::Folder;
-use neverlight_mail_core::policy::SyncRetry;
+use neverlight_mail_core::policy::{NewMailWatch, SyncRetry};
 
 pub struct AccountState {
     pub config: AccountConfig,
@@ -25,6 +25,8 @@ pub struct AccountState {
     pub last_error: Option<String>,
     /// Retries of syncs that failed with `RetryLater` (core policy, #146).
     pub sync_retry: SyncRetry,
+    /// New mail from one folder sync to the next (core policy, #329).
+    pub new_mail: NewMailWatch,
     /// From addresses, the last sent from first (core `ordered_senders`,
     /// #152); empty until the first drain, when Send as stands in.
     pub senders: Vec<String>,
@@ -64,6 +66,7 @@ impl AccountState {
             collapsed: false,
             reconnect_attempts: 0,
             sync_retry: SyncRetry::new(),
+            new_mail: NewMailWatch::default(),
             senders: Vec::new(),
             last_error: None,
             backfill_pause: Arc::new(AtomicBool::new(false)),

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 
 use super::file::{atomic_write, config_dir};
-use crate::engine::policy::MarkRead;
+use crate::engine::policy::{MarkRead, Notify};
 
 /// Which client's file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +30,9 @@ pub struct ClientPrefs {
     /// When an opened conversation is marked read.
     #[serde(default)]
     pub mark_read: MarkRead,
+    /// Whether new mail is announced (#329).
+    #[serde(default)]
+    pub notify: Notify,
 }
 
 impl ClientPrefs {
@@ -52,6 +55,10 @@ impl ClientPrefs {
                 .get("mark_read")
                 .and_then(|v| v.as_str())
                 .map(MarkRead::from_key)
+                .unwrap_or_default(),
+            notify: value
+                .get("notify")
+                .and_then(|v| Notify::deserialize(v).ok())
                 .unwrap_or_default(),
         }
     }
@@ -76,11 +83,12 @@ mod tests {
     fn the_file_names_the_choice_and_reads_back() {
         let prefs = ClientPrefs {
             mark_read: MarkRead::Never,
+            notify: Notify::On,
         };
         let data = serde_json::to_string(&prefs).unwrap();
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&data).unwrap(),
-            serde_json::json!({ "mark_read": "never" })
+            serde_json::json!({ "mark_read": "never", "notify": "on" })
         );
         assert_eq!(ClientPrefs::parse(&data), prefs);
     }
@@ -93,5 +101,8 @@ mod tests {
             MarkRead::After5s
         );
         assert_eq!(ClientPrefs::parse("not json").mark_read, MarkRead::After5s);
+        for data in ["{}", r#"{"notify":"loud"}"#, "not json"] {
+            assert_eq!(ClientPrefs::parse(data).notify, Notify::Off);
+        }
     }
 }

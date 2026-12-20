@@ -145,6 +145,8 @@ pub enum Message {
     AutoReply(crate::app::AutoReplyMsg),
     /// The Settings dialog (#325).
     Settings(crate::app::SettingsMsg),
+    /// A desktop notice of new mail was sent, or why not (#329).
+    NoticeSent(Result<(), String>),
     /// Masked Email (#177).
     MaskedEmail(crate::app::MaskedMsg),
     /// Contacts: compose's suggestions (#179).

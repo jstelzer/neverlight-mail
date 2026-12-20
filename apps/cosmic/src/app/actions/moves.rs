@@ -70,6 +70,7 @@ impl AppModel {
 
                 let mut tasks: Vec<Task<Message>> = Vec::new();
                 if let Some(idx) = self.account_index(&source.account_id) {
+                    self.accounts[idx].new_mail.failed();
                     tasks.push(self.handle_failure(idx, &e, Doing::Action));
                 }
                 tasks.push(self.try_run_next_move_intent_for(&source.account_id));
@@ -147,6 +148,12 @@ impl AppModel {
             source,
             dest,
         } = intent;
+        // Not new mail when the next folder sync counts it there (#329).
+        if let Some(idx) = self.account_index(&source.account_id) {
+            let watch = &mut self.accounts[idx].new_mail;
+            watch.removed(&source.mailbox_id, removed.unread_count);
+            watch.added(&dest.mailbox_id, removed.unread_count);
+        }
         cosmic::task::future(async move {
             let result = threads::move_thread(&client, &cache, &removed, &dest.mailbox_id)
                 .await

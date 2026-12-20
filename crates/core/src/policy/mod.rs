@@ -11,6 +11,7 @@
 mod backoff;
 mod failure;
 mod mark_read;
+mod new_mail;
 mod push;
 mod reads;
 mod refresh;
@@ -19,6 +20,7 @@ mod sync_retry;
 pub use backoff::reconnect_delay;
 pub use failure::{Doing, Response, respond};
 pub use mark_read::MarkRead;
+pub use new_mail::{NewMail, NewMailWatch, Notify};
 pub use push::{POLL_INTERVAL, PUSH_REPROBE_AFTER, PushEnded};
 pub(crate) use push::{PushResponse, RELISTEN_AFTER_CLOSE, push_ended};
 pub use reads::{ReadGuard, ReadTicket};
