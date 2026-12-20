@@ -18,11 +18,21 @@ struct MessageListView: View {
                         "No conversations", systemImage: "envelope", description: Text("This folder is empty"))
                 }
             } else {
-                List(selection: $state.selectedMessage) {
+                // Several at once on the Mac (#333); a tap on iOS opens one.
+                #if os(macOS)
+                let selection = Binding(get: { state.selectedIds }, set: { state.select($0) })
+                #else
+                let selection = $state.selectedMessage
+                #endif
+                List(selection: selection) {
                     ForEach(state.messages) { message in
                         MessageRow(message: message, snippet: state.searchSnippets[message.id])
-                            .tag(message)
-                            .draggable(message)
+                            #if os(macOS)
+                        .tag(message.id)
+                            #else
+                        .tag(message)
+                            #endif
+                            .draggable(MessageDrag(messages: state.actionRows(for: message)))
                             .contextMenu {
                                 MessageContextMenu(message: message, state: state)
                             }
@@ -52,7 +62,7 @@ struct MessageListView: View {
                             }
                             .tint(.gray)
                         }
-                            #endif
+                        #endif
                     }
                     if state.hasMoreThreads {
                         LoadMoreRow(isLoading: state.isLoadingMoreThreads) {
@@ -72,8 +82,8 @@ struct MessageListView: View {
                 #if os(macOS)
                 // Delete with the list focused (#12); the menu's is ⌘⌫.
                 .onDeleteCommand {
-                    guard let message = state.selectedMessage, state.canTriage else { return }
-                    state.requestDeleteMessage(message)
+                    guard state.canTriage else { return }
+                    state.requestDelete(state.selectedRows)
                 }
                 #endif
                 .refreshable {
@@ -144,8 +154,11 @@ struct MessageContextMenu: View {
     let message: MessageInfo
     let state: MailState
 
+    /// The selection, if this row is in it (#333).
+    private var rows: [MessageInfo] { state.actionRows(for: message) }
+
     var body: some View {
-        if state.isViewingDrafts {
+        if state.isViewingDrafts && rows.count == 1 {
             Button {
                 state.requestEditDraft(message)
             } label: {
@@ -154,31 +167,48 @@ struct MessageContextMenu: View {
         }
 
         Button(role: .destructive) {
-            state.requestDeleteMessage(message)
+            state.requestDelete(rows)
         } label: {
-            Label("Delete", systemImage: "trash")
+            Label(rows.count == 1 ? "Delete" : "Delete \(rows.count) Conversations", systemImage: "trash")
         }
 
         Divider()
 
+        let allRead = rows.allSatisfy { $0.unreadCount == 0 }
         Button {
-            state.requestToggleRead(message)
+            state.requestToggleRead(rows)
         } label: {
             Label(
-                message.isRead ? "Mark as Unread" : "Mark as Read",
-                systemImage: message.isRead ? "envelope.badge" : "envelope.open"
+                allRead ? "Mark as Unread" : "Mark as Read",
+                systemImage: allRead ? "envelope.badge" : "envelope.open"
             )
         }
 
+        let allStarred = rows.allSatisfy(\.isStarred)
         Button {
-            state.requestToggleStar(message)
+            state.requestToggleStar(rows)
         } label: {
-            Label(
-                message.isStarred ? "Unstar" : "Star",
-                systemImage: message.isStarred ? "star.slash" : "star.fill"
-            )
+            Label(allStarred ? "Unstar" : "Star", systemImage: allStarred ? "star.slash" : "star.fill")
         }
 
+        if rows.count == 1 {
+            replies
+        }
+
+        Divider()
+
+        // The row's own account's folders: a search can list another's.
+        Menu("Move to") {
+            ForEach(state.foldersByAccount[message.accountId] ?? []) { folder in
+                Button(folder.name) {
+                    state.requestMove(rows, to: folder)
+                }
+                .disabled(rows.allSatisfy { $0.mailboxId == folder.mailboxId })
+            }
+        }
+    }
+
+    @ViewBuilder private var replies: some View {
         Button {
             state.reply(to: message)
         } label: {
@@ -195,17 +225,6 @@ struct MessageContextMenu: View {
             state.forward(message)
         } label: {
             Label("Forward", systemImage: "arrowshape.turn.up.right")
-        }
-
-        Divider()
-
-        Menu("Move to") {
-            ForEach(state.currentAccountFolders) { folder in
-                Button(folder.name) {
-                    state.requestMoveMessage(message, to: folder)
-                }
-                .disabled(folder.mailboxId == message.mailboxId)
-            }
         }
     }
 }

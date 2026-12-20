@@ -34,9 +34,8 @@ struct FolderTreeRow: View {
         return Label(folder.name, systemImage: iconForFolder(folder))
             .badge(unread > 0 ? Int(unread) : 0)
             .tag(folder)
-            .dropDestination(for: MessageInfo.self) { messages, _ in
-                guard let message = messages.first else { return false }
-                return state.acceptDrop(of: message, on: folder)
+            .dropDestination(for: MessageDrag.self) { drags, _ in
+                state.acceptDrop(of: MessageDrag.rows(drags), on: folder)
             }
             .contextMenu {
                 FolderContextMenu(node: node, state: state)

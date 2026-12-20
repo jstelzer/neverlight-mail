@@ -67,10 +67,10 @@ final class CrossAccountMoveTests: XCTestCase {
 
         for id in ["work", "inbox"] {
             state.status = ""
-            XCTAssertFalse(state.acceptDrop(of: mail, on: folder(id, account: "b")))
+            XCTAssertFalse(state.acceptDrop(of: [mail], on: folder(id, account: "b")))
             XCTAssertEqual(state.status, "Cannot move messages between accounts")
         }
-        XCTAssertFalse(state.acceptDrop(of: mail, on: folder("inbox", account: "a")), "already there")
+        XCTAssertFalse(state.acceptDrop(of: [mail], on: folder("inbox", account: "a")), "already there")
     }
 
     func testADeleteUsesTheMessagesOwnTrash() async {

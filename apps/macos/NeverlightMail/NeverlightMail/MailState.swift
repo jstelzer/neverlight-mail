@@ -30,7 +30,9 @@ final class MailState {
     var accounts: [AccountInfo] = []
     var foldersByAccount: [String: [FolderInfo]] = [:]
     /// The list: thread rows of the selected folder, or search hits.
-    var messages: [MessageInfo] = []
+    var messages: [MessageInfo] = [] {
+        didSet { dropSelectedNotListed() }
+    }
     /// More thread rows follow the last one (folder lists only).
     var hasMoreThreads: Bool = false
     var isLoadingMoreThreads: Bool = false
@@ -65,7 +67,18 @@ final class MailState {
     /// The column a compact (iPhone) split view shows; opening the outbox
     /// brings the list column forward.
     var compactColumn: NavigationSplitViewColumn = .sidebar
-    var selectedMessage: MessageInfo?
+    /// The open conversation's row: none while several are selected.
+    var selectedMessage: MessageInfo? {
+        didSet {
+            if let selectedMessage {
+                selectedIds = [selectedMessage.id]
+            } else if selectedIds.count == 1 {
+                selectedIds = []
+            }
+        }
+    }
+    /// The list's selected rows (#333), changed through `select`.
+    var selectedIds: Set<MessageInfo.ID> = []
     var isLoadingBody: Bool = false
     var searchQuery: String = ""
     /// The list shows a search (#222), until it's cleared.
@@ -254,15 +267,9 @@ final class MailState {
         diagnosticsRecentEvents = DiagnosticsPersistence.load(maxEvents: 40)
     }
 
-    /// All folders across all accounts, for move-to menus
+    /// All folders across all accounts
     var allFolders: [FolderInfo] {
         accounts.flatMap { foldersByAccount[$0.id] ?? [] }
-    }
-
-    /// Folders for the currently selected account (based on selected folder)
-    var currentAccountFolders: [FolderInfo] {
-        guard let accountId = selectedFolder?.accountId else { return allFolders }
-        return foldersByAccount[accountId] ?? []
     }
 
     var hasRetryableActionError: Bool {
