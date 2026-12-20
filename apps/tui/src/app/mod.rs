@@ -21,6 +21,8 @@ pub use masked_email::{
 mod move_picker;
 pub use move_picker::{MOVE_KEYS, MovePicker};
 mod navigation;
+mod notify;
+pub use notify::Passage;
 mod original;
 mod outbox;
 pub use original::Showing as OriginalShowing;
@@ -120,6 +122,8 @@ pub struct AccountState {
     pub masked_reads: neverlight_mail_core::policy::ReadGuard,
     /// Whether its address books are syncing (#179): one sync at a time.
     pub contacts: contacts::ContactsSyncing,
+    /// What its new-mail notices go by (#328).
+    pub news: notify::AccountNews,
 }
 
 impl AccountState {
@@ -139,6 +143,7 @@ impl AccountState {
             masked: masked_email::MaskedEmails::default(),
             masked_reads: Default::default(),
             contacts: contacts::ContactsSyncing::Idle,
+            news: notify::AccountNews::default(),
         }
     }
 }
@@ -211,6 +216,9 @@ pub struct App {
     /// Bumped by each conversation opened and each `R`: a mark-read wait
     /// started under an older one does nothing.
     pub(super) mark_read_epoch: u64,
+    /// Notices not yet written to the terminal (#328).
+    pub(super) notices: Vec<u8>,
+    pub(super) passage: Passage,
     pub(super) lane_epochs: LaneEpochs,
     pub(super) lane_tasks: LaneTasks,
     pub(super) account_lane_tasks: AccountLaneTasks,
@@ -461,6 +469,8 @@ impl App {
             view,
             prefs,
             mark_read_epoch: 0,
+            notices: Vec::new(),
+            passage: Passage::default(),
             lane_epochs: LaneEpochs::default(),
             lane_tasks: LaneTasks::default(),
             account_lane_tasks: AccountLaneTasks::default(),

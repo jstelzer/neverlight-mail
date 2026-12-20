@@ -7,7 +7,7 @@ mod ui;
 mod vault;
 
 use std::env;
-use std::io;
+use std::io::{self, Write};
 
 use crossterm::ExecutableCommand;
 use crossterm::event::{Event, EventStream, KeyEventKind, MouseEventKind};
@@ -18,7 +18,7 @@ use ratatui_image::picker::{Picker, ProtocolType};
 
 use neverlight_mail_core::config;
 
-use app::{App, AppEvent};
+use app::{App, AppEvent, Passage};
 
 /// RAII guard that restores the terminal on drop (including panics).
 struct TermGuard;
@@ -36,9 +36,7 @@ fn is_iterm2_like_terminal() -> bool {
         || env::var("LC_TERMINAL").is_ok_and(|v| v.contains("iTerm"))
 }
 
-fn detect_picker() -> Picker {
-    // Asked first: the picker's own query reads stdin too.
-    let terminal = terminal_id::identify();
+fn detect_picker(terminal: Option<&str>) -> Picker {
     let mut picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
 
     // In iTerm2 sessions, force iTerm2 protocol.
@@ -49,7 +47,7 @@ fn detect_picker() -> Picker {
     }
     // A terminal that names itself as one that draws the picker's choice
     // wrong, wherever the environment doesn't say (ssh).
-    if let Some(protocol) = terminal.as_deref().and_then(terminal_id::image_protocol) {
+    if let Some(protocol) = terminal.and_then(terminal_id::image_protocol) {
         log::info!("terminal: {terminal:?}, images: {protocol:?}");
         picker.set_protocol_type(protocol);
     }
@@ -99,8 +97,13 @@ async fn main() -> anyhow::Result<()> {
 
     // Detect terminal image protocol (sixel/kitty/iterm2/halfblocks).
     // Must happen AFTER alternate screen, BEFORE EventStream.
-    let picker = detect_picker();
-    app.set_picker(picker);
+    // The terminal's name first: the picker's own query reads stdin too.
+    let terminal = terminal_id::identify();
+    app.set_picker(detect_picker(terminal.as_deref()));
+    app.set_passage(Passage::detect(
+        terminal.as_deref(),
+        env::var_os("TMUX").is_some(),
+    ));
 
     let backend = CrosstermBackend::new(io::stdout());
     let mut terminal = Terminal::new(backend)?;
@@ -116,6 +119,12 @@ async fn run(
 
     loop {
         terminal.draw(|frame| ui::render(frame, app))?;
+        let notices = app.take_notices();
+        if !notices.is_empty() {
+            let backend = terminal.backend_mut();
+            backend.write_all(&notices)?;
+            Write::flush(backend)?;
+        }
 
         tokio::select! {
             // Input events — wake immediately on keypress

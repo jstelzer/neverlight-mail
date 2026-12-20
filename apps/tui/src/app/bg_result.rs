@@ -41,6 +41,11 @@ pub enum BgResult {
         thread_id: String,
         result: Result<Vec<ConversationEmail>, Failure>,
     },
+    /// The folders of an account that isn't active, for its notices (#328).
+    NewMailCheck {
+        account_idx: usize,
+        result: Result<Vec<Folder>, Failure>,
+    },
     /// A conversation's mark-read wait is over (#325): marked read if it
     /// still applies (`mark_read::due`).
     MarkReadDue { thread_id: String, epoch: u64 },

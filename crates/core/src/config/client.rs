@@ -25,6 +25,25 @@ impl Client {
     }
 }
 
+/// How the TUI has its terminal announce new mail (#328), once `notify` is
+/// on: which one a terminal shows can't be asked, so it's the user's choice.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TerminalNotice {
+    /// `OSC 9`: iTerm2, WezTerm, Ghostty, kitty, Windows Terminal, Zellij.
+    #[default]
+    Osc9,
+    /// `OSC 777`: foot, Ghostty, WezTerm, rxvt-unicode.
+    Osc777,
+    Bell,
+}
+
+impl TerminalNotice {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClientPrefs {
     /// When an opened conversation is marked read.
@@ -33,6 +52,9 @@ pub struct ClientPrefs {
     /// Whether new mail is announced (#329).
     #[serde(default)]
     pub notify: Notify,
+    /// The TUI's only.
+    #[serde(default, skip_serializing_if = "TerminalNotice::is_default")]
+    pub terminal_notice: TerminalNotice,
 }
 
 impl ClientPrefs {
@@ -60,6 +82,10 @@ impl ClientPrefs {
                 .get("notify")
                 .and_then(|v| Notify::deserialize(v).ok())
                 .unwrap_or_default(),
+            terminal_notice: value
+                .get("terminal_notice")
+                .and_then(|v| TerminalNotice::deserialize(v).ok())
+                .unwrap_or_default(),
         }
     }
 
@@ -84,6 +110,7 @@ mod tests {
         let prefs = ClientPrefs {
             mark_read: MarkRead::Never,
             notify: Notify::On,
+            terminal_notice: TerminalNotice::default(),
         };
         let data = serde_json::to_string(&prefs).unwrap();
         assert_eq!(
@@ -91,6 +118,13 @@ mod tests {
             serde_json::json!({ "mark_read": "never", "notify": "on" })
         );
         assert_eq!(ClientPrefs::parse(&data), prefs);
+        let bell = ClientPrefs {
+            terminal_notice: TerminalNotice::Bell,
+            ..prefs
+        };
+        let data = serde_json::to_string(&bell).unwrap();
+        assert!(data.contains(r#""terminal_notice":"bell""#), "{data}");
+        assert_eq!(ClientPrefs::parse(&data), bell);
     }
 
     #[test]

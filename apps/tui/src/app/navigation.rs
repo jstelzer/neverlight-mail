@@ -156,11 +156,14 @@ impl App {
             }
             KeyCode::Char('P') => self.switch_original_place(),
             KeyCode::Char('T') => self.next_mark_read(),
+            KeyCode::Char('N') => self.next_notice(),
             KeyCode::Char('L') => self.load_original_remote(),
             KeyCode::Char(n @ '1'..='9') => {
                 let idx = (n as usize) - ('1' as usize);
                 if idx < self.accounts.len() && idx != self.active_account {
-                    self.active_account = idx;
+                    let left = std::mem::replace(&mut self.active_account, idx);
+                    // A refresh of it under way is dropped.
+                    self.check_for_new_mail(left);
                     self.selected_folder = 0;
                     self.selected_thread = 0;
                     self.threads.clear();

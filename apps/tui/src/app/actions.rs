@@ -53,6 +53,14 @@ impl App {
         if let Some(row) = self.threads.get_mut(self.selected_thread) {
             row.apply_flag_changes(&changes);
         }
+        // Marked unread here isn't new mail (#328).
+        if let FlagOp::SetSeen(seen) = op {
+            let watch = &mut self.accounts[account_idx].news.watch;
+            match seen {
+                true => watch.removed(&thread.mailbox_id, changes.len() as u32),
+                false => watch.added(&thread.mailbox_id, changes.len() as u32),
+            }
+        }
 
         let account_id = thread.account_id.clone();
         let cache = self.cache.clone();
@@ -100,6 +108,10 @@ impl App {
 
         let moved = self.remove_selected();
         let thread = moved.thread.clone();
+        // Not new mail when the next folder sync counts it there (#328).
+        let watch = &mut self.accounts[account_idx].news.watch;
+        watch.removed(&thread.mailbox_id, thread.unread_count);
+        watch.added(&dest_mailbox_id, thread.unread_count);
 
         let account_id = thread.account_id.clone();
         let cache = self.cache.clone();

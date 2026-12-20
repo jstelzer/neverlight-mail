@@ -126,6 +126,7 @@ you trust (your ssh session) and check the fingerprint.
 | `s`     | Toggle star                   |
 | `R`     | Toggle read/unread            |
 | `T`     | Step through when an opened conversation is marked read |
+| `N`     | Step through how new mail is announced |
 | `d`     | Move to Trash                 |
 | `a`     | Move to Archive               |
 | `m`     | Move to any folder: type part of its name, `↑` `↓` pick, `Enter` moves, `Esc` cancels |
@@ -136,6 +137,25 @@ it's still open and selected. `T` steps through the choices (immediately,
 after 2, 5 or 10 seconds, or never: only by `R`) and saves the TUI's own
 choice in `tui.json`, in the config directory. `R` before the wait ends
 cancels it.
+
+### New-mail notices
+
+Off until you turn them on. `N` steps through the choices, sends a sample of
+each, and saves the choice in `tui.json`. Keep the first one you see:
+
+| Choice  | Shown by                                                   |
+|---------|------------------------------------------------------------|
+| OSC 9   | iTerm2, WezTerm, Ghostty, kitty, Windows Terminal; Zellij passes it on |
+| OSC 777 | foot, Ghostty, WezTerm, rxvt-unicode                       |
+| Bell    | Every terminal, as it's set to: a sound, a flash, a badge  |
+
+Your terminal shows the notice, so this works over ssh. It names the account
+and how many messages came in ("New mail: 2 messages in Inbox"), never who
+or what. Every connected account is covered, not only the one on screen.
+Junk, Trash, Drafts, Sent and your own moves and unread marks don't count.
+
+In tmux, OSC 9 and 777 also need `set -g allow-passthrough on` (`all` for
+panes that aren't visible) in `tmux.conf`; the bell doesn't.
 
 ### Folders
 

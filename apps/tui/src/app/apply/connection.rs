@@ -25,6 +25,8 @@ impl App {
         if account_idx == self.active_account {
             self.status = "State changed — refreshing…".into();
             self.request_refresh(Urgency::Forced);
+        } else {
+            self.check_for_new_mail(account_idx);
         }
     }
 
@@ -72,6 +74,8 @@ impl App {
             .is_some_and(|a| a.watch_generation == watch_generation);
         if current && account_idx == self.active_account {
             self.request_refresh(Urgency::Routine);
+        } else if current {
+            self.check_for_new_mail(account_idx);
         }
     }
 
@@ -83,6 +87,8 @@ impl App {
             .is_some_and(|a| a.sync_retry.due(ticket));
         if due && account_idx == self.active_account {
             self.request_refresh(Urgency::Routine);
+        } else if due {
+            self.check_for_new_mail(account_idx);
         }
     }
 

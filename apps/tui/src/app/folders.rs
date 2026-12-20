@@ -249,6 +249,7 @@ impl App {
     /// stays on its folder wherever that moved to, or goes to the Inbox if
     /// it's gone; the Outbox row stays the Outbox row.
     pub(super) fn set_folders(&mut self, account_idx: usize, folders: Vec<Folder>) {
+        self.announce_new_mail(account_idx, &folders);
         if account_idx != self.active_account {
             self.accounts[account_idx].folders = folders;
             return;

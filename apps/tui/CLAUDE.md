@@ -81,6 +81,13 @@ src/
     ├── move_picker.rs — `m` (#334): `MovePicker`, the folders of the selected thread's own account
     │                  that take mail, filtered by path; holds the thread it opened on, so a
     │                  reload can't change what moves; Enter runs `move_selected`, as Archive does
+    ├── notify.rs    — New-mail notices (#328, core `NewMailWatch`): `N` steps off / OSC 9 / OSC 777 /
+    │                  bell (`ClientPrefs.terminal_notice`) and sends a sample. `set_folders` announces
+    │                  the active account's; while on, another account's push or poll reads its
+    │                  folders (`check_for_new_mail`, one at a time) into `AccountNews`, never into
+    │                  `AccountState::folders` (empty there is what loads an account when it's
+    │                  switched to). `main` writes `take_notices` between frames; `Passage` wraps
+    │                  for tmux. Moves and flag changes tell the watch, so they aren't new mail
     ├── navigation.rs — Keyboard/mouse handlers, focus cycling, load more at the last row
     ├── search.rs    — Search (#222, core `search`): `SearchState` (typing or browsing); each
     │                  keystroke runs the cache's search (and `suggest` when it finds nothing:
@@ -147,7 +154,8 @@ All JMAP and cache calls run via `tokio::spawn`, sending results through `BgResu
 - `Contacts` — an account's contacts synced, a lookup for To or Cc, or the book for `C`
 - `Folder` — a folder created, renamed or deleted
 - `Original` — the original's session: shown (its links), a page, a link followed, closed, failed
-- `PushStateChanged` — EventSource state change (triggers refresh)
+- `NewMailCheck` — the folders of an account that isn't active, for its notices
+- `PushStateChanged` — EventSource state change (the active account refreshes; another is checked for new mail while notices are on)
 - `PushStopped` — the push watcher stopped: reconnect, or poll
 - `PollTick` — while polling: a routine refresh
 - `PushRetry` — polling long enough: watch push again
