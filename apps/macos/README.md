@@ -14,6 +14,7 @@ macOS + iOS SwiftUI frontend for [neverlight-mail-core](../../crates/core). Nati
 - **Search** — typing searches the cache (subject, sender, To, Cc, body); Return asks each server too, and its hits merge in, one row per conversation, with what matched in bold. Operators: `from:` `to:` `cc:` `subject:` `in:` (`in:all`: every account) `is:unread` `is:read` `is:starred` `has:attachment` `before:` `after:` (a local day), `-` to exclude, quotes for a phrase. The scope bar picks the order (Newest, Oldest, Best Match). When nothing matches, it offers a corrected search ("did you mean")
 - **Drag and drop** — drag messages onto folders to move
 - **Context menu** — right-click for delete, move, read/star toggle, reply, forward
+- **Folders** — right-click a folder to add one in it, rename it or delete it (its mail moves to Trash); the account header's button adds a top-level one
 - **Keyboard shortcuts** — in the menus: ⌘N compose, ⌘R refresh, ⌥⌘↓ / ⌥⌘↑ next / previous, ⌘⌫ delete (or Delete in the list), ⌘E archive, ⌘U read, ⇧⌘S star, ⇧⌘R reply, ⌥⇧⌘R reply all, ⇧⌘F forward
 - **Transparent caching** — offline-first with cache fallback, background refresh
 - **Auto-reply** — the account's vacation response: on or off, the first day away and the day back, subject and text. The reply button in the account's sidebar header opens it (only where the server offers one: on Fastmail, a browser sign-in); while it's on, a row under the account says so

@@ -138,6 +138,10 @@ drafts::AttachmentLimits::check(attached, filename, size) -> Result<(), Attachme
 // opaque); ffi_flag_refusal / ffi_move_refusal answer before an action (MailStore moveRefusal,
 // deleteRefusal, flagRefusal). Core's set_thread_flag / move_thread check them too.
 rights::check_flag(&folders, mailbox_id, op) / rights::check_move(&folders, from, to) -> Result<(), NotAllowed>
+// Folders (#331; FFI bridge/folders.rs): create_folder, rename_folder, delete_folder (mail to
+// Trash first); ffi_subfolder_refusal / ffi_rename_refusal / ffi_delete_folder_refusal and
+// top_level_folder_refusal decide what the sidebar's menus offer (MailStore+Folders, MailState+Folders).
+folders::create / rename / delete(&client, ...) -> Result<_, JmapError::Folder(FolderRefusal)>
 // Outbox (#11; FFI bridge/outbox.rs, declared in bridge/declarations/outbox.rs):
 // queue_draft, drain_outbox -> FfiDrained (next_attempt_at: when to drain again),
 // outbox() -> FfiOutboxList (FfiOutboxItem, FfiSendState), retry_outbox, unqueue_outbox -> FfiUnqueued.

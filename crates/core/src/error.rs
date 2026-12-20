@@ -186,6 +186,9 @@ pub enum JmapError {
     /// The mailbox's rights don't allow the change (#103); nothing was sent.
     #[error("{0}")]
     NotAllowed(#[from] crate::engine::rights::NotAllowed),
+    /// A folder can't be created, renamed or deleted as asked (#331).
+    #[error("{0}")]
+    Folder(#[from] crate::engine::folders::FolderRefusal),
     /// The whole request was refused (RFC 8620 §3.6.1), by the server or,
     /// for a limit the client can see, before sending it (#98).
     #[error("{}", request_error_text(kind, detail))]
@@ -323,7 +326,8 @@ impl JmapError {
             | Self::Protocol(_)
             | Self::Cache(_)
             | Self::Attachments(_)
-            | Self::NotAllowed(_) => Recovery::Permanent,
+            | Self::NotAllowed(_)
+            | Self::Folder(_) => Recovery::Permanent,
             // Too many in flight: the next try may fit.
             Self::Request {
                 kind: RequestErrorKind::Limit(limit),
