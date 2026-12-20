@@ -1,42 +1,75 @@
 //! The sender check a message's original is trusted on (#215): DMARC, as
-//! the account's own server recorded it in the topmost `Authentication-Results`
-//! header (RFC 8601). Lower ones were added before the message reached that
-//! server, so anyone could have written them.
+//! the account's own mail server recorded it in its `Authentication-Results`
+//! headers (RFC 8601). Only its verdict counts, never what the hops before
+//! it wrote: anyone could have written those.
+//!
+//! A header is the server's when its authserv-id (its first word) is in the
+//! server's domain (`provider`), which a known provider deletes from
+//! incoming mail before adding its own. Fastmail, checked 2026-12-20, writes
+//! several headers (`phl-mx-06.messagingengine.com`, ...) with DMARC in one
+//! of them, and removed forged `messagingengine.com` ones on delivery.
 
-/// What the topmost `Authentication-Results` says about DMARC.
+use super::provider::in_domain;
+
+/// What the account's mail server says about DMARC.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Dmarc {
     /// `dmarc=pass` for this From domain (`header.from`), lowercased.
     Pass { domain: String },
-    /// `dmarc=pass` with no `header.from`: which domain passed isn't said.
+    /// `dmarc=pass` with no single `header.from`: which domain passed isn't said.
     PassUnnamed,
     /// Any other result: `fail`, `none`, `temperror`, `permerror`.
     Result(String),
-    /// No header, or none with a DMARC result.
+    /// The server wrote no DMARC result, more than one, or one that doesn't
+    /// parse.
     Missing,
+    /// The account's server isn't one whose headers can be told from a
+    /// sender's (`provider`): nothing it may have written is read.
+    UnknownServer,
 }
 
 impl Dmarc {
-    /// Read the topmost of `headers`, in message order (the first).
-    pub(crate) fn from_headers(headers: &[String]) -> Self {
-        headers.first().map_or(Self::Missing, |h| Self::parse(h))
-    }
-
-    /// One `Authentication-Results` value: `authserv-id; method=result
-    /// ptype.property=value ...; ...`, with comments in parentheses and
-    /// quoted strings. A value that doesn't parse, or that holds more than one
-    /// DMARC result, is `Missing`: a sender can put text in a quoted value
-    /// (`smtp.mailfrom`), so nothing is read from one but as that value.
-    pub(crate) fn parse(value: &str) -> Self {
-        let Some(statements) = statements(value) else {
-            return Self::Missing;
+    /// Read a message's `Authentication-Results` values (in any order) as
+    /// the mail server in `provider`'s domain wrote them; `None`: an
+    /// unknown server.
+    pub fn read(headers: &[String], provider: Option<&str>) -> Self {
+        let Some(provider) = provider else {
+            return Self::UnknownServer;
         };
-        let mut results = statements.iter().skip(1).filter_map(|s| dmarc_result(s));
-        match (results.next(), results.next()) {
-            (Some(result), None) => result,
+        let mut results = Vec::new();
+        for header in headers {
+            match statements(header) {
+                Some(statements) => {
+                    let Some(id) = statements.first().and_then(|s| s.first()) else {
+                        continue;
+                    };
+                    if in_domain(id, provider) {
+                        results.extend(statements.iter().skip(1).filter_map(|s| dmarc_result(s)));
+                    }
+                }
+                // One that claims the server's name but doesn't parse: its
+                // verdict can't be read, so there's none.
+                None if in_domain(first_word(header), provider) => return Self::Missing,
+                None => {}
+            }
+        }
+        match results.as_slice() {
+            [one] => one.clone(),
             _ => Self::Missing,
         }
     }
+}
+
+/// The value's first word, read without its grammar: for a header that
+/// doesn't parse.
+fn first_word(value: &str) -> &str {
+    value
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
 }
 
 /// A `dmarc=...` result statement, if `words` is one.

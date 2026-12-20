@@ -90,6 +90,7 @@ fn anything_short_of_that_asks_and_says_why() {
         ),
         (pass("evil.test"), Untrusted::OtherDomain),
         (Dmarc::PassUnnamed, Untrusted::OtherDomain),
+        (Dmarc::UnknownServer, Untrusted::UnknownServer),
     ] {
         assert_eq!(
             decide(&list, &original(&from, dmarc)),

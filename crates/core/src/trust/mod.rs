@@ -5,10 +5,19 @@
 //! per account (`ClientPrefs`, the Mac's UserDefaults). Core decides: first
 //! `level_for` (is the sender trusted at all, so the original is worth
 //! fetching), then `decide` on the fetched original: its From must be that
-//! one address, and the topmost `Authentication-Results` must record a
-//! DMARC pass for its domain, or the message is asked about as before.
+//! one address, and the account's own mail server must have recorded a
+//! DMARC pass for its domain (`dmarc.rs`; only a known provider's headers
+//! can be told from a sender's, `provider.rs`), or the message is asked
+//! about as before.
+
+//!
+//! What it can't catch: a message written into the account (an import,
+//! another client, a shared folder) rather than delivered keeps any header
+//! it was given, one in the provider's name too. User docs:
+//! `docs/trusted-senders.md`.
 
 mod dmarc;
+pub(crate) mod provider;
 
 pub use dmarc::Dmarc;
 use serde::{Deserialize, Serialize};
@@ -86,6 +95,9 @@ pub enum Untrusted {
     Failed(String),
     /// DMARC passed for another domain than the From's, or didn't say which.
     OtherDomain,
+    /// The account's mail server isn't one whose sender check can be told
+    /// from a sender's own claims.
+    UnknownServer,
 }
 
 impl Untrusted {
@@ -96,6 +108,10 @@ impl Untrusted {
             Self::Unchecked => "your mail server didn't check who sent it".to_string(),
             Self::Failed(result) => format!("its sender check (DMARC) gave \"{result}\""),
             Self::OtherDomain => "its sender check passed for another domain".to_string(),
+            Self::UnknownServer => {
+                "Neverlight Mail can't tell your mail server's sender check from one a sender wrote"
+                    .to_string()
+            }
         };
         format!("Not shown as the original, though you trust the sender: {why}")
     }
@@ -118,6 +134,7 @@ pub fn decide(list: &[TrustedSender], original: &Original) -> Option<Decision> {
         Dmarc::Pass { .. } | Dmarc::PassUnnamed => Decision::Ask(Untrusted::OtherDomain),
         Dmarc::Result(result) => Decision::Ask(Untrusted::Failed(result.clone())),
         Dmarc::Missing => Decision::Ask(Untrusted::Unchecked),
+        Dmarc::UnknownServer => Decision::Ask(Untrusted::UnknownServer),
     })
 }
 

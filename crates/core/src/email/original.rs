@@ -10,7 +10,7 @@ pub use neverlight_mail_html_safe_md::OriginalLink;
 use serde_json::Value;
 
 use crate::engine::client::{JmapClient, JmapError};
-use crate::engine::trust::Dmarc;
+use crate::engine::trust::{Dmarc, provider};
 
 /// The largest inline part fetched for the original; a bigger one is left
 /// out (its image shows as missing).
@@ -40,7 +40,7 @@ pub struct Original {
     pub links: Vec<OriginalLink>,
     /// Its From addresses, lowercased, as the server parsed them (#215).
     pub from: Vec<String>,
-    /// DMARC, from the topmost `Authentication-Results` (#215).
+    /// DMARC as the account's own mail server recorded it (#215).
     pub dmarc: Dmarc,
 }
 
@@ -102,7 +102,7 @@ pub async fn get_original(client: &JmapClient, email_id: &str) -> Result<Origina
         parts,
         links,
         from: from_of(email),
-        dmarc: Dmarc::from_headers(&authentication_results(email)),
+        dmarc: Dmarc::read(&authentication_results(email), provider::of_client(client)),
     }))
 }
 
@@ -131,7 +131,7 @@ fn from_of(email: &Value) -> Vec<String> {
         .collect()
 }
 
-/// Every `Authentication-Results` header, in message order: the topmost first.
+/// Every `Authentication-Results` header, in message order.
 fn authentication_results(email: &Value) -> Vec<String> {
     email
         .get("header:Authentication-Results:asText:all")

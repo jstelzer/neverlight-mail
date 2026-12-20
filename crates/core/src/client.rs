@@ -62,7 +62,7 @@ pub struct JmapClient {
     /// keepalive, no total timeout (#100). Push watches for its pings itself.
     pub(crate) stream_http: reqwest::Client,
     auth: Arc<RwLock<String>>,
-    session_url: Arc<str>,
+    pub(crate) session_url: Arc<str>,
     endpoints: Arc<std::sync::RwLock<Endpoints>>,
     /// Held while fetching a changed session, so calls that see the same
     /// change together fetch it once.

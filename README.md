@@ -37,7 +37,10 @@ What the clients promise, and what holds them to it:
   `appcast.xml`, which tells GitHub your address and the app's version, and
   nothing else. Check for Updates… in the app menu asks only when you do.
 - **Senders learn nothing from your reading.** No read receipts, no remote
-  content, nothing loaded when a message opens.
+  content, nothing loaded when a message opens. The exception is yours to
+  make: a sender you trust "with remote content" (one exact address, and only
+  when your own mail server confirmed it sent the message); see
+  [Trusted senders](docs/trusted-senders.md).
 - **Secrets never touch the disk in clear text.** Tokens and passwords live
   in the system keychain. If it can't take one, it's kept in memory until
   the app quits, never in a file, and you sign in again next time. The

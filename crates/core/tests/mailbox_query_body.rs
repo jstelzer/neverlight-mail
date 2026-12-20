@@ -195,8 +195,11 @@ async fn fetches_message_body() {
 }
 
 /// The original HTML (#35): a message the test makes, HTML with an inline
-/// image, comes back prepared (the preconnect link gone) with its part, its
-/// From and the topmost Authentication-Results' DMARC result (#215).
+/// image, comes back prepared (the preconnect link gone) with its part and
+/// its From (#215). The sender checks it carries were written by the test in
+/// other servers' names: none is believed. (One in the provider's own name
+/// would be: only delivery removes those, and whoever can write into the
+/// account can plant one; `trust`'s docs say so.)
 #[tokio::test]
 async fn the_original_comes_prepared_with_its_inline_parts() {
     use neverlight_mail_core::email::{InlinePart, OriginalBody};
@@ -222,7 +225,7 @@ async fn the_original_comes_prepared_with_its_inline_parts() {
                 "keywords": { "$seen": true },
                 "from": [{ "email": "carol@neverlight.test" }],
                 "subject": "[neverlight test] original html",
-                // The topmost first: it's the one the sender check reads.
+                // Planted in other servers' names.
                 "header:Authentication-Results:asText:all": [
                     " mx.neverlight.test; dmarc=pass header.from=neverlight.test",
                     " mx.elsewhere.test; dmarc=fail header.from=neverlight.test",
@@ -262,11 +265,13 @@ async fn the_original_comes_prepared_with_its_inline_parts() {
     );
     assert!(!original.html.contains("preconnect"), "{}", original.html);
     assert_eq!(original.from, ["carol@neverlight.test"]);
-    assert_eq!(
-        original.dmarc,
-        neverlight_mail_core::trust::Dmarc::Pass {
-            domain: "neverlight.test".into()
-        }
+    assert!(
+        !matches!(
+            original.dmarc,
+            neverlight_mail_core::trust::Dmarc::Pass { .. }
+        ),
+        "a planted sender check was believed: {:?}",
+        original.dmarc
     );
     assert_eq!(
         original.parts,

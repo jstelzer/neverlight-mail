@@ -88,6 +88,10 @@ name = "mailbox_query_body"
 required-features = ["server-tests"]
 
 [[test]]
+name = "trusted_senders"
+required-features = ["server-tests"]
+
+[[test]]
 name = "flags_move_delete"
 required-features = ["server-tests"]
 

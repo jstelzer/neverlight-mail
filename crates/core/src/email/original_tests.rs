@@ -93,8 +93,7 @@ async fn the_original_is_prepared_before_its_returned() {
             "id": "M1",
             "from": [{ "name": "Shop", "email": "News@Shop.Example" }],
             "header:Authentication-Results:asText:all": [
-                "mx.mine; dmarc=pass header.from=shop.example",
-                "mx.forged; dmarc=fail header.from=shop.example",
+                "mx.shop.example; dmarc=pass header.from=shop.example",
             ],
             "htmlBody": [{ "partId": "1", "type": "text/html" }],
             "bodyValues": { "1": { "value":
@@ -113,9 +112,9 @@ async fn the_original_is_prepared_before_its_returned() {
                 text: "shop".into(),
             }],
             from: vec!["news@shop.example".into()],
-            dmarc: crate::engine::trust::Dmarc::Pass {
-                domain: "shop.example".into()
-            },
+            // This server isn't a known provider: a pass in any header is
+            // never believed.
+            dmarc: crate::engine::trust::Dmarc::UnknownServer,
         })
     );
     let args = &fake.args("Email/get")[0];
