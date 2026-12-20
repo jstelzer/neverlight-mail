@@ -7,7 +7,7 @@ use neverlight_mail_core::models::Folder;
 use neverlight_mail_core::rights::{self, Right};
 use neverlight_mail_core::session::JmapSession;
 use neverlight_mail_core::types::FlagOp;
-use neverlight_mail_core::{email, mailbox};
+use neverlight_mail_core::{email, folders, mailbox};
 use neverlight_mail_test_support::{connect_as, connect_client, session_url};
 use serde_json::json;
 
@@ -216,6 +216,107 @@ async fn create_rename_delete_mailbox() {
     let found = folders.iter().find(|f| f.mailbox_id == mailbox_id);
     assert!(found.is_none(), "deleted mailbox should not appear in list");
     eprintln!("Deleted mailbox {mailbox_id}");
+}
+
+/// Deleting a folder with mail in it (#331): mail that's only there goes to
+/// Trash, mail that's in the Inbox too stays in the Inbox, and the server
+/// refuses to destroy a folder that still has mail, so none is lost.
+#[tokio::test]
+async fn deleting_a_folder_moves_its_mail_to_trash() {
+    let (_session, client) = connect_client().await;
+    let list = mailbox::fetch_all(&client).await.expect("fetch_all");
+    let inbox = mailbox::find_by_role(&list, "inbox").expect("no inbox");
+    let trash = mailbox::find_by_role(&list, "trash").expect("no trash");
+    let parent = folders::create(&client, "neverlight-test-parent", None)
+        .await
+        .expect("create the parent");
+    let child = folders::create(&client, "neverlight-test-child", Some(&parent))
+        .await
+        .expect("create the child");
+
+    let mail = |subject: &str| {
+        json!({
+            "mailboxIds": { &child: true },
+            "keywords": { "$seen": true },
+            "from": [{ "email": "carol@neverlight.test" }],
+            "subject": subject,
+            "bodyValues": { "b": { "value": "In a folder to delete" } },
+            "textBody": [{ "partId": "b", "type": "text/plain" }],
+        })
+    };
+    let resp = client
+        .call(vec![client.method(
+            "Email/set",
+            json!({ "create": {
+                "only": mail("[neverlight test] only here"),
+                "both": mail("[neverlight test] here too"),
+            }}),
+            "c",
+        )])
+        .await
+        .expect("create mail");
+    let created = &resp.method_responses[0].1["created"];
+    let id = |key: &str| {
+        created[key]["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("not created: {}", resp.method_responses[0].1))
+            .to_owned()
+    };
+    let (only, both) = (id("only"), id("both"));
+    // Not created in both: James takes one mailbox for a new email.
+    let add_inbox = json!({ "update": { &both: { format!("mailboxIds/{inbox}"): true } } });
+    let resp = client
+        .call(vec![client.method("Email/set", add_inbox, "u")])
+        .await
+        .expect("add to the inbox");
+    let set = &resp.method_responses[0].1;
+    assert!(set["updated"].get(&both).is_some(), "{set}");
+
+    let err = mailbox::destroy(&client, &child, false)
+        .await
+        .expect_err("it has mail");
+    assert!(
+        matches!(
+            err,
+            JmapError::SetFailed {
+                kind: SetErrorKind::MailboxHasEmail,
+                ..
+            }
+        ),
+        "{err}"
+    );
+    let err = folders::delete(&client, &parent)
+        .await
+        .expect_err("it has a subfolder");
+    assert!(matches!(err, JmapError::Folder(_)), "{err}");
+
+    folders::delete(&client, &child)
+        .await
+        .expect("delete the child");
+    folders::delete(&client, &parent)
+        .await
+        .expect("delete the empty parent");
+
+    let after = mailbox::fetch_all(&client).await.expect("fetch_all");
+    assert!(
+        !after
+            .iter()
+            .any(|f| f.mailbox_id == child || f.mailbox_id == parent),
+        "both folders are gone"
+    );
+    let ids = [only.clone(), both.clone()];
+    let left = email::get_summaries(&client, &ids).await.expect("get mail");
+    let mailboxes = |id: &str| {
+        left.iter()
+            .find(|m| m.email_id == id)
+            .unwrap_or_else(|| panic!("{id} was destroyed"))
+            .mailbox_ids
+            .clone()
+    };
+    assert_eq!(mailboxes(&only), [trash]);
+    assert_eq!(mailboxes(&both), [inbox]);
+
+    email::destroy(&client, &ids).await.expect("clean up");
 }
 
 const SHARE: &str = "urn:ietf:params:jmap:mail:share";

@@ -5,6 +5,7 @@
 use super::*;
 
 mod contacts;
+mod folders;
 mod masked_email;
 mod original;
 mod outbox;
@@ -15,12 +16,11 @@ mod search;
 mod setup;
 mod vacation;
 pub(super) use contacts::{FfiContact, FfiContactsSync};
+pub(super) use folders::FfiFolderChange;
 pub(super) use masked_email::{FfiMaskedAccess, FfiMaskedEmail, FfiMaskedPurpose, FfiMaskedState};
 pub(super) use original::FfiOriginalKind;
 pub(super) use outbox::{FfiDrained, FfiOutboxItem, FfiSendState, FfiUnqueued};
-pub(super) use policy::{
-    FfiDoing, FfiFinish, FfiRecovery, FfiRefreshDecision, FfiResponse, FfiRetry, FfiUrgency,
-};
+pub(super) use policy::*;
 pub(super) use push::{FfiPushChange, FfiPushKind};
 pub(super) use push_subscription::*;
 pub(super) use search::{

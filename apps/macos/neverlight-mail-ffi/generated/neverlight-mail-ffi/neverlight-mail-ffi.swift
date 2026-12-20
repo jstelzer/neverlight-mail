@@ -3094,6 +3094,136 @@ extension FfiContactList: Vectorizable {
 
 
 
+public func ffi_subfolder_refusal<GenericIntoRustString: IntoRustString>(_ rights: UInt16, _ folder: GenericIntoRustString) -> Optional<RustString> {
+    { let val = __swift_bridge__$ffi_subfolder_refusal(rights, { let rustString = folder.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); if val != nil { return RustString(ptr: val!) } else { return nil } }()
+}
+public func ffi_rename_refusal<GenericIntoRustString: IntoRustString>(_ rights: UInt16, _ folder: GenericIntoRustString, _ role: Optional<GenericIntoRustString>) -> Optional<RustString> {
+    { let val = __swift_bridge__$ffi_rename_refusal(rights, { let rustString = folder.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { if let rustString = optionalStringIntoRustString(role) { rustString.isOwned = false; return rustString.ptr } else { return nil } }()); if val != nil { return RustString(ptr: val!) } else { return nil } }()
+}
+public func ffi_delete_folder_refusal<GenericIntoRustString: IntoRustString>(_ rights: UInt16, _ folder: GenericIntoRustString, _ role: Optional<GenericIntoRustString>) -> Optional<RustString> {
+    { let val = __swift_bridge__$ffi_delete_folder_refusal(rights, { let rustString = folder.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { if let rustString = optionalStringIntoRustString(role) { rustString.isOwned = false; return rustString.ptr } else { return nil } }()); if val != nil { return RustString(ptr: val!) } else { return nil } }()
+}
+public struct FfiFolderChange {
+    public var mailbox_id: RustString
+
+    public init(mailbox_id: RustString) {
+        self.mailbox_id = mailbox_id
+    }
+
+    @inline(__always)
+    func intoFfiRepr() -> __swift_bridge__$FfiFolderChange {
+        { let val = self; return __swift_bridge__$FfiFolderChange(mailbox_id: { let rustString = val.mailbox_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); }()
+    }
+}
+extension __swift_bridge__$FfiFolderChange {
+    @inline(__always)
+    func intoSwiftRepr() -> FfiFolderChange {
+        { let val = self; return FfiFolderChange(mailbox_id: RustString(ptr: val.mailbox_id)); }()
+    }
+}
+extension __swift_bridge__$Option$FfiFolderChange {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiFolderChange> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiFolderChange>) -> __swift_bridge__$Option$FfiFolderChange {
+        if let v = val {
+            return __swift_bridge__$Option$FfiFolderChange(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiFolderChange(is_some: false, val: __swift_bridge__$FfiFolderChange())
+        }
+    }
+}
+
+
+extension FfiJmapSessionRef {
+    public func create_folder<GenericIntoRustString: IntoRustString>(_ name: GenericIntoRustString, _ parent_id: Optional<GenericIntoRustString>) async throws -> FfiFolderChange {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiFolderChangeAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$create_folder>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiFolderChangeAndFfiError$ResultOk: wrapper.cb(.success(rustFnRetVal.payload.ok.intoSwiftRepr())) case __swift_bridge__$ResultFfiFolderChangeAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiFolderChange, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$create_folder(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$create_folder(wrapperPtr, onComplete, ptr, { let rustString = name.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { if let rustString = optionalStringIntoRustString(parent_id) { rustString.isOwned = false; return rustString.ptr } else { return nil } }())
+        })
+    }
+    class CbWrapper$FfiJmapSession$create_folder {
+        var cb: (Result<FfiFolderChange, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiFolderChange, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+
+    public func rename_folder<GenericIntoRustString: IntoRustString>(_ mailbox_id: GenericIntoRustString, _ name: GenericIntoRustString) async throws -> FfiFolderChange {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiFolderChangeAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$rename_folder>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiFolderChangeAndFfiError$ResultOk: wrapper.cb(.success(rustFnRetVal.payload.ok.intoSwiftRepr())) case __swift_bridge__$ResultFfiFolderChangeAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiFolderChange, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$rename_folder(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$rename_folder(wrapperPtr, onComplete, ptr, { let rustString = mailbox_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { let rustString = name.intoRustString(); rustString.isOwned = false; return rustString.ptr }())
+        })
+    }
+    class CbWrapper$FfiJmapSession$rename_folder {
+        var cb: (Result<FfiFolderChange, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiFolderChange, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+
+    public func delete_folder<GenericIntoRustString: IntoRustString>(_ mailbox_id: GenericIntoRustString) async throws -> FfiFolderChange {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiFolderChangeAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$delete_folder>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiFolderChangeAndFfiError$ResultOk: wrapper.cb(.success(rustFnRetVal.payload.ok.intoSwiftRepr())) case __swift_bridge__$ResultFfiFolderChangeAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiFolderChange, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$delete_folder(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$delete_folder(wrapperPtr, onComplete, ptr, { let rustString = mailbox_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }())
+        })
+    }
+    class CbWrapper$FfiJmapSession$delete_folder {
+        var cb: (Result<FfiFolderChange, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiFolderChange, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+
+    public func top_level_folder_refusal() -> Optional<RustString> {
+        { let val = __swift_bridge__$FfiJmapSession$top_level_folder_refusal(ptr); if val != nil { return RustString(ptr: val!) } else { return nil } }()
+    }
+}
+
+
 public func ffi_recipients<GenericIntoRustString: IntoRustString>(_ to: GenericIntoRustString, _ cc: GenericIntoRustString) -> RustVec<RustString> {
     RustVec(ptr: __swift_bridge__$ffi_recipients({ let rustString = to.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { let rustString = cc.intoRustString(); rustString.isOwned = false; return rustString.ptr }()))
 }

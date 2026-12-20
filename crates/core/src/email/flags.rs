@@ -53,11 +53,20 @@ pub async fn set_flags_batch(
     client: &JmapClient,
     ops: &[(String, FlagOp)],
 ) -> Result<(), JmapError> {
-    set_in_chunks(client, ops, "fb0", |chunk| {
-        let update: serde_json::Map<String, Value> = chunk
-            .iter()
-            .map(|(email_id, op)| (email_id.clone(), flag_op_to_patch(op)))
-            .collect();
+    let patches: Vec<(String, Value)> = ops
+        .iter()
+        .map(|(email_id, op)| (email_id.clone(), flag_op_to_patch(op)))
+        .collect();
+    patch_batch(client, &patches).await
+}
+
+/// Update each email with its own patch, `maxObjectsInSet` at a time.
+pub(crate) async fn patch_batch(
+    client: &JmapClient,
+    patches: &[(String, Value)],
+) -> Result<(), JmapError> {
+    set_in_chunks(client, patches, "pb0", |chunk| {
+        let update: serde_json::Map<String, Value> = chunk.iter().cloned().collect();
         serde_json::json!({ "update": update })
     })
     .await

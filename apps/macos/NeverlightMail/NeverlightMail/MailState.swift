@@ -35,6 +35,11 @@ final class MailState {
     var hasMoreThreads: Bool = false
     var isLoadingMoreThreads: Bool = false
     var selectedFolder: FolderInfo?
+    /// Folder IDs whose children the sidebar shows. Collapsed by default.
+    var expandedFolders: Set<String> = []
+    /// The sheet naming a folder, and the folder a delete asks about (#331).
+    var folderSheet: FolderSheet?
+    var folderToDelete: FolderInfo?
     /// Each account's outbox (#11), and the account whose outbox the list
     /// column shows (no folder is selected then).
     var outboxByAccount: [String: [OutboxItem]] = [:]

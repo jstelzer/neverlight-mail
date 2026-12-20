@@ -3,6 +3,7 @@
 //! (#179).
 
 use crate::engine::contacts::CAP_CONTACTS;
+use crate::engine::folders::TopLevelFolders;
 use crate::engine::masked_email::CAP_MASKED_EMAIL;
 use crate::engine::vacation::CAP_VACATION;
 
@@ -18,6 +19,8 @@ pub(crate) struct CapabilityAccounts {
     /// the user's own and the organization's shared address book. Empty
     /// when none does.
     pub(crate) contacts: Vec<String>,
+    /// Whether the mail account may have new top-level folders (#331).
+    pub(crate) top_level_folders: TopLevelFolders,
 }
 
 impl CapabilityAccounts {
@@ -27,6 +30,7 @@ impl CapabilityAccounts {
             vacation: capability_account(json, CAP_VACATION, mail_account),
             masked_email: capability_account(json, CAP_MASKED_EMAIL, mail_account),
             contacts: every_account(json, CAP_CONTACTS),
+            top_level_folders: TopLevelFolders::of(json, mail_account),
         }
     }
 }

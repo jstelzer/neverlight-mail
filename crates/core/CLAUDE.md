@@ -85,6 +85,11 @@ crates/core/
 │   │                         through html-safe-md's prepare_original, with the media parts its cid:
 │   │                         references name (10 MB each, 25 MB in all); never cached
 │   ├── mailbox.rs          — Mailbox/get, Mailbox/changes, Mailbox/set
+│   ├── folders.rs          — Create, rename, delete a folder (#331): the rules every frontend
+│   │                         shares (FolderRefusal), checked against the server's folders as they
+│   │                         are now. delete moves the mail to Trash first (mail in another folder
+│   │                         too only leaves this one), then destroys with onDestroyRemoveEmails
+│   │                         false, so mail that arrives meanwhile fails it instead of being lost
 │   ├── submit.rs           — Sending identities: fetch, choose From (sending is drafts/send.rs);
 │   │                         with none configured: an identity's address, else who the account
 │   │                         signed in as (#128: Cyrus's identity has no address); ordered_senders:

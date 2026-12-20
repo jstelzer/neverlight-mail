@@ -26,6 +26,7 @@ extension FfiTokenResult: @unchecked Sendable {}
 extension FfiOAuthGrant: @unchecked Sendable {}
 extension FfiOAuthCallback: @unchecked Sendable {}
 extension FfiVacationForm: @unchecked Sendable {}
+extension FfiFolderChange: @unchecked Sendable {}
 extension FfiMaskedEmail: @unchecked Sendable {}
 extension FfiMaskedPurpose: @unchecked Sendable {}
 extension FfiPushChange: @unchecked Sendable {}

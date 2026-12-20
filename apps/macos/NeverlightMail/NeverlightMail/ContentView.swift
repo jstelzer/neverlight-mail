@@ -18,6 +18,23 @@ struct ContentView: View {
         .sheet(isPresented: $state.needsSetup) {
             SetupView(state: state)
         }
+        .sheet(item: $state.folderSheet) { sheet in
+            FolderNameView(state: state, sheet: sheet)
+        }
+        .alert(
+            "Delete “\(state.folderToDelete?.name ?? "")”?",
+            isPresented: Binding(
+                get: { state.folderToDelete != nil },
+                set: { shown in if !shown { state.folderToDelete = nil } }),
+            presenting: state.folderToDelete
+        ) { folder in
+            Button("Delete", role: .destructive) {
+                state.requestDeleteFolder(folder)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { folder in
+            Text(folder.deleteWarning)
+        }
         .sheet(item: $state.autoReplySheet) { sheet in
             AutoReplyView(state: state, sheet: sheet)
         }

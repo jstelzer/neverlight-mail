@@ -21,6 +21,7 @@ mod engine {
     pub(crate) mod drafts;
     pub(crate) mod email;
     pub(crate) mod error;
+    pub(crate) mod folders;
     pub(crate) mod keyring;
     pub(crate) mod limits;
     pub(crate) mod mailbox;
@@ -109,6 +110,12 @@ pub mod email {
 
 pub mod error {
     pub use crate::engine::error::{ConnectError, Failure, JmapError, Recovery, SetErrorKind};
+}
+
+pub mod folders {
+    pub use crate::engine::folders::{
+        FolderRefusal, check_delete, check_rename, check_top_level, create, delete, rename,
+    };
 }
 
 pub mod keyring {
