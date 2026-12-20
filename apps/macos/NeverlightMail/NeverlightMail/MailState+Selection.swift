@@ -246,19 +246,11 @@ extension MailState {
         }
     }
 
-    /// Mark a row's thread read (no toggle) and update canonical projections
+    /// Mark a row's thread read (never unread), as the manual toggle does, so
+    /// a refusal or failure is shown and handled the same way (#327).
     func markRead(_ message: MessageInfo) async {
         guard message.unreadCount > 0 else { return }
-        guard beginMessageAction(id: "read:\(message.id)") else { return }
-        defer { endMessageAction(id: "read:\(message.id)") }
-        let ticket = await store.beginOperationTicket()
-        do {
-            let result = try await store.mutateToggleRead(message: message)
-            guard await store.isCurrentOperationTicket(ticket) else { return }
-            await applyFlagMutationResult(result, source: "local-flag", opName: "mark-read-apply")
-        } catch {
-            // Silent — not critical
-        }
+        await toggleRead(message)
     }
 
     /// Append the next page of the selected mailbox's thread list.
