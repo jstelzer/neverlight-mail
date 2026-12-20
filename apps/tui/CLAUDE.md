@@ -78,6 +78,9 @@ src/
     │                  the page is one tall image cropped to the scroll (ui/original.rs), a
     │                  new snapshot when the pane's width changes; links numbered under it with
     │                  their text (html-safe-md `original_links`), since most are tracker redirects
+    ├── move_picker.rs — `m` (#334): `MovePicker`, the folders of the selected thread's own account
+    │                  that take mail, filtered by path; holds the thread it opened on, so a
+    │                  reload can't change what moves; Enter runs `move_selected`, as Archive does
     ├── navigation.rs — Keyboard/mouse handlers, focus cycling, load more at the last row
     ├── search.rs    — Search (#222, core `search`): `SearchState` (typing or browsing); each
     │                  keystroke runs the cache's search (and `suggest` when it finds nothing:

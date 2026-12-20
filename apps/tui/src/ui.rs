@@ -9,6 +9,7 @@ mod attachments;
 mod contacts;
 mod folders;
 mod masked_email;
+mod move_picker;
 mod original;
 mod outbox;
 mod search;
@@ -63,6 +64,9 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     }
     if let Some(panel) = &app.folder_panel {
         folders::render(frame, panel, main_area);
+    }
+    if let Some(picker) = &app.move_picker {
+        move_picker::render(frame, picker, main_area);
     }
 }
 

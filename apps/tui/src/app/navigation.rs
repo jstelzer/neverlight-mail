@@ -95,6 +95,9 @@ impl App {
         if self.folder_panel.is_some() {
             return self.handle_folder_key(key.code);
         }
+        if self.move_picker.is_some() {
+            return self.handle_move_key(key.code);
+        }
         if let Some(selected) = self.attachment_list {
             return self.handle_attachment_key(key, selected);
         }
@@ -127,6 +130,7 @@ impl App {
             KeyCode::Char('R') => self.toggle_read(),
             KeyCode::Char('d') => self.move_to_folder("trash"),
             KeyCode::Char('a') => self.move_to_folder("archive"),
+            KeyCode::Char('m') => self.open_move_picker(),
             KeyCode::Char('/') => self.start_search(),
             // On search results: Esc goes back to the folder, `o` changes
             // the order.
@@ -219,7 +223,7 @@ impl App {
             .search
             .as_ref()
             .is_some_and(|s| s.mode == SearchMode::Typing);
-        if self.compose.is_some() || typing {
+        if self.compose.is_some() || self.move_picker.is_some() || typing {
             return;
         }
 
