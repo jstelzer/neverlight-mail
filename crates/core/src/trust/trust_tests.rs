@@ -119,3 +119,17 @@ fn an_untrusted_sender_is_no_decision() {
     );
     assert_eq!(decide(&list(), &original(&[], Dmarc::Missing)), None);
 }
+
+#[test]
+fn a_list_reads_back_and_garbage_trusts_no_one() {
+    let list = list();
+    assert_eq!(decode(&encode(&list)), list);
+    for garbled in [
+        "",
+        "not json",
+        "{}",
+        r#"[{"address":"a@b.test","level":"everything"}]"#,
+    ] {
+        assert!(decode(garbled).is_empty(), "{garbled}");
+    }
+}

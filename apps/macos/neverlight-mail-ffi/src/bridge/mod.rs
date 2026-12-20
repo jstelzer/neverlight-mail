@@ -16,6 +16,7 @@ mod search;
 mod session;
 mod settings;
 mod setup;
+mod trust;
 mod types;
 mod vacation;
 
@@ -34,6 +35,7 @@ pub use push::{FfiPushWaiter, ffi_fixture_push_change, ffi_push_waiter};
 pub use search::{FfiSearch, FfiSearchRows};
 pub use settings::*;
 pub use setup::*;
+pub use trust::*;
 pub use types::*;
 pub use vacation::*;
 

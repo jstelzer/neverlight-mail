@@ -29,6 +29,7 @@ struct OriginalMessageView: View {
                     .font(.headline)
                     .lineLimit(1)
                 Spacer()
+                TrustMenu(state: state, accountId: sheet.accountId, from: sheet.from)
                 Button("Done") { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }

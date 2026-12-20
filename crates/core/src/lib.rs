@@ -161,8 +161,8 @@ pub mod policy {
 
 pub mod trust {
     pub use crate::engine::trust::{
-        Decision, Dmarc, TrustLevel, TrustedSender, Untrusted, decide, level_for, sender_of, trust,
-        untrust,
+        Decision, Dmarc, TrustLevel, TrustedSender, Untrusted, decide, decode, encode, level_for,
+        sender_of, trust, untrust,
     };
 }
 

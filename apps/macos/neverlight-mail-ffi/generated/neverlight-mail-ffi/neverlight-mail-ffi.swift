@@ -3774,6 +3774,9 @@ public func ffi_fixture_original_no_html() -> FfiOriginal {
 public func ffi_fixture_original_unshowable() -> FfiOriginal {
     FfiOriginal(ptr: __swift_bridge__$ffi_fixture_original_unshowable())
 }
+public func ffi_fixture_original_from_shop() -> FfiOriginal {
+    FfiOriginal(ptr: __swift_bridge__$ffi_fixture_original_from_shop())
+}
 public enum FfiOriginalKind {
     case Html
     case NoHtml
@@ -6892,6 +6895,166 @@ extension FfiVerifiedAccount: Vectorizable {
     }
 }
 
+
+
+public func ffi_trust_level<GenericIntoRustString: IntoRustString>(_ list: GenericIntoRustString, _ from: GenericIntoRustString) -> FfiTrustLevel {
+    __swift_bridge__$ffi_trust_level({ let rustString = list.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { let rustString = from.intoRustString(); rustString.isOwned = false; return rustString.ptr }()).intoSwiftRepr()
+}
+public func ffi_trust_set<GenericIntoRustString: IntoRustString>(_ list: GenericIntoRustString, _ address: GenericIntoRustString, _ level: FfiTrustLevel) -> RustString {
+    RustString(ptr: __swift_bridge__$ffi_trust_set({ let rustString = list.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { let rustString = address.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), level.intoFfiRepr()))
+}
+public func ffi_trust_addresses<GenericIntoRustString: IntoRustString>(_ list: GenericIntoRustString) -> RustVec<RustString> {
+    RustVec(ptr: __swift_bridge__$ffi_trust_addresses({ let rustString = list.intoRustString(); rustString.isOwned = false; return rustString.ptr }()))
+}
+public func ffi_sender_of<GenericIntoRustString: IntoRustString>(_ from: GenericIntoRustString) -> Optional<RustString> {
+    { let val = __swift_bridge__$ffi_sender_of({ let rustString = from.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); if val != nil { return RustString(ptr: val!) } else { return nil } }()
+}
+public enum FfiTrustLevel {
+    case NotTrusted
+    case Original
+    case OriginalAndRemote
+}
+extension FfiTrustLevel {
+    func intoFfiRepr() -> __swift_bridge__$FfiTrustLevel {
+        switch self {
+            case FfiTrustLevel.NotTrusted:
+                return __swift_bridge__$FfiTrustLevel(tag: __swift_bridge__$FfiTrustLevel$NotTrusted)
+            case FfiTrustLevel.Original:
+                return __swift_bridge__$FfiTrustLevel(tag: __swift_bridge__$FfiTrustLevel$Original)
+            case FfiTrustLevel.OriginalAndRemote:
+                return __swift_bridge__$FfiTrustLevel(tag: __swift_bridge__$FfiTrustLevel$OriginalAndRemote)
+        }
+    }
+}
+extension __swift_bridge__$FfiTrustLevel {
+    func intoSwiftRepr() -> FfiTrustLevel {
+        switch self.tag {
+            case __swift_bridge__$FfiTrustLevel$NotTrusted:
+                return FfiTrustLevel.NotTrusted
+            case __swift_bridge__$FfiTrustLevel$Original:
+                return FfiTrustLevel.Original
+            case __swift_bridge__$FfiTrustLevel$OriginalAndRemote:
+                return FfiTrustLevel.OriginalAndRemote
+            default:
+                fatalError("Unreachable")
+        }
+    }
+}
+extension __swift_bridge__$Option$FfiTrustLevel {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiTrustLevel> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiTrustLevel>) -> __swift_bridge__$Option$FfiTrustLevel {
+        if let v = val {
+            return __swift_bridge__$Option$FfiTrustLevel(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiTrustLevel(is_some: false, val: __swift_bridge__$FfiTrustLevel())
+        }
+    }
+}
+extension FfiTrustLevel: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiTrustLevel$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiTrustLevel$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: Self) {
+        __swift_bridge__$Vec_FfiTrustLevel$push(vecPtr, value.intoFfiRepr())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiTrustLevel$pop(vecPtr)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiTrustLevel$get(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiTrustLevel$get_mut(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<Self> {
+        UnsafePointer<Self>(OpaquePointer(__swift_bridge__$Vec_FfiTrustLevel$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiTrustLevel$len(vecPtr)
+    }
+}
+public enum FfiTrustDecision {
+    case NotTrusted
+    case ShowOriginal
+    case ShowWithRemote
+    case Ask(why: RustString)
+}
+extension FfiTrustDecision {
+    func intoFfiRepr() -> __swift_bridge__$FfiTrustDecision {
+        switch self {
+            case FfiTrustDecision.NotTrusted:
+                return {var val = __swift_bridge__$FfiTrustDecision(); val.tag = __swift_bridge__$FfiTrustDecision$NotTrusted; return val }()
+            case FfiTrustDecision.ShowOriginal:
+                return {var val = __swift_bridge__$FfiTrustDecision(); val.tag = __swift_bridge__$FfiTrustDecision$ShowOriginal; return val }()
+            case FfiTrustDecision.ShowWithRemote:
+                return {var val = __swift_bridge__$FfiTrustDecision(); val.tag = __swift_bridge__$FfiTrustDecision$ShowWithRemote; return val }()
+            case FfiTrustDecision.Ask(let why):
+                return __swift_bridge__$FfiTrustDecision(tag: __swift_bridge__$FfiTrustDecision$Ask, payload: __swift_bridge__$FfiTrustDecisionFields(Ask: __swift_bridge__$FfiTrustDecision$FieldOfAsk(why: { let rustString = why.intoRustString(); rustString.isOwned = false; return rustString.ptr }())))
+        }
+    }
+}
+extension __swift_bridge__$FfiTrustDecision {
+    func intoSwiftRepr() -> FfiTrustDecision {
+        switch self.tag {
+            case __swift_bridge__$FfiTrustDecision$NotTrusted:
+                return FfiTrustDecision.NotTrusted
+            case __swift_bridge__$FfiTrustDecision$ShowOriginal:
+                return FfiTrustDecision.ShowOriginal
+            case __swift_bridge__$FfiTrustDecision$ShowWithRemote:
+                return FfiTrustDecision.ShowWithRemote
+            case __swift_bridge__$FfiTrustDecision$Ask:
+                return FfiTrustDecision.Ask(why: RustString(ptr: self.payload.Ask.why))
+            default:
+                fatalError("Unreachable")
+        }
+    }
+}
+extension __swift_bridge__$Option$FfiTrustDecision {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiTrustDecision> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiTrustDecision>) -> __swift_bridge__$Option$FfiTrustDecision {
+        if let v = val {
+            return __swift_bridge__$Option$FfiTrustDecision(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiTrustDecision(is_some: false, val: __swift_bridge__$FfiTrustDecision())
+        }
+    }
+}
+
+
+extension FfiOriginalRef {
+    public func trust_decision<GenericIntoRustString: IntoRustString>(_ list: GenericIntoRustString) -> FfiTrustDecision {
+        __swift_bridge__$FfiOriginal$trust_decision(ptr, { let rustString = list.intoRustString(); rustString.isOwned = false; return rustString.ptr }()).intoSwiftRepr()
+    }
+}
 
 
 public func ffi_fixture_vacation() -> FfiVacation {
