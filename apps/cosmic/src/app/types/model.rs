@@ -153,6 +153,10 @@ pub struct AppModel {
 
     /// Auto-mark-read: suppressed when user manually toggles back to unread
     pub(in crate::app) auto_read_suppressed: bool,
+    /// COSMIC's own choices (#325, `cosmic.json`): when an opened
+    /// conversation is marked read.
+    pub(in crate::app) prefs: neverlight_mail_core::config::ClientPrefs,
+    pub(in crate::app) settings_dialog: crate::app::SettingsDialog,
 
     // Pane layout
     pub(in crate::app) panes: pane_grid::State<PaneKind>,

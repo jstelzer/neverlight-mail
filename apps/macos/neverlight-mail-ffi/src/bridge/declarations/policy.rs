@@ -114,6 +114,29 @@ mod ffi_policy {
         fn ffi_push_reprobe_after_secs() -> f64;
     }
 
+    // When an opened conversation is marked read (#325, core MarkRead). The
+    // choice is the app's own (UserDefaults, by its key); the choices, the
+    // default, the labels and the delays are core's.
+    enum FfiMarkRead {
+        Immediately,
+        After2s,
+        After5s,
+        After10s,
+        Never,
+    }
+    extern "Rust" {
+        // Every choice in order: index 0 to ffi_mark_read_count() - 1.
+        fn ffi_mark_read_count() -> u32;
+        fn ffi_mark_read_at(index: u32) -> FfiMarkRead;
+        fn ffi_mark_read_default() -> FfiMarkRead;
+        fn ffi_mark_read_label(choice: FfiMarkRead) -> String;
+        // What's stored; an unknown key reads as the default.
+        fn ffi_mark_read_key(choice: FfiMarkRead) -> String;
+        fn ffi_mark_read_from_key(key: &str) -> FfiMarkRead;
+        // How long to wait in milliseconds; none for Never.
+        fn ffi_mark_read_delay_ms(choice: FfiMarkRead) -> Option<u64>;
+    }
+
     extern "Rust" {
         fn ffi_all_rights() -> u16;
         fn ffi_flag_refusal(rights: u16, mailbox: String, flag: String) -> Option<String>;
@@ -127,5 +150,6 @@ mod ffi_policy {
 }
 
 pub(in crate::bridge) use ffi_policy::{
-    FfiDoing, FfiFinish, FfiRecovery, FfiRefreshDecision, FfiResponse, FfiRetry, FfiUrgency,
+    FfiDoing, FfiFinish, FfiMarkRead, FfiRecovery, FfiRefreshDecision, FfiResponse, FfiRetry,
+    FfiUrgency,
 };

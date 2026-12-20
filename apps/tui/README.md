@@ -125,9 +125,16 @@ you trust (your ssh session) and check the fingerprint.
 |---------|-------------------------------|
 | `s`     | Toggle star                   |
 | `R`     | Toggle read/unread            |
+| `T`     | Step through when an opened conversation is marked read |
 | `d`     | Move to Trash                 |
 | `a`     | Move to Archive               |
 | `Space` | Toggle thread collapse/expand |
+
+An opened conversation with unread mail is marked read after 5 seconds if
+it's still open and selected. `T` steps through the choices (immediately,
+after 2, 5 or 10 seconds, or never: only by `R`) and saves the TUI's own
+choice in `tui.json`, in the config directory. `R` before the wait ends
+cancels it.
 
 ### Search
 

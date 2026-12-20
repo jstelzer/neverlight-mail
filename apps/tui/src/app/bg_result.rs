@@ -41,6 +41,9 @@ pub enum BgResult {
         thread_id: String,
         result: Result<Vec<ConversationEmail>, Failure>,
     },
+    /// A conversation's mark-read wait is over (#325): marked read if it
+    /// still applies (`mark_read::due`).
+    MarkReadDue { thread_id: String, epoch: u64 },
     /// Flag change on a thread row completed (or failed: roll back)
     FlagOp {
         account_id: String,

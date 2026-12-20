@@ -713,6 +713,19 @@ void* __swift_bridge__$Vec_FfiReadGuard$get_mut(void* vec_ptr, uintptr_t index);
 uintptr_t __swift_bridge__$Vec_FfiReadGuard$len(void* vec_ptr);
 void* __swift_bridge__$Vec_FfiReadGuard$as_ptr(void* vec_ptr);
 
+typedef enum __swift_bridge__$FfiMarkReadTag { __swift_bridge__$FfiMarkRead$Immediately, __swift_bridge__$FfiMarkRead$After2s, __swift_bridge__$FfiMarkRead$After5s, __swift_bridge__$FfiMarkRead$After10s, __swift_bridge__$FfiMarkRead$Never, } __swift_bridge__$FfiMarkReadTag;
+typedef struct __swift_bridge__$FfiMarkRead { __swift_bridge__$FfiMarkReadTag tag; } __swift_bridge__$FfiMarkRead;
+typedef struct __swift_bridge__$Option$FfiMarkRead { bool is_some; __swift_bridge__$FfiMarkRead val; } __swift_bridge__$Option$FfiMarkRead;
+
+void* __swift_bridge__$Vec_FfiMarkRead$new(void);
+void __swift_bridge__$Vec_FfiMarkRead$drop(void* vec_ptr);
+void __swift_bridge__$Vec_FfiMarkRead$push(void* vec_ptr, __swift_bridge__$FfiMarkRead item);
+__swift_bridge__$Option$FfiMarkRead __swift_bridge__$Vec_FfiMarkRead$pop(void* vec_ptr);
+__swift_bridge__$Option$FfiMarkRead __swift_bridge__$Vec_FfiMarkRead$get(void* vec_ptr, uintptr_t index);
+__swift_bridge__$Option$FfiMarkRead __swift_bridge__$Vec_FfiMarkRead$get_mut(void* vec_ptr, uintptr_t index);
+uintptr_t __swift_bridge__$Vec_FfiMarkRead$len(void* vec_ptr);
+void* __swift_bridge__$Vec_FfiMarkRead$as_ptr(void* vec_ptr);
+
 void* __swift_bridge__$ffi_refresh_gate(void);
 double __swift_bridge__$ffi_refresh_stuck_after_secs(void);
 struct __swift_bridge__$FfiRefreshDecision __swift_bridge__$FfiRefreshGate$request(void* self, struct __swift_bridge__$FfiUrgency urgency, double now_secs);
@@ -733,6 +746,13 @@ struct __swift_bridge__$FfiResponse __swift_bridge__$ffi_respond(struct __swift_
 uint64_t __swift_bridge__$ffi_reconnect_delay(uint32_t failures);
 double __swift_bridge__$ffi_poll_interval_secs(void);
 double __swift_bridge__$ffi_push_reprobe_after_secs(void);
+uint32_t __swift_bridge__$ffi_mark_read_count(void);
+struct __swift_bridge__$FfiMarkRead __swift_bridge__$ffi_mark_read_at(uint32_t index);
+struct __swift_bridge__$FfiMarkRead __swift_bridge__$ffi_mark_read_default(void);
+void* __swift_bridge__$ffi_mark_read_label(struct __swift_bridge__$FfiMarkRead choice);
+void* __swift_bridge__$ffi_mark_read_key(struct __swift_bridge__$FfiMarkRead choice);
+struct __swift_bridge__$FfiMarkRead __swift_bridge__$ffi_mark_read_from_key(struct RustStr key);
+struct __private__OptionU64 __swift_bridge__$ffi_mark_read_delay_ms(struct __swift_bridge__$FfiMarkRead choice);
 uint16_t __swift_bridge__$ffi_all_rights(void);
 void* __swift_bridge__$ffi_flag_refusal(uint16_t rights, void* mailbox, void* flag);
 void* __swift_bridge__$ffi_move_refusal(uint16_t from_rights, void* from_mailbox, uint16_t to_rights, void* to_mailbox);

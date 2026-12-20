@@ -136,6 +136,9 @@ impl AppModel {
         if self.setup_model.is_some() {
             return Some(self.setup_dialog());
         }
+        if let Some(dialog) = self.settings_view() {
+            return Some(dialog);
+        }
         if let Some(dialog) = self.auto_reply_dialog() {
             return Some(dialog);
         }

@@ -74,6 +74,10 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   │                            per account once the cache has answered) into core's `Results`;
 │   │   │                            the Sort dropdown (`ORDERS`), "Load more" for the next pages;
 │   │   │                            `OPERATORS` in the `?` list
+│   │   ├── settings.rs            — Settings (#325): the sidebar's Settings button opens a dialog;
+│   │   │                            when an opened conversation is marked read (core `MarkRead`),
+│   │   │                            COSMIC's own, saved in `cosmic.json` (core `ClientPrefs`);
+│   │   │                            `mark_read_wait` is the body timer's wait
 │   │   ├── setup/                 — Setup: form.rs (messages to core's model; sign in, finish), oauth.rs
 │   │   │                            (browser sign-in → grant), dialog.rs (the dialog view, by step)
 │   │   ├── types/                 — The app's types by domain: model.rs (AppModel), message.rs (Message),

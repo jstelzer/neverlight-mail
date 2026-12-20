@@ -120,6 +120,10 @@ struct AccountSettingsView: View {
                     }
                 }
                 Section {
+                    NavigationLink("Reading") {
+                        ReadingSettingsView(state: state)
+                            .navigationTitle("Reading")
+                    }
                     NavigationLink("Notifications") {
                         PushSettingsView(state: state)
                             .navigationTitle("Notifications")
