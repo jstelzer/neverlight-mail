@@ -10,7 +10,7 @@ struct ComposeView: View {
     #endif
 
     enum Field: Hashable {
-        case to, cc, subject, body
+        case to, cc, bcc, subject, body
     }
 
     /// Return in To or Cc takes the first contact suggested, if any.
@@ -69,6 +69,18 @@ struct ComposeView: View {
                         .onSubmit { chooseFirst(.cc) }
                 }
                 RecipientSuggestions(state: state, field: .cc)
+
+                // Blind copies (#350): sent, never shown to the others.
+                HStack {
+                    Text("Bcc:")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 60, alignment: .trailing)
+                    TextField("Recipients", text: $state.composeBcc)
+                        .textFieldStyle(.plain)
+                        .focused($focusedField, equals: .bcc)
+                        .onSubmit { chooseFirst(.bcc) }
+                }
+                RecipientSuggestions(state: state, field: .bcc)
 
                 HStack {
                     Text("Subject:")
@@ -141,7 +153,9 @@ struct ComposeView: View {
                     state.requestSendCompose()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled((state.composeTo.isEmpty && state.composeCc.isEmpty) || state.isSending)
+                .disabled(
+                    (state.composeTo.isEmpty && state.composeCc.isEmpty && state.composeBcc.isEmpty)
+                        || state.isSending)
             }
             .padding()
         }
@@ -160,6 +174,10 @@ struct ComposeView: View {
         .onChange(of: state.composeCc) {
             state.composeEdited()
             if focusedField == .cc { state.suggestRecipients(.cc) }
+        }
+        .onChange(of: state.composeBcc) {
+            state.composeEdited()
+            if focusedField == .bcc { state.suggestRecipients(.bcc) }
         }
         // Contacts show under the field being typed in (#179).
         .onChange(of: focusedField) { state.hideSuggestions() }

@@ -74,12 +74,10 @@ impl App {
         let Some(state) = self.compose.as_mut() else {
             return;
         };
-        let typed = match field {
-            ComposeField::To => contacts::typing(&state.to),
-            ComposeField::Cc => contacts::typing(&state.cc),
-            _ => return,
-        }
-        .to_owned();
+        let Some(line) = state.recipients_mut(field) else {
+            return;
+        };
+        let typed = contacts::typing(line).to_owned();
         let s = &mut state.suggestions;
         s.asked += 1;
         s.field = field;
@@ -158,9 +156,8 @@ impl App {
                 let contact = s.shown[s.selected.min(s.shown.len() - 1)].clone();
                 s.asked += 1;
                 s.shown.clear();
-                let line = match field {
-                    ComposeField::To => &mut state.to,
-                    _ => &mut state.cc,
+                let Some(line) = state.recipients_mut(field) else {
+                    return false;
                 };
                 *line = contacts::complete(line, &contact);
                 self.draft_edited();

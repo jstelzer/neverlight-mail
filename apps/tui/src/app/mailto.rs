@@ -54,6 +54,7 @@ impl App {
         };
         state.to = link.to.clone();
         state.cc = link.cc.clone();
+        state.bcc = link.bcc.clone();
         state.subject = link.subject.clone();
         state.body = TextArea::new(link.body.lines().map(String::from).collect());
         state.active_field = if link.to.is_empty() {

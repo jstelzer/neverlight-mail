@@ -31,7 +31,6 @@ pub struct MailtoRequest {
     /// Address lists in compose's display form (`a@x, Name <b@y>`).
     pub to: String,
     pub cc: String,
-    /// Compose has no Bcc field yet: `notice` names these.
     pub bcc: String,
     pub subject: String,
     pub body: String,
@@ -40,16 +39,20 @@ pub struct MailtoRequest {
 }
 
 impl MailtoRequest {
-    /// What compose should say it didn't take from the link, if anything.
+    /// What compose should say about the link, if anything: the blind
+    /// copies it adds (#350; they're easy to miss, and a link in a message
+    /// is someone else's text, RFC 6068 §7), then what it didn't take.
     pub fn notice(&self) -> Option<String> {
-        let mut parts = Vec::new();
-        if !self.bcc.is_empty() {
-            parts.push(format!("Bcc {} (compose has no Bcc)", self.bcc));
-        }
-        if !self.left_out.is_empty() {
-            parts.push(format!("its {} fields", self.left_out.join(", ")));
-        }
-        (!parts.is_empty()).then(|| format!("Left out of the mail link: {}", parts.join("; ")))
+        let bcc = (!self.bcc.is_empty())
+            .then(|| format!("This mail link adds blind copies: {}", self.bcc));
+        let left_out = (!self.left_out.is_empty()).then(|| {
+            format!(
+                "Left out of the mail link: its {} fields",
+                self.left_out.join(", ")
+            )
+        });
+        let parts: Vec<String> = bcc.into_iter().chain(left_out).collect();
+        (!parts.is_empty()).then(|| parts.join(". "))
     }
 }
 

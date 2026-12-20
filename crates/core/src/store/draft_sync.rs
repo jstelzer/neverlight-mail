@@ -231,8 +231,8 @@ fn do_import(conn: &Connection, imported: &ImportedDraft) -> Result<DraftId, Cac
     tx.execute(
         "INSERT INTO drafts.draft (draft_id, account_id, from_addr, to_addrs, cc_addrs, subject,
              body, in_reply_to, reference_ids, server_email_id, updated_at, synced_at,
-             attachments_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?11)",
+             attachments_at, bcc_addrs)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?11, ?12)",
         params![
             d.id.as_str(),
             d.account_id,
@@ -245,6 +245,7 @@ fn do_import(conn: &Connection, imported: &ImportedDraft) -> Result<DraftId, Cac
             d.references,
             imported.server_email_id,
             now,
+            d.bcc,
         ],
     )
     .map_err(sqlite("Draft import error"))?;
@@ -275,6 +276,7 @@ mod tests {
             from: String::new(),
             to: String::new(),
             cc: String::new(),
+            bcc: String::new(),
             subject: "s".into(),
             body: "b".into(),
             in_reply_to: None,
@@ -354,6 +356,7 @@ mod tests {
             from: "me@example.com".into(),
             to: "bob@example.com".into(),
             cc: String::new(),
+            bcc: String::new(),
             subject: "From the phone".into(),
             body: "b".into(),
             in_reply_to: Some("<m1@example.com>".into()),

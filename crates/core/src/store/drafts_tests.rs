@@ -11,6 +11,7 @@ fn draft(id: &str, account_id: &str, subject: &str) -> Draft {
         from: "me@example.com".into(),
         to: "you@example.com, Them <them@example.com>".into(),
         cc: String::new(),
+        bcc: "Boss <boss@example.com>".into(),
         subject: subject.into(),
         body: "Half a thought".into(),
         in_reply_to: Some("<parent@example.com>".into()),

@@ -133,6 +133,7 @@ extension MailState {
         composeFrom = fields.from
         composeTo = fields.to
         composeCc = fields.cc
+        composeBcc = fields.bcc
         composeSubject = fields.subject
         composeBody = fields.body
         composeInReplyTo = fields.inReplyTo
@@ -152,6 +153,7 @@ extension MailState {
             from: composeFrom.isEmpty ? senderAddress : composeFrom,
             to: composeTo,
             cc: composeCc,
+            bcc: composeBcc,
             subject: composeSubject,
             body: composeBody,
             inReplyTo: composeInReplyTo,

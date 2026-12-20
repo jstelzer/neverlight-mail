@@ -105,7 +105,8 @@ crates/core/
 │   ├── backfill.rs         — Opt-in history sync: extend coverage downward
 │   ├── address.rs          — Address lists: parse To/Cc, quote display names
 │   ├── mailto.rs           — `mailto:` links (RFC 6068, #330): parse → MailtoRequest (to, cc, bcc,
-│   │                         subject, body, left_out; notice() says what compose doesn't take). Fields
+│   │                         subject, body, left_out; notice() names the blind copies a link adds,
+│   │                         then the fields compose doesn't take). Fields
 │   │                         add up (to/cc/bcc) or the first counts (subject/body); a bad escape,
 │   │                         non-UTF-8 or a control character in a header refuses the link; only fills
 │   │                         compose: no sender, attachments or fetches
@@ -195,7 +196,9 @@ crates/core/
 │   │                         (runtime AccountConfig), layout.rs (pane layout), view.rs (view choices:
 │   │                         where the TUI's `O` shows the original), client.rs (ClientPrefs:
 │   │                         a client's own choices in its own file, cosmic.json or tui.json, #325; TerminalNotice, the TUI's only, #328); tests in *_tests.rs
-│   ├── drafts.rs           — Drafts (#10): types
+│   ├── drafts.rs           — Drafts (#10): types; Draft.bcc (#350): kept on the Drafts and Sent
+│   │                         copies, sent with no envelope, so the server takes Bcc as recipients
+│   │                         and removes the header on delivery (RFC 8621 §7.5); a Bcc-only message sends
 │   ├── drafts/sync.rs      — push a draft to the server, import one, destroy a copy; a push reads
 │   │                         the copy it replaces first and says if it was sent or changed
 │   │                         elsewhere (PushOutcome, PushNotice::message, #296); fields.rs:

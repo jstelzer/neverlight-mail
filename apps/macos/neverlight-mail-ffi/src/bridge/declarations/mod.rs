@@ -107,14 +107,14 @@ pub(super) mod ffi {
         Forward { email_id: String },
     }
 
-    // A draft as compose holds it (#10). `draft_id` is made on the device and
-    // never changes; recipients are as typed.
+    // A draft as compose holds it (#10): `draft_id` made here, never changed.
     #[swift_bridge(swift_repr = "struct")]
     struct FfiDraft {
         draft_id: String,
         from: String,
         to: String,
         cc: String,
+        bcc: String,
         subject: String,
         body: String,
         in_reply_to: Option<String>,

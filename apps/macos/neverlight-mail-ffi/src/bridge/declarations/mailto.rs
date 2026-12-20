@@ -7,10 +7,11 @@ use super::super::*;
 mod ffi_mailto {
     enum FfiMailto {
         // What compose starts with. `notice`: what the link had that compose
-        // doesn't take (Bcc, other fields); empty when nothing was left out.
+        // doesn't take (other fields); empty when nothing was left out.
         Compose {
             to: String,
             cc: String,
+            bcc: String,
             subject: String,
             body: String,
             notice: String,

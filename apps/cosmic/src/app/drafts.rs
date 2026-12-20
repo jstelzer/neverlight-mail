@@ -48,22 +48,29 @@ pub struct ComposeDraft {
     edits: u64,
     last_push: Option<Instant>,
     attachments: Attachments,
-    /// Compose's Cc field. It lives with the draft so the app model's
-    /// field list (`types.rs`, at its size cap) doesn't grow.
+    /// Compose's Cc and Bcc (#350) fields. They live with the draft so the
+    /// app model's field list doesn't grow.
     cc: String,
+    bcc: String,
 }
 
 impl ComposeDraft {
-    /// A new draft for a reply, its Cc filled in.
-    pub(super) fn with_cc(cc: String) -> Self {
+    /// A new draft with its Cc and Bcc filled in: a reply's Cc, a mail
+    /// link's (#330).
+    pub(super) fn with_copies(cc: String, bcc: String) -> Self {
         ComposeDraft {
             cc,
+            bcc,
             ..Default::default()
         }
     }
 
     pub(super) fn cc(&self) -> &str {
         &self.cc
+    }
+
+    pub(super) fn bcc(&self) -> &str {
+        &self.bcc
     }
 }
 
@@ -73,6 +80,7 @@ pub enum DraftMsg {
     SaveDue(u64),
     /// The user changed the Cc field.
     CcChanged(String),
+    BccChanged(String),
     /// Saved; pushed, if it was, with what the push found (#296).
     Saved(Result<Option<PushNotice>, String>),
     /// Open the selected Drafts-folder message in compose.
@@ -100,6 +108,11 @@ impl AppModel {
                 self.compose_draft.cc = cc;
                 let edited = self.draft_edited();
                 return Task::batch([edited, self.suggest(crate::app::RecipientField::Cc)]);
+            }
+            DraftMsg::BccChanged(bcc) => {
+                self.compose_draft.bcc = bcc;
+                let edited = self.draft_edited();
+                return Task::batch([edited, self.suggest(crate::app::RecipientField::Bcc)]);
             }
             DraftMsg::Saved(Ok(None)) => {}
             DraftMsg::Saved(Ok(Some(notice))) => self.status_message = notice.message().into(),
@@ -317,6 +330,7 @@ impl AppModel {
             last_push: Some(Instant::now()),
             attachments: Attachments::Saved,
             cc: d.cc,
+            bcc: d.bcc,
         };
         self.compose_phase = ComposePhase::Open;
         self.clear_suggestions();
@@ -372,6 +386,7 @@ impl AppModel {
             from,
             to: self.compose_to.clone(),
             cc: self.compose_draft.cc.clone(),
+            bcc: self.compose_draft.bcc.clone(),
             subject: self.compose_subject.clone(),
             body: self.compose_body.text(),
             in_reply_to: self.compose_in_reply_to.clone(),

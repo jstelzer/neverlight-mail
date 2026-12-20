@@ -155,6 +155,7 @@ fn draft(id: &DraftId, body: &str) -> Draft {
         from: "me@example.com".into(),
         to: "you@example.com".into(),
         cc: String::new(),
+        bcc: String::new(),
         subject: "Plans".into(),
         body: body.into(),
         in_reply_to: None,

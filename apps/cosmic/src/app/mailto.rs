@@ -143,7 +143,7 @@ impl AppModel {
         if let Some(notice) = link.notice() {
             self.status_message = notice;
         }
-        self.compose_draft = ComposeDraft::with_cc(link.cc);
+        self.compose_draft = ComposeDraft::with_copies(link.cc, link.bcc);
     }
 }
 

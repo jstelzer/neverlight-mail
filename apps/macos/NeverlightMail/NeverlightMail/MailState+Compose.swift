@@ -37,6 +37,7 @@ extension MailState {
         composeFrom = senderAddress
         composeTo = ""
         composeCc = ""
+        composeBcc = ""
         composeSubject = ""
         composeBody = ""
         composeInReplyTo = nil

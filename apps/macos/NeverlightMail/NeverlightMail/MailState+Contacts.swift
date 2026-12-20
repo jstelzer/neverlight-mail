@@ -2,7 +2,7 @@ import Foundation
 
 /// A compose field that takes recipients.
 enum RecipientField: Hashable {
-    case to, cc
+    case to, cc, bcc
 }
 
 /// What To or Cc suggests from the address book (#179), under one field at
@@ -61,13 +61,13 @@ extension MailState {
         }
     }
 
-    /// To or Cc changed: look up what's being typed in it.
+    /// To, Cc or Bcc changed: look up what's being typed in it.
     func suggestRecipients(_ field: RecipientField) {
         composeSuggestions.asked += 1
         composeSuggestions.field = field
         composeSuggestions.shown = []
         let asked = composeSuggestions.asked
-        let typed = MailStore.typing(field == .to ? composeTo : composeCc)
+        let typed = MailStore.typing(recipients(field))
         guard !typed.isEmpty, let accountId = composeAccountId else { return }
         Task {
             do {
@@ -86,6 +86,16 @@ extension MailState {
         switch field {
         case .to: composeTo = MailStore.complete(composeTo, with: contact)
         case .cc: composeCc = MailStore.complete(composeCc, with: contact)
+        case .bcc: composeBcc = MailStore.complete(composeBcc, with: contact)
+        }
+    }
+
+    /// What `field` holds.
+    private func recipients(_ field: RecipientField) -> String {
+        switch field {
+        case .to: composeTo
+        case .cc: composeCc
+        case .bcc: composeBcc
         }
     }
 

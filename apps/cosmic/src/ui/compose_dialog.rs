@@ -23,6 +23,7 @@ pub struct ComposeViewState<'a> {
     pub from_selected: usize,
     pub to: &'a str,
     pub cc: &'a str,
+    pub bcc: &'a str,
     pub suggestions: &'a Suggestions,
     pub subject: &'a str,
     pub body: &'a text_editor::Content,
@@ -51,6 +52,7 @@ pub fn view<'a>(state: ComposeViewState<'a>) -> Element<'a, Message> {
         from_selected,
         to,
         cc,
+        bcc,
         suggestions,
         subject,
         body,
@@ -120,6 +122,14 @@ pub fn view<'a>(state: ComposeViewState<'a>) -> Element<'a, Message> {
                 .on_submit_maybe(choose_first(suggestions, RecipientField::Cc)),
         )
         .push(suggested(suggestions, RecipientField::Cc))
+        .push(
+            widget::text_input("", bcc)
+                .id(RecipientField::Bcc.input_id())
+                .label("Bcc")
+                .on_input(|v| Message::Draft(DraftMsg::BccChanged(v)))
+                .on_submit_maybe(choose_first(suggestions, RecipientField::Bcc)),
+        )
+        .push(suggested(suggestions, RecipientField::Bcc))
         .push(
             widget::text_input("Subject", subject)
                 .label("Subject")

@@ -11,6 +11,7 @@ pub fn ffi_parse_mailto(link: String) -> FfiMailto {
             notice: request.notice().unwrap_or_default(),
             to: request.to,
             cc: request.cc,
+            bcc: request.bcc,
             subject: request.subject,
             body: request.body,
         },

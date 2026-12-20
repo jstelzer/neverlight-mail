@@ -181,14 +181,20 @@ fn other_fields_are_left_out_and_named() {
 }
 
 #[test]
-fn the_notice_names_bcc() {
+fn bcc_is_taken_and_always_noticed() {
     assert_eq!(ok("mailto:a@example.com?subject=hi").notice(), None);
+    let got = ok("mailto:a@example.com?bcc=b@example.com&x-mailer=y");
+    assert_eq!(got.bcc, "b@example.com");
     assert_eq!(
-        ok("mailto:a@example.com?bcc=b@example.com&x-mailer=y")
-            .notice()
-            .as_deref(),
+        got.notice().as_deref(),
         Some(
-            "Left out of the mail link: Bcc b@example.com (compose has no Bcc); its x-mailer fields"
+            "This mail link adds blind copies: b@example.com. \
+             Left out of the mail link: its x-mailer fields"
         )
+    );
+    assert_eq!(
+        ok("mailto:?bcc=b@example.com").notice().as_deref(),
+        Some("This mail link adds blind copies: b@example.com"),
+        "a hidden recipient is said even with nothing left out"
     );
 }

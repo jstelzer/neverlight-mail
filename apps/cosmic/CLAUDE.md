@@ -63,8 +63,8 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   │                            or Open), a followed link (`follow_link`: mail to compose, the web out).
 │   │   │                            The link waits in `pending_mailto` for any dialog and for setup;
 │   │   │                            `update` runs `deliver_pending_mailto` after every message, so it
-│   │   │                            opens after compose closes with its draft taken; Bcc and other
-│   │   │                            fields left out, said in the status
+│   │   │                            opens after compose closes with its draft taken; Bcc fills Bcc
+│   │   │                            (#350), named in the status; other fields left out, said there too
 │   │   ├── navigation.rs          — Keyboard nav, triage keys on the selection (not while a dialog is open),
 │   │   │                            the `?` key list; load more at the last row
 │   │   ├── original.rs            — The original HTML (#36) through the HTML view helper

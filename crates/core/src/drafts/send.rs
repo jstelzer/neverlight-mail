@@ -216,7 +216,8 @@ pub(super) async fn push_for_sending(
     };
     let to = parse_address_list(&saved.draft.to).map_err(SendError::Recipients)?;
     let cc = parse_address_list(&saved.draft.cc).map_err(SendError::Recipients)?;
-    if to.is_empty() && cc.is_empty() {
+    let bcc = parse_address_list(&saved.draft.bcc).map_err(SendError::Recipients)?;
+    if to.is_empty() && cc.is_empty() && bcc.is_empty() {
         return Err(SendError::NoRecipients);
     }
     let from = saved.draft.from.trim();

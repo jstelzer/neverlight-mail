@@ -338,10 +338,11 @@ fn render_compose(frame: &mut Frame, app: &App, area: Rect) {
     let inner = block.inner(popup_area);
     frame.render_widget(block, popup_area);
 
-    // Split inner into: To | Cc | Subject (1 line each) | Body (rest) | Attachments
+    // Split inner into: To | Cc | Bcc | Subject (1 line each) | Body (rest) | Attachments
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
+            Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Length(1),
@@ -367,6 +368,14 @@ fn render_compose(frame: &mut Frame, app: &App, area: Rect) {
     let cc_line = format!("Cc: {}", state.cc);
     frame.render_widget(Paragraph::new(cc_line).style(cc_style), rows[1]);
 
+    let bcc_style = if state.active_field == ComposeField::Bcc {
+        Style::default().fg(Color::Cyan)
+    } else {
+        Style::default()
+    };
+    let bcc_line = format!("Bcc: {}", state.bcc);
+    frame.render_widget(Paragraph::new(bcc_line).style(bcc_style), rows[2]);
+
     // Subject field
     let subj_style = if state.active_field == ComposeField::Subject {
         Style::default().fg(Color::Cyan)
@@ -374,7 +383,7 @@ fn render_compose(frame: &mut Frame, app: &App, area: Rect) {
         Style::default()
     };
     let subj_line = format!("Subject: {}", state.subject);
-    frame.render_widget(Paragraph::new(subj_line).style(subj_style), rows[2]);
+    frame.render_widget(Paragraph::new(subj_line).style(subj_style), rows[3]);
 
     // Body (tui-textarea)
     let body_block = Block::default().borders(Borders::TOP).border_style(
@@ -384,15 +393,16 @@ fn render_compose(frame: &mut Frame, app: &App, area: Rect) {
             Style::default().fg(Color::DarkGray)
         },
     );
-    frame.render_widget(&state.body, body_block.inner(rows[3]));
-    frame.render_widget(body_block, rows[3]);
+    frame.render_widget(&state.body, body_block.inner(rows[4]));
+    frame.render_widget(body_block, rows[4]);
 
-    frame.render_widget(Paragraph::new(attachments_line(state)), rows[4]);
+    frame.render_widget(Paragraph::new(attachments_line(state)), rows[5]);
 
-    // Contacts for what's typed in To or Cc (#179), over the lines below.
+    // Contacts for what's typed in To, Cc or Bcc (#179), over the lines below.
     match state.active_field {
         ComposeField::To => contacts::render_suggestions(frame, state, rows[0], inner),
         ComposeField::Cc => contacts::render_suggestions(frame, state, rows[1], inner),
+        ComposeField::Bcc => contacts::render_suggestions(frame, state, rows[2], inner),
         _ => {}
     }
 }

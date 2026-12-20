@@ -4,6 +4,7 @@ import Foundation
 struct MailtoCompose: Equatable {
     let to: String
     let cc: String
+    let bcc: String
     let subject: String
     let body: String
     /// What the link had that compose doesn't take; empty when nothing.
@@ -19,10 +20,10 @@ extension MailState {
         switch ffi_parse_mailto(url.absoluteString) {
         case .Refused(let why):
             status = "Can't open the mail link: \(why.toString())"
-        case .Compose(let to, let cc, let subject, let body, let notice):
+        case .Compose(let to, let cc, let bcc, let subject, let body, let notice):
             pendingMailto = MailtoCompose(
-                to: to.toString(), cc: cc.toString(), subject: subject.toString(), body: body.toString(),
-                notice: notice.toString())
+                to: to.toString(), cc: cc.toString(), bcc: bcc.toString(), subject: subject.toString(),
+                body: body.toString(), notice: notice.toString())
             deliverPendingMailto()
         }
     }
@@ -49,6 +50,7 @@ extension MailState {
         resetCompose()
         composeTo = link.to
         composeCc = link.cc
+        composeBcc = link.bcc
         composeSubject = link.subject
         composeBody = link.body
         isComposing = true

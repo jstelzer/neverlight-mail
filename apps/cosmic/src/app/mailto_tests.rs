@@ -36,17 +36,18 @@ fn a_link_fills_compose_and_sends_nothing() {
     let mut app = app(1);
     link(
         &mut app,
-        "mailto:b@example.com?cc=c@example.com&subject=Hi&body=one%0D%0Atwo&from=x@example.com",
+        "mailto:b@example.com?cc=c@example.com&bcc=d@example.com&subject=Hi&body=one%0D%0Atwo&from=x@example.com",
     );
     assert_eq!(app.compose_phase, ComposePhase::Open);
     assert_eq!(app.compose_to, "b@example.com");
     assert_eq!(app.compose_draft.cc(), "c@example.com");
+    assert_eq!(app.compose_draft.bcc(), "d@example.com");
     assert_eq!(app.compose_subject, "Hi");
     assert_eq!(app.compose_body.text().trim_end(), "one\ntwo");
     assert_eq!(app.compose_from, 0, "the link never picks the sender");
     assert_eq!(
         app.status_message,
-        "Left out of the mail link: its from fields"
+        "This mail link adds blind copies: d@example.com. Left out of the mail link: its from fields"
     );
     assert!(app.pending_mailto.is_none());
 }

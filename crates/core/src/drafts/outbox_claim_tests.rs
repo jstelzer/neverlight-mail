@@ -194,3 +194,16 @@ async fn a_submission_that_left_after_its_claim_expired_doesnt_go_out_twice() {
     assert!(a.sent.is_empty() && a.failed.is_empty(), "{a:?}");
     assert!(list(&cache, "a").await.expect("list").is_empty());
 }
+
+/// Bcc (#350): a message only to blind copies has recipients.
+#[tokio::test]
+async fn a_message_only_to_bcc_is_queued() {
+    let (cache, id) = cache_with_draft("").await;
+    let Some(mut saved) = cache.load_draft(id.clone()).await.expect("load") else {
+        panic!("no draft");
+    };
+    saved.draft.bcc = "hidden@example.com".into();
+    cache.save_draft(saved.draft).await.expect("save");
+    queue(&cache, &id).await.expect("queue");
+    assert_eq!(list(&cache, "a").await.expect("list").len(), 1);
+}

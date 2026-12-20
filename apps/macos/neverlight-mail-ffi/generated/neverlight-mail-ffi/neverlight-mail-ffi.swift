@@ -530,17 +530,19 @@ public struct FfiDraft {
     public var from: RustString
     public var to: RustString
     public var cc: RustString
+    public var bcc: RustString
     public var subject: RustString
     public var body: RustString
     public var in_reply_to: Optional<RustString>
     public var references: Optional<RustString>
     public var responds_to: FfiRespondsTo
 
-    public init(draft_id: RustString,from: RustString,to: RustString,cc: RustString,subject: RustString,body: RustString,in_reply_to: Optional<RustString>,references: Optional<RustString>,responds_to: FfiRespondsTo) {
+    public init(draft_id: RustString,from: RustString,to: RustString,cc: RustString,bcc: RustString,subject: RustString,body: RustString,in_reply_to: Optional<RustString>,references: Optional<RustString>,responds_to: FfiRespondsTo) {
         self.draft_id = draft_id
         self.from = from
         self.to = to
         self.cc = cc
+        self.bcc = bcc
         self.subject = subject
         self.body = body
         self.in_reply_to = in_reply_to
@@ -550,13 +552,13 @@ public struct FfiDraft {
 
     @inline(__always)
     func intoFfiRepr() -> __swift_bridge__$FfiDraft {
-        { let val = self; return __swift_bridge__$FfiDraft(draft_id: { let rustString = val.draft_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), from: { let rustString = val.from.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), to: { let rustString = val.to.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), cc: { let rustString = val.cc.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), subject: { let rustString = val.subject.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), body: { let rustString = val.body.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), in_reply_to: { if let rustString = optionalStringIntoRustString(val.in_reply_to) { rustString.isOwned = false; return rustString.ptr } else { return nil } }(), references: { if let rustString = optionalStringIntoRustString(val.references) { rustString.isOwned = false; return rustString.ptr } else { return nil } }(), responds_to: val.responds_to.intoFfiRepr()); }()
+        { let val = self; return __swift_bridge__$FfiDraft(draft_id: { let rustString = val.draft_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), from: { let rustString = val.from.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), to: { let rustString = val.to.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), cc: { let rustString = val.cc.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), bcc: { let rustString = val.bcc.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), subject: { let rustString = val.subject.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), body: { let rustString = val.body.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), in_reply_to: { if let rustString = optionalStringIntoRustString(val.in_reply_to) { rustString.isOwned = false; return rustString.ptr } else { return nil } }(), references: { if let rustString = optionalStringIntoRustString(val.references) { rustString.isOwned = false; return rustString.ptr } else { return nil } }(), responds_to: val.responds_to.intoFfiRepr()); }()
     }
 }
 extension __swift_bridge__$FfiDraft {
     @inline(__always)
     func intoSwiftRepr() -> FfiDraft {
-        { let val = self; return FfiDraft(draft_id: RustString(ptr: val.draft_id), from: RustString(ptr: val.from), to: RustString(ptr: val.to), cc: RustString(ptr: val.cc), subject: RustString(ptr: val.subject), body: RustString(ptr: val.body), in_reply_to: { let val = val.in_reply_to; if val != nil { return RustString(ptr: val!) } else { return nil } }(), references: { let val = val.references; if val != nil { return RustString(ptr: val!) } else { return nil } }(), responds_to: val.responds_to.intoSwiftRepr()); }()
+        { let val = self; return FfiDraft(draft_id: RustString(ptr: val.draft_id), from: RustString(ptr: val.from), to: RustString(ptr: val.to), cc: RustString(ptr: val.cc), bcc: RustString(ptr: val.bcc), subject: RustString(ptr: val.subject), body: RustString(ptr: val.body), in_reply_to: { let val = val.in_reply_to; if val != nil { return RustString(ptr: val!) } else { return nil } }(), references: { let val = val.references; if val != nil { return RustString(ptr: val!) } else { return nil } }(), responds_to: val.responds_to.intoSwiftRepr()); }()
     }
 }
 extension __swift_bridge__$Option$FfiDraft {
@@ -3228,14 +3230,14 @@ public func ffi_parse_mailto<GenericIntoRustString: IntoRustString>(_ link: Gene
     __swift_bridge__$ffi_parse_mailto({ let rustString = link.intoRustString(); rustString.isOwned = false; return rustString.ptr }()).intoSwiftRepr()
 }
 public enum FfiMailto {
-    case Compose(to: RustString, cc: RustString, subject: RustString, body: RustString, notice: RustString)
+    case Compose(to: RustString, cc: RustString, bcc: RustString, subject: RustString, body: RustString, notice: RustString)
     case Refused(why: RustString)
 }
 extension FfiMailto {
     func intoFfiRepr() -> __swift_bridge__$FfiMailto {
         switch self {
-            case FfiMailto.Compose(let to, let cc, let subject, let body, let notice):
-                return __swift_bridge__$FfiMailto(tag: __swift_bridge__$FfiMailto$Compose, payload: __swift_bridge__$FfiMailtoFields(Compose: __swift_bridge__$FfiMailto$FieldOfCompose(to: { let rustString = to.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), cc: { let rustString = cc.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), subject: { let rustString = subject.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), body: { let rustString = body.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), notice: { let rustString = notice.intoRustString(); rustString.isOwned = false; return rustString.ptr }())))
+            case FfiMailto.Compose(let to, let cc, let bcc, let subject, let body, let notice):
+                return __swift_bridge__$FfiMailto(tag: __swift_bridge__$FfiMailto$Compose, payload: __swift_bridge__$FfiMailtoFields(Compose: __swift_bridge__$FfiMailto$FieldOfCompose(to: { let rustString = to.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), cc: { let rustString = cc.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), bcc: { let rustString = bcc.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), subject: { let rustString = subject.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), body: { let rustString = body.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), notice: { let rustString = notice.intoRustString(); rustString.isOwned = false; return rustString.ptr }())))
             case FfiMailto.Refused(let why):
                 return __swift_bridge__$FfiMailto(tag: __swift_bridge__$FfiMailto$Refused, payload: __swift_bridge__$FfiMailtoFields(Refused: __swift_bridge__$FfiMailto$FieldOfRefused(why: { let rustString = why.intoRustString(); rustString.isOwned = false; return rustString.ptr }())))
         }
@@ -3245,7 +3247,7 @@ extension __swift_bridge__$FfiMailto {
     func intoSwiftRepr() -> FfiMailto {
         switch self.tag {
             case __swift_bridge__$FfiMailto$Compose:
-                return FfiMailto.Compose(to: RustString(ptr: self.payload.Compose.to), cc: RustString(ptr: self.payload.Compose.cc), subject: RustString(ptr: self.payload.Compose.subject), body: RustString(ptr: self.payload.Compose.body), notice: RustString(ptr: self.payload.Compose.notice))
+                return FfiMailto.Compose(to: RustString(ptr: self.payload.Compose.to), cc: RustString(ptr: self.payload.Compose.cc), bcc: RustString(ptr: self.payload.Compose.bcc), subject: RustString(ptr: self.payload.Compose.subject), body: RustString(ptr: self.payload.Compose.body), notice: RustString(ptr: self.payload.Compose.notice))
             case __swift_bridge__$FfiMailto$Refused:
                 return FfiMailto.Refused(why: RustString(ptr: self.payload.Refused.why))
             default:

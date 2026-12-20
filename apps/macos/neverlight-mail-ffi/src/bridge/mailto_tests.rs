@@ -5,20 +5,36 @@ fn a_link_fills_compose_and_names_what_it_leaves_out() {
     let FfiMailto::Compose {
         to,
         cc,
+        bcc,
         subject,
         body,
         notice,
     } = ffi_parse_mailto(
-        "mailto:a@example.com?cc=b@example.com&subject=Hi&body=x%0Ay&from=c@example.com".into(),
+        "mailto:a@example.com?cc=b@example.com&bcc=d@example.com&subject=Hi&body=x%0Ay&from=c@example.com".into(),
     )
     else {
         panic!("refused");
     };
     assert_eq!(
-        (to.as_str(), cc.as_str(), subject.as_str(), body.as_str()),
-        ("a@example.com", "b@example.com", "Hi", "x\ny")
+        (
+            to.as_str(),
+            cc.as_str(),
+            bcc.as_str(),
+            subject.as_str(),
+            body.as_str()
+        ),
+        (
+            "a@example.com",
+            "b@example.com",
+            "d@example.com",
+            "Hi",
+            "x\ny"
+        )
     );
-    assert_eq!(notice, "Left out of the mail link: its from fields");
+    assert_eq!(
+        notice,
+        "This mail link adds blind copies: d@example.com. Left out of the mail link: its from fields"
+    );
 }
 
 #[test]

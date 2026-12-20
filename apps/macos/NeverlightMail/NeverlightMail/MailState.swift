@@ -168,6 +168,7 @@ final class MailState {
     var composeFrom: String = ""
     var composeTo: String = ""
     var composeCc: String = ""
+    var composeBcc: String = ""
     var composeSubject: String = ""
     var composeBody: String = ""
     var composeInReplyTo: String?
