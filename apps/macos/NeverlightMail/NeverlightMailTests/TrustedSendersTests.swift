@@ -86,4 +86,24 @@ final class TrustedSendersTests: XCTestCase {
         state.setTrust(.original, for: "news@shop.example", accountId: "a")
         XCTAssertNil(state.inlineOriginal(for: shop))
     }
+
+    func testALoadStartedUnderAnEarlierTrustDoesntLand() async throws {
+        let state = try state()
+        let shop = message(from: "news@shop.example")
+        state.conversation = [ConversationEntry(id: "M1", message: shop, body: nil, isSent: false, loaded: true)]
+        state.setTrust(.originalAndRemote, for: "news@shop.example", accountId: "a")
+        state.inlineOriginals = [:]
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        let early = state.requestInlineOriginal(shop) { _ in
+            for await _ in gate { break }
+            return .asked("decided under the earlier trust")
+        }
+        // Lowered meanwhile: a new load starts (here it fails: no session).
+        state.setTrust(.original, for: "news@shop.example", accountId: "a")
+        release.yield()
+        await early?.value
+        if case .asked(let why) = state.inlineOriginal(for: shop) {
+            XCTFail("the earlier load landed: \(why)")
+        }
+    }
 }

@@ -66,7 +66,9 @@ enum TrustDecision: Sendable, Equatable {
 
 /// A conversation card's original, for a trusted sender (#215).
 enum InlineOriginal {
-    case loading
+    /// This load's own token: a result lands only in the load that asked
+    /// for it, never in one a trust change started since.
+    case loading(UUID)
     case shown(html: String, parts: [String: OriginalPart], remote: RemoteContent, rules: WKContentRuleList)
     /// Not shown: core's reason, for the card's banner. The text shows.
     case asked(String)
@@ -138,19 +140,30 @@ extension MailState {
     /// decide whether the card shows it. Once per message while the
     /// conversation is open; nothing for an untrusted sender.
     func requestInlineOriginal(_ message: MessageInfo) {
+        requestInlineOriginal(message) { [self] list in await loadInlineOriginal(message, list: list) }
+    }
+
+    /// The same, with `load` fetching and deciding against the list as it
+    /// was asked with. The task, for tests to wait on.
+    @discardableResult
+    func requestInlineOriginal(
+        _ message: MessageInfo, load: @escaping @MainActor (String) async -> InlineOriginal
+    ) -> Task<Void, Never>? {
         let key = Self.inlineKey(message)
-        guard inlineOriginals[key] == nil, senderTrust(for: message) != .none else { return }
-        inlineOriginals[key] = .loading
+        guard inlineOriginals[key] == nil, senderTrust(for: message) != .none else { return nil }
+        let token = UUID()
+        inlineOriginals[key] = .loading(token)
         let list = trustList(message.accountId)
-        Task {
-            let loaded = await loadInlineOriginal(message, list: list)
-            // Dropped if the reader chose the text, or the trust changed, meanwhile.
-            guard case .loading = inlineOriginals[key] else { return }
+        return Task {
+            let loaded = await load(list)
+            // Dropped if the reader chose the text, or the trust changed
+            // (and with it, perhaps, what may load), meanwhile.
+            guard case .loading(token) = inlineOriginals[key] else { return }
             inlineOriginals[key] = loaded
         }
     }
 
-    private func loadInlineOriginal(_ message: MessageInfo, list: String) async -> InlineOriginal? {
+    private func loadInlineOriginal(_ message: MessageInfo, list: String) async -> InlineOriginal {
         do {
             let (content, decision) = try await store.fetchTrustedOriginal(
                 accountId: message.accountId, emailId: message.emailId, list: list)
