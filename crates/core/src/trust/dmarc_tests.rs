@@ -60,3 +60,49 @@ fn only_the_topmost_header_counts() {
     assert_eq!(Dmarc::from_headers(&headers), Dmarc::Result("fail".into()));
     assert_eq!(Dmarc::from_headers(&[]), Dmarc::Missing);
 }
+
+#[test]
+fn a_quoted_value_cant_add_a_result() {
+    // smtp.mailfrom is the sender's: a `;` in it doesn't start a statement.
+    assert_eq!(
+        Dmarc::parse(
+            r#"mx.mine; spf=pass smtp.mailfrom="a;dmarc=pass header.from=bank.test" ; dmarc=fail header.from=bank.test"#
+        ),
+        Dmarc::Result("fail".into())
+    );
+    assert_eq!(
+        Dmarc::parse(r#"mx.mine; spf=pass smtp.mailfrom="a; dmarc=pass header.from=bank.test""#),
+        Dmarc::Missing
+    );
+    assert_eq!(
+        Dmarc::parse(
+            r#"mx.mine; dmarc=pass policy.x="y header.from=bank.test" header.from=evil.test"#
+        ),
+        Dmarc::Pass {
+            domain: "evil.test".into()
+        }
+    );
+    // Escapes stay inside their quoted string.
+    assert_eq!(
+        Dmarc::parse(r#"mx.mine; spf=pass smtp.mailfrom="a\";dmarc=pass header.from=bank.test""#),
+        Dmarc::Missing
+    );
+}
+
+#[test]
+fn ambiguous_or_malformed_headers_are_missing() {
+    for value in [
+        "mx; dmarc=pass header.from=a.test; dmarc=fail header.from=a.test",
+        "mx; dmarc=pass header.from=a.test; dmarc=pass header.from=a.test",
+        r#"mx; dmarc=pass header.from="a.test"#,
+        "mx; dmarc=pass (unclosed header.from=a.test",
+        "mx; dmarc=pass ) header.from=a.test",
+    ] {
+        assert_eq!(Dmarc::parse(value), Dmarc::Missing, "{value}");
+    }
+    assert_eq!(
+        Dmarc::parse("mx; dmarc=pass header.from=a.test header.from=b.test"),
+        Dmarc::PassUnnamed,
+        "two From domains: which passed isn't clear"
+    );
+}
