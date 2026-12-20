@@ -128,6 +128,7 @@ you trust (your ssh session) and check the fingerprint.
 | `T`     | Step through when an opened conversation is marked read |
 | `d`     | Move to Trash                 |
 | `a`     | Move to Archive               |
+| `m`     | Move to any folder: type part of its name, `↑` `↓` pick, `Enter` moves, `Esc` cancels |
 | `Space` | Toggle thread collapse/expand |
 
 An opened conversation with unread mail is marked read after 5 seconds if

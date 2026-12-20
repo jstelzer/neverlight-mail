@@ -18,6 +18,8 @@ pub use masked_email::{
     FormFor, MASKED_KEYS, MaskedList, MaskedPanel, NewField, NewForm, SIGN_IN_KEYS, Sending,
     rows as masked_rows, state_label,
 };
+mod move_picker;
+pub use move_picker::{MOVE_KEYS, MovePicker};
 mod navigation;
 mod original;
 mod outbox;
@@ -197,6 +199,8 @@ pub struct App {
     pub contacts_panel: Option<contacts::ContactsPanel>,
     /// The folder panel (`F`, #331), while open.
     pub folder_panel: Option<folders::FolderPanel>,
+    /// The move picker (`m`, #334), while open.
+    pub move_picker: Option<MovePicker>,
     /// The original HTML shown (#36), in a window or inline.
     pub original: Option<original::OriginalView>,
     pub(super) original_sessions: u64,
@@ -451,6 +455,7 @@ impl App {
             masked_panel: None,
             contacts_panel: None,
             folder_panel: None,
+            move_picker: None,
             original: None,
             original_sessions: 0,
             view,

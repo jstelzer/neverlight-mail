@@ -81,7 +81,20 @@ impl App {
                 return;
             }
         };
-        let Some(client) = self.accounts[account_idx].client.clone() else {
+        self.move_selected(account_idx, dest_mailbox_id, target_role.to_string());
+    }
+
+    /// Move the selected thread, of account `account_idx`, to that
+    /// account's `dest_mailbox_id`, shown as `destination_name`.
+    pub(super) fn move_selected(
+        &mut self,
+        account_idx: usize,
+        dest_mailbox_id: String,
+        destination_name: String,
+    ) {
+        let acct = &self.accounts[account_idx];
+        let Some(client) = acct.client.clone() else {
+            self.status = format!("{} isn't connected", acct.config.label);
             return;
         };
 
@@ -91,7 +104,6 @@ impl App {
         let account_id = thread.account_id.clone();
         let cache = self.cache.clone();
         let tx = self.bg_tx.clone();
-        let destination_name = target_role.to_string();
         self.queue_account_lane(&account_id, AccountLane::Mutation, async move {
             let result = threads::move_thread(&client, &cache, &thread, &dest_mailbox_id)
                 .await
@@ -197,7 +209,7 @@ impl App {
         }
     }
 
-    fn thread_position(&self, thread: &ThreadSummary) -> Option<usize> {
+    pub(super) fn thread_position(&self, thread: &ThreadSummary) -> Option<usize> {
         self.threads
             .iter()
             .position(|t| t.account_id == thread.account_id && t.thread_id == thread.thread_id)
