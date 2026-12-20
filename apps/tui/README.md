@@ -222,6 +222,10 @@ the server can't rank, so its other hits follow, newest first.
 | `←` `→` `Delete` | Pick and remove an attachment (Attachments field) |
 | `↑` `↓` `Enter` | In To or Cc, while contacts are suggested: pick one, fill it in (`Esc` hides them) |
 
+#### Mail links
+
+`neverlight-mail-tui 'mailto:bob@example.com?subject=Hi&body=Hello'` starts with compose open on that link's recipients, subject and text (quote the link: `&` and `?` mean something to the shell). A `mailto:` link followed in a message's original (its number, or a click in its window) opens compose here too, not another app. Nothing is sent until you send it. The link only fills compose: it can't change your sender, attach files or reach anything, and the status line says what it left out (Bcc, other fields). A message you're writing is kept: the link opens when you close it. A link that can't be read is refused with the reason, before the terminal is taken.
+
 ### Outbox
 
 While a message waits to send or failed, an Outbox row sits under the folders.

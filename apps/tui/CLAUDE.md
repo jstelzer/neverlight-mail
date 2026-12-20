@@ -19,7 +19,8 @@ Shares the same JMAP email engine as [neverlight-mail](../cosmic) (COSMIC deskto
 
 ```
 src/
-├── main.rs          — Arguments (`vault create`), terminal setup/restore, picker init, async event loop (tokio::select!)
+├── main.rs          — Arguments (`vault create`, a `mailto:` link: core `mailto::parse`, refused before the
+│                      terminal is taken), terminal setup/restore, picker init, async event loop (tokio::select!)
 ├── transfer.rs      — `grant-for <session-url>` (desktop: paste the host's key in raw mode, confirm its fingerprint, browser sign-in for the host, print the sealed grant; stores nothing) and `import-grant` (host: needs the keyring or the vault, shows a one-time key, takes the grant, renews, verifies and saves) (#151, core `setup::transfer`)
 ├── terminal_id.rs   — Which terminal this is, by XTVERSION (works over ssh, where the environment
 │                      doesn't say): WezTerm gets iTerm2 images, Konsole none (neither draws
@@ -78,6 +79,11 @@ src/
     │                  the page is one tall image cropped to the scroll (ui/original.rs), a
     │                  new snapshot when the pane's width changes; links numbered under it with
     │                  their text (html-safe-md `original_links`), since most are tracker redirects
+    ├── mailto.rs    — `mailto:` links (#330): the argument's, and one followed in the original
+    │                  (`follow_link`: mail to compose, the web out). It waits in `pending_mailto`
+    │                  while compose is open (compose takes every key, so nothing else blocks it);
+    │                  `main` runs `deliver_pending_mailto` before each frame. Bcc and other fields
+    │                  are left out, said on the status line
     ├── move_picker.rs — `m` (#334): `MovePicker`, the folders of the selected thread's own account
     │                  that take mail, filtered by path; holds the thread it opened on, so a
     │                  reload can't change what moves; Enter runs `move_selected`, as Archive does

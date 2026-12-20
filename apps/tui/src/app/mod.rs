@@ -12,6 +12,7 @@ pub(crate) mod folders;
 pub use folders::{FolderChange, FolderPanel, FolderStep};
 mod images;
 mod lanes;
+mod mailto;
 mod mark_read;
 mod masked_email;
 pub use masked_email::{
@@ -175,6 +176,8 @@ pub struct App {
     /// The search being typed or looked at (#222).
     pub search: Option<search::SearchState>,
     pub compose: Option<ComposeState>,
+    /// A `mailto:` link waiting for compose to close (#330).
+    pub pending_mailto: Option<neverlight_mail_core::mailto::MailtoRequest>,
     /// The active account's outbox and each account's next drain (#11).
     pub outbox: Outbox,
     pub bg_rx: mpsc::UnboundedReceiver<BgResult>,
@@ -447,6 +450,7 @@ impl App {
             phase: Phase::Loading,
             search: None,
             compose: None,
+            pending_mailto: None,
             outbox: Outbox::default(),
             bg_rx,
             bg_tx,
