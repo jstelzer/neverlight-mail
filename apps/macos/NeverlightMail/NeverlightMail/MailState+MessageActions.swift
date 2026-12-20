@@ -25,9 +25,7 @@ extension MailState {
                 message: errorMessage(error),
                 retry: .move(message, destination)
             )
-            if let accountId = await store.accountIdForMailbox(message.mailboxId) {
-                await handleFailure(error, accountId: accountId, doing: .Action, reason: "move-failed")
-            }
+            await handleFailure(error, accountId: message.accountId, doing: .Action, reason: "move-failed")
         }
     }
 
@@ -89,9 +87,7 @@ extension MailState {
                 message: errorMessage(error),
                 retry: .delete(message)
             )
-            if let accountId = await store.accountIdForMailbox(message.mailboxId) {
-                await handleFailure(error, accountId: accountId, doing: .Action, reason: "delete-failed")
-            }
+            await handleFailure(error, accountId: message.accountId, doing: .Action, reason: "delete-failed")
         }
     }
 
@@ -111,9 +107,7 @@ extension MailState {
         } catch {
             guard await store.isCurrentOperationTicket(ticket) else { return }
             status = "Flag update failed: \(errorMessage(error))"
-            if let accountId = await store.accountIdForMailbox(message.mailboxId) {
-                await handleFailure(error, accountId: accountId, doing: .Action, reason: "flag-failed")
-            }
+            await handleFailure(error, accountId: message.accountId, doing: .Action, reason: "flag-failed")
         }
     }
 
@@ -133,9 +127,7 @@ extension MailState {
         } catch {
             guard await store.isCurrentOperationTicket(ticket) else { return }
             status = "Flag update failed: \(errorMessage(error))"
-            if let accountId = await store.accountIdForMailbox(message.mailboxId) {
-                await handleFailure(error, accountId: accountId, doing: .Action, reason: "flag-failed")
-            }
+            await handleFailure(error, accountId: message.accountId, doing: .Action, reason: "flag-failed")
         }
     }
 }

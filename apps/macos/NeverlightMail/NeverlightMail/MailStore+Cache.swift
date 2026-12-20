@@ -232,8 +232,4 @@ extension MailStore {
     func foldersSnapshot() -> [String: [FolderInfo]] {
         foldersByAccount
     }
-
-    func accountIdForMailbox(_ mailboxId: String) -> String? {
-        accountId(for: mailboxId)
-    }
 }

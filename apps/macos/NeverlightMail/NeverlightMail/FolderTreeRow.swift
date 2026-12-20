@@ -36,9 +36,7 @@ struct FolderTreeRow: View {
             .tag(folder)
             .dropDestination(for: MessageInfo.self) { messages, _ in
                 guard let message = messages.first else { return false }
-                guard message.mailboxId != folder.mailboxId else { return false }
-                state.requestMoveMessage(message, to: folder)
-                return true
+                return state.acceptDrop(of: message, on: folder)
             }
             .contextMenu {
                 FolderContextMenu(node: node, state: state)
