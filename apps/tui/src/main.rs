@@ -16,7 +16,7 @@ use futures::StreamExt;
 use ratatui::prelude::*;
 use ratatui_image::picker::{Picker, ProtocolType};
 
-use neverlight_mail_core::config;
+use neverlight_mail_core::{config, mailto};
 
 use app::{App, AppEvent, Passage};
 
@@ -60,14 +60,24 @@ async fn main() -> anyhow::Result<()> {
     env_logger::init();
 
     let args: Vec<String> = env::args().skip(1).collect();
+    let mut link = None;
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         [] => {}
         ["vault", "create"] => return vault::create(),
         ["grant-for", url] => return transfer::grant_for(url),
         ["import-grant"] => return transfer::import_grant().await,
+        // Compose with a mailto: link (#330), read before the terminal is
+        // taken: one that's refused says why here.
+        [url] if mailto::is_mailto(url) => match mailto::parse(url) {
+            Ok(request) => link = Some(request),
+            Err(why) => {
+                eprintln!("neverlight-mail-tui: can't open the mail link: {why}");
+                std::process::exit(2);
+            }
+        },
         _ => {
             eprintln!(
-                "usage: neverlight-mail-tui [vault create | grant-for <session-url> | import-grant]"
+                "usage: neverlight-mail-tui [mailto:<link> | vault create | grant-for <session-url> | import-grant]"
             );
             std::process::exit(2);
         }
@@ -88,6 +98,9 @@ async fn main() -> anyhow::Result<()> {
     };
 
     let mut app = App::with_accounts(accounts).await?;
+    if let Some(request) = link {
+        app.open_mailto(request);
+    }
 
     // Terminal setup
     terminal::enable_raw_mode()?;
@@ -118,6 +131,8 @@ async fn run(
     let mut reader = EventStream::new();
 
     loop {
+        // A mail link waiting for compose to close (#330).
+        app.deliver_pending_mailto();
         terminal.draw(|frame| ui::render(frame, app))?;
         let notices = app.take_notices();
         if !notices.is_empty() {

@@ -11,7 +11,6 @@ use crossterm::event::{KeyCode, KeyEvent};
 use image::DynamicImage;
 use neverlight_mail_core::config::OriginalPlace;
 use neverlight_mail_core::email::OriginalLink;
-use neverlight_mail_core::mime::open_link;
 use neverlight_mail_html_view::protocol::{RemoteContent, ToHelper};
 use ratatui::layout::Rect;
 use ratatui_image::Resize;
@@ -229,12 +228,7 @@ impl App {
                 view.scroll = view.scroll.min(view.last_line(font_height));
                 self.status = String::new();
             }
-            Update::Link(url) => {
-                self.status = match open_link(&url) {
-                    Ok(()) => format!("Opened {url}"),
-                    Err(refused) => refused.to_string(),
-                };
-            }
+            Update::Link(url) => self.status = self.follow_link(&url),
             Update::Closed => self.close_original(),
             Update::NoOriginal(why) => {
                 self.close_original();
@@ -281,11 +275,10 @@ impl App {
                     .ok()
                     .and_then(|n| n.checked_sub(1))
                     .and_then(|i| view.links.get(i));
+                let chosen = chosen.map(|link| link.url.clone());
                 self.status = match chosen {
-                    Some(link) => match open_link(&link.url) {
-                        Ok(()) => format!("Opened {}", link.url),
-                        Err(refused) => refused.to_string(),
-                    },
+                    // Mail opens compose here (#330).
+                    Some(url) => self.follow_link(&url),
                     None => format!("No link {typed}"),
                 };
             }
