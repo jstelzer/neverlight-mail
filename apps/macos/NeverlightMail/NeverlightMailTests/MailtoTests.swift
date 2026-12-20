@@ -115,4 +115,22 @@ final class MailtoTests: XCTestCase {
         XCTAssertTrue(MessageLinks.isMail(link("MAILTO:a@example.com")))
         XCTAssertFalse(MessageLinks.isMail(link("https://example.com")))
     }
+
+    #if os(macOS)
+    func testTheMailLinkHandlerIsThisAppAnotherOrNone() {
+        let mail = URL(fileURLWithPath: "/System/Applications/Mail.app")
+        XCTAssertEqual(MailLinkHandler.current(lookup: { _ in nil }, ownBundleId: "x"), .none)
+        XCTAssertEqual(MailLinkHandler.current(lookup: { _ in mail }, ownBundleId: "com.apple.mail"), .thisApp)
+        XCTAssertEqual(
+            MailLinkHandler.current(lookup: { _ in mail }, ownBundleId: "com.neverlight.mail"),
+            .other(name: FileManager.default.displayName(atPath: mail.path)))
+        var asked: URL?
+        _ = MailLinkHandler.current(
+            lookup: {
+                asked = $0
+                return nil
+            }, ownBundleId: nil)
+        XCTAssertEqual(asked?.scheme, "mailto")
+    }
+    #endif
 }

@@ -56,6 +56,9 @@ struct ReadingSettingsView: View {
             } footer: {
                 Text("A conversation you open stays unread until then, if it's still open. This device's own choice.")
             }
+            #if os(macOS)
+            DefaultMailAppSection()
+            #endif
         }
         .formStyle(.grouped)
     }
