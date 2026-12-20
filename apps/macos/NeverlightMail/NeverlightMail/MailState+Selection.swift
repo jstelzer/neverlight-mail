@@ -131,6 +131,8 @@ extension MailState {
     func selectMessage(_ message: MessageInfo, opId: String? = nil) async {
         let op = opId ?? beginOperation("select-message", ["id": message.id])
         let ticket = await store.beginMessageSelectionTicket()
+        // Several were selected before this one opened.
+        guard selectedIds.count < 2 else { return }
         selectedMessage = message
         clearConversation()
         isLoadingBody = true

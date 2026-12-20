@@ -4,6 +4,13 @@ struct ContentView: View {
     @Bindable var state: MailState
     @Environment(\.scenePhase) private var scenePhase
 
+    private var allRead: Bool {
+        !state.selectedRows.isEmpty && state.selectedRows.allSatisfy { $0.unreadCount == 0 }
+    }
+    private var allStarred: Bool {
+        !state.selectedRows.isEmpty && state.selectedRows.allSatisfy(\.isStarred)
+    }
+
     var body: some View {
         NavigationSplitView(preferredCompactColumn: $state.compactColumn) {
             SidebarView(state: state)
@@ -120,40 +127,34 @@ struct ContentView: View {
                 .help("Refresh folder")
 
                 Button {
-                    if let message = state.selectedMessage {
-                        state.requestDeleteMessage(message)
-                    }
+                    state.requestDelete(state.selectedRows)
                 } label: {
                     Label("Delete", systemImage: "trash")
                 }
                 .help("Move to Trash")
-                .disabled(state.selectedMessage == nil)
+                .disabled(state.selectedRows.isEmpty)
 
                 Button {
-                    if let message = state.selectedMessage {
-                        state.requestToggleRead(message)
-                    }
+                    state.requestToggleRead(state.selectedRows)
                 } label: {
                     Label(
-                        state.selectedMessage?.isRead == true ? "Mark Unread" : "Mark Read",
-                        systemImage: state.selectedMessage?.isRead == true ? "envelope.badge" : "envelope.open"
+                        allRead ? "Mark Unread" : "Mark Read",
+                        systemImage: allRead ? "envelope.badge" : "envelope.open"
                     )
                 }
-                .help(state.selectedMessage?.isRead == true ? "Mark as unread" : "Mark as read")
-                .disabled(state.selectedMessage == nil)
+                .help(allRead ? "Mark as unread" : "Mark as read")
+                .disabled(state.selectedRows.isEmpty)
 
                 Button {
-                    if let message = state.selectedMessage {
-                        state.requestToggleStar(message)
-                    }
+                    state.requestToggleStar(state.selectedRows)
                 } label: {
                     Label(
-                        state.selectedMessage?.isStarred == true ? "Unstar" : "Star",
-                        systemImage: state.selectedMessage?.isStarred == true ? "star.slash" : "star.fill"
+                        allStarred ? "Unstar" : "Star",
+                        systemImage: allStarred ? "star.slash" : "star.fill"
                     )
                 }
-                .help(state.selectedMessage?.isStarred == true ? "Remove star" : "Star message")
-                .disabled(state.selectedMessage == nil)
+                .help(allStarred ? "Remove star" : "Star message")
+                .disabled(state.selectedRows.isEmpty)
             }
         }
         .task { await state.connect(opId: "initial-connect") }
@@ -232,11 +233,11 @@ struct MailCommands: Commands {
             Section {
                 // ⌘⌫ here; a bare Delete only in the list (onDeleteCommand),
                 // so it never reaches a text field (#12).
-                Button("Delete Message") { triage { $0.requestDeleteMessage($1) } }
+                Button("Delete Message") { triage { $0.requestDelete($1) } }
                     .keyboardShortcut(.delete, modifiers: .command)
                     .disabled(!(state?.canTriage ?? false))
 
-                Button("Archive Message") { triage { $0.requestArchiveMessage($1) } }
+                Button("Archive Message") { triage { $0.requestArchive($1) } }
                     .keyboardShortcut("e", modifiers: .command)
                     .disabled(!(state?.canTriage ?? false))
 
@@ -251,10 +252,10 @@ struct MailCommands: Commands {
         }
     }
 
-    /// Run a triage action on the selected conversation.
-    private func triage(_ action: (MailState, MessageInfo) -> Void) {
-        guard let state, let message = state.selectedMessage, state.canTriage else { return }
-        action(state, message)
+    /// Run a triage action on the selected conversations.
+    private func triage(_ action: (MailState, [MessageInfo]) -> Void) {
+        guard let state, state.canTriage else { return }
+        action(state, state.selectedRows)
     }
 }
 

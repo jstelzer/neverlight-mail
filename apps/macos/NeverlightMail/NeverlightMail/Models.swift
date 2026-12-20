@@ -129,7 +129,7 @@ struct ComposeAttachment: Identifiable, Sendable {
 /// unread). Actions on a row apply to the thread's emails in the mailbox. As
 /// a search hit or conversation email it is that one email
 /// (`messageCount` 1).
-struct MessageInfo: Identifiable, Hashable, Codable, Transferable, Sendable {
+struct MessageInfo: Identifiable, Hashable, Codable, Sendable {
     let id: String
     let emailId: String
     let subject: String
@@ -154,9 +154,21 @@ struct MessageInfo: Identifiable, Hashable, Codable, Transferable, Sendable {
     /// Address lists, ", "-joined; for reply all (#39).
     var cc: String = ""
     var replyTo: String?
+}
+
+/// What a drag from the list carries (#333): the row, or the selection it's in.
+struct MessageDrag: Codable, Transferable, Sendable {
+    let messages: [MessageInfo]
 
     static var transferRepresentation: some TransferRepresentation {
         CodableRepresentation(contentType: .neverlightMessage)
+    }
+
+    /// The rows dropped, once each: the list may hand over every selected
+    /// row's own drag, and each carries the whole selection.
+    static func rows(_ drags: [MessageDrag]) -> [MessageInfo] {
+        var seen: Set<MessageInfo.ID> = []
+        return drags.flatMap(\.messages).filter { seen.insert($0.id).inserted }
     }
 }
 

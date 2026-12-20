@@ -14,6 +14,10 @@ struct MessagePreview: View {
             conversationView
         } else if let row = state.selectedMessage {
             loadingView(row)
+        } else if state.selectedRows.count > 1 {
+            ContentUnavailableView(
+                "\(state.selectedRows.count) conversations selected", systemImage: "envelope.badge",
+                description: Text("Move, delete, star or mark them together"))
         } else {
             ContentUnavailableView(
                 "Select a conversation to read", systemImage: "envelope.open",

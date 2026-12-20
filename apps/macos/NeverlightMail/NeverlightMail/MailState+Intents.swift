@@ -20,6 +20,7 @@ extension MailState {
         )
         isSearching = false
         searchQuery = ""
+        if selectedIds.count > 1 { select([]) }
         resetSearchResults()
         Task {
             await store.cancelSearchIntentTask()
@@ -209,17 +210,6 @@ extension MailState {
         }
     }
 
-    /// A message dropped on a folder: false refuses it, so the row springs back.
-    func acceptDrop(of message: MessageInfo, on folder: FolderInfo) -> Bool {
-        if let refusal = MailStore.accountRefusal(message, to: folder) {
-            status = refusal
-            return false
-        }
-        guard message.mailboxId != folder.mailboxId else { return false }
-        requestMoveMessage(message, to: folder)
-        return true
-    }
-
     func requestToggleRead(_ message: MessageInfo) {
         switch MailboxIntentLanePlanner.lane(for: .toggleRead) {
         case .mutation:
@@ -261,10 +251,10 @@ extension MailState {
         selectedMessage = messages[next]
     }
 
-    /// Whether the triage commands apply: a conversation is selected and
-    /// compose isn't open (its keys are compose's).
+    /// Whether the triage commands apply: something is selected and compose
+    /// isn't open (its keys are compose's).
     var canTriage: Bool {
-        selectedMessage != nil && !isComposing
+        !selectedRows.isEmpty && !isComposing
     }
 }
 
