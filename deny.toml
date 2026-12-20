@@ -32,11 +32,6 @@ yanked = "deny"
 # and phf_generator) reached Dependabot but not this check (#189).
 unsound = "all"
 ignore = [
-    # Yanked with no release to move to. Only rav1e (the AV1 encoder behind
-    # `image`'s default AVIF support) uses it, via bitstream-io; libcosmic's
-    # iced turns that on, so it isn't ours to drop. Remove when
-    # bitstream-io or rav1e stops depending on it.
-    { crate = "core2@0.4.0", reason = "yanked, no replacement; via rav1e (image AVIF) from libcosmic" },
     # Unsound in advise_range / flush_range with an out-of-range offset
     # (fixed in 0.9.11). xkbcommon 0.7 (libcosmic's winit) requires ^0.8
     # and only maps the keymap file; it calls neither. Remove when
@@ -46,7 +41,7 @@ ignore = [
     # is caught (fixed in 0.18.2). cryoglyph, at libcosmic's pinned
     # revision, keys its glyph cache with cosmic-text's CacheKey, plain
     # data, and catches no unwind. Remove when cryoglyph moves to 0.18.2.
-    { id = "RUSTSEC-2026-0253", reason = "lru 0.16.3: cryoglyph (libcosmic) keys are plain data; no panicking Drop, no catch_unwind" },
+    { id = "RUSTSEC-2026-0253", reason = "lru 0.16.4: cryoglyph (libcosmic) keys are plain data; no panicking Drop, no catch_unwind" },
 ]
 
 # The apps ship as MIT OR Apache-2.0 binaries (Linux tarball, macOS DMG):
