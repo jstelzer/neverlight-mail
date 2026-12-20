@@ -1,7 +1,7 @@
 [Desktop Entry]
 Name=Neverlight Mail
 Comment=COSMIC desktop email client
-Exec=neverlight-mail
+Exec=neverlight-mail %u
 Icon=com.neverlight.email
 Terminal=false
 Type=Application

@@ -83,17 +83,24 @@ impl fmt::Display for MailtoError {
 
 impl std::error::Error for MailtoError {}
 
+/// Whether `link` is a `mailto:` link (any case): one a client opens in its
+/// own compose instead of handing it to another app.
+pub fn is_mailto(link: &str) -> bool {
+    link.trim()
+        .get(..7)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("mailto:"))
+}
+
 /// Read a `mailto:` link. Surrounding whitespace is ignored.
 pub fn parse(link: &str) -> Result<MailtoRequest, MailtoError> {
     let link = link.trim();
     if link.len() > MAX_LEN {
         return Err(MailtoError::TooLong);
     }
-    let rest = link
-        .get(..7)
-        .filter(|scheme| scheme.eq_ignore_ascii_case("mailto:"))
-        .map(|_| &link[7..])
-        .ok_or(MailtoError::NotMailto)?;
+    if !is_mailto(link) {
+        return Err(MailtoError::NotMailto);
+    }
+    let rest = &link[7..];
     let rest = rest.split_once('#').map_or(rest, |(before, _)| before);
     let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
 

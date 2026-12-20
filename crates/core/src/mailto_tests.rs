@@ -135,6 +135,15 @@ fn links_that_are_refused() {
 }
 
 #[test]
+fn mail_links_are_told_from_others() {
+    assert!(is_mailto("mailto:a@example.com"));
+    assert!(is_mailto(" MailTo:"));
+    assert!(!is_mailto("https://example.com"));
+    assert!(!is_mailto("mail"));
+    assert!(!is_mailto("é"));
+}
+
+#[test]
 fn a_bad_address_names_its_field() {
     let Err(MailtoError::BadAddress(field, _)) = parse("mailto:a@example.com?cc=not-an-address")
     else {

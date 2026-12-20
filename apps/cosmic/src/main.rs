@@ -11,5 +11,12 @@ fn main() -> cosmic::iced::Result {
             .min_height(400.0),
     );
 
-    cosmic::app::run::<app::AppModel>(settings, ())
+    let flags = app::Flags::from_args(std::env::args().skip(1));
+    // One running app: a second launch (a mailto: link, #330) hands its link
+    // to it over D-Bus and exits. D-Bus is Linux's.
+    #[cfg(target_os = "linux")]
+    let run = cosmic::app::run_single_instance::<app::AppModel>;
+    #[cfg(not(target_os = "linux"))]
+    let run = cosmic::app::run::<app::AppModel>;
+    run(settings, flags)
 }

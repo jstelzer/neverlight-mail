@@ -136,7 +136,7 @@ pub mod mailbox {
 }
 
 pub mod mailto {
-    pub use crate::engine::mailto::{MailtoError, MailtoRequest, parse};
+    pub use crate::engine::mailto::{MailtoError, MailtoRequest, is_mailto, parse};
 }
 
 pub mod mime {

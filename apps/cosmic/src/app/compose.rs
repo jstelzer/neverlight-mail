@@ -73,27 +73,33 @@ impl AppModel {
         Some((thread.latest.clone(), String::new(), Vec::new()))
     }
 
+    /// An empty new message from the active account; a `mailto:` link
+    /// (#330) fills it in after.
+    pub(super) fn open_new_compose(&mut self) {
+        self.compose_mode = ComposeMode::New;
+        self.compose_account = self.active_account.unwrap_or(0);
+        self.compose_from = 0;
+        self.compose_to.clear();
+        self.compose_subject.clear();
+        self.compose_body = text_editor::Content::new();
+        self.compose_in_reply_to = None;
+        self.compose_references = None;
+        self.compose_responds_to = None;
+        self.compose_attachments.clear();
+        self.compose_error = None;
+        self.compose_draft = Default::default();
+        self.compose_phase = ComposePhase::Open;
+        self.clear_suggestions();
+        self.refresh_compose_cache();
+    }
+
     pub(super) fn handle_compose(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::ComposeNew => {
                 if self.setup_model.is_some() || self.compose_phase.is_open() {
                     return Task::none();
                 }
-                self.compose_mode = ComposeMode::New;
-                self.compose_account = self.active_account.unwrap_or(0);
-                self.compose_from = 0;
-                self.compose_to.clear();
-                self.compose_subject.clear();
-                self.compose_body = text_editor::Content::new();
-                self.compose_in_reply_to = None;
-                self.compose_references = None;
-                self.compose_responds_to = None;
-                self.compose_attachments.clear();
-                self.compose_error = None;
-                self.compose_draft = Default::default();
-                self.compose_phase = ComposePhase::Open;
-                self.clear_suggestions();
-                self.refresh_compose_cache();
+                self.open_new_compose();
             }
 
             Message::ComposeReply(scope) => {

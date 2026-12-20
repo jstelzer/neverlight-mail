@@ -8,6 +8,7 @@ mod drafts;
 pub(crate) mod folders;
 mod init;
 mod layout;
+mod mailto;
 pub(crate) mod masked_email;
 mod navigation;
 mod notify;
@@ -27,6 +28,7 @@ mod watch;
 pub use contacts::{BookDialog, ContactsMsg, ContactsSyncing, RecipientField, Suggestions};
 pub use drafts::DraftMsg;
 pub use folders::FolderMsg;
+pub use mailto::Flags;
 pub use masked_email::{MaskedEmails, MaskedMsg};
 pub use navigation::{KeyHelp, Triage};
 pub use original::OriginalMsg;
@@ -45,7 +47,7 @@ use neverlight_mail_core::policy::Finish;
 
 impl cosmic::Application for AppModel {
     type Executor = cosmic::executor::Default;
-    type Flags = ();
+    type Flags = Flags;
     type Message = Message;
 
     const APP_ID: &'static str = APP_ID;
@@ -58,8 +60,19 @@ impl cosmic::Application for AppModel {
         &mut self.core
     }
 
-    fn init(core: Core, _flags: Self::Flags) -> (Self, Task<Self::Message>) {
-        AppModel::new(core)
+    fn init(core: Core, flags: Self::Flags) -> (Self, Task<Self::Message>) {
+        let (mut app, task) = AppModel::new(core);
+        app.start_with(flags);
+        app.deliver_pending_mailto();
+        (app, task)
+    }
+
+    /// Another launch, with a `mailto:` link (#330).
+    #[cfg(target_os = "linux")]
+    fn dbus_activation(&mut self, msg: cosmic::dbus_activation::Message) -> Task<Self::Message> {
+        self.activated(msg);
+        self.deliver_pending_mailto();
+        Task::none()
     }
 
     fn dialog(&self) -> Option<Element<'_, Self::Message>> {
@@ -75,6 +88,15 @@ impl cosmic::Application for AppModel {
     }
 
     fn update(&mut self, message: Self::Message) -> Task<Self::Message> {
+        let task = self.route(message);
+        // A waiting mail link opens once nothing is in the way (#330).
+        self.deliver_pending_mailto();
+        task
+    }
+}
+
+impl AppModel {
+    fn route(&mut self, message: Message) -> Task<Message> {
         match message {
             // Compose
             Message::ComposeNew
