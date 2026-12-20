@@ -104,6 +104,11 @@ crates/core/
 │   ├── threads.rs          — Thread-list paging, conversations, thread row actions
 │   ├── backfill.rs         — Opt-in history sync: extend coverage downward
 │   ├── address.rs          — Address lists: parse To/Cc, quote display names
+│   ├── mailto.rs           — `mailto:` links (RFC 6068, #330): parse → MailtoRequest (to, cc, bcc,
+│   │                         subject, body, left_out; notice() says what compose doesn't take). Fields
+│   │                         add up (to/cc/bcc) or the first counts (subject/body); a bad escape,
+│   │                         non-UTF-8 or a control character in a header refuses the link; only fills
+│   │                         compose: no sender, attachments or fetches
 │   ├── attachment.rs       — Files to attach; received ones saved (never overwrite) or opened (documents and media only)
 │   ├── reply.rs            — Reply / reply-all recipients (#39)
 │   ├── rights.rs           — Mailbox myRights (MailboxRights, #103): check_flag / check_move, which

@@ -73,5 +73,6 @@ extension MailState {
     func finishFirstRun() {
         FirstRunPreferences().markSeen()
         showingFirstRun = false
+        deliverPendingMailto()
     }
 }

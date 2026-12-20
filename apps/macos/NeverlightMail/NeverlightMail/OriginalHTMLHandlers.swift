@@ -12,6 +12,11 @@ enum MessageLinks {
         guard let scheme = url.scheme?.lowercased() else { return false }
         return schemes.contains(scheme)
     }
+
+    /// A `mailto:` link: it opens compose here (#330), not another app.
+    static func isMail(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "mailto"
+    }
 }
 
 /// Serves the message (`nl-msg://message/`, with its CSP as a response

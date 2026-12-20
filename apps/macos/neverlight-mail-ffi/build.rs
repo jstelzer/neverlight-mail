@@ -8,6 +8,7 @@ fn main() {
         "src/bridge/declarations/mod.rs",
         "src/bridge/declarations/contacts.rs",
         "src/bridge/declarations/folders.rs",
+        "src/bridge/declarations/mailto.rs",
         "src/bridge/declarations/masked_email.rs",
         "src/bridge/declarations/original.rs",
         "src/bridge/declarations/outbox.rs",

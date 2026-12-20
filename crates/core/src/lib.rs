@@ -25,6 +25,7 @@ mod engine {
     pub(crate) mod keyring;
     pub(crate) mod limits;
     pub(crate) mod mailbox;
+    pub(crate) mod mailto;
     pub(crate) mod masked_email;
     pub(crate) mod mime;
     pub(crate) mod models;
@@ -132,6 +133,10 @@ pub mod mailbox {
     pub use crate::engine::mailbox::{
         create, destroy, fetch_all, find_by_role, folder_depths, parse_mailboxes_from_list, rename,
     };
+}
+
+pub mod mailto {
+    pub use crate::engine::mailto::{MailtoError, MailtoRequest, parse};
 }
 
 pub mod mime {

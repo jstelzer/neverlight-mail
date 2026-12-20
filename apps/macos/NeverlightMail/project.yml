@@ -81,6 +81,14 @@ targets:
     info:
       path: Support/macOS/Info.plist
       properties:
+        # mailto: links from other apps open compose (#330). iOS lists the app
+        # as a default mail app only with Apple's mail-client entitlement,
+        # which this doesn't ask for (#330 phase 2).
+        CFBundleURLTypes:
+          - CFBundleURLName: com.neverlight.mail.mailto
+            CFBundleTypeRole: Viewer
+            CFBundleURLSchemes:
+              - mailto
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UTExportedTypeDeclarations:
@@ -232,6 +240,14 @@ targets:
     info:
       path: Support/iOS/Info.plist
       properties:
+        # mailto: links from other apps open compose (#330). iOS lists the app
+        # as a default mail app only with Apple's mail-client entitlement,
+        # which this doesn't ask for (#330 phase 2).
+        CFBundleURLTypes:
+          - CFBundleURLName: com.neverlight.mail.mailto
+            CFBundleTypeRole: Viewer
+            CFBundleURLSchemes:
+              - mailto
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # Only standard HTTPS/TLS: exempt from export compliance documentation.

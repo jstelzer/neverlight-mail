@@ -59,6 +59,8 @@ final class MailState {
     /// A message's original HTML (#35), and the rule list it's shown with
     /// (compiled on first use).
     var originalSheet: OriginalSheet?
+    /// A `mailto:` link waiting to open compose (#330).
+    var pendingMailto: MailtoCompose?
     @ObservationIgnored var originalRuleList: WKContentRuleList?
     var composeSuggestions = ComposeSuggestions()
     @ObservationIgnored var contactsSyncing: Set<String> = []
