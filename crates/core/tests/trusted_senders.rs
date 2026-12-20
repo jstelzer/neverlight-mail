@@ -4,9 +4,9 @@
 //!
 //! On a known provider (Fastmail) the delivering server's own verdict is
 //! read: a DMARC pass for the sender's domain. The forged ones in its name
-//! must be gone (the provider deletes them; were one kept, two results
-//! would make the check missing) and the one in another's name ignored. On
-//! any other server (the throwaway ones) nothing is believed.
+//! must be gone or below its own (were one read, two results would make the
+//! check missing), and the one in another's name ignored. On any other
+//! server (the throwaway ones) nothing is believed.
 
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::trust::{self, Dmarc};
@@ -102,6 +102,12 @@ async fn send_forged(client: &JmapClient, user: &str, to: &str, subject: &str) -
                     "header:Authentication-Results:asText:all": [
                         forged("mx.messagingengine.com"),
                         forged("mx3.messagingengine.com"),
+                        // Other spellings of its name: Fastmail deleted all
+                        // but the first on 2026-12-20 (#215).
+                        forged("mx.messagingengine.com(c)"),
+                        forged("(c) mx.messagingengine.com"),
+                        forged("mx.messagingengine.com."),
+                        forged("MX.MessagingEngine.COM"),
                         forged("evil.example"),
                     ],
                     "bodyValues": { "h": { "value": "<p>A sender check, forged</p>" } },

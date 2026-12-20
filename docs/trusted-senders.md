@@ -38,16 +38,21 @@ with the reason above it:
 Each server a message passes through may record its checks in an
 `Authentication-Results` header (RFC 8601). They're plain text, and a
 sender can write one too, claiming any result. So only your own provider's
-is read: a header counts only if it names your provider's mail servers, and
-your provider deletes any incoming header that claims its name before
-adding its own. Everything else in the message is ignored.
+is read. Your provider deletes incoming headers that claim its name, then
+adds its own on top. Neverlight Mail reads only that run of headers at the
+top, and only while each starts with the provider's server name spelled
+exactly as the provider writes it (a lowercase host name, nothing around
+it). It stops at the first header that doesn't, and ignores the rest of the
+message. That matters: Fastmail deletes most spellings of its name, but
+kept `mx.messagingengine.com(c)` (a comment attached), which a looser
+reading would take for Fastmail's own.
 
 That works only for providers Neverlight Mail knows, whose server names
 it has and whose deletion of forgeries has been tested:
 
 | Provider | Recognized by | Its servers' name | Checked |
 |---|---|---|---|
-| Fastmail | `fastmail.com` session URL | `messagingengine.com` | 2026-12-20: forged headers in its name removed on delivery; DMARC read from its own (it writes several) |
+| Fastmail | `fastmail.com` session URL | `messagingengine.com` | 2026-12-20: forged headers in its name removed on delivery, except one with a comment attached (below its own, so ignored); DMARC read from its own (it writes several) |
 
 On any other server, trusted senders' mail shows as text with that reason.
 The Fastmail check runs again every week, in the Fastmail test workflow

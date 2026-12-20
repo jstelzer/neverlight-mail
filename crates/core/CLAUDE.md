@@ -119,9 +119,12 @@ crates/core/
 │   │                         only on a DMARC pass for the From's domain recorded by the
 │   │                         account's own mail server: provider.rs knows a provider by its
 │   │                         session host (Fastmail: messagingengine.com) and dmarc.rs reads only
-│   │                         the Authentication-Results whose authserv-id is in its domain
-│   │                         (RFC 8601's grammar; exactly one dmarc result among them), since it
-│   │                         deletes forged ones on delivery (checked 2026-12-20, and weekly by
+│   │                         the run of Authentication-Results at the top whose authserv-id is a
+│   │                         host in its domain spelled as a server writes it (bare lowercase,
+│   │                         then a space or ;), stopping at the first other one (RFC 8601's
+│   │                         grammar; exactly one dmarc result in the run), since it deletes
+│   │                         forged ones on delivery (Fastmail kept `mx.messagingengine.com(c)`,
+│   │                         below its own: the reason for the spelling rule; checked 2026-12-20, weekly by
 │   │                         tests/trusted_senders.rs). An unknown server: UnknownServer, never
 │   │                         shown. Mail written into the account, not delivered, can carry a
 │   │                         planted one. User docs: docs/trusted-senders.md

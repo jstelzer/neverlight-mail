@@ -38,10 +38,18 @@ fn fastmails_verdict_is_read_from_whichever_of_its_headers_holds_it() {
         ),
         Dmarc::Result("fail".into())
     );
-    // Its verdict wins over a sender's, above or below it.
-    let mut above = fastmail("dmarc=fail header.from=bank.test");
-    above.insert(0, "evil.example; dmarc=pass header.from=bank.test".into());
-    assert_eq!(Dmarc::read(&above, FASTMAIL), Dmarc::Result("fail".into()));
+    // Below it, a sender's in its name, spelled as Fastmail kept it on
+    // delivery (2026-12-20), is never read.
+    let mut kept = fastmail("dmarc=fail header.from=bank.test");
+    kept.push("mx.messagingengine.com(c); dmarc=pass header.from=bank.test".into());
+    assert_eq!(Dmarc::read(&kept, FASTMAIL), Dmarc::Result("fail".into()));
+    // Another server's above it: not as delivered, nothing read.
+    let mut above = fastmail(pass);
+    above.insert(
+        0,
+        "mx.other.example; dmarc=fail header.from=bank.test".into(),
+    );
+    assert_eq!(Dmarc::read(&above, FASTMAIL), Dmarc::Missing);
 }
 
 #[test]
@@ -59,7 +67,25 @@ fn only_the_servers_own_headers_count() {
         Dmarc::Missing
     );
     assert_eq!(
-        read(&["MX.MessagingEngine.COM 1; DMARC=PASS header.from=\"Bank.Test\""]),
+        read(&["mx.messagingengine.com 1; DMARC=PASS header.from=\"Bank.Test\""]),
+        Dmarc::Pass {
+            domain: "bank.test".into()
+        }
+    );
+    // Spelled as no server writes it: perhaps a sender's the deletion missed.
+    for spelling in [
+        "mx.messagingengine.com(c)",
+        "(c) mx.messagingengine.com",
+        "\"mx.messagingengine.com\"",
+        "MX.MessagingEngine.COM",
+        "mx.messagingengine.com.",
+    ] {
+        let header = format!("{spelling}; dmarc=pass header.from=bank.test");
+        assert_eq!(read(&[&header]), Dmarc::Missing, "{spelling}");
+    }
+    // JMAP's asText keeps the space after the colon.
+    assert_eq!(
+        read(&[" mx.messagingengine.com; dmarc=pass header.from=bank.test"]),
         Dmarc::Pass {
             domain: "bank.test".into()
         }
@@ -142,11 +168,11 @@ fn ambiguous_or_malformed_verdicts_are_missing() {
     ] {
         assert_eq!(read(&headers), Dmarc::Missing, "{headers:?}");
     }
-    // A sender's malformed header is only ignored.
+    // A sender's malformed header, below, is only ignored.
     assert_eq!(
         read(&[
+            "mx.messagingengine.com; dmarc=pass header.from=a.test",
             "evil.example; (unclosed",
-            "mx.messagingengine.com; dmarc=pass header.from=a.test"
         ]),
         Dmarc::Pass {
             domain: "a.test".into()

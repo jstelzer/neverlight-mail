@@ -29,29 +29,27 @@ pub enum Dmarc {
 }
 
 impl Dmarc {
-    /// Read a message's `Authentication-Results` values (in any order) as
-    /// the mail server in `provider`'s domain wrote them; `None`: an
+    /// Read a message's `Authentication-Results` values, in message order,
+    /// as the mail server in `provider`'s domain wrote them; `None`: an
     /// unknown server.
+    ///
+    /// Only the run of headers at the top that start with its name as it
+    /// writes it (`own_header`) is read: on delivery it adds them above
+    /// everything else, after deleting those in its name. Reading stops at
+    /// the first other one, whoever's it claims to be: a sender's spelled
+    /// to slip past that deletion (Fastmail keeps
+    /// `mx.messagingengine.com(c); ...`, checked 2026-12-20) is below it.
     pub fn read(headers: &[String], provider: Option<&str>) -> Self {
         let Some(provider) = provider else {
             return Self::UnknownServer;
         };
         let mut results = Vec::new();
-        for header in headers {
-            match statements(header) {
-                Some(statements) => {
-                    let Some(id) = statements.first().and_then(|s| s.first()) else {
-                        continue;
-                    };
-                    if in_domain(id, provider) {
-                        results.extend(statements.iter().skip(1).filter_map(|s| dmarc_result(s)));
-                    }
-                }
-                // One that claims the server's name but doesn't parse: its
-                // verdict can't be read, so there's none.
-                None if in_domain(first_word(header), provider) => return Self::Missing,
-                None => {}
-            }
+        for header in headers.iter().take_while(|h| own_header(h, provider)) {
+            // Its own, yet it doesn't parse: its verdict can't be read.
+            let Some(statements) = statements(header) else {
+                return Self::Missing;
+            };
+            results.extend(statements.iter().skip(1).filter_map(|s| dmarc_result(s)));
         }
         match results.as_slice() {
             [one] => one.clone(),
@@ -60,16 +58,18 @@ impl Dmarc {
     }
 }
 
-/// The value's first word, read without its grammar: for a header that
-/// doesn't parse.
-fn first_word(value: &str) -> &str {
-    value
-        .split(';')
-        .next()
-        .unwrap_or("")
-        .split_whitespace()
-        .next()
-        .unwrap_or("")
+/// Whether `value` starts with a host in `provider`'s domain spelled as a
+/// server writes it: lowercase letters, digits, `.` and `-`, no trailing
+/// dot, then a space or the `;`. Any other spelling (a comment or quotes
+/// around it, capitals) may be one the server's deletion missed.
+fn own_header(value: &str, provider: &str) -> bool {
+    let value = value.trim_start();
+    let end = value
+        .find(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-'))
+        .unwrap_or(value.len());
+    let (id, rest) = value.split_at(end);
+    let ends_well = rest.starts_with(';') || rest.starts_with([' ', '\t', '\r', '\n']);
+    ends_well && !id.ends_with('.') && in_domain(id, provider)
 }
 
 /// A `dmarc=...` result statement, if `words` is one.
