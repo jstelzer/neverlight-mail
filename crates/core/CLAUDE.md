@@ -105,7 +105,8 @@ crates/core/
 │   ├── backfill.rs         — Opt-in history sync: extend coverage downward
 │   ├── address.rs          — Address lists: parse To/Cc, quote display names
 │   ├── mailto.rs           — `mailto:` links (RFC 6068, #330): parse → MailtoRequest (to, cc, bcc,
-│   │                         subject, body, left_out; notice() names the fields compose doesn't take). Fields
+│   │                         subject, body, left_out; notice() names the blind copies a link adds,
+│   │                         then the fields compose doesn't take). Fields
 │   │                         add up (to/cc/bcc) or the first counts (subject/body); a bad escape,
 │   │                         non-UTF-8 or a control character in a header refuses the link; only fills
 │   │                         compose: no sender, attachments or fetches

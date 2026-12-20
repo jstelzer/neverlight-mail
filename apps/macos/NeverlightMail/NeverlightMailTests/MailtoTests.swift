@@ -30,7 +30,7 @@ final class MailtoTests: XCTestCase {
         XCTAssertEqual(bcc.toString(), "x@example.com")
         XCTAssertEqual(subject.toString(), "1+1")
         XCTAssertEqual(body.toString(), "a\nb")
-        XCTAssertEqual(notice.toString(), "", "Bcc is taken now (#350)")
+        XCTAssertEqual(notice.toString(), "This mail link adds blind copies: x@example.com")
     }
 
     func testALinkOpensComposeFilledAndUnsent() {
@@ -46,7 +46,9 @@ final class MailtoTests: XCTestCase {
         XCTAssertEqual(state.composeAccountId, "a")
         XCTAssertNil(state.composeDraftId, "prefilled text isn't an edit: no draft yet")
         XCTAssertFalse(state.isSending)
-        XCTAssertEqual(state.status, "Left out of the mail link: its from fields")
+        XCTAssertEqual(
+            state.status,
+            "This mail link adds blind copies: c@example.com. Left out of the mail link: its from fields")
         XCTAssertNil(state.pendingMailto)
     }
 

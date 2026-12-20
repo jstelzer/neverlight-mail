@@ -47,7 +47,7 @@ fn a_link_fills_compose_and_sends_nothing() {
     assert_eq!(app.compose_from, 0, "the link never picks the sender");
     assert_eq!(
         app.status_message,
-        "Left out of the mail link: its from fields"
+        "This mail link adds blind copies: d@example.com. Left out of the mail link: its from fields"
     );
     assert!(app.pending_mailto.is_none());
 }

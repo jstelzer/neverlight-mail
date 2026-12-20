@@ -31,7 +31,10 @@ fn a_link_fills_compose_and_names_what_it_leaves_out() {
             "x\ny"
         )
     );
-    assert_eq!(notice, "Left out of the mail link: its from fields");
+    assert_eq!(
+        notice,
+        "This mail link adds blind copies: d@example.com. Left out of the mail link: its from fields"
+    );
 }
 
 #[test]

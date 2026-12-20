@@ -39,14 +39,20 @@ pub struct MailtoRequest {
 }
 
 impl MailtoRequest {
-    /// What compose should say it didn't take from the link, if anything.
+    /// What compose should say about the link, if anything: the blind
+    /// copies it adds (#350; they're easy to miss, and a link in a message
+    /// is someone else's text, RFC 6068 §7), then what it didn't take.
     pub fn notice(&self) -> Option<String> {
-        (!self.left_out.is_empty()).then(|| {
+        let bcc = (!self.bcc.is_empty())
+            .then(|| format!("This mail link adds blind copies: {}", self.bcc));
+        let left_out = (!self.left_out.is_empty()).then(|| {
             format!(
                 "Left out of the mail link: its {} fields",
                 self.left_out.join(", ")
             )
-        })
+        });
+        let parts: Vec<String> = bcc.into_iter().chain(left_out).collect();
+        (!parts.is_empty()).then(|| parts.join(". "))
     }
 }
 

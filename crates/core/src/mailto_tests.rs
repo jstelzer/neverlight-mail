@@ -181,12 +181,20 @@ fn other_fields_are_left_out_and_named() {
 }
 
 #[test]
-fn bcc_is_taken_and_only_other_fields_are_noticed() {
+fn bcc_is_taken_and_always_noticed() {
     assert_eq!(ok("mailto:a@example.com?subject=hi").notice(), None);
     let got = ok("mailto:a@example.com?bcc=b@example.com&x-mailer=y");
     assert_eq!(got.bcc, "b@example.com");
     assert_eq!(
         got.notice().as_deref(),
-        Some("Left out of the mail link: its x-mailer fields")
+        Some(
+            "This mail link adds blind copies: b@example.com. \
+             Left out of the mail link: its x-mailer fields"
+        )
+    );
+    assert_eq!(
+        ok("mailto:?bcc=b@example.com").notice().as_deref(),
+        Some("This mail link adds blind copies: b@example.com"),
+        "a hidden recipient is said even with nothing left out"
     );
 }

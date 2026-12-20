@@ -30,8 +30,10 @@ async fn a_link_fills_compose_and_sends_nothing() {
     assert!(state.draft.id.is_none(), "prefilled isn't an edit");
     assert_eq!(state.draft.from, "", "the link never picks the sender");
     assert!(
-        app.status
-            .starts_with("Left out of the mail link: its from fields — Compose"),
+        app.status.starts_with(
+            "This mail link adds blind copies: d@example.com. \
+                 Left out of the mail link: its from fields — Compose"
+        ),
         "{}",
         app.status
     );
