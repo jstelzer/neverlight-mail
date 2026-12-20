@@ -42,4 +42,37 @@ final class MarkReadTests: XCTestCase {
             XCTAssertNil(MailState.markReadWait(choice, unreadCount: 0))
         }
     }
+
+    /// #327: the row stays unread, so the user is told why, and core's policy
+    /// for the failure runs (here: no session, so reconnect).
+    @MainActor
+    func testAFailedMarkReadIsShownAndHandled() async {
+        let state = MailState()
+        let mail = message(unread: 1)
+        state.messages = [mail]
+
+        await state.markRead(mail)
+
+        XCTAssertEqual(state.status, "Flag update failed: No active mail session for account a")
+        XCTAssertNotNil(state.reconnectTasks["a"])
+        XCTAssertEqual(state.messages.first?.isRead, false)
+        state.cancelReconnectTasks()
+    }
+
+    @MainActor
+    func testMarkReadLeavesAReadRowAlone() async {
+        let state = MailState()
+        let before = state.status
+        await state.markRead(message(unread: 0))
+        XCTAssertEqual(state.status, before, "a toggle would have tried to mark it unread")
+        XCTAssertTrue(state.reconnectTasks.isEmpty)
+    }
+
+    private func message(unread: UInt32) -> MessageInfo {
+        MessageInfo(
+            id: "a-m", emailId: "m", subject: "s", from: "a@example.com", to: "b@example.com", date: "",
+            isRead: unread == 0, isStarred: false, hasAttachments: false, messageCount: 1,
+            unreadCount: unread, participants: "a", timestamp: 0, mailboxId: "inbox", accountId: "a",
+            threadId: "m", messageId: nil, inReplyTo: nil)
+    }
 }
