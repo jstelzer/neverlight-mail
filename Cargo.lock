@@ -4284,6 +4284,7 @@ dependencies = [
  "log",
  "palette",
  "phf 0.14.0",
+ "ron",
  "roxmltree 0.21.3",
  "rust-embed",
  "serde",

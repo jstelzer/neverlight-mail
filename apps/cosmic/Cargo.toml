@@ -47,3 +47,8 @@ url = "2"
 # XDG portal file transfer (drag-and-drop from file managers), and its zbus
 # for new-mail notices (#329)
 ashpd = { version = "0.12", default-features = false, features = ["tokio"] }
+# One running app: a mailto: link from a second launch goes to it over D-Bus
+# (#330). libcosmic's D-Bus is Linux-only.
+libcosmic = { git = "https://github.com/pop-os/libcosmic.git", rev = "772881a0d21aa7b445e503d3dbe67ab8ceacc2d2", features = [
+    "single-instance",
+] }

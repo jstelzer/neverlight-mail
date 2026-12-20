@@ -15,7 +15,6 @@ use cosmic::widget::image;
 use futures::StreamExt;
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::email::{self, OriginalBody, OriginalLink};
-use neverlight_mail_core::mime::open_link;
 use neverlight_mail_html_view::protocol::{
     FromHelper, Mode, ModeName, Part, RemoteContent, Show, ToHelper,
 };
@@ -158,10 +157,7 @@ impl AppModel {
                 Task::none()
             }
             OriginalMsg::OpenLink(url) => {
-                self.status_message = match open_link(&url) {
-                    Ok(()) => format!("Opened {url}"),
-                    Err(refused) => refused.to_string(),
-                };
+                self.follow_link(&url);
                 Task::none()
             }
             OriginalMsg::Update(session, update) => {
@@ -197,12 +193,7 @@ impl AppModel {
                     *shown = Some(page);
                 }
             }
-            Update::Link(url) => {
-                self.status_message = match open_link(&url) {
-                    Ok(()) => format!("Opened {url}"),
-                    Err(refused) => refused.to_string(),
-                };
-            }
+            Update::Link(url) => self.follow_link(&url),
             Update::Closed => self.original = None,
             Update::NoOriginal(why) => {
                 self.original = None;

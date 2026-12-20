@@ -33,7 +33,8 @@ Use this file for architecture and implementation context only.
 apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 ├── Cargo.toml
 ├── src/
-│   ├── main.rs                    — Entry point, env_logger init, cosmic::app::run
+│   ├── main.rs                    — Entry point, env_logger init; a mailto: argument as the Flags; on
+│   │                                Linux run_single_instance (libcosmic `single-instance`, Linux-only)
 │   ├── dnd_models.rs              — DraggedFiles, DraggedThread (COSMIC DnD types)
 │   ├── app/
 │   │   ├── mod.rs                 — Application trait impl (delegates), update dispatcher, status helpers
@@ -57,6 +58,13 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   │                            (`mutation_in_flight_accounts`); the selected folder's selects the
 │   │   │                            Inbox first
 │   │   ├── layout.rs              — Pane layout persistence
+│   │   ├── mailto.rs              — `mailto:` links (#330, core `mailto`): the app's argument (desktop entry
+│   │   │                            `%u`), a second launch's over D-Bus (`dbus_activation`: the `mailto` action
+│   │   │                            or Open), a followed link (`follow_link`: mail to compose, the web out).
+│   │   │                            The link waits in `pending_mailto` for any dialog and for setup;
+│   │   │                            `update` runs `deliver_pending_mailto` after every message, so it
+│   │   │                            opens after compose closes with its draft taken; Bcc and other
+│   │   │                            fields left out, said in the status
 │   │   ├── navigation.rs          — Keyboard nav, triage keys on the selection (not while a dialog is open),
 │   │   │                            the `?` key list; load more at the last row
 │   │   ├── original.rs            — The original HTML (#36) through the HTML view helper

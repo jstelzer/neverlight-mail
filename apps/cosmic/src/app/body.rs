@@ -390,10 +390,8 @@ impl AppModel {
 
             Message::LinkClicked(url) => {
                 // The markdown links to the web and mail only; this is the
-                // check at the click (#281).
-                if let Err(refused) = neverlight_mail_core::mime::open_link(url.as_str()) {
-                    self.status_message = refused.to_string();
-                }
+                // check at the click (#281). Mail opens compose (#330).
+                self.follow_link(url.as_str());
             }
 
             Message::ToggleSelectableView => {

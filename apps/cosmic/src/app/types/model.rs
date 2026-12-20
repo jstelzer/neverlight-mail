@@ -150,6 +150,9 @@ pub struct AppModel {
     pub(in crate::app) original: Option<crate::app::original::Showing>,
     pub(in crate::app) original_sessions: u64,
 
+    /// A `mailto:` link waiting to open compose (#330).
+    pub(in crate::app) pending_mailto: Option<neverlight_mail_core::mailto::MailtoRequest>,
+
     /// The list of keys (`?`, #12).
     pub(in crate::app) key_help: crate::app::KeyHelp,
 
