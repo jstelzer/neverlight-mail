@@ -43,9 +43,7 @@ env_logger = "0.11"
 # URI parsing (file:// URIs from drag-and-drop)
 url = "2"
 
-
-# Desktop notifications
-
 [target.'cfg(target_os = "linux")'.dependencies]
-# XDG portal file transfer (drag-and-drop from file managers)
+# XDG portal file transfer (drag-and-drop from file managers), and its zbus
+# for new-mail notices (#329)
 ashpd = { version = "0.12", default-features = false, features = ["tokio"] }

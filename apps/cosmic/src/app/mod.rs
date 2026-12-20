@@ -10,6 +10,7 @@ mod init;
 mod layout;
 pub(crate) mod masked_email;
 mod navigation;
+mod notify;
 pub(crate) mod original;
 mod outbox;
 pub(crate) mod search;
@@ -96,6 +97,10 @@ impl cosmic::Application for AppModel {
             Message::Outbox(m) => self.handle_outbox(m),
             Message::AutoReply(m) => self.handle_auto_reply(m),
             Message::Settings(m) => self.handle_settings(m),
+            Message::NoticeSent(result) => {
+                self.notice_sent(result);
+                Task::none()
+            }
             Message::MaskedEmail(m) => self.handle_masked_email(m),
             Message::Contacts(m) => self.handle_contacts(m),
             Message::Original(m) => self.handle_original(m),

@@ -89,6 +89,7 @@ impl AppModel {
             }
             return Task::none();
         };
+        let notice = self.announce_new_mail(idx, &folders);
         self.accounts[idx].folders = folders;
         self.accounts[idx].rebuild_folder_map();
         self.accounts[idx].conn_state = ConnectionState::Connected;
@@ -147,13 +148,13 @@ impl AppModel {
             if refresh_completed && had_pending {
                 self.refresh_pending_after_sync = true;
             }
-            return fetch_task;
+            return Task::batch([notice, fetch_task]);
         }
 
         if refresh_completed && had_pending {
-            return self.dispatch(Message::Refresh(Urgency::Forced));
+            return Task::batch([notice, self.dispatch(Message::Refresh(Urgency::Forced))]);
         }
-        Task::none()
+        notice
     }
 
     pub(in crate::app) fn handle_sync_folders_err(

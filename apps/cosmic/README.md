@@ -33,7 +33,7 @@ Built for users who prefer native, privacy-respecting desktop software over webm
 - **JMAP EventSource** — real-time push notifications via SSE (replaces IMAP IDLE)
 - **Keyboard driven** — the terminal client's keys: j/k, archive, delete, star, read, reply, search with `/`; `?` lists them
 - **OS keyring** — credentials stored in gnome-keyring/libsecret, setup dialog on first run
-- **Desktop notifications** — notify on new mail arrival
+- **Desktop notifications** — off until you turn them on in Settings (bottom of the sidebar). While the app runs, new mail shows the account's name and how many messages, never a sender or subject. Spam doesn't count
 - **OAuth 2.0** — via [neverlight-mail-oauth](../../crates/oauth) for providers that require it
 
 ## Stack

@@ -147,9 +147,9 @@ pub mod models {
 
 pub mod policy {
     pub use crate::engine::policy::{
-        Doing, Finish, MarkRead, POLL_INTERVAL, PUSH_REPROBE_AFTER, REFRESH_STUCK_AFTER, ReadGuard,
-        ReadTicket, RefreshDecision, RefreshGate, RefreshTicket, Response, Retry, RetryTicket,
-        SyncRetry, Urgency, reconnect_delay, respond,
+        Doing, Finish, MarkRead, NewMail, NewMailWatch, Notify, POLL_INTERVAL, PUSH_REPROBE_AFTER,
+        REFRESH_STUCK_AFTER, ReadGuard, ReadTicket, RefreshDecision, RefreshGate, RefreshTicket,
+        Response, Retry, RetryTicket, SyncRetry, Urgency, reconnect_delay, respond,
     };
 }
 

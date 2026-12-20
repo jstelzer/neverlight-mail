@@ -144,6 +144,7 @@ impl AppModel {
                         }
 
                         if let Some(idx) = self.account_index(&thread.account_id) {
+                            self.accounts[idx].new_mail.failed();
                             tasks.push(self.handle_failure(idx, &e, Doing::Action));
                         }
                     }
@@ -236,6 +237,16 @@ impl AppModel {
             .cloned()
             .collect();
         self.threads[index].apply_flag_changes(&changes);
+        // Marked unread here isn't new mail (#329).
+        if let FlagOp::SetSeen(seen) = op
+            && let Some(idx) = self.account_index(&identity.account_id)
+        {
+            let watch = &mut self.accounts[idx].new_mail;
+            match seen {
+                true => watch.removed(&thread.mailbox_id, changes.len() as u32),
+                false => watch.added(&thread.mailbox_id, changes.len() as u32),
+            }
+        }
 
         self.flag_epoch = self.flag_epoch.saturating_add(1);
         let epoch = self.flag_epoch;
