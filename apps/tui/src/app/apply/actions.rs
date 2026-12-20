@@ -29,6 +29,7 @@ impl App {
             }
             self.status = format!("Flag error: {e}");
             if let Some(account_idx) = self.account_idx_by_id(&account_id) {
+                self.accounts[account_idx].news.watch.failed();
                 self.handle_failure(account_idx, &e, Doing::Action);
             }
         }
@@ -54,6 +55,7 @@ impl App {
                 }
                 self.status = format!("Move error: {e}");
                 if let Some(account_idx) = self.account_idx_by_id(&account_id) {
+                    self.accounts[account_idx].news.watch.failed();
                     self.handle_failure(account_idx, &e, Doing::Action);
                 }
             }

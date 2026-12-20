@@ -39,6 +39,10 @@ impl App {
                 thread_id,
                 result,
             } => self.apply_conversation(account_id, lane_epoch, thread_id, result),
+            BgResult::NewMailCheck {
+                account_idx,
+                result,
+            } => self.apply_new_mail_check(account_idx, result),
             BgResult::MarkReadDue { thread_id, epoch } => {
                 self.apply_mark_read_due(thread_id, epoch)
             }

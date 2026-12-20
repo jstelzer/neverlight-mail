@@ -10,7 +10,7 @@ mod resolve;
 mod view;
 
 pub use account::{AccountConfig, AccountId, AuthMethod, DEFAULT_JMAP_SESSION_URL, new_account_id};
-pub use client::{Client, ClientPrefs};
+pub use client::{Client, ClientPrefs, TerminalNotice};
 pub use file::{
     AccountCapabilities, AuthBackend, FileAccountConfig, HistorySync, MultiAccountFileConfig,
     remove_account,

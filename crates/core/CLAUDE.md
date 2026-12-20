@@ -189,7 +189,7 @@ crates/core/
 │   │                         resolve.rs (env → file+keyring → ConfigNeedsInput), account.rs
 │   │                         (runtime AccountConfig), layout.rs (pane layout), view.rs (view choices:
 │   │                         where the TUI's `O` shows the original), client.rs (ClientPrefs:
-│   │                         a client's own choices in its own file, cosmic.json or tui.json, #325); tests in *_tests.rs
+│   │                         a client's own choices in its own file, cosmic.json or tui.json, #325; TerminalNotice, the TUI's only, #328); tests in *_tests.rs
 │   ├── drafts.rs           — Drafts (#10): types
 │   ├── drafts/sync.rs      — push a draft to the server, import one, destroy a copy; a push reads
 │   │                         the copy it replaces first and says if it was sent or changed
