@@ -4,10 +4,12 @@
 //! in UserDefaults.)
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 
 use super::file::{atomic_write, config_dir};
 use crate::engine::policy::{MarkRead, Notify};
+use crate::engine::trust::TrustedSender;
 
 /// Which client's file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,6 +57,9 @@ pub struct ClientPrefs {
     /// The TUI's only.
     #[serde(default, skip_serializing_if = "TerminalNotice::is_default")]
     pub terminal_notice: TerminalNotice,
+    /// Senders whose originals show by themselves (#215), by account ID.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub trusted_senders: BTreeMap<String, Vec<TrustedSender>>,
 }
 
 impl ClientPrefs {
@@ -86,6 +91,10 @@ impl ClientPrefs {
                 .get("terminal_notice")
                 .and_then(|v| TerminalNotice::deserialize(v).ok())
                 .unwrap_or_default(),
+            trusted_senders: value
+                .get("trusted_senders")
+                .and_then(|v| BTreeMap::deserialize(v).ok())
+                .unwrap_or_default(),
         }
     }
 
@@ -111,6 +120,7 @@ mod tests {
             mark_read: MarkRead::Never,
             notify: Notify::On,
             terminal_notice: TerminalNotice::default(),
+            trusted_senders: BTreeMap::new(),
         };
         let data = serde_json::to_string(&prefs).unwrap();
         assert_eq!(
@@ -138,5 +148,34 @@ mod tests {
         for data in ["{}", r#"{"notify":"loud"}"#, "not json"] {
             assert_eq!(ClientPrefs::parse(data).notify, Notify::Off);
         }
+    }
+
+    #[test]
+    fn trusted_senders_read_back_per_account() {
+        use crate::engine::trust::TrustLevel;
+        let mut prefs = ClientPrefs::default();
+        prefs.trusted_senders.insert(
+            "acct".into(),
+            vec![TrustedSender {
+                address: "news@example.com".into(),
+                level: TrustLevel::OriginalAndRemote,
+            }],
+        );
+        let data = serde_json::to_string(&prefs).unwrap();
+        assert!(
+            data.contains(r#""trusted_senders":{"acct":[{"address":"news@example.com","level":"original_and_remote"}]}"#),
+            "{data}"
+        );
+        assert_eq!(ClientPrefs::parse(&data), prefs);
+        assert!(
+            ClientPrefs::parse(r#"{"trusted_senders":"x"}"#)
+                .trusted_senders
+                .is_empty()
+        );
+        assert!(
+            !serde_json::to_string(&ClientPrefs::default())
+                .unwrap()
+                .contains("trusted")
+        );
     }
 }

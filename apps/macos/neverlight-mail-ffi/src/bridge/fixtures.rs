@@ -351,6 +351,8 @@ pub fn ffi_fixture_original() -> super::FfiOriginal {
             part(UNICODE, "image/gif", b"GIF89a"),
         ],
         links: vec![],
+        from: vec![],
+        dmarc: neverlight_mail_core::trust::Dmarc::Missing,
     }))
 }
 

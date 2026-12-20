@@ -195,7 +195,8 @@ async fn fetches_message_body() {
 }
 
 /// The original HTML (#35): a message the test makes, HTML with an inline
-/// image, comes back prepared (the preconnect link gone) with its part.
+/// image, comes back prepared (the preconnect link gone) with its part, its
+/// From and the topmost Authentication-Results' DMARC result (#215).
 #[tokio::test]
 async fn the_original_comes_prepared_with_its_inline_parts() {
     use neverlight_mail_core::email::{InlinePart, OriginalBody};
@@ -221,6 +222,11 @@ async fn the_original_comes_prepared_with_its_inline_parts() {
                 "keywords": { "$seen": true },
                 "from": [{ "email": "carol@neverlight.test" }],
                 "subject": "[neverlight test] original html",
+                // The topmost first: it's the one the sender check reads.
+                "header:Authentication-Results:asText:all": [
+                    " mx.neverlight.test; dmarc=pass header.from=neverlight.test",
+                    " mx.elsewhere.test; dmarc=fail header.from=neverlight.test",
+                ],
                 // htmlBody plus an inline attachment, not bodyStructure: James
                 // ignores a bodyStructure on create.
                 "htmlBody": [{ "partId": "h", "type": "text/html" }],
@@ -255,6 +261,13 @@ async fn the_original_comes_prepared_with_its_inline_parts() {
         original.html
     );
     assert!(!original.html.contains("preconnect"), "{}", original.html);
+    assert_eq!(original.from, ["carol@neverlight.test"]);
+    assert_eq!(
+        original.dmarc,
+        neverlight_mail_core::trust::Dmarc::Pass {
+            domain: "neverlight.test".into()
+        }
+    );
     assert_eq!(
         original.parts,
         vec![InlinePart {

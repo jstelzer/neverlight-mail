@@ -83,7 +83,8 @@ crates/core/
 │   │                         Junk set $junk, out of it (not to Trash) $notjunk (JunkTraining, #104)
 │   │                         original.rs: a message's own HTML on demand (#35, get_original), put
 │   │                         through html-safe-md's prepare_original, with the media parts its cid:
-│   │                         references name (10 MB each, 25 MB in all); never cached
+│   │                         references name (10 MB each, 25 MB in all), its From and the
+│   │                         topmost Authentication-Results' DMARC result (#215); never cached
 │   ├── mailbox.rs          — Mailbox/get, Mailbox/changes, Mailbox/set
 │   ├── folders.rs          — Create, rename, delete a folder (#331): the rules every frontend
 │   │                         shares (FolderRefusal), checked against the server's folders as they
@@ -110,6 +111,14 @@ crates/core/
 │   │                         add up (to/cc/bcc) or the first counts (subject/body); a bad escape,
 │   │                         non-UTF-8 or a control character in a header refuses the link; only fills
 │   │                         compose: no sender, attachments or fetches
+│   ├── trust/              — Trusted senders (#215): one exact address and a level (TrustLevel:
+│   │                         Original, OriginalAndRemote); each client keeps its own list per
+│   │                         account (ClientPrefs.trusted_senders, the Mac's UserDefaults).
+│   │                         level_for (from a list row's From: fetch the original?), decide (on
+│   │                         the fetched original: Show, or Ask with Untrusted's reason). Shown
+│   │                         only on a DMARC pass for the From's domain in the topmost
+│   │                         Authentication-Results (dmarc.rs: comments stripped; lower headers
+│   │                         could be anyone's)
 │   ├── attachment.rs       — Files to attach; received ones saved (never overwrite) or opened (documents and media only)
 │   ├── reply.rs            — Reply / reply-all recipients (#39)
 │   ├── rights.rs           — Mailbox myRights (MailboxRights, #103): check_flag / check_move, which
