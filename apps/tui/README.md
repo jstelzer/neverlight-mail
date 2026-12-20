@@ -136,6 +136,21 @@ after 2, 5 or 10 seconds, or never: only by `R`) and saves the TUI's own
 choice in `tui.json`, in the config directory. `R` before the wait ends
 cancels it.
 
+### Folders
+
+`F` opens a panel on the selected folder:
+
+| Key   | Action                                                        |
+|-------|---------------------------------------------------------------|
+| `n`   | New top-level folder                                          |
+| `s`   | New subfolder in it                                           |
+| `r`   | Rename it                                                     |
+| `x`   | Delete it (`y` confirms): its mail moves to Trash first, except mail that's in another folder too |
+| `Esc` | Back, then close                                              |
+
+System folders (Inbox, Sent, Trash…) can't be renamed or deleted, nor a
+folder deleted while it has subfolders.
+
 ### Search
 
 The cached mail is searched as you type. Enter also asks the server, so

@@ -32,10 +32,9 @@ impl App {
             Ok(folders) => {
                 self.status = format!("{} folders", folders.len());
                 self.phase = Phase::Idle;
-                let acct = &mut self.accounts[account_idx];
-                acct.sync_retry.succeeded();
-                acct.folders = folders;
-                if acct.folders.is_empty() {
+                self.accounts[account_idx].sync_retry.succeeded();
+                self.set_folders(account_idx, folders);
+                if self.accounts[account_idx].folders.is_empty() {
                     self.end_refresh();
                 } else {
                     self.spawn_push_pending_drafts(account_idx);

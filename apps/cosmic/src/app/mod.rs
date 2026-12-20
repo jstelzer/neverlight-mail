@@ -5,6 +5,7 @@ mod body;
 mod compose;
 pub(crate) mod contacts;
 mod drafts;
+pub(crate) mod folders;
 mod init;
 mod layout;
 pub(crate) mod masked_email;
@@ -24,6 +25,7 @@ mod watch;
 
 pub use contacts::{BookDialog, ContactsMsg, ContactsSyncing, RecipientField, Suggestions};
 pub use drafts::DraftMsg;
+pub use folders::FolderMsg;
 pub use masked_email::{MaskedEmails, MaskedMsg};
 pub use navigation::{KeyHelp, Triage};
 pub use original::OriginalMsg;
@@ -97,6 +99,7 @@ impl cosmic::Application for AppModel {
             Message::MaskedEmail(m) => self.handle_masked_email(m),
             Message::Contacts(m) => self.handle_contacts(m),
             Message::Original(m) => self.handle_original(m),
+            Message::Folder(m) => self.handle_folder(m),
             #[cfg(target_os = "linux")]
             Message::ComposeFileTransfer(_) | Message::ComposeFileTransferResolved(_) => {
                 self.handle_compose(message)
@@ -165,7 +168,11 @@ impl cosmic::Application for AppModel {
 
             // Keyboard navigation
             // Esc closes the list of keys before it clears a search.
-            // Esc closes the original's dialog first.
+            // Esc closes the folder or the original's dialog first.
+            Message::SearchClear if self.folder_dialog.is_some() => {
+                self.close_folder_dialog();
+                Task::none()
+            }
             Message::SearchClear if self.original.as_ref().is_some_and(|s| s.in_dialog()) => {
                 self.original = None;
                 Task::none()

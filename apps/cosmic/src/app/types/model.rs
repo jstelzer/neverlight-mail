@@ -136,6 +136,8 @@ pub struct AppModel {
     pub(in crate::app) masked_dialog: Option<crate::app::masked_email::MaskedDialog>,
     /// The address book dialog, while open (#179).
     pub(in crate::app) contacts_dialog: Option<crate::app::BookDialog>,
+    /// The dialog naming or deleting a folder, while open (#331).
+    pub(in crate::app) folder_dialog: Option<crate::app::folders::FolderDialog>,
     /// Why the re-authorization dialog is open, for its caption.
     pub(in crate::app) reauth_reason: crate::app::masked_email::ReauthReason,
     pub(in crate::app) oauth_phase: OAuthSetupPhase,

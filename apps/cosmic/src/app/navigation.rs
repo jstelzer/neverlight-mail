@@ -78,6 +78,7 @@ impl AppModel {
     fn triage(&mut self, triage: Triage) -> Task<Message> {
         if self.compose_phase.is_open()
             || self.setup_model.is_some()
+            || self.folder_dialog.is_some()
             || self.original.as_ref().is_some_and(|s| s.in_dialog())
         {
             return Task::none();

@@ -92,6 +92,9 @@ impl App {
         if self.contacts_panel.is_some() {
             return self.handle_contacts_key(key.code);
         }
+        if self.folder_panel.is_some() {
+            return self.handle_folder_key(key.code);
+        }
         if let Some(selected) = self.attachment_list {
             return self.handle_attachment_key(key, selected);
         }
@@ -139,6 +142,7 @@ impl App {
             KeyCode::Char('A') => self.open_auto_reply(),
             KeyCode::Char('M') => self.open_masked_emails(),
             KeyCode::Char('C') => self.open_contacts(),
+            KeyCode::Char('F') => self.open_folder_panel(),
             KeyCode::Char('O') => self.show_original(original::Wanted::Preferred),
             KeyCode::Char('W') => {
                 self.show_original(original::Wanted::Only(OriginalPlace::Window));

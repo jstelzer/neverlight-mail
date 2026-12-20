@@ -51,6 +51,11 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   ├── drafts.rs              — Drafts: autosave, push, close/discard, Send queues, Edit draft (#10)
 │   │   ├── outbox.rs              — Outbox (#11): drains (after folder sync, a queue, at the next
 │   │   │                            attempt), each account's list, Retry / Edit / Discard
+│   │   ├── folders.rs             — Folders (#331, core `folders`): one dialog (`FolderDialog`) to create,
+│   │   │                            rename or delete, open until the server answers. A delete waits for
+│   │   │                            the account's move under way and holds the next ones back
+│   │   │                            (`mutation_in_flight_accounts`); the selected folder's selects the
+│   │   │                            Inbox first
 │   │   ├── layout.rs              — Pane layout persistence
 │   │   ├── navigation.rs          — Keyboard nav, triage keys on the selection (not while a dialog is open),
 │   │   │                            the `?` key list; load more at the last row
@@ -117,6 +122,7 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │       │                            while its window is open)
 │       ├── original.rs            — The original's dialog: banner, the page's strips, links,
 │       │                            Close and Open in a window
+│       ├── folders.rs             — A folder's right-click menu, the header's New folder button, the dialog
 │       ├── contacts.rs            — The address book dialog: search, then names and addresses with Write
 │       ├── masked_email.rs        — The Masked Email dialog: New address, the list, or the sign-in offer
 │       └── compose_dialog.rs      — Compose/reply/forward dialog

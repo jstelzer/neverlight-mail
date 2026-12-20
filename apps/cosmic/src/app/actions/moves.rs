@@ -78,11 +78,16 @@ impl AppModel {
         }
     }
 
-    pub(super) fn try_run_next_move_intent_for(&mut self, account_id: &str) -> Task<Message> {
+    /// The account's next change: the move queued, else a folder delete
+    /// waiting for it (#331).
+    pub(in crate::app) fn try_run_next_move_intent_for(
+        &mut self,
+        account_id: &str,
+    ) -> Task<Message> {
         if let Some(next) = self.pending_move_intents.remove(account_id) {
             return self.dispatch(Message::RunMoveIntent(next));
         }
-        Task::none()
+        self.run_waiting_folder_delete(account_id)
     }
 
     pub(super) fn queue_or_start_move(&mut self, intent: PendingMoveIntent) -> Task<Message> {

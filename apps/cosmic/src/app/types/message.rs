@@ -151,6 +151,8 @@ pub enum Message {
     Contacts(crate::app::ContactsMsg),
     /// The original HTML, in the helper's window (#36).
     Original(crate::app::OriginalMsg),
+    /// Creating, renaming, deleting a folder (#331).
+    Folder(crate::app::FolderMsg),
 
     /// EventSource push: server state changed, trigger delta sync.
     PushStateChanged(AccountId),

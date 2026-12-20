@@ -102,6 +102,7 @@ pub fn view<'a>(
                     }),
                 )
                 .push_maybe(super::contacts::book_button(acct))
+                .push_maybe(super::folders::new_button(acct))
                 .push(
                     widget::button::icon(widget::icon::from_name("document-properties-symbolic"))
                         .on_press(Message::AccountEdit(aid_edit))
@@ -209,7 +210,7 @@ pub fn view<'a>(
                         .on_enter(move |_x, _y, _mimes| Message::FolderDragEnter(global_idx))
                         .on_leave(|| Message::FolderDragLeave);
 
-                        folder_col = folder_col.push(dest);
+                        folder_col = folder_col.push(super::folders::with_menu(dest, acct, folder));
 
                         col = col.push(folder_col);
                     }
