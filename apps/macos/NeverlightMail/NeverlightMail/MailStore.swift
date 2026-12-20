@@ -66,13 +66,11 @@ actor MailStore {
 
     // MARK: - Private Helpers
 
-    func accountId(for mailboxId: String) -> String? {
-        for (accountId, folders) in foldersByAccount {
-            if folders.contains(where: { $0.mailboxId == mailboxId }) {
-                return accountId
-            }
-        }
-        return nil
+    /// The message's account, or nil when its folder isn't listed there.
+    /// Never looked up by mailbox ID alone: IDs are unique only within an
+    /// account (#332).
+    func accountId(for message: MessageInfo) -> String? {
+        folder(of: message)?.accountId
     }
 
     func mailboxKey(accountId: String, mailboxId: String) -> String {
@@ -86,36 +84,38 @@ actor MailStore {
         return sessions.values.first
     }
 
-    func folder(for mailboxId: String) -> FolderInfo? {
-        guard let accountId = accountId(for: mailboxId) else { return nil }
-        return foldersByAccount[accountId]?.first { $0.mailboxId == mailboxId }
+    func folder(of message: MessageInfo) -> FolderInfo? {
+        foldersByAccount[message.accountId]?.first { $0.mailboxId == message.mailboxId }
     }
 
-    /// Why the folders' rights refuse moving `message` to `destination`
-    /// (Trash for a delete), or nil (#103). An unknown folder is the
-    /// server's to refuse.
+    /// Why `message` can't move to a folder of another account (#332), or
+    /// nil when the account is its own.
+    static func accountRefusal(_ message: MessageInfo, to destination: FolderInfo) -> String? {
+        message.accountId == destination.accountId ? nil : "Cannot move messages between accounts"
+    }
+
+    /// Why `message` can't move to `destination` (Trash for a delete), or
+    /// nil: another account's folder (#332), or the folders' rights (#103).
+    /// An unknown folder is the server's to refuse.
     func moveRefusal(_ message: MessageInfo, to destination: FolderInfo) -> String? {
-        guard let source = folder(for: message.mailboxId) else { return nil }
+        if let refusal = Self.accountRefusal(message, to: destination) { return refusal }
+        guard let source = folder(of: message) else { return nil }
         return ffi_move_refusal(source.rights, source.name, destination.rights, destination.name)?.toString()
     }
 
     func deleteRefusal(_ message: MessageInfo) -> String? {
-        guard let trash = trashFolder(for: message.mailboxId) else { return nil }
+        guard let trash = trashFolder(for: message) else { return nil }
         return moveRefusal(message, to: trash)
     }
 
     /// `flag` is "seen" or "flagged".
     func flagRefusal(_ message: MessageInfo, flag: String) -> String? {
-        guard let source = folder(for: message.mailboxId) else { return nil }
+        guard let source = folder(of: message) else { return nil }
         return ffi_flag_refusal(source.rights, source.name, flag)?.toString()
     }
 
-    func trashFolder(for mailboxId: String) -> FolderInfo? {
-        guard let accountId = accountId(for: mailboxId),
-            let folders = foldersByAccount[accountId]
-        else {
-            return nil
-        }
+    func trashFolder(for message: MessageInfo) -> FolderInfo? {
+        guard let folders = foldersByAccount[message.accountId] else { return nil }
         return folders.first { $0.role == "trash" }
             ?? folders.first { folder in
                 let upper = folder.name.uppercased()

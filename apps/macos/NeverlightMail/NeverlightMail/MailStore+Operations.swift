@@ -39,7 +39,7 @@ extension MailStore {
         destination: FolderInfo,
         applyLocalMutation: Bool = true
     ) async throws -> MailStoreMutationResult {
-        let sourceAccountId = accountId(for: message.mailboxId)
+        let sourceAccountId = accountId(for: message)
         try await moveThread(message: message, destinationMailboxId: destination.mailboxId)
         if applyLocalMutation {
             if let sourceAccountId {
@@ -75,7 +75,7 @@ extension MailStore {
     /// Delete moves the row's thread to Trash. Rows already in Trash (or
     /// in an account without one) can't be deleted permanently yet.
     func mutateDelete(message: MessageInfo, applyLocalMutation: Bool = true) async throws -> MailStoreMutationResult {
-        guard let trash = trashFolder(for: message.mailboxId), message.mailboxId != trash.mailboxId else {
+        guard let trash = trashFolder(for: message), message.mailboxId != trash.mailboxId else {
             throw MailStoreError.permanentDeleteUnsupported
         }
         let moved = try await mutateMove(
@@ -95,7 +95,7 @@ extension MailStore {
     }
 
     func beginOptimisticDelete(message: MessageInfo) -> MailStoreOptimisticDeleteContext {
-        let sourceAccountId = accountId(for: message.mailboxId)
+        let sourceAccountId = accountId(for: message)
         let unreadAdjusted = message.unreadCount > 0 && sourceAccountId != nil
         if let sourceAccountId {
             removeMessageFromMailbox(
@@ -137,7 +137,7 @@ extension MailStore {
 
     /// Mark the row's thread read if anything in it is unread, else unread.
     func mutateToggleRead(message: MessageInfo) async throws -> MailStoreFlagMutationResult {
-        let sourceAccountId = accountId(for: message.mailboxId)
+        let sourceAccountId = accountId(for: message)
         let markRead = message.unreadCount > 0
         try await setThreadFlag(message: message, flag: "seen", value: markRead)
         var updated = message
@@ -166,7 +166,7 @@ extension MailStore {
     }
 
     func mutateToggleStar(message: MessageInfo) async throws -> MailStoreFlagMutationResult {
-        let sourceAccountId = accountId(for: message.mailboxId)
+        let sourceAccountId = accountId(for: message)
         let newValue = !message.isStarred
         try await setThreadFlag(message: message, flag: "flagged", value: newValue)
         var updated = message

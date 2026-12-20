@@ -209,6 +209,17 @@ extension MailState {
         }
     }
 
+    /// A message dropped on a folder: false refuses it, so the row springs back.
+    func acceptDrop(of message: MessageInfo, on folder: FolderInfo) -> Bool {
+        if let refusal = MailStore.accountRefusal(message, to: folder) {
+            status = refusal
+            return false
+        }
+        guard message.mailboxId != folder.mailboxId else { return false }
+        requestMoveMessage(message, to: folder)
+        return true
+    }
+
     func requestToggleRead(_ message: MessageInfo) {
         switch MailboxIntentLanePlanner.lane(for: .toggleRead) {
         case .mutation:
