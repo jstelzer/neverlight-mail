@@ -3224,6 +3224,55 @@ extension FfiJmapSessionRef {
 }
 
 
+public func ffi_parse_mailto<GenericIntoRustString: IntoRustString>(_ link: GenericIntoRustString) -> FfiMailto {
+    __swift_bridge__$ffi_parse_mailto({ let rustString = link.intoRustString(); rustString.isOwned = false; return rustString.ptr }()).intoSwiftRepr()
+}
+public enum FfiMailto {
+    case Compose(to: RustString, cc: RustString, subject: RustString, body: RustString, notice: RustString)
+    case Refused(why: RustString)
+}
+extension FfiMailto {
+    func intoFfiRepr() -> __swift_bridge__$FfiMailto {
+        switch self {
+            case FfiMailto.Compose(let to, let cc, let subject, let body, let notice):
+                return __swift_bridge__$FfiMailto(tag: __swift_bridge__$FfiMailto$Compose, payload: __swift_bridge__$FfiMailtoFields(Compose: __swift_bridge__$FfiMailto$FieldOfCompose(to: { let rustString = to.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), cc: { let rustString = cc.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), subject: { let rustString = subject.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), body: { let rustString = body.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), notice: { let rustString = notice.intoRustString(); rustString.isOwned = false; return rustString.ptr }())))
+            case FfiMailto.Refused(let why):
+                return __swift_bridge__$FfiMailto(tag: __swift_bridge__$FfiMailto$Refused, payload: __swift_bridge__$FfiMailtoFields(Refused: __swift_bridge__$FfiMailto$FieldOfRefused(why: { let rustString = why.intoRustString(); rustString.isOwned = false; return rustString.ptr }())))
+        }
+    }
+}
+extension __swift_bridge__$FfiMailto {
+    func intoSwiftRepr() -> FfiMailto {
+        switch self.tag {
+            case __swift_bridge__$FfiMailto$Compose:
+                return FfiMailto.Compose(to: RustString(ptr: self.payload.Compose.to), cc: RustString(ptr: self.payload.Compose.cc), subject: RustString(ptr: self.payload.Compose.subject), body: RustString(ptr: self.payload.Compose.body), notice: RustString(ptr: self.payload.Compose.notice))
+            case __swift_bridge__$FfiMailto$Refused:
+                return FfiMailto.Refused(why: RustString(ptr: self.payload.Refused.why))
+            default:
+                fatalError("Unreachable")
+        }
+    }
+}
+extension __swift_bridge__$Option$FfiMailto {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiMailto> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiMailto>) -> __swift_bridge__$Option$FfiMailto {
+        if let v = val {
+            return __swift_bridge__$Option$FfiMailto(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiMailto(is_some: false, val: __swift_bridge__$FfiMailto())
+        }
+    }
+}
+
+
 public func ffi_recipients<GenericIntoRustString: IntoRustString>(_ to: GenericIntoRustString, _ cc: GenericIntoRustString) -> RustVec<RustString> {
     RustVec(ptr: __swift_bridge__$ffi_recipients({ let rustString = to.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { let rustString = cc.intoRustString(); rustString.isOwned = false; return rustString.ptr }()))
 }

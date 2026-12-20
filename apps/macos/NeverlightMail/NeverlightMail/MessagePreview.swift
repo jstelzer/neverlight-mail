@@ -86,7 +86,7 @@ struct MessagePreview: View {
             if entry.loaded {
                 if let body = entry.body {
                     if !body.markdown.isEmpty {
-                        MarkdownBody(markdown: body.markdown)
+                        MarkdownBody(markdown: body.markdown, onMail: state.openMailto)
                             .font(.body)
                     } else {
                         Text(body.plain)

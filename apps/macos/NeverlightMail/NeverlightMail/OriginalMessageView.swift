@@ -80,7 +80,13 @@ struct OriginalMessageView: View {
                 "This original can't be shown", systemImage: "exclamationmark.triangle", description: Text(why))
         case .ready(.html(let html, let parts), let rules):
             OriginalWebView(html: html, parts: parts, remote: sheet.remote, rules: rules) { url in
-                openURL(url)
+                guard MessageLinks.isMail(url) else {
+                    openURL(url)
+                    return
+                }
+                // Compose opens once this sheet is closed (#330).
+                state.openMailto(url)
+                dismiss()
             }
             // A new configuration when remote content is allowed.
             .id(sheet.remote)

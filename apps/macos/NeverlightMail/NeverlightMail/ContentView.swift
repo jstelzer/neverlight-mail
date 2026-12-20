@@ -22,10 +22,10 @@ struct ContentView: View {
         .sheet(isPresented: $state.isComposing, onDismiss: { state.composeDismissed() }) {
             ComposeView(state: state)
         }
-        .sheet(isPresented: $state.needsSetup) {
+        .sheet(isPresented: $state.needsSetup, onDismiss: state.deliverPendingMailto) {
             SetupView(state: state)
         }
-        .sheet(item: $state.folderSheet) { sheet in
+        .sheet(item: $state.folderSheet, onDismiss: state.deliverPendingMailto) { sheet in
             FolderNameView(state: state, sheet: sheet)
         }
         .alert(
@@ -42,16 +42,16 @@ struct ContentView: View {
         } message: { folder in
             Text(folder.deleteWarning)
         }
-        .sheet(item: $state.autoReplySheet) { sheet in
+        .sheet(item: $state.autoReplySheet, onDismiss: state.deliverPendingMailto) { sheet in
             AutoReplyView(state: state, sheet: sheet)
         }
-        .sheet(item: $state.maskedEmailSheet) { sheet in
+        .sheet(item: $state.maskedEmailSheet, onDismiss: state.deliverPendingMailto) { sheet in
             MaskedEmailView(state: state, sheet: sheet)
         }
-        .sheet(item: $state.contactsSheet) { sheet in
+        .sheet(item: $state.contactsSheet, onDismiss: state.deliverPendingMailto) { sheet in
             ContactsView(state: state, sheet: sheet)
         }
-        .sheet(item: $state.originalSheet) { sheet in
+        .sheet(item: $state.originalSheet, onDismiss: state.deliverPendingMailto) { sheet in
             OriginalMessageView(state: state, sheet: sheet)
         }
         #if os(iOS)
@@ -59,6 +59,7 @@ struct ContentView: View {
             isPresented: $state.showSettings,
             onDismiss: {
                 state.settingsSheetDismissed()
+                state.deliverPendingMailto()
             }
         ) {
             AccountSettingsView(state: state)
@@ -67,6 +68,7 @@ struct ContentView: View {
             isPresented: $state.showShareSheet,
             onDismiss: {
                 state.clearPendingShareItems()
+                state.deliverPendingMailto()
             }
         ) {
             ShareSheet(items: state.pendingShareItems)

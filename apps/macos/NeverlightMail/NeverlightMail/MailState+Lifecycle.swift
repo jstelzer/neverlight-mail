@@ -19,6 +19,8 @@ private class OAuthPresentationContext: NSObject, ASWebAuthenticationPresentatio
 extension MailState {
     func connect(opId: String? = nil) async {
         let op = opId ?? beginOperation("connect")
+        // A mail link that came before the accounts did (#330).
+        defer { deliverPendingMailto() }
         await cancelInFlightOperations()
         isConnecting = true
         mailboxPhase = .loading

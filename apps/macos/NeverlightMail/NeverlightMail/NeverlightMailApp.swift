@@ -131,6 +131,8 @@ struct NeverlightMailApp: App {
             ContentView(state: state)
                 .frame(minWidth: 800, minHeight: 500)
                 .task { PushRouter.state = state }
+                // A mailto: link from another app (#330).
+                .onOpenURL { url in state.openMailto(url) }
                 .sheet(isPresented: $state.showingFirstRun, onDismiss: { state.finishFirstRun() }) {
                     FirstRunView(state: state, updates: updates)
                 }
@@ -160,6 +162,8 @@ struct NeverlightMailApp: App {
         WindowGroup {
             ContentView(state: state)
                 .task { PushRouter.state = state }
+                // A mailto: link from another app (#330).
+                .onOpenURL { url in state.openMailto(url) }
                 .sheet(isPresented: $state.showingFirstRun, onDismiss: { state.finishFirstRun() }) {
                     FirstRunView(state: state)
                 }

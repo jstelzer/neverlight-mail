@@ -6,6 +6,7 @@ use super::*;
 
 mod contacts;
 mod folders;
+pub(super) mod mailto;
 mod masked_email;
 mod original;
 mod outbox;

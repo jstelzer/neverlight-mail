@@ -145,9 +145,12 @@ enum MarkdownBlocks {
 /// joined into one Text, so a selection can run across paragraphs.
 struct MarkdownBody: View {
     private let text: AttributedString
+    /// A followed `mailto:` link: compose, here (#330).
+    private let onMail: (URL) -> Void
 
-    init(markdown: String) {
+    init(markdown: String, onMail: @escaping (URL) -> Void) {
         text = Self.render(MarkdownBlocks.parse(markdown))
+        self.onMail = onMail
     }
 
     var body: some View {
@@ -155,11 +158,14 @@ struct MarkdownBody: View {
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
             // Core's markdown links to the web and mail only; this is the
-            // check at the click (#281).
+            // check at the click (#281). Mail opens compose (#330).
             .environment(
                 \.openURL,
                 OpenURLAction { url in
-                    MessageLinks.followable(url) ? .systemAction : .discarded
+                    guard MessageLinks.followable(url) else { return .discarded }
+                    guard MessageLinks.isMail(url) else { return .systemAction }
+                    onMail(url)
+                    return .handled
                 })
     }
 

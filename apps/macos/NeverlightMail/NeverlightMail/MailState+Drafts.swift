@@ -59,6 +59,8 @@ extension MailState {
     /// the draft, saved here and pushed to Drafts. Send and Discard clear
     /// the draft first, so there's nothing to keep.
     func composeDismissed() {
+        // After the draft is taken: a waiting mail link opens next (#330).
+        defer { deliverPendingMailto() }
         let pendingEdit = draftSaveTask
         pendingEdit?.cancel()
         draftSaveTask = nil
