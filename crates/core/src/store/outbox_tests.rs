@@ -14,6 +14,7 @@ fn conn_with(ids: &[&str]) -> Connection {
                 from: "me@example.com".into(),
                 to: "you@example.com".into(),
                 cc: String::new(),
+                bcc: String::new(),
                 subject: format!("subject {id}"),
                 body: "body".into(),
                 in_reply_to: None,

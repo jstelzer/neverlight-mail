@@ -35,6 +35,7 @@ async fn saved_from(cache: &CacheHandle, from: &str, to: &str) -> DraftId {
         from: from.into(),
         to: to.into(),
         cc: String::new(),
+        bcc: String::new(),
         subject: "s".into(),
         body: "b".into(),
         in_reply_to: None,

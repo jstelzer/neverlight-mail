@@ -60,6 +60,9 @@ pub struct Draft {
     /// Recipients as typed; parsed when sent.
     pub to: String,
     pub cc: String,
+    /// Blind copies (#350): on the Drafts and Sent copies, never delivered
+    /// (the server removes the header, RFC 8621 §7.5).
+    pub bcc: String,
     pub subject: String,
     pub body: String,
     /// Message-ID of the message replied to, as JMAP gives it: without

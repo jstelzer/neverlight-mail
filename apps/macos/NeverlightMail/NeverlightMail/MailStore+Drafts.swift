@@ -6,6 +6,7 @@ struct DraftFields: Sendable {
     let from: String
     let to: String
     let cc: String
+    let bcc: String
     let subject: String
     let body: String
     let inReplyTo: String?
@@ -55,6 +56,7 @@ extension MailStore {
             from: RustString(fields.from),
             to: RustString(fields.to),
             cc: RustString(fields.cc),
+            bcc: RustString(fields.bcc),
             subject: RustString(fields.subject),
             body: RustString(fields.body),
             in_reply_to: fields.inReplyTo.map { RustString($0) },
@@ -138,6 +140,7 @@ extension MailStore {
             from: draft.from.toString(),
             to: draft.to.toString(),
             cc: draft.cc.toString(),
+            bcc: draft.bcc.toString(),
             subject: draft.subject.toString(),
             body: draft.body.toString(),
             inReplyTo: draft.in_reply_to?.toString(),

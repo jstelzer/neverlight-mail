@@ -129,6 +129,7 @@ final class FfiBoundaryTests: XCTestCase {
         XCTAssertEqual(d.from.toString(), "alice@example.test")
         XCTAssertEqual(d.to.toString(), "Bob <bob@example.test>, jo")
         XCTAssertEqual(d.cc.toString(), "")
+        XCTAssertEqual(d.bcc.toString(), "Carol <carol@example.test>")
         XCTAssertEqual(d.subject.toString(), unicode)
         XCTAssertEqual(d.body.toString(), "First line\nSecond line")
         XCTAssertEqual(d.in_reply_to?.toString(), "parent@example.test")
@@ -191,7 +192,8 @@ final class FfiBoundaryTests: XCTestCase {
             let sent = FfiDraft(
                 draft_id: "d1".intoRustString(), from: "a@example.test".intoRustString(),
                 to: "b@example.test, jo".intoRustString(), cc: "".intoRustString(),
-                subject: unicode.intoRustString(), body: "one\ntwo".intoRustString(),
+                bcc: "Carol <c@example.test>".intoRustString(), subject: unicode.intoRustString(),
+                body: "one\ntwo".intoRustString(),
                 in_reply_to: optional?.intoRustString(), references: optional?.intoRustString(),
                 responds_to: RespondsTo.ffi(original))
             let back = ffi_fixture_echo_draft(sent)
@@ -199,6 +201,7 @@ final class FfiBoundaryTests: XCTestCase {
             XCTAssertEqual(back.from.toString(), "a@example.test")
             XCTAssertEqual(back.to.toString(), "b@example.test, jo")
             XCTAssertEqual(back.cc.toString(), "")
+            XCTAssertEqual(back.bcc.toString(), "Carol <c@example.test>")
             XCTAssertEqual(back.subject.toString(), unicode)
             XCTAssertEqual(back.body.toString(), "one\ntwo")
             XCTAssertEqual(back.in_reply_to?.toString(), optional)

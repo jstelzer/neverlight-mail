@@ -15,7 +15,7 @@ use crate::engine::models::AttachmentData;
 type Reply<T> = oneshot::Sender<Result<T, CacheError>>;
 
 pub(super) enum DraftCmd {
-    Save(Draft, Reply<()>),
+    Save(Box<Draft>, Reply<()>),
     SetAttachments(DraftId, Vec<AttachmentData>, Reply<()>),
     Load(DraftId, Reply<Option<SavedDraft>>),
     List(String, Reply<Vec<DraftSummary>>),
@@ -27,7 +27,7 @@ impl CacheHandle {
     /// kept. A draft stays with the account it was started in: saving it
     /// under another is refused (start a new draft instead).
     pub async fn save_draft(&self, draft: Draft) -> Result<(), CacheError> {
-        self.ask(|reply| CacheCmd::Drafts(DraftCmd::Save(draft, reply)))
+        self.ask(|reply| CacheCmd::Drafts(DraftCmd::Save(Box::new(draft), reply)))
             .await
     }
 
@@ -111,11 +111,12 @@ pub(super) fn do_save_draft(conn: &Connection, d: &Draft) -> Result<(), CacheErr
         .execute(
             "INSERT INTO drafts.draft (draft_id, account_id, from_addr, to_addrs, cc_addrs,
                  subject, body, in_reply_to, reference_ids, responds_to, responds_how,
-                 updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                 updated_at, bcc_addrs)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
              ON CONFLICT (draft_id) DO UPDATE SET
                  from_addr = excluded.from_addr, to_addrs = excluded.to_addrs,
-                 cc_addrs = excluded.cc_addrs, subject = excluded.subject,
+                 cc_addrs = excluded.cc_addrs, bcc_addrs = excluded.bcc_addrs,
+                 subject = excluded.subject,
                  body = excluded.body, in_reply_to = excluded.in_reply_to,
                  reference_ids = excluded.reference_ids,
                  responds_to = excluded.responds_to, responds_how = excluded.responds_how,
@@ -134,6 +135,7 @@ pub(super) fn do_save_draft(conn: &Connection, d: &Draft) -> Result<(), CacheErr
                 d.responds_to.as_ref().map(RespondsTo::email_id),
                 d.responds_to.as_ref().map(responds_how),
                 now_ms(),
+                d.bcc,
             ],
         )
         .map_err(sqlite("Draft save error"))?;
@@ -208,7 +210,7 @@ pub(super) fn do_load_draft(
 ) -> Result<Option<SavedDraft>, CacheError> {
     let row = conn
         .query_row(
-            "SELECT account_id, from_addr, to_addrs, cc_addrs, subject, body, in_reply_to,
+            "SELECT account_id, from_addr, to_addrs, cc_addrs, bcc_addrs, subject, body, in_reply_to,
                     reference_ids, server_email_id, synced_at, updated_at,
                     responds_to, responds_how
              FROM drafts.draft WHERE draft_id = ?1",
@@ -222,6 +224,7 @@ pub(super) fn do_load_draft(
                         from: row.get("from_addr")?,
                         to: row.get("to_addrs")?,
                         cc: row.get("cc_addrs")?,
+                        bcc: row.get("bcc_addrs")?,
                         subject: row.get("subject")?,
                         body: row.get("body")?,
                         in_reply_to: row.get("in_reply_to")?,

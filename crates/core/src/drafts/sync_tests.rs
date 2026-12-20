@@ -10,6 +10,7 @@ fn saved(to: &str, attachments: Vec<AttachmentData>) -> SavedDraft {
             from: "me@example.com".into(),
             to: to.into(),
             cc: String::new(),
+            bcc: String::new(),
             subject: "Plans".into(),
             body: "Half a thought".into(),
             in_reply_to: Some("parent@example.com".into()),
@@ -51,6 +52,21 @@ fn the_server_copy_is_a_seen_draft_in_drafts() {
     );
     assert_eq!(email["attachments"][0]["blobId"], "B1");
     assert_eq!(email["attachments"][0]["name"], "notes.txt");
+}
+
+#[test]
+fn the_server_copy_keeps_bcc() {
+    let mut draft = saved("them@example.com", vec![]);
+    draft.draft.bcc = "Boss <boss@example.com>".into();
+    let email = email_create(&draft, &[], "mb");
+    assert_eq!(
+        email["bcc"],
+        json!([{ "name": "Boss", "email": "boss@example.com" }])
+    );
+    assert_eq!(
+        email_create(&saved("x@example.com", vec![]), &[], "mb")["bcc"],
+        json!([])
+    );
 }
 
 #[test]

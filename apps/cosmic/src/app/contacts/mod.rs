@@ -18,6 +18,7 @@ pub enum RecipientField {
     #[default]
     To,
     Cc,
+    Bcc,
 }
 
 impl RecipientField {
@@ -26,6 +27,7 @@ impl RecipientField {
         match self {
             RecipientField::To => widget::Id::new("compose-to"),
             RecipientField::Cc => widget::Id::new("compose-cc"),
+            RecipientField::Bcc => widget::Id::new("compose-bcc"),
         }
     }
 }
@@ -184,6 +186,7 @@ impl AppModel {
                 let edited = match field {
                     RecipientField::To => self.update_compose_to(filled),
                     RecipientField::Cc => self.handle_draft(DraftMsg::CcChanged(filled)),
+                    RecipientField::Bcc => self.handle_draft(DraftMsg::BccChanged(filled)),
                 };
                 let id = field.input_id();
                 Task::batch([
@@ -206,6 +209,7 @@ impl AppModel {
         match field {
             RecipientField::To => &self.compose_to,
             RecipientField::Cc => self.compose_draft.cc(),
+            RecipientField::Bcc => self.compose_draft.bcc(),
         }
     }
 }

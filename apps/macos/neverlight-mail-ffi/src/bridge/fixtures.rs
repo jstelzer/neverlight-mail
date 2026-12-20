@@ -160,6 +160,7 @@ pub fn ffi_fixture_resumed_draft() -> FfiResumedDraft {
         from: "alice@example.test".to_owned(),
         to: "Bob <bob@example.test>, jo".to_owned(),
         cc: String::new(),
+        bcc: "Carol <carol@example.test>".to_owned(),
         subject: UNICODE.to_owned(),
         body: "First line\nSecond line".to_owned(),
         in_reply_to: Some("parent@example.test".to_owned()),

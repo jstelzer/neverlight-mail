@@ -161,7 +161,7 @@ impl App {
             }
         }
         let field = state.active_field;
-        if matches!(field, ComposeField::To | ComposeField::Cc) && self.suggestion_key(key.code) {
+        if field.is_recipients() && self.suggestion_key(key.code) {
             return AppEvent::Continue;
         }
         let Some(state) = self.compose.as_mut() else {
@@ -175,7 +175,8 @@ impl App {
             KeyCode::Tab => {
                 state.active_field = match state.active_field {
                     ComposeField::To => ComposeField::Cc,
-                    ComposeField::Cc => ComposeField::Subject,
+                    ComposeField::Cc => ComposeField::Bcc,
+                    ComposeField::Bcc => ComposeField::Subject,
                     ComposeField::Subject => ComposeField::Body,
                     ComposeField::Body => ComposeField::Attachments,
                     ComposeField::Attachments => ComposeField::To,
@@ -186,7 +187,8 @@ impl App {
                 state.active_field = match state.active_field {
                     ComposeField::To => ComposeField::Attachments,
                     ComposeField::Cc => ComposeField::To,
-                    ComposeField::Subject => ComposeField::Cc,
+                    ComposeField::Bcc => ComposeField::Cc,
+                    ComposeField::Subject => ComposeField::Bcc,
                     ComposeField::Body => ComposeField::Subject,
                     ComposeField::Attachments => ComposeField::Body,
                 };
@@ -195,6 +197,7 @@ impl App {
             _ => match state.active_field {
                 ComposeField::To => edit_line(&mut state.to, key.code),
                 ComposeField::Cc => edit_line(&mut state.cc, key.code),
+                ComposeField::Bcc => edit_line(&mut state.bcc, key.code),
                 ComposeField::Subject => edit_line(&mut state.subject, key.code),
                 // The textarea says whether the key changed the text.
                 ComposeField::Body => state.body.input(key),
@@ -204,9 +207,9 @@ impl App {
         if edited {
             self.draft_edited();
         }
-        // Look up what's typed in To or Cc; leaving one hides its list.
+        // Look up what's typed in To, Cc or Bcc; leaving one hides its list.
         let now = self.compose.as_ref().map(|s| s.active_field);
-        if (edited || now != Some(field)) && matches!(field, ComposeField::To | ComposeField::Cc) {
+        if (edited || now != Some(field)) && field.is_recipients() {
             match now == Some(field) {
                 true => self.spawn_suggest(field),
                 false => self.hide_suggestions(),

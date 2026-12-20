@@ -61,6 +61,7 @@ const DRAFT_STEPS: &[Step] = &[
     ("sent_from", super::sent_from::create_table),
     ("draft.canceled_seen", add_canceled_seen),
     ("draft_copy", super::draft_copies::create_table),
+    ("draft.bcc_addrs", add_bcc),
 ];
 
 /// Bring the cache to the current schema.
@@ -416,6 +417,14 @@ fn add_canceled_seen(tx: &Transaction) -> rusqlite::Result<()> {
         return Ok(());
     }
     tx.execute_batch("ALTER TABLE drafts.draft ADD COLUMN canceled_seen TEXT;")
+}
+
+/// Drafts step 8 (#350): Bcc, as typed, like `to_addrs` and `cc_addrs`.
+fn add_bcc(tx: &Transaction) -> rusqlite::Result<()> {
+    if has_column(tx, "drafts", "draft", "bcc_addrs")? {
+        return Ok(());
+    }
+    tx.execute_batch("ALTER TABLE drafts.draft ADD COLUMN bcc_addrs TEXT NOT NULL DEFAULT '';")
 }
 
 /// Drop cached bodies so the next view fetches and renders them again.

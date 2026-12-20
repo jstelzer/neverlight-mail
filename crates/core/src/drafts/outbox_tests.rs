@@ -54,6 +54,7 @@ pub(super) async fn cache_with_draft(to: &str) -> (CacheHandle, DraftId) {
             from: ME.into(),
             to: to.into(),
             cc: String::new(),
+            bcc: String::new(),
             subject: "Hello".into(),
             body: "Body".into(),
             in_reply_to: None,

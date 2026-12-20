@@ -21,6 +21,8 @@ pub enum ComposeField {
     #[default]
     To,
     Cc,
+    /// Blind copies (#350): sent, never shown to the others.
+    Bcc,
     Subject,
     Body,
     /// The attachment list: Left/Right pick one, Delete removes it.
@@ -78,6 +80,7 @@ pub struct ComposeState {
     pub account_id: Option<String>,
     pub to: String,
     pub cc: String,
+    pub bcc: String,
     pub subject: String,
     pub body: TextArea<'static>,
     pub attachments: Vec<AttachmentData>,
@@ -93,6 +96,25 @@ pub struct ComposeState {
     pub suggestions: Suggestions,
 }
 
+impl ComposeField {
+    /// To, Cc or Bcc: an address list, with contacts suggested (#179).
+    pub fn is_recipients(self) -> bool {
+        matches!(self, Self::To | Self::Cc | Self::Bcc)
+    }
+}
+
+impl ComposeState {
+    /// The address list `field` holds, if it holds one.
+    pub fn recipients_mut(&mut self, field: ComposeField) -> Option<&mut String> {
+        match field {
+            ComposeField::To => Some(&mut self.to),
+            ComposeField::Cc => Some(&mut self.cc),
+            ComposeField::Bcc => Some(&mut self.bcc),
+            ComposeField::Subject | ComposeField::Body | ComposeField::Attachments => None,
+        }
+    }
+}
+
 impl Default for ComposeState {
     fn default() -> Self {
         let mut body = TextArea::default();
@@ -101,6 +123,7 @@ impl Default for ComposeState {
             account_id: None,
             to: String::new(),
             cc: String::new(),
+            bcc: String::new(),
             subject: String::new(),
             body,
             attachments: Vec::new(),

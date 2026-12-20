@@ -21,6 +21,7 @@ fn draft(subject: &str) -> Draft {
         from: String::new(),
         to: "Bob <bob@neverlight.test>, jo".into(),
         cc: String::new(),
+        bcc: String::new(),
         subject: subject.into(),
         body: "First line\nSecond line".into(),
         in_reply_to: None,

@@ -82,8 +82,8 @@ src/
     ├── mailto.rs    — `mailto:` links (#330): the argument's, and one followed in the original
     │                  (`follow_link`: mail to compose, the web out). It waits in `pending_mailto`
     │                  while compose is open (compose takes every key, so nothing else blocks it);
-    │                  `main` runs `deliver_pending_mailto` before each frame. Bcc and other fields
-    │                  are left out, said on the status line
+    │                  `main` runs `deliver_pending_mailto` before each frame. Bcc fills Bcc (#350);
+    │                  other fields are left out, said on the status line
     ├── move_picker.rs — `m` (#334): `MovePicker`, the folders of the selected thread's own account
     │                  that take mail, filtered by path; holds the thread it opened on, so a
     │                  reload can't change what moves; Enter runs `move_selected`, as Archive does

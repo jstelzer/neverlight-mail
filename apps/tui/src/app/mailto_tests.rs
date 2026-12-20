@@ -18,11 +18,12 @@ async fn a_link_fills_compose_and_sends_nothing() {
     let mut app = one();
     link(
         &mut app,
-        "mailto:b@example.com?cc=c@example.com&subject=Hi&body=one%0D%0Atwo&from=x@example.com",
+        "mailto:b@example.com?cc=c@example.com&bcc=d@example.com&subject=Hi&body=one%0D%0Atwo&from=x@example.com",
     );
     let state = app.compose.as_ref().expect("compose");
     assert_eq!(state.to, "b@example.com");
     assert_eq!(state.cc, "c@example.com");
+    assert_eq!(state.bcc, "d@example.com");
     assert_eq!(state.subject, "Hi");
     assert_eq!(state.body.lines(), ["one", "two"]);
     assert_eq!(state.active_field, ComposeField::Body);
@@ -87,4 +88,29 @@ async fn a_followed_mail_link_opens_compose_here() {
     assert!(app.follow_link("file:///etc/hosts").contains("file"));
     app.deliver_pending_mailto();
     assert!(app.compose.is_none());
+}
+
+#[tokio::test]
+async fn bcc_sits_between_cc_and_subject_and_is_typed_into() {
+    let mut app = one();
+    app.start_compose(ComposeMode::New);
+    let tab = KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE);
+    app.handle_key(tab);
+    app.handle_key(tab);
+    assert_eq!(
+        app.compose.as_ref().map(|s| s.active_field),
+        Some(ComposeField::Bcc)
+    );
+    app.handle_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
+    assert_eq!(app.compose.as_ref().map(|s| s.bcc.as_str()), Some("x"));
+    app.handle_key(tab);
+    assert_eq!(
+        app.compose.as_ref().map(|s| s.active_field),
+        Some(ComposeField::Subject)
+    );
+    app.handle_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
+    assert_eq!(
+        app.compose.as_ref().map(|s| s.active_field),
+        Some(ComposeField::Bcc)
+    );
 }

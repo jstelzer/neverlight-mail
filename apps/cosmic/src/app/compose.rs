@@ -145,7 +145,7 @@ impl AppModel {
                 ));
                 self.compose_attachments.clear();
                 self.compose_error = None;
-                self.compose_draft = ComposeDraft::with_cc(to.cc);
+                self.compose_draft = ComposeDraft::with_copies(to.cc, String::new());
                 self.compose_phase = ComposePhase::Open;
                 self.clear_suggestions();
                 self.refresh_compose_cache();
