@@ -202,6 +202,16 @@ pub async fn delete(client: &JmapClient, mailbox_id: &str) -> Result<(), JmapErr
     }
 }
 
+/// What deleting a folder with `emails` in it does to them, for the
+/// question before it.
+pub fn delete_warning(emails: u32) -> String {
+    match emails {
+        0 => "The folder is empty.".into(),
+        1 => "Its message moves to Trash, unless it's in another folder too.".into(),
+        n => format!("Its {n} messages move to Trash, except any that are in another folder too."),
+    }
+}
+
 async fn empty_to_trash(
     client: &JmapClient,
     folders: &[Folder],

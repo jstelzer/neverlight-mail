@@ -62,6 +62,11 @@ src/
     │                  Enter fills in `Name <address>, `, Esc hides; `suggestion_key`).
     │                  book.rs: `C`, `ContactsPanel`: the book filtered by core
     │                  `contacts::matches`, Enter writes to one
+    ├── folders.rs   — Folders (#331, core `folders`): `F` opens `FolderPanel` on the selected folder
+    │                  (`n` new, `s` subfolder, `r` rename, `x` then `y` delete; `choose` maps the
+    │                  menu's keys). Changes run on the account's Mutation lane, after its moves;
+    │                  the panel keeps the keys until the server answers. `set_folders` keeps the
+    │                  selection on its folder by ID when the list changes
     ├── original/    — The original HTML (#36) through the HTML view helper (crates/html-view):
     │                  `O` the preferred way (core `ViewConfig`, `P` switches), `W` a window,
     │                  `I` inline. place.rs (tested): what this terminal offers (a desktop
@@ -137,6 +142,7 @@ All JMAP and cache calls run via `tokio::spawn`, sending results through `BgResu
 - `Vacation` — an auto-reply read (for the account list, or for the panel) or saved
 - `MaskedEmail` — an account's masked addresses (cached, or fetched), one's state changed, or one made
 - `Contacts` — an account's contacts synced, a lookup for To or Cc, or the book for `C`
+- `Folder` — a folder created, renamed or deleted
 - `Original` — the original's session: shown (its links), a page, a link followed, closed, failed
 - `PushStateChanged` — EventSource state change (triggers refresh)
 - `PushStopped` — the push watcher stopped: reconnect, or poll

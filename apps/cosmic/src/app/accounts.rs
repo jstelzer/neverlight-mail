@@ -35,7 +35,10 @@ impl AppModel {
         self.clear_selected_folder_projection();
     }
 
-    fn select_default_folder_for_account(&mut self, account_idx: usize) -> Task<Message> {
+    pub(super) fn select_default_folder_for_account(
+        &mut self,
+        account_idx: usize,
+    ) -> Task<Message> {
         let Some(acct) = self.accounts.get(account_idx) else {
             return Task::none();
         };

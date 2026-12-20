@@ -1,5 +1,6 @@
 pub mod compose_dialog;
 pub mod contacts;
+pub mod folders;
 pub mod masked_email;
 pub mod message_list;
 pub mod message_view;

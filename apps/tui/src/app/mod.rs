@@ -8,6 +8,8 @@ mod compose;
 mod contacts;
 pub use contacts::{BOOK_KEYS, Book, ContactsPanel};
 mod drafts;
+pub(crate) mod folders;
+pub use folders::{FolderChange, FolderPanel, FolderStep};
 mod images;
 mod lanes;
 mod mark_read;
@@ -193,6 +195,8 @@ pub struct App {
     pub masked_panel: Option<masked_email::MaskedPanel>,
     /// The address book (`C`, #179), while open.
     pub contacts_panel: Option<contacts::ContactsPanel>,
+    /// The folder panel (`F`, #331), while open.
+    pub folder_panel: Option<folders::FolderPanel>,
     /// The original HTML shown (#36), in a window or inline.
     pub original: Option<original::OriginalView>,
     pub(super) original_sessions: u64,
@@ -446,6 +450,7 @@ impl App {
             vacation: None,
             masked_panel: None,
             contacts_panel: None,
+            folder_panel: None,
             original: None,
             original_sessions: 0,
             view,

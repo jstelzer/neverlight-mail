@@ -114,7 +114,8 @@ pub mod error {
 
 pub mod folders {
     pub use crate::engine::folders::{
-        FolderRefusal, check_delete, check_rename, check_top_level, create, delete, rename,
+        FolderRefusal, check_delete, check_rename, check_top_level, create, delete, delete_warning,
+        rename,
     };
 }
 

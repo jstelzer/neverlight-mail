@@ -145,6 +145,9 @@ impl AppModel {
         if let Some(dialog) = self.masked_email_dialog() {
             return Some(dialog);
         }
+        if let Some(dialog) = self.folder_dialog_view() {
+            return Some(dialog);
+        }
         if let Some(dialog) = self.contacts_book_dialog() {
             return Some(dialog);
         }

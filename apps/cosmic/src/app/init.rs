@@ -188,6 +188,7 @@ impl AppModel {
             auto_reply: None,
             masked_dialog: None,
             contacts_dialog: None,
+            folder_dialog: None,
             reauth_reason: Default::default(),
             setup_password_visible: false,
             confirm_delete_account_id: None,

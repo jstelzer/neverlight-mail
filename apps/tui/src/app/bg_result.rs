@@ -74,6 +74,8 @@ pub enum BgResult {
     MaskedEmail(masked_email::MaskedResult),
     /// Contacts synced, looked up, or listed (#179).
     Contacts(contacts::ContactsResult),
+    /// A folder created, renamed or deleted (#331).
+    Folder(folders::FolderResult),
     /// Push state changed — trigger refresh
     PushStateChanged {
         account_idx: usize,
