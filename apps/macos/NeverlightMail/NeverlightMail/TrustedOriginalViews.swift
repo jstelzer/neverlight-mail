@@ -152,7 +152,7 @@ struct TrustedSendersSection: View {
             Text("Trusted Senders")
         } footer: {
             Text(
-                "Their messages show as the original by themselves, but only when your mail server confirms who sent them (DMARC). This device's own list; changes apply at once."
+                "Their messages show as the original by themselves, but only when your mail server confirms who sent them (DMARC), and only on a provider Neverlight Mail knows (Fastmail for now). This device's own list; changes apply at once."
             )
         }
     }
