@@ -68,3 +68,23 @@ fn only_the_last_sync_retry_is_due_and_a_success_cancels_it() {
     assert!(!retry.due(second.ticket));
     assert_eq!(retry.failed().after_secs, 5.0, "backoff starts over");
 }
+
+#[test]
+fn mark_read_choices_cross_as_cores() {
+    let all: Vec<_> = (0..ffi_mark_read_count()).map(ffi_mark_read_at).collect();
+    let delays: Vec<_> = all.iter().map(|c| ffi_mark_read_delay_ms(*c)).collect();
+    assert_eq!(
+        delays,
+        [Some(0), Some(2000), Some(5000), Some(10_000), None]
+    );
+    assert!(matches!(ffi_mark_read_default(), FfiMarkRead::After5s));
+    for choice in all {
+        let back = ffi_mark_read_from_key(&ffi_mark_read_key(choice));
+        assert_eq!(ffi_mark_read_label(back), ffi_mark_read_label(choice));
+    }
+    assert!(matches!(
+        ffi_mark_read_from_key("later"),
+        FfiMarkRead::After5s
+    ));
+    assert!(matches!(ffi_mark_read_at(99), FfiMarkRead::Never));
+}

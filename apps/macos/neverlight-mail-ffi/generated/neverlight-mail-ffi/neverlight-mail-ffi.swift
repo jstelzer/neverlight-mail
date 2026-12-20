@@ -4451,6 +4451,29 @@ public func ffi_poll_interval_secs() -> Double {
 public func ffi_push_reprobe_after_secs() -> Double {
     __swift_bridge__$ffi_push_reprobe_after_secs()
 }
+public func ffi_mark_read_count() -> UInt32 {
+    __swift_bridge__$ffi_mark_read_count()
+}
+public func ffi_mark_read_at(_ index: UInt32) -> FfiMarkRead {
+    __swift_bridge__$ffi_mark_read_at(index).intoSwiftRepr()
+}
+public func ffi_mark_read_default() -> FfiMarkRead {
+    __swift_bridge__$ffi_mark_read_default().intoSwiftRepr()
+}
+public func ffi_mark_read_label(_ choice: FfiMarkRead) -> RustString {
+    RustString(ptr: __swift_bridge__$ffi_mark_read_label(choice.intoFfiRepr()))
+}
+public func ffi_mark_read_key(_ choice: FfiMarkRead) -> RustString {
+    RustString(ptr: __swift_bridge__$ffi_mark_read_key(choice.intoFfiRepr()))
+}
+public func ffi_mark_read_from_key<GenericToRustStr: ToRustStr>(_ key: GenericToRustStr) -> FfiMarkRead {
+    return key.toRustStr({ keyAsRustStr in
+        __swift_bridge__$ffi_mark_read_from_key(keyAsRustStr).intoSwiftRepr()
+    })
+}
+public func ffi_mark_read_delay_ms(_ choice: FfiMarkRead) -> Optional<UInt64> {
+    __swift_bridge__$ffi_mark_read_delay_ms(choice.intoFfiRepr()).intoSwiftRepr()
+}
 public func ffi_all_rights() -> UInt16 {
     __swift_bridge__$ffi_all_rights()
 }
@@ -5272,6 +5295,101 @@ extension FfiReadGuard: Vectorizable {
     }
 }
 
+public enum FfiMarkRead {
+    case Immediately
+    case After2s
+    case After5s
+    case After10s
+    case Never
+}
+extension FfiMarkRead {
+    func intoFfiRepr() -> __swift_bridge__$FfiMarkRead {
+        switch self {
+            case FfiMarkRead.Immediately:
+                return __swift_bridge__$FfiMarkRead(tag: __swift_bridge__$FfiMarkRead$Immediately)
+            case FfiMarkRead.After2s:
+                return __swift_bridge__$FfiMarkRead(tag: __swift_bridge__$FfiMarkRead$After2s)
+            case FfiMarkRead.After5s:
+                return __swift_bridge__$FfiMarkRead(tag: __swift_bridge__$FfiMarkRead$After5s)
+            case FfiMarkRead.After10s:
+                return __swift_bridge__$FfiMarkRead(tag: __swift_bridge__$FfiMarkRead$After10s)
+            case FfiMarkRead.Never:
+                return __swift_bridge__$FfiMarkRead(tag: __swift_bridge__$FfiMarkRead$Never)
+        }
+    }
+}
+extension __swift_bridge__$FfiMarkRead {
+    func intoSwiftRepr() -> FfiMarkRead {
+        switch self.tag {
+            case __swift_bridge__$FfiMarkRead$Immediately:
+                return FfiMarkRead.Immediately
+            case __swift_bridge__$FfiMarkRead$After2s:
+                return FfiMarkRead.After2s
+            case __swift_bridge__$FfiMarkRead$After5s:
+                return FfiMarkRead.After5s
+            case __swift_bridge__$FfiMarkRead$After10s:
+                return FfiMarkRead.After10s
+            case __swift_bridge__$FfiMarkRead$Never:
+                return FfiMarkRead.Never
+            default:
+                fatalError("Unreachable")
+        }
+    }
+}
+extension __swift_bridge__$Option$FfiMarkRead {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiMarkRead> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiMarkRead>) -> __swift_bridge__$Option$FfiMarkRead {
+        if let v = val {
+            return __swift_bridge__$Option$FfiMarkRead(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiMarkRead(is_some: false, val: __swift_bridge__$FfiMarkRead())
+        }
+    }
+}
+extension FfiMarkRead: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiMarkRead$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiMarkRead$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: Self) {
+        __swift_bridge__$Vec_FfiMarkRead$push(vecPtr, value.intoFfiRepr())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiMarkRead$pop(vecPtr)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiMarkRead$get(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<Self> {
+        let maybeEnum = __swift_bridge__$Vec_FfiMarkRead$get_mut(vecPtr, index)
+        return maybeEnum.intoSwiftRepr()
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<Self> {
+        UnsafePointer<Self>(OpaquePointer(__swift_bridge__$Vec_FfiMarkRead$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiMarkRead$len(vecPtr)
+    }
+}
 
 
 public func ffi_push_waiter() -> FfiPushWaiter {

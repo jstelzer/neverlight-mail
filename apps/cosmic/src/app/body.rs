@@ -3,6 +3,7 @@ use cosmic::widget::{image, markdown, text_editor};
 use futures::future::AbortHandle;
 use futures::stream::Abortable;
 
+use super::settings::mark_read_wait;
 use super::{AppModel, BodyError, ConversationEntry, ConversationSource, Message};
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::error::Failure;
@@ -209,10 +210,10 @@ impl AppModel {
                 self.clear_conversation();
 
                 let mut tasks: Vec<Task<Message>> = Vec::new();
-                if thread.unread_count > 0 {
+                if let Some(wait) = mark_read_wait(self.prefs.mark_read, &thread) {
                     let thread_id = thread.thread_id.clone();
                     tasks.push(cosmic::task::future(async move {
-                        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                        tokio::time::sleep(wait).await;
                         Message::AutoMarkRead(thread_id)
                     }));
                 }

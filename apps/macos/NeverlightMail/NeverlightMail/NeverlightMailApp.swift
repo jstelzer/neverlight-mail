@@ -145,6 +145,9 @@ struct NeverlightMailApp: App {
             TabView {
                 AccountSettingsView(state: state)
                     .tabItem { Label("Accounts", systemImage: "person.crop.circle") }
+                ReadingSettingsView(state: state)
+                    .frame(width: 680, height: 460)
+                    .tabItem { Label("Reading", systemImage: "envelope.open") }
                 PushSettingsView(state: state)
                     .frame(width: 680, height: 460)
                     .tabItem { Label("Notifications", systemImage: "bell.badge") }

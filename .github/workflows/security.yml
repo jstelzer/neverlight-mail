@@ -42,7 +42,24 @@ jobs:
         with:
           version: 2026.12.8
 
+      # The downloads first, each try with a time limit: twice in December
+      # 2026 cargo deny sat silent on a child cargo process until the job's
+      # limit. A stall now costs a minute and the log says which download.
+      - name: Fetch dependencies and advisories
+        run: |
+          fetch() {
+            for try in 1 2 3; do
+              if timeout --kill-after=10 60 "$@"; then return 0; fi
+              echo "::warning::'$*' failed or stalled (try ${try} of 3)"
+            done
+            return 1
+          }
+          fetch cargo fetch --locked
+          fetch cargo deny fetch db
+
+      # cargo deny still checks for newer data itself, so it's limited too.
       - run: just check-security
+        timeout-minutes: 5
 
   # On PRs: flag a dependency change that brings in a known vulnerability,
   # in the PR itself. Licenses are deny.toml's job (the deny job above).

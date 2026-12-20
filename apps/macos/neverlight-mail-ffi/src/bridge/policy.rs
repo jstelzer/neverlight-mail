@@ -5,12 +5,13 @@ use std::time::{Duration, Instant};
 
 use neverlight_mail_core::error::Recovery;
 use neverlight_mail_core::policy::{
-    self, Doing, Finish, REFRESH_STUCK_AFTER, ReadGuard, ReadTicket, RefreshDecision, RefreshGate,
-    Response, RetryTicket, SyncRetry, Urgency,
+    self, Doing, Finish, MarkRead, REFRESH_STUCK_AFTER, ReadGuard, ReadTicket, RefreshDecision,
+    RefreshGate, Response, RetryTicket, SyncRetry, Urgency,
 };
 
 use super::declarations::{
-    FfiDoing, FfiFinish, FfiRecovery, FfiRefreshDecision, FfiResponse, FfiRetry, FfiUrgency,
+    FfiDoing, FfiFinish, FfiMarkRead, FfiRecovery, FfiRefreshDecision, FfiResponse, FfiRetry,
+    FfiUrgency,
 };
 
 /// What a failure of kind `recovery` while `doing` calls for.
@@ -39,6 +40,57 @@ pub(super) fn ffi_response(response: Response) -> FfiResponse {
         Response::RetryLater => FfiResponse::RetryLater,
         Response::Report => FfiResponse::Report,
     }
+}
+
+fn core_mark_read(choice: FfiMarkRead) -> MarkRead {
+    match choice {
+        FfiMarkRead::Immediately => MarkRead::Immediately,
+        FfiMarkRead::After2s => MarkRead::After2s,
+        FfiMarkRead::After5s => MarkRead::After5s,
+        FfiMarkRead::After10s => MarkRead::After10s,
+        FfiMarkRead::Never => MarkRead::Never,
+    }
+}
+
+fn ffi_mark_read(choice: MarkRead) -> FfiMarkRead {
+    match choice {
+        MarkRead::Immediately => FfiMarkRead::Immediately,
+        MarkRead::After2s => FfiMarkRead::After2s,
+        MarkRead::After5s => FfiMarkRead::After5s,
+        MarkRead::After10s => FfiMarkRead::After10s,
+        MarkRead::Never => FfiMarkRead::Never,
+    }
+}
+
+/// How many mark-read choices there are (#325).
+pub fn ffi_mark_read_count() -> u32 {
+    MarkRead::ALL.len() as u32
+}
+
+/// The mark-read choice at `index`, in core's order; past the end, the last.
+pub fn ffi_mark_read_at(index: u32) -> FfiMarkRead {
+    let last = MarkRead::ALL.len() - 1;
+    ffi_mark_read(MarkRead::ALL[(index as usize).min(last)])
+}
+
+pub fn ffi_mark_read_default() -> FfiMarkRead {
+    ffi_mark_read(MarkRead::default())
+}
+
+pub fn ffi_mark_read_label(choice: FfiMarkRead) -> String {
+    core_mark_read(choice).label().to_string()
+}
+
+pub fn ffi_mark_read_key(choice: FfiMarkRead) -> String {
+    core_mark_read(choice).key().to_string()
+}
+
+pub fn ffi_mark_read_from_key(key: &str) -> FfiMarkRead {
+    ffi_mark_read(MarkRead::from_key(key))
+}
+
+pub fn ffi_mark_read_delay_ms(choice: FfiMarkRead) -> Option<u64> {
+    core_mark_read(choice).delay().map(|d| d.as_millis() as u64)
 }
 
 /// Without push, refresh this often.

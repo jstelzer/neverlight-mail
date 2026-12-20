@@ -3,12 +3,14 @@
 //! persisted pane layout (`layout`) and view choices (`view`).
 
 mod account;
+mod client;
 mod file;
 mod layout;
 mod resolve;
 mod view;
 
 pub use account::{AccountConfig, AccountId, AuthMethod, DEFAULT_JMAP_SESSION_URL, new_account_id};
+pub use client::{Client, ClientPrefs};
 pub use file::{
     AccountCapabilities, AuthBackend, FileAccountConfig, HistorySync, MultiAccountFileConfig,
     remove_account,

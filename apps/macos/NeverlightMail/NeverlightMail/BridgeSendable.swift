@@ -56,6 +56,7 @@ extension FfiMaskedAccess: @unchecked Sendable {}
 extension FfiMaskedState: @unchecked Sendable {}
 extension FfiContactsSync: @unchecked Sendable {}
 extension FfiSearchOrder: @unchecked Sendable {}
+extension FfiMarkRead: @unchecked Sendable {}
 extension FfiServerState: @unchecked Sendable {}
 
 // Every bridge call throws FfiError. Its text is the description, so
