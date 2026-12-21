@@ -27,6 +27,7 @@ impl App {
             self.request_refresh(Urgency::Forced);
         } else {
             self.check_for_new_mail(account_idx);
+            self.sort_new_mail(account_idx);
         }
     }
 
@@ -76,6 +77,7 @@ impl App {
             self.request_refresh(Urgency::Routine);
         } else if current {
             self.check_for_new_mail(account_idx);
+            self.sort_new_mail(account_idx);
         }
     }
 
@@ -89,6 +91,7 @@ impl App {
             self.request_refresh(Urgency::Routine);
         } else if due {
             self.check_for_new_mail(account_idx);
+            self.sort_new_mail(account_idx);
         }
     }
 
@@ -134,6 +137,7 @@ impl App {
                 acct.last_error = None;
                 self.spawn_watcher_for(account_idx);
                 self.spawn_drain(account_idx);
+                self.look_for_rules(account_idx);
                 if account_idx == self.active_account {
                     self.spawn_load_folders();
                 }

@@ -25,6 +25,7 @@ Shares the same email engine, config files, and credential resolution as [neverl
 - Auto-reply (vacation response): on or off, dates, subject and text
 - Contacts: To and Cc suggest from the account's address books while you type; `C` lists them (names and addresses) to look one up and write
 - Fastmail Masked Email: a message to a masked address names its site; list them, make one, disable, enable or delete one
+- Sorting rules: new mail in the Inbox sorted by from, to or cc, subject, list, or a sender in your contacts (`S`)
 - Body scrolling
 - Messages sorted newest-first
 
@@ -128,6 +129,7 @@ you trust (your ssh session) and check the fingerprint.
 | `T`     | Step through when an opened conversation is marked read |
 | `t`     | Trusted senders (below, after the original) |
 | `N`     | Step through how new mail is announced |
+| `S`     | Sorting rules (below)         |
 | `d`     | Move to Trash                 |
 | `a`     | Move to Archive               |
 | `m`     | Move to any folder: type part of its name, `↑` `↓` pick, `Enter` moves, `Esc` cancels |
@@ -172,6 +174,37 @@ panes that aren't visible) in `tmux.conf`; the bell doesn't.
 
 System folders (Inbox, Sent, Trash…) can't be renamed or deleted, nor a
 folder deleted while it has subfolders.
+
+### Sorting rules
+
+`S` opens the sorting rules: rules that sort new mail arriving in the
+Inbox, by From (optionally only when your mail server's DMARC check passed
+for the sender), To or Cc, Subject, List-Id, or a sender in your contacts;
+then they move it to a folder, mark it read, star it, or stop later rules.
+There's one set for every account and every Neverlight Mail app, kept in
+your own mail: a message in a folder named Neverlight in one account, which
+the client hides. They run while one of the apps is open; mail they've
+sorted, or that you move back to the Inbox, isn't sorted again. If another
+app saved first, yours isn't saved: your edit stays, and `u` shows theirs.
+
+In the list of rules:
+
+| Key        | Action                                                     |
+|------------|------------------------------------------------------------|
+| `Enter`    | Open the rule                                              |
+| `n`        | New rule                                                   |
+| `x`        | Delete the rule (`x` again confirms)                       |
+| `J` / `K`  | Move the rule down / up (the first that moves mail wins)   |
+| `a`        | The account to keep them in, before the first save         |
+| `u`        | Undo every change since the last save                      |
+| `Ctrl-S`   | Save                                                       |
+| `Esc`      | Close (asks again when there are changes)                  |
+
+In a rule: `Enter` types its name or a condition's text, or adds a
+condition or action; `←` `→` change the account, all/any, a condition's
+field or an action; `t` switches `contains` and `is`; `v` asks for the
+sender to be verified (From); `f` / `F` pick a move's folder; `x` removes a
+condition or action; `Esc` goes back to the list.
 
 ### Search
 

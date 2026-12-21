@@ -66,6 +66,7 @@ impl App {
             BgResult::MaskedEmail(result) => self.apply_masked_email(result),
             BgResult::Contacts(result) => self.apply_contacts(result),
             BgResult::Folder(answer) => self.apply_folder(answer),
+            BgResult::Rules(result) => self.apply_rules(result),
             BgResult::Original(update) => self.apply_original(update),
             BgResult::PushStateChanged {
                 account_idx,

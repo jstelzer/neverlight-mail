@@ -43,6 +43,10 @@ impl App {
                     self.spawn_check_auto_reply(account_idx);
                     self.spawn_check_masked_email(account_idx);
                     self.spawn_sync_contacts(account_idx);
+                    // Another app may have changed the rules; other
+                    // accounts may have new mail to sort.
+                    self.look_for_rules_everywhere();
+                    self.sort_other_accounts();
                     if self.search.is_some() {
                         // The search keeps the list; new mail still syncs.
                         self.spawn_sync_under_search();

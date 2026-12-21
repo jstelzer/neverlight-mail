@@ -1,11 +1,12 @@
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::config::HistorySync;
-use neverlight_mail_core::error::{Failure, JmapError};
+use neverlight_mail_core::error::{Failure, JmapError, Recovery};
 use neverlight_mail_core::models::{AttachmentData, MessageSummary, PageEnd};
 use neverlight_mail_core::store::CacheHandle;
 use neverlight_mail_core::threads::{self, THREAD_PAGE_SIZE};
-use neverlight_mail_core::{backfill, email, sync};
+use neverlight_mail_core::{backfill, email, rules, sync};
 
+use super::rules::RulesResult;
 use super::{App, BgResult, ConversationEmail, Lane, ListEnd, Phase, ThreadsSource};
 
 impl App {
@@ -163,14 +164,40 @@ impl App {
         let cache = self.cache.clone();
         let account_id = self.active_account_id();
         let tx = self.bg_tx.clone();
+        // The sync and its sort run in a task of their own: the lane may
+        // abort the page, but a sync reports what it created only once.
+        let sorting = {
+            let (client, cache, account_id) = (client.clone(), cache.clone(), account_id.clone());
+            let (tx, watcher) = (tx.clone(), self.rules_watcher());
+            tokio::spawn(async move {
+                let changes = sync::sync_email_changes(&client, &cache, &account_id)
+                    .await
+                    .map_err(Failure::from)?;
+                let lines =
+                    rules::sort_created(&client, &cache, &account_id, &changes, watcher).await;
+                if !lines.is_empty() {
+                    let _ = tx.send(BgResult::Rules(RulesResult::Sorted {
+                        account_id,
+                        result: Ok(lines),
+                    }));
+                }
+                Ok::<(), Failure>(())
+            })
+        };
         let sync_handle = tokio::spawn(async move {
-            let result = async {
-                sync::sync_email_changes(&client, &cache, &account_id).await?;
-                threads::threads_page(&client, &cache, &account_id, &mailbox_id, None, limit).await
-            }
-            .await
-            .map(|page| (page.threads, page.end))
-            .map_err(Failure::from);
+            let result = match sorting.await {
+                Ok(Ok(())) => {
+                    threads::threads_page(&client, &cache, &account_id, &mailbox_id, None, limit)
+                        .await
+                        .map(|page| (page.threads, page.end))
+                        .map_err(Failure::from)
+                }
+                Ok(Err(e)) => Err(e),
+                Err(e) => Err(Failure {
+                    recovery: Recovery::Permanent,
+                    message: format!("The sync stopped: {e}"),
+                }),
+            };
             let _ = tx.send(BgResult::Threads {
                 account_idx,
                 lane_epoch,

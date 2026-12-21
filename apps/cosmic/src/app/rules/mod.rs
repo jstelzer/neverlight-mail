@@ -12,118 +12,33 @@
 
 pub mod editor;
 
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::Duration;
-
 use cosmic::app::Task;
-use neverlight_mail_core::account_identity::ServerIdentity;
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::config::AccountId;
 use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::models::Folder;
-use neverlight_mail_core::rules::{self, Found, RuleSet, Run, Settled, Version};
-use neverlight_mail_core::store::CacheHandle;
-use neverlight_mail_core::sync::EmailChanges;
-use tokio::sync::watch;
+use neverlight_mail_core::rules::{self, Found, Looks, RuleSet, SETTLE_WAIT, Settled, Version};
 
 pub use editor::{Edit, RulesDialog};
 
 use super::{AppModel, ConnectionState, Message};
 
-/// How long a sync waits for the first look at every account before it
-/// goes on unsorted.
-const SETTLE_WAIT: Duration = Duration::from_secs(30);
-
-/// The rules every sync runs, once known.
-#[derive(Debug, Clone)]
-pub enum RulesNow {
-    /// Not every connecting account has been looked at yet.
-    Unsettled,
-    /// These, or none.
-    Settled(Option<Arc<RuleSet>>),
-}
-
+/// The rules across the accounts (core `Looks`, by account id) and the
+/// editor.
+#[derive(Default)]
 pub struct SortingRules {
-    /// What each account held at its last look.
-    found: HashMap<AccountId, Found>,
-    /// Each account whose last look failed, and why.
-    failed: HashMap<AccountId, String>,
-    now: watch::Sender<RulesNow>,
+    pub(in crate::app) looks: Looks<AccountId>,
     /// The editor, while open.
     pub(in crate::app) dialog: Option<RulesDialog>,
 }
 
-impl Default for SortingRules {
-    fn default() -> Self {
-        Self {
-            found: HashMap::new(),
-            failed: HashMap::new(),
-            now: watch::Sender::new(RulesNow::Unsettled),
-            dialog: None,
-        }
-    }
-}
-
 impl SortingRules {
-    /// Where the rules are, from the last looks.
     pub fn settled(&self) -> Settled<AccountId> {
-        rules::settle(self.found.iter().map(|(id, f)| (id.clone(), f.clone())))
+        self.looks.settled()
     }
 
-    /// The version a save in `account` replaces: none for an account never
-    /// looked at or holding a newer format.
-    pub fn version_in(&self, account: &str) -> Option<Version> {
-        match self.found.get(account)? {
-            Found::Nothing(version)
-            | Found::Rules { version, .. }
-            | Found::Unreadable { version, .. } => Some(version.clone()),
-            Found::Newer { .. } => None,
-        }
-    }
-
-    /// Why each failed look failed, by account.
     pub fn failures(&self) -> impl Iterator<Item = (&AccountId, &String)> {
-        self.failed.iter()
-    }
-
-    pub fn looked_at(&self, account: &str) -> bool {
-        self.found.contains_key(account) || self.failed.contains_key(account)
-    }
-
-    pub fn receiver(&self) -> watch::Receiver<RulesNow> {
-        self.now.subscribe()
-    }
-
-    fn publish(&self) {
-        let runs = self.settled().runs().cloned().map(Arc::new);
-        self.now.send_replace(RulesNow::Settled(runs));
-    }
-
-    /// Take a look's result. A failed look keeps what the account held
-    /// before, so a home that can't be read for a moment keeps its rules.
-    pub fn take(&mut self, account: AccountId, result: Result<Found, String>) {
-        match result {
-            Ok(found) => {
-                self.failed.remove(&account);
-                self.found.insert(account, found);
-            }
-            Err(why) => {
-                self.failed.insert(account, why);
-            }
-        }
-    }
-
-    /// After a save in `account`.
-    pub fn saved(&mut self, account: AccountId, set: RuleSet, version: Version) {
-        self.failed.remove(&account);
-        self.found.insert(account, Found::Rules { set, version });
-        self.publish();
-    }
-
-    pub fn forget(&mut self, account: &str) {
-        self.found.remove(account);
-        self.failed.remove(account);
+        self.looks.failures()
     }
 }
 
@@ -132,57 +47,6 @@ impl SortingRules {
 pub(in crate::app) fn without_rules_folder(mut folders: Vec<Folder>) -> Vec<Folder> {
     folders.retain(|f| !rules::is_rules_folder(&f.name, f.parent_id.as_deref(), f.role.as_deref()));
     folders
-}
-
-/// The rules once settled, or none if that takes longer than `SETTLE_WAIT`.
-async fn settled_rules(mut now: watch::Receiver<RulesNow>) -> Option<Arc<RuleSet>> {
-    let wait = now.wait_for(|now| matches!(now, RulesNow::Settled(_)));
-    match tokio::time::timeout(SETTLE_WAIT, wait).await {
-        Ok(Ok(now)) => match &*now {
-            RulesNow::Settled(rules) => rules.clone(),
-            RulesNow::Unsettled => None,
-        },
-        _ => {
-            log::warn!("Sorting rules not found in time: this sync sorts nothing");
-            None
-        }
-    }
-}
-
-/// Sort the mail a sync found created; a line for each message the rules
-/// couldn't change, or for the run's failure.
-pub(in crate::app) async fn sort_created(
-    client: &JmapClient,
-    cache: &CacheHandle,
-    account_id: &str,
-    changes: &EmailChanges,
-    now: watch::Receiver<RulesNow>,
-) -> Vec<String> {
-    let EmailChanges::Applied { created, .. } = changes else {
-        return Vec::new();
-    };
-    if created.is_empty() {
-        return Vec::new();
-    }
-    let Some(set) = settled_rules(now).await else {
-        return Vec::new();
-    };
-    let identity = ServerIdentity::of_client(client);
-    let run = Run {
-        client,
-        cache,
-        account_id,
-        identity: &identity,
-        rules: &set,
-    };
-    match rules::sort_new(&run, created).await {
-        Ok(sorted) => sorted
-            .failed
-            .into_iter()
-            .map(|n| format!("A sorting rule couldn't change a message: {}", n.why))
-            .collect(),
-        Err(e) => vec![format!("Sorting new mail failed: {e}")],
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -223,7 +87,9 @@ impl AppModel {
                 if let Err(e) = &result {
                     log::warn!("Looking for sorting rules failed: {e}");
                 }
-                self.rules.take(account_id, result.map_err(|e| e.message));
+                self.rules
+                    .looks
+                    .take(account_id, result.map_err(|e| e.message));
                 self.settle_rules();
                 self.rules_found_again();
                 Task::none()
@@ -258,7 +124,7 @@ impl AppModel {
     /// first look.
     pub(in crate::app) fn settle_rules(&self) {
         let waiting = self.accounts.iter().any(|a| {
-            !self.rules.looked_at(&a.config.id)
+            !self.rules.looks.looked_at(&a.config.id)
                 && matches!(
                     a.conn_state,
                     ConnectionState::Connecting
@@ -267,7 +133,7 @@ impl AppModel {
                 )
         });
         if !waiting {
-            self.rules.publish();
+            self.rules.looks.publish();
         }
     }
 
@@ -296,10 +162,10 @@ impl AppModel {
         else {
             return Task::none();
         };
-        let now = self.rules.receiver();
+        let watcher = self.rules.looks.watcher();
         let account_id = account_id.to_owned();
         cosmic::task::future(async move {
-            if settled_rules(now.clone()).await.is_none() {
+            if watcher.clone().rules(SETTLE_WAIT).await.is_none() {
                 return Message::Noop;
             }
             let result =
@@ -307,7 +173,10 @@ impl AppModel {
                     .await
                 {
                     Ok(changes) => {
-                        Ok(sort_created(&client, &cache, &account_id, &changes, now).await)
+                        Ok(
+                            rules::sort_created(&client, &cache, &account_id, &changes, watcher)
+                                .await,
+                        )
                     }
                     Err(e) => Err(Failure::from(e)),
                 };
