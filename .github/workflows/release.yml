@@ -113,7 +113,7 @@ jobs:
 
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.12.8
+          version: 2026.12.14
 
       # No cache: release builds start clean. No `just check`: the gate job
       # found main's checks passed on this commit.
@@ -157,7 +157,7 @@ jobs:
 
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.12.8
+          version: 2026.12.14
 
       # Developer ID identity in a throwaway keychain, the provisioning profile
       # where Xcode looks for it, and the notarization key. All from secrets.
@@ -262,7 +262,7 @@ jobs:
 
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          version: 2026.12.8
+          version: 2026.12.14
 
       # Apple Distribution identity in a throwaway keychain, the App Store
       # provisioning profile where Xcode looks for it, and the upload key.
