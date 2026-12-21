@@ -149,6 +149,14 @@ crates/core/
 │   │                         (SaveError::Changed: another app saved first; the newer wins, no
 │   │                         merge); a moved state is read again (3 tries). Folder: the copy's,
 │   │                         unless a system one, else a top-level Neverlight, made unsubscribed
+│   │                         run.rs: find_home (the account holding the rules message: Nothing,
+│   │                         One, Several); sort_new(Run, created): the mail a sync found created
+│   │                         (EmailChanges::Applied.created) in the Inbox without $neverlight-sorted,
+│   │                         facts read (From/To/Cc, Subject, List-Id, the account's own server's
+│   │                         DMARC, the sender in the cached contacts), sort, then one Email/set
+│   │                         with ifInState: move, marks, $neverlight-sorted; a moved state is read
+│   │                         again (handled or out of the Inbox: left). No match: left untouched.
+│   │                         A refused change is NotSorted, with the server's reason
 │   ├── attachment.rs       — Files to attach; received ones saved (never overwrite) or opened (documents and media only)
 │   ├── reply.rs            — Reply / reply-all recipients (#39)
 │   ├── rights.rs           — Mailbox myRights (MailboxRights, #103): check_flag / check_move, which
@@ -380,6 +388,8 @@ crates/core/
 │   │                              folder, a keyword (found alone: not on James), a JSON attachment byte
 │   │                              for byte, a header (found: not on Stalwart); then rules::load / save:
 │   │                              read back, a stale save refused, a newer format left alone
+│   ├── rules_run.rs             — rules::sort_new on a message made in the Inbox: moved and marked
+│   │                              with $neverlight-sorted in one change; run again, left alone
 │   ├── oauth_signin.rs          — OAuth discovery; sign-in + refresh (Stalwart)
 │   ├── run-server-suites.sh     — Runs the suites for a server recipe; fails unless every test ran (#42)
 │   └── fixtures/                — Real email fixtures for MIME tests

@@ -124,7 +124,8 @@ async fn a_failed_fetch_after_the_changes_leaves_the_state_where_it_was() {
         done,
         EmailChanges::Applied {
             changed: 1,
-            destroyed: 0
+            destroyed: 0,
+            created: vec!["M1".to_string()],
         }
     );
     assert_eq!(email_state(&cache).await.as_deref(), Some("e2"));

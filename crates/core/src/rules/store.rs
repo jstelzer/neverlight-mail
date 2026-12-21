@@ -143,7 +143,7 @@ pub(super) async fn commit(
 }
 
 /// One rules message, as listed.
-struct Stored {
+pub(super) struct Stored {
     mailboxes: Vec<String>,
     /// Its `rules.json`.
     blob: Option<String>,
@@ -151,9 +151,9 @@ struct Stored {
 }
 
 /// The rules messages, newest first, and the Email state they were read in.
-struct Listing {
+pub(super) struct Listing {
     state: String,
-    messages: Vec<Stored>,
+    pub(super) messages: Vec<Stored>,
 }
 
 impl Listing {
@@ -162,7 +162,7 @@ impl Listing {
     }
 }
 
-async fn list(client: &JmapClient) -> Result<Listing, JmapError> {
+pub(super) async fn list(client: &JmapClient) -> Result<Listing, JmapError> {
     let resp = client
         .call(vec![
             client.method(

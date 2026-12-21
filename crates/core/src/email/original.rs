@@ -132,7 +132,7 @@ fn from_of(email: &Value) -> Vec<String> {
 }
 
 /// Every `Authentication-Results` header, in message order.
-fn authentication_results(email: &Value) -> Vec<String> {
+pub(crate) fn authentication_results(email: &Value) -> Vec<String> {
     email
         .get("header:Authentication-Results:asText:all")
         .and_then(Value::as_array)
