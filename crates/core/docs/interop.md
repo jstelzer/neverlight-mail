@@ -18,7 +18,7 @@ weekly; `just test-interop` runs the same locally.
 | `send_identity` | ✅, 1 left out (8) | ✅, 2 left out (7, 8) | ✅, 1 left out (8) | ✅ |
 | `drafts_sync` (real send) | ✅, 1 left out (5) | ✅ | ✅ | ✅ (3), 1 left out (5) |
 | `outbox` (real send) | ✅ | ✅ | ✅ | ✅ |
-| `rules_store` (#339) | ✅, 1 left out (11) | ✅ | ✅ | ✅ |
+| `rules_store` (#339) | ✅, 1 left out (11) | ✅ | ✅, 1 left out (12) | ✅ |
 | `oauth_signin` | ✅ | n/a (2) | n/a (2) | discovery ✅, sign-in by hand (4) |
 
 1. `updating_a_missing_email_is_not_found` is left out (`just test-james`): James answers an unknown id with `invalidArguments`
@@ -56,6 +56,10 @@ weekly; `just test-interop` runs the same locally.
 11. `rules_header_is_found`: Stalwart's `Email/query` doesn't match a header
    of our own with the `header` filter (no hits after a minute), though it
    keeps and returns the header (#339).
+12. `rules_keyword_finds_only_its_messages`: the memory build's `hasKeyword`
+   condition also finds messages without the keyword (a seed message,
+   checked 2026-12-21), so the rules store checks each message's keywords
+   itself (#339).
 
 Fastmail is the production target, so its column comes from `just
 test-fastmail`: the Fastmail workflow (`.github/workflows/fastmail.yml`) runs
@@ -109,7 +113,7 @@ what catch a regression.
 | `primaryAccounts` in the session | set | set | set (memory); empty (distributed) | Read first (#101); else the personal account with the mail capability |
 | A new user's mailboxes | | | created on the first `Mailbox/get`; a `Mailbox/query` before that finds none | None needed. The test seed (`_seed-alice`) finds the inbox with `Mailbox/get` |
 | Back-reference resolving to a string where an array is expected | | rejected (`invalidArguments`), as Fastmail does | | References point at arrays |
-| A message storing data (#339, `rules_store`, checked 2026-12-20): an unsubscribed folder; a keyword of our own, read and queried (`hasKeyword`); a JSON attachment, downloaded byte for byte (UTF-8, CRLF and LF, trailing space); a header of our own, read (`header:X:asText`) and queried (`header` filter) | all kept; the `header` query finds nothing, a minute later too | all kept and found | all kept and found, if the attachment is given as `attachments`: one given in `bodyStructure` is dropped (the message is created without it) | Not built yet. The store should find its message by keyword, not header, and create it as drafts do (`textBody` + `attachments`). Fastmail: all kept and found |
+| A message storing data (#339, `rules_store`, checked 2026-12-20): an unsubscribed folder; a keyword of our own, read and queried (`hasKeyword`); a JSON attachment, downloaded byte for byte (UTF-8, CRLF and LF, trailing space); a header of our own, read (`header:X:asText`) and queried (`header` filter) | all kept; the `header` query finds nothing, a minute later too | all kept and found | all kept, if the attachment is given as `attachments`: one given in `bodyStructure` is dropped (the message is created without it); `hasKeyword` finds it, and messages without the keyword too (memory build, 2026-12-21) | The store (`rules/store.rs`) finds its message by keyword, not header, checks each one's keywords itself, and creates it as drafts do (`textBody` + `attachments`). Fastmail: all kept and found |
 | Concurrent changes to one message | `forbidden` ("Another process modified this message") | | | #24 |
 | EventSource `closeafter` other than `state` / `no` (a count) | 400 | accepted | 400 | Sends `state` or `no` only (`push::CloseAfter`, #110); Fastmail accepted the count core sent before |
 | A change pushed over EventSource | at once | on the next `jmap_pushpoll` (60 s on the test image; its `idled` can't bind its socket) | at once | None; `push_delivers_a_change_made_elsewhere` waits up to 90 s |

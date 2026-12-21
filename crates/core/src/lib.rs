@@ -188,6 +188,7 @@ pub mod rules {
         RuleProblem, RuleSet, Scope, Sender, SenderCheck, Text, When, decode, encode, problems,
         sort,
     };
+    pub use crate::engine::rules::{Found, SaveError, Version, load, save};
 }
 
 pub mod session {

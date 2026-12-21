@@ -685,9 +685,10 @@ test-james *args: james-up
     # is Fastmail's own (#177); James has no JMAP contacts (#179); the
     # memory build's search ignores collapseThreads (every email is a hit,
     # so the thread and paging cases, #222), and after the full sequence of
-    # suites a notKeyword condition stops excluding (crates/core/docs/interop.md).
+    # suites a notKeyword condition stops excluding; a hasKeyword condition
+    # also finds messages without the keyword (#339; crates/core/docs/interop.md).
     crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push search send_identity threads_paging drafts_sync outbox trusted_senders rules_store" \
-        "updating_a_missing_email_is_not_found a_masked_address_is_changed_and_read_back contacts_are_synced_and_suggested a_thread_is_one_hit pages_follow_on_in_either_order an_excluded_keyword_narrows_the_search" {{args}}
+        "updating_a_missing_email_is_not_found a_masked_address_is_changed_and_read_back contacts_are_synced_and_suggested a_thread_is_one_hit pages_follow_on_in_either_order an_excluded_keyword_narrows_the_search rules_keyword_finds_only_its_messages" {{args}}
 
 # Release builds remap the build machine's paths (dependency sources under
 # CARGO_HOME, the checkout, the target dir) so no home directory ends up in a

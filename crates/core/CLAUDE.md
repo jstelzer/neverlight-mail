@@ -128,7 +128,7 @@ crates/core/
 │   │                         tests/trusted_senders.rs). An unknown server: UnknownServer, never
 │   │                         shown. Mail written into the account, not delivered, can carry a
 │   │                         planted one. User docs: docs/trusted-senders.md
-│   ├── rules/              — Our own sorting rules (#339), no I/O yet. format.rs: RuleSet (format
+│   ├── rules/              — Our own sorting rules (#339). format.rs: RuleSet (format
 │   │                         FORMAT, rules in order); a Rule has a Scope (AllAccounts, or one
 │   │                         Account by its ServerIdentity), When (All/Any), Conditions (From with
 │   │                         SenderCheck::DmarcPass for the account's own server's pass: then
@@ -139,7 +139,16 @@ crates/core/
 │   │                         Unreadable (any field it doesn't know: a set must write back as
 │   │                         read); problems: a rule with one doesn't run, a set with any isn't
 │   │                         saved (encode). matching.rs: sort(set, Incoming) → Outcome (first
-│   │                         move wins, marks add up, Stop ends after its rule)
+│   │                         move wins, marks add up, Stop ends after its rule). store.rs: one
+│   │                         message in the home account (the client's), rules.json attached,
+│   │                         found by keyword $neverlight-rules (checked on each message: James's
+│   │                         search finds others); load → Found (Nothing, Rules, Unreadable, Newer:
+│   │                         no Version, never replaced) with a Version (every copy's id); save
+│   │                         uploads, then one Email/set with ifInState creates the new copy and
+│   │                         destroys the Version's, only if the copies are still those
+│   │                         (SaveError::Changed: another app saved first; the newer wins, no
+│   │                         merge); a moved state is read again (3 tries). Folder: the copy's,
+│   │                         unless a system one, else a top-level Neverlight, made unsubscribed
 │   ├── attachment.rs       — Files to attach; received ones saved (never overwrite) or opened (documents and media only)
 │   ├── reply.rs            — Reply / reply-all recipients (#39)
 │   ├── rights.rs           — Mailbox myRights (MailboxRights, #103): check_flag / check_move, which
@@ -368,8 +377,9 @@ crates/core/
 │   ├── trusted_senders.rs       — Mail delivered with forged sender checks: on Fastmail its own
 │   │                              DMARC pass is read, elsewhere nothing is believed (#215)
 │   ├── rules_store.rs           — What storing rules in a message needs (#339 step 1): an unsubscribed
-│   │                              folder, a keyword, a JSON attachment byte for byte, a header (found:
-│   │                              not on Stalwart)
+│   │                              folder, a keyword (found alone: not on James), a JSON attachment byte
+│   │                              for byte, a header (found: not on Stalwart); then rules::load / save:
+│   │                              read back, a stale save refused, a newer format left alone
 │   ├── oauth_signin.rs          — OAuth discovery; sign-in + refresh (Stalwart)
 │   ├── run-server-suites.sh     — Runs the suites for a server recipe; fails unless every test ran (#42)
 │   └── fixtures/                — Real email fixtures for MIME tests
