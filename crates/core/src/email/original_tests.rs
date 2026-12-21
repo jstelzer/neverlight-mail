@@ -91,6 +91,10 @@ async fn the_original_is_prepared_before_its_returned() {
     fake.on("Email/get", |_| {
         json!({ "list": [{
             "id": "M1",
+            "from": [{ "name": "Shop", "email": "News@Shop.Example" }],
+            "header:Authentication-Results:asText:all": [
+                "mx.shop.example; dmarc=pass header.from=shop.example",
+            ],
             "htmlBody": [{ "partId": "1", "type": "text/html" }],
             "bodyValues": { "1": { "value":
                 "<head><link rel=preconnect href=https://t.example/></head><p>Hi <a href=\"https://shop.example/\">shop</a></p>" } },
@@ -107,11 +111,17 @@ async fn the_original_is_prepared_before_its_returned() {
                 url: "https://shop.example/".into(),
                 text: "shop".into(),
             }],
+            from: vec!["news@shop.example".into()],
+            // This server isn't a known provider: a pass in any header is
+            // never believed.
+            dmarc: crate::engine::trust::Dmarc::UnknownServer,
         })
     );
     let args = &fake.args("Email/get")[0];
     assert_eq!(args["ids"], json!(["M1"]));
     assert_eq!(args["fetchHTMLBodyValues"], true);
+    let properties = args["properties"].as_array().expect("properties");
+    assert!(properties.contains(&json!("header:Authentication-Results:asText:all")));
 }
 
 #[tokio::test]

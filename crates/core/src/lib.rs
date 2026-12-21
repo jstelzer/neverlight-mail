@@ -45,6 +45,7 @@ mod engine {
     pub(crate) mod submit;
     pub(crate) mod sync;
     pub(crate) mod threads;
+    pub(crate) mod trust;
     pub(crate) mod types;
     pub(crate) mod vacation;
     pub(crate) mod vault;
@@ -155,6 +156,13 @@ pub mod policy {
         Doing, Finish, MarkRead, NewMail, NewMailWatch, Notify, POLL_INTERVAL, PUSH_REPROBE_AFTER,
         REFRESH_STUCK_AFTER, ReadGuard, ReadTicket, RefreshDecision, RefreshGate, RefreshTicket,
         Response, Retry, RetryTicket, SyncRetry, Urgency, reconnect_delay, respond,
+    };
+}
+
+pub mod trust {
+    pub use crate::engine::trust::{
+        Decision, Dmarc, TrustLevel, TrustedSender, Untrusted, decide, level_for, sender_of, trust,
+        untrust,
     };
 }
 

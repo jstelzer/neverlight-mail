@@ -10,6 +10,7 @@ pub use neverlight_mail_html_safe_md::OriginalLink;
 use serde_json::Value;
 
 use crate::engine::client::{JmapClient, JmapError};
+use crate::engine::trust::{Dmarc, provider};
 
 /// The largest inline part fetched for the original; a bigger one is left
 /// out (its image shows as missing).
@@ -37,6 +38,10 @@ pub struct Original {
     /// Its web and mail links, in order, each once: for a frontend that
     /// shows the original as an image and lists them (the TUI, #36).
     pub links: Vec<OriginalLink>,
+    /// Its From addresses, lowercased, as the server parsed them (#215).
+    pub from: Vec<String>,
+    /// DMARC as the account's own mail server recorded it (#215).
+    pub dmarc: Dmarc,
 }
 
 /// A part the HTML can show as `cid:<content_id>`.
@@ -54,7 +59,8 @@ pub async fn get_original(client: &JmapClient, email_id: &str) -> Result<Origina
         "Email/get",
         serde_json::json!({
             "ids": [email_id],
-            "properties": ["id", "htmlBody", "bodyValues", "attachments"],
+            "properties": ["id", "htmlBody", "bodyValues", "attachments", "from",
+                           "header:Authentication-Results:asText:all"],
             "fetchHTMLBodyValues": true,
             "bodyProperties": ["partId", "blobId", "type", "cid", "size"],
         }),
@@ -91,7 +97,13 @@ pub async fn get_original(client: &JmapClient, email_id: &str) -> Result<Origina
         }
     }
     let links = neverlight_mail_html_safe_md::original_links(&html);
-    Ok(OriginalBody::Html(Original { html, parts, links }))
+    Ok(OriginalBody::Html(Original {
+        html,
+        parts,
+        links,
+        from: from_of(email),
+        dmarc: Dmarc::read(&authentication_results(email), provider::of_client(client)),
+    }))
 }
 
 /// The message's HTML: its `htmlBody` parts of type `text/html`, in order.
@@ -105,6 +117,30 @@ fn html_of(email: &Value) -> Option<String> {
         .filter_map(|id| values.get(id)?.get("value")?.as_str())
         .collect();
     (!html.is_empty()).then_some(html)
+}
+
+/// The From addresses, lowercased.
+fn from_of(email: &Value) -> Vec<String> {
+    email
+        .get("from")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|a| a.get("email").and_then(Value::as_str))
+        .map(|e| e.trim().to_lowercase())
+        .collect()
+}
+
+/// Every `Authentication-Results` header, in message order.
+fn authentication_results(email: &Value) -> Vec<String> {
+    email
+        .get("header:Authentication-Results:asText:all")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect()
 }
 
 /// A part to fetch for the original.
