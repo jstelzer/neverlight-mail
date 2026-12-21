@@ -17,6 +17,7 @@ fn main() {
         "src/bridge/declarations/push_subscription.rs",
         "src/bridge/declarations/search.rs",
         "src/bridge/declarations/setup.rs",
+        "src/bridge/declarations/trust.rs",
         "src/bridge/declarations/vacation.rs",
     ];
     for path in &bridges {

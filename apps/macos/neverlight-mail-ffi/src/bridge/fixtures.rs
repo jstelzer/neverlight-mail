@@ -356,6 +356,19 @@ pub fn ffi_fixture_original() -> super::FfiOriginal {
     }))
 }
 
+pub fn ffi_fixture_original_from_shop() -> super::FfiOriginal {
+    use neverlight_mail_core::email::{Original, OriginalBody};
+    super::FfiOriginal::new(OriginalBody::Html(Original {
+        html: "<p>Sale</p>".into(),
+        parts: vec![],
+        links: vec![],
+        from: vec!["news@shop.example".into()],
+        dmarc: neverlight_mail_core::trust::Dmarc::Pass {
+            domain: "shop.example".into(),
+        },
+    }))
+}
+
 pub fn ffi_fixture_original_no_html() -> super::FfiOriginal {
     super::FfiOriginal::new(neverlight_mail_core::email::OriginalBody::NoHtml)
 }

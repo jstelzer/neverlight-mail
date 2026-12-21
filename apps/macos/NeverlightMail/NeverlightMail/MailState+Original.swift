@@ -14,6 +14,8 @@ struct OriginalSheet: Identifiable {
     let accountId: String
     let emailId: String
     let subject: String
+    /// Its From, for the Trust Sender menu (#215).
+    let from: String
     var remote: RemoteContent = .blocked
     var load: Load = .loading
     /// This opening of the sheet (#242). An email id is only unique within
@@ -43,7 +45,8 @@ extension MailState {
     func openOriginal(
         _ message: MessageInfo, load: @escaping @MainActor () async -> OriginalSheet.Load
     ) -> Task<Void, Never> {
-        let sheet = OriginalSheet(accountId: message.accountId, emailId: message.emailId, subject: message.subject)
+        let sheet = OriginalSheet(
+            accountId: message.accountId, emailId: message.emailId, subject: message.subject, from: message.from)
         originalSheet = sheet
         return Task {
             let loaded = await load()
@@ -71,7 +74,7 @@ extension MailState {
 
     /// The rule list blocking remote content, compiled on first use into the
     /// app's caches (WebKit reuses the compiled form there).
-    private func originalRules() async throws -> WKContentRuleList {
+    func originalRules() async throws -> WKContentRuleList {
         if let rules = originalRuleList { return rules }
         let caches = try FileManager.default.url(
             for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)

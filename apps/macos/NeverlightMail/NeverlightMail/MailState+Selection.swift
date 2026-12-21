@@ -203,6 +203,7 @@ extension MailState {
                 loaded: previous[msg.emailId]?.loaded ?? false
             )
         }
+        pruneInlineOriginals()
         if !conversation.contains(where: { $0.id == activeConversationId }) {
             activeConversationId = conversation.last?.id
         }

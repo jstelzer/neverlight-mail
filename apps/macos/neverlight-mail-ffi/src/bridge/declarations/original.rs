@@ -51,6 +51,8 @@ mod ffi_original {
         fn ffi_fixture_original() -> FfiOriginal;
         fn ffi_fixture_original_no_html() -> FfiOriginal;
         fn ffi_fixture_original_unshowable() -> FfiOriginal;
+        // From news@shop.example, DMARC passed for shop.example (#215).
+        fn ffi_fixture_original_from_shop() -> FfiOriginal;
     }
 }
 

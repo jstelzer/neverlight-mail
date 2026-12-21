@@ -121,6 +121,11 @@ final class MailState {
     // When an opened conversation is marked read (#325): this device's own
     var markReadChoice: FfiMarkRead = MarkReadPreferences().choice
     @ObservationIgnored let markReadPreferences = MarkReadPreferences()
+    // Trusted senders (#215): each account's list, this device's own, and
+    // the open conversation's originals shown for them
+    var trustLists: [String: String] = [:]
+    @ObservationIgnored var trustPreferences = TrustPreferences()
+    var inlineOriginals: [String: InlineOriginal] = [:]
     /// The first-run flow (#323), shown once after a connect that reached an account.
     var showingFirstRun = false
     /// Notification choices, one at a time in the order made (#323).

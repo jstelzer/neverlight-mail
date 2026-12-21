@@ -1,6 +1,5 @@
-//! The swift-bridge declarations, alone so the lint expectation in `bridge/mod.rs`
-//! covers only bridges and their glue. One bridge per file: this one, and the
-//! others (one per feature, named for it), which reuse its types (`already_declared`).
+//! The swift-bridge declarations, alone so `bridge/mod.rs`'s lint expectation covers only bridges
+//! and glue. One bridge per file, one per feature, reusing this one's types (`already_declared`).
 
 use super::*;
 
@@ -15,6 +14,7 @@ mod push;
 mod push_subscription;
 mod search;
 mod setup;
+pub(super) mod trust;
 mod vacation;
 pub(super) use contacts::{FfiContact, FfiContactsSync};
 pub(super) use folders::FfiFolderChange;

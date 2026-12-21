@@ -85,29 +85,7 @@ struct MessagePreview: View {
 
             if entry.loaded {
                 if let body = entry.body {
-                    if !body.markdown.isEmpty {
-                        MarkdownBody(markdown: body.markdown, onMail: state.openMailto)
-                            .font(.body)
-                    } else {
-                        Text(body.plain)
-                            .font(.body)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-
-                    if !body.attachments.isEmpty {
-                        AttachmentsSection(attachments: body.attachments, state: state)
-                    }
-
-                    // The message's own HTML, in a view that blocks remote
-                    // content until asked (#35).
-                    Button {
-                        state.showOriginal(entry.message)
-                    } label: {
-                        Label("Show Original", systemImage: "doc.richtext")
-                    }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
+                    ConversationCardBody(state: state, message: entry.message, content: body)
                 } else {
                     Text("Failed to load message body")
                         .font(.body)

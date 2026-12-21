@@ -17,6 +17,10 @@ impl FfiOriginal {
         Self { body }
     }
 
+    pub(super) fn body(&self) -> &OriginalBody {
+        &self.body
+    }
+
     fn parts(&self) -> &[InlinePart] {
         match &self.body {
             OriginalBody::Html(original) => &original.parts,

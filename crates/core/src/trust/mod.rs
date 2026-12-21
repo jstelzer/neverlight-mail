@@ -75,6 +75,18 @@ pub fn untrust(list: &mut Vec<TrustedSender>, address: &str) {
     list.retain(|t| t.address != address);
 }
 
+/// A list as a client stores it outside `ClientPrefs` (the Mac's
+/// UserDefaults): JSON, which `decode` reads back.
+pub fn encode(list: &[TrustedSender]) -> String {
+    serde_json::to_string(list).unwrap_or_default()
+}
+
+/// A list `encode` wrote; anything it can't read is an empty list, so a
+/// garbled store trusts no one.
+pub fn decode(data: &str) -> Vec<TrustedSender> {
+    serde_json::from_str(data).unwrap_or_default()
+}
+
 /// What a message from a trusted sender shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {

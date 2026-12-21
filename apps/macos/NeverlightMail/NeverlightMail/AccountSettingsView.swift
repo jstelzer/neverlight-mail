@@ -216,6 +216,8 @@ private struct AccountSettingsForm: View {
                 Text("Off: older mail loads as you scroll. On: it is fetched in the background, newest first.")
             }
 
+            TrustedSendersSection(state: state, accountId: account.id)
+
             Section {
                 switch draft.auth {
                 case .token:

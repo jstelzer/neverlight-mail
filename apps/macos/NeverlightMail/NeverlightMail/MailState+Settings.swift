@@ -59,6 +59,9 @@ extension MailState {
             settingsStatus = .failed(errorMessage(error))
             return
         }
+        // Its trusted senders (#215) go with it.
+        trustPreferences.remove(accountId)
+        trustLists[accountId] = nil
         loadAccountSettings()
         settingsStatus = .idle
         await connect()
