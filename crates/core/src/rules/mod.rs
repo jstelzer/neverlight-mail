@@ -9,8 +9,8 @@ pub(crate) mod store;
 
 pub use format::{
     Action, Condition, FORMAT, Loaded, Problem, Rule, RuleProblem, RuleSet, Scope, SenderCheck,
-    Text, When, decode, encode, new_rule_id, problems,
+    Text, When, decode, encode, new_rule_id, problem_lines, problems,
 };
 pub use matching::{Address, Incoming, Mark, Outcome, Sender, sort};
-pub use run::{Home, NotSorted, Run, Sorted, find_home, holds_rules, sort_new};
+pub use run::{Home, NotSorted, Run, Settled, Sorted, find_home, holds_rules, settle, sort_new};
 pub use store::{Found, SaveError, Version, is_rules_folder, load, save};

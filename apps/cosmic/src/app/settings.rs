@@ -88,7 +88,15 @@ impl AppModel {
             .push(widget::text::caption(
                 "While the app runs. Shows the account and how many, never who or what.",
             ))
-            .push(self.trusted_senders_view());
+            .push(self.trusted_senders_view())
+            .push(widget::text::heading("Sorting rules"))
+            .push(
+                widget::button::standard("Edit sorting rules…")
+                    .on_press(Message::Rules(crate::app::RulesMsg::Open)),
+            )
+            .push(widget::text::caption(
+                "One set for every account and every Neverlight Mail app, kept in your mail.",
+            ));
         Some(
             widget::dialog()
                 .title("Settings")

@@ -244,6 +244,18 @@ pub fn problems(set: &RuleSet) -> Vec<RuleProblem> {
     found
 }
 
+/// Each problem as a line a client shows: `Rule 2 (Bank): a move names no
+/// folder`, the rule's place counted from one.
+pub fn problem_lines(set: &RuleSet) -> Vec<String> {
+    problems(set)
+        .into_iter()
+        .map(|p| match set.rules[p.index].name.trim() {
+            "" => format!("Rule {}: {}", p.index + 1, p.problem),
+            name => format!("Rule {} ({name}): {}", p.index + 1, p.problem),
+        })
+        .collect()
+}
+
 /// What's wrong with one rule by itself.
 pub(crate) fn rule_problems(rule: &Rule) -> Vec<Problem> {
     let moves: Vec<&str> = rule

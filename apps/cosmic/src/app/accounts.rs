@@ -76,6 +76,9 @@ impl AppModel {
         }
         let removed = self.accounts.remove(idx);
         let removed_id = removed.config.id.clone();
+        // So are its sorting rules, if it held them (#339).
+        self.rules.forget(&removed_id);
+        self.settle_rules();
         // Its trusted senders go with it (#215).
         if self.prefs.trusted_senders.remove(&removed_id).is_some()
             && let Err(e) = self

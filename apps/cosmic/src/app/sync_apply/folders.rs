@@ -29,7 +29,7 @@ impl AppModel {
         let Some(idx) = self.account_index(&account_id) else {
             return Task::none();
         };
-        self.accounts[idx].folders = folders;
+        self.accounts[idx].folders = crate::app::rules::without_rules_folder(folders);
         self.accounts[idx].rebuild_folder_map();
 
         // Auto-select INBOX of first account if nothing selected
@@ -89,6 +89,7 @@ impl AppModel {
             }
             return Task::none();
         };
+        let folders = crate::app::rules::without_rules_folder(folders);
         let notice = self.announce_new_mail(idx, &folders);
         self.accounts[idx].folders = folders;
         self.accounts[idx].rebuild_folder_map();

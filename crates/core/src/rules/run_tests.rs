@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use super::*;
 use crate::engine::contacts::{BookChanges, Card, Replace};
 use crate::engine::rules::format::{Action, Condition, Rule, Scope, SenderCheck, Text, When};
+use crate::engine::rules::store::Version;
 use crate::engine::store::StateBase;
 use crate::fake_jmap::FakeJmap;
 
@@ -337,4 +338,37 @@ async fn home_is_the_account_holding_the_rules() {
         find_home(&[&b, &a, &c]).await.expect("found"),
         Home::Several(vec![0, 2])
     );
+}
+
+#[test]
+fn the_home_is_the_one_account_holding_rules() {
+    let nothing = || Found::Nothing(Version::default());
+    let held = Found::Rules {
+        set: rules(vec![rule("r1", vec![from_bank()], vec![Action::Star])]),
+        version: Version::default(),
+    };
+    assert_eq!(
+        settle(vec![("a", nothing()), ("b", nothing())]),
+        Settled::NoRules
+    );
+    let home = settle(vec![("a", nothing()), ("b", held.clone())]);
+    assert_eq!(home, Settled::Home("b", held.clone()));
+    assert_eq!(home.runs().map(|set| set.rules.len()), Some(1));
+
+    let newer = Found::Newer { format: 9 };
+    assert_eq!(
+        settle(vec![("a", newer.clone())]).runs(),
+        None,
+        "a newer set never runs"
+    );
+    let unreadable = Found::Unreadable {
+        why: "bad".into(),
+        version: Version::default(),
+    };
+    assert_eq!(
+        settle(vec![("a", held), ("b", nothing()), ("c", unreadable)]),
+        Settled::Several(vec!["a", "c"]),
+        "an unreadable set still holds the account"
+    );
+    assert_eq!(Settled::<&str>::Several(vec!["a", "c"]).runs(), None);
 }

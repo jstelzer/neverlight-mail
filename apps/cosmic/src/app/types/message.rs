@@ -82,6 +82,9 @@ pub enum Message {
         account_id: AccountId,
         mailbox_id: String,
         epoch: u64,
+        /// What the sorting rules couldn't do to the mail this sync found
+        /// (#339), shown even when the page is stale.
+        sorted: Vec<String>,
         result: Result<(Vec<ThreadSummary>, PageEnd), Failure>,
     },
     LoadMoreThreads,
@@ -157,6 +160,8 @@ pub enum Message {
     Trust(crate::app::TrustMsg),
     /// Creating, renaming, deleting a folder (#331).
     Folder(crate::app::FolderMsg),
+    /// The sorting rules: finding, running and editing them (#339).
+    Rules(crate::app::RulesMsg),
 
     /// EventSource push: server state changed, trigger delta sync.
     PushStateChanged(AccountId),

@@ -200,6 +200,7 @@ impl AppModel {
             auto_read_suppressed: false,
             prefs: Default::default(),
             settings_dialog: Default::default(),
+            rules: Default::default(),
 
             panes,
             diagnostics_collapsed: true,
