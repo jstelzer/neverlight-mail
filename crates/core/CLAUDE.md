@@ -128,6 +128,18 @@ crates/core/
 │   │                         tests/trusted_senders.rs). An unknown server: UnknownServer, never
 │   │                         shown. Mail written into the account, not delivered, can carry a
 │   │                         planted one. User docs: docs/trusted-senders.md
+│   ├── rules/              — Our own sorting rules (#339), no I/O yet. format.rs: RuleSet (format
+│   │                         FORMAT, rules in order); a Rule has a Scope (AllAccounts, or one
+│   │                         Account by its ServerIdentity), When (All/Any), Conditions (From with
+│   │                         SenderCheck::DmarcPass for the account's own server's pass: then
+│   │                         only what it vouches for, `is` the address, `contains` its domain), To/Cc,
+│   │                         Subject, ListId, SenderInContacts: nothing a client keeps for itself)
+│   │                         and Actions (Move by mailbox ID, one account's rules only; MarkRead,
+│   │                         Star, Stop). decode: Newer (neither run nor overwritten) or
+│   │                         Unreadable (any field it doesn't know: a set must write back as
+│   │                         read); problems: a rule with one doesn't run, a set with any isn't
+│   │                         saved (encode). matching.rs: sort(set, Incoming) → Outcome (first
+│   │                         move wins, marks add up, Stop ends after its rule)
 │   ├── attachment.rs       — Files to attach; received ones saved (never overwrite) or opened (documents and media only)
 │   ├── reply.rs            — Reply / reply-all recipients (#39)
 │   ├── rights.rs           — Mailbox myRights (MailboxRights, #103): check_flag / check_move, which
