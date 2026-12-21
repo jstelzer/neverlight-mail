@@ -338,7 +338,7 @@ test-integration *args:
         NEVERLIGHT_MAIL_USER="$(from_1password NEVERLIGHT_MAIL_USER op://Private/fastmail/username)"
     fi
     export NEVERLIGHT_MAIL_JMAP_TOKEN NEVERLIGHT_MAIL_USER
-    exec cargo test --locked -p neverlight-mail-core --features server-tests --test mailbox_query_body --test flags_move_delete --test sync_push --test search --test send_identity --test threads_paging --test drafts_sync --test outbox --test oauth_signin {{args}}
+    exec cargo test --locked -p neverlight-mail-core --features server-tests --test mailbox_query_body --test flags_move_delete --test sync_push --test search --test send_identity --test threads_paging --test drafts_sync --test outbox --test rules_store --test oauth_signin {{args}}
 
 # The core integration suites against Fastmail as two test users on our own
 # account (#110): alice runs them and sends to bob, and the delivery check
@@ -368,7 +368,7 @@ test-fastmail *args:
     # discovery still runs); and Fastmail shares no mailboxes over JMAP
     # (neither RFC 9670 nor James's extension). The test users' tokens
     # carry the vacation response's, Masked Email's and contacts' scopes.
-    exec crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push search send_identity threads_paging drafts_sync outbox trusted_senders oauth_signin" \
+    exec crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push search send_identity threads_paging drafts_sync outbox trusted_senders rules_store oauth_signin" \
         "attachments_over_the_servers_limit_are_refused_before_upload signs_in_then_refreshes denied_consent_ends_the_flow a_grant_sealed_for_another_host_signs_in_there a_mailbox_shared_read_only_refuses_changes" {{args}}
 
 # Seed the Fastmail test user alice's inbox with the local servers' seed
@@ -499,9 +499,11 @@ test-stalwart *args: stalwart-up
     # oauth_signin's sign-in tests sign in through Stalwart's own sign-in
     # API. Left out: Stalwart's per-message limit (50 MB) is above the local
     # 25 MB cap, so the over-limit refusal can't be the server's; Masked
-    # Email is Fastmail's own (#177).
-    crates/core/tests/run-server-suites.sh test-ca,server-tests "mailbox_query_body flags_move_delete sync_push search send_identity threads_paging drafts_sync outbox trusted_senders oauth_signin" \
-        "attachments_over_the_servers_limit_are_refused_before_upload a_masked_address_is_changed_and_read_back" {{args}}
+    # Email is Fastmail's own (#177); and Stalwart's Email/query doesn't
+    # match a header of our own (`header` filter: no hits after a minute),
+    # though it keeps and returns one (#339).
+    crates/core/tests/run-server-suites.sh test-ca,server-tests "mailbox_query_body flags_move_delete sync_push search send_identity threads_paging drafts_sync outbox trusted_senders rules_store oauth_signin" \
+        "attachments_over_the_servers_limit_are_refused_before_upload a_masked_address_is_changed_and_read_back rules_header_is_found" {{args}}
 
 # The core integration suites against every test server, one after the
 # other: what the Interop workflow runs, one job per server. Runs them all
@@ -606,7 +608,7 @@ test-cyrus *args: cyrus-up
     # Not oauth_signin: Cyrus takes passwords only. Left out: the test image
     # turns the vacation response off (jmap_vacation: no, "buggy"), so its
     # session doesn't offer one; Masked Email is Fastmail's own (#177).
-    crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push search send_identity threads_paging drafts_sync outbox trusted_senders" \
+    crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push search send_identity threads_paging drafts_sync outbox trusted_senders rules_store" \
         "the_vacation_response_is_saved_and_read_back a_masked_address_is_changed_and_read_back" {{args}}
 
 james_dir := "crates/core/tests/james"
@@ -684,7 +686,7 @@ test-james *args: james-up
     # memory build's search ignores collapseThreads (every email is a hit,
     # so the thread and paging cases, #222), and after the full sequence of
     # suites a notKeyword condition stops excluding (crates/core/docs/interop.md).
-    crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push search send_identity threads_paging drafts_sync outbox trusted_senders" \
+    crates/core/tests/run-server-suites.sh server-tests "mailbox_query_body flags_move_delete sync_push search send_identity threads_paging drafts_sync outbox trusted_senders rules_store" \
         "updating_a_missing_email_is_not_found a_masked_address_is_changed_and_read_back contacts_are_synced_and_suggested a_thread_is_one_hit pages_follow_on_in_either_order an_excluded_keyword_narrows_the_search" {{args}}
 
 # Release builds remap the build machine's paths (dependency sources under
