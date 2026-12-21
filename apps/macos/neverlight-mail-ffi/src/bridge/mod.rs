@@ -12,6 +12,7 @@ mod outbox;
 mod policy;
 mod push;
 mod push_subscription;
+mod rules;
 mod search;
 mod session;
 mod settings;
@@ -32,6 +33,9 @@ pub use original::FfiOriginal;
 pub use outbox::FfiOutboxList;
 pub use policy::*;
 pub use push::{FfiPushWaiter, ffi_fixture_push_change, ffi_push_waiter};
+pub use rules::{
+    FfiRuleSetBuilder, FfiRules, ffi_fixture_rules, ffi_is_rules_folder, ffi_rule_set_builder,
+};
 pub use search::{FfiSearch, FfiSearchRows};
 pub use settings::*;
 pub use setup::*;

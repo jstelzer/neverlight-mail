@@ -153,6 +153,9 @@ struct NeverlightMailApp: App {
                 PushSettingsView(state: state)
                     .frame(width: 680, height: 460)
                     .tabItem { Label("Notifications", systemImage: "bell.badge") }
+                SortingRulesView(state: state)
+                    .frame(width: 680, height: 460)
+                    .tabItem { Label("Rules", systemImage: "line.3.horizontal.decrease.circle") }
                 UpdateSettingsView(updates: updates)
                     .frame(width: 680, height: 460)
                     .tabItem { Label("Updates", systemImage: "arrow.down.circle") }

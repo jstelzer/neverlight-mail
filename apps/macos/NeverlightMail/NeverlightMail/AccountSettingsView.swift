@@ -128,6 +128,10 @@ struct AccountSettingsView: View {
                         PushSettingsView(state: state)
                             .navigationTitle("Notifications")
                     }
+                    NavigationLink("Sorting Rules") {
+                        SortingRulesView(state: state)
+                            .navigationTitle("Sorting Rules")
+                    }
                 }
             }
             .navigationTitle("Settings")

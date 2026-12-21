@@ -105,7 +105,8 @@ pub enum Text {
 }
 
 impl Text {
-    pub(crate) fn value(&self) -> &str {
+    /// The text looked for.
+    pub fn value(&self) -> &str {
         match self {
             Self::Is(v) | Self::Contains(v) => v,
         }
@@ -135,6 +136,12 @@ pub enum Action {
     Star,
     /// No later rule runs on the message.
     Stop,
+}
+
+/// A new rule's ID: random, so two clients adding rules at once can't pick
+/// the same one.
+pub fn new_rule_id() -> String {
+    uuid::Uuid::new_v4().to_string()
 }
 
 /// What a client made of a stored set.

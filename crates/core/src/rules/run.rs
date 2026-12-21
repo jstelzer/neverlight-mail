@@ -43,11 +43,16 @@ pub enum Home {
     Several(Vec<usize>),
 }
 
+/// Whether `client`'s account holds the rules message.
+pub async fn holds_rules(client: &JmapClient) -> Result<bool, JmapError> {
+    Ok(!list(client).await?.messages.is_empty())
+}
+
 /// Look for the rules in each account.
 pub async fn find_home(clients: &[&JmapClient]) -> Result<Home, JmapError> {
     let mut holding = Vec::new();
     for (index, client) in clients.iter().enumerate() {
-        if !list(client).await?.messages.is_empty() {
+        if holds_rules(client).await? {
             holding.push(index);
         }
     }
