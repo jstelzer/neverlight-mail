@@ -20,6 +20,7 @@ mod setup;
 mod subscriptions;
 mod sync;
 mod sync_apply;
+pub(crate) mod trusted;
 mod types;
 mod vacation;
 mod view;
@@ -34,6 +35,7 @@ pub use navigation::{KeyHelp, Triage};
 pub use original::OriginalMsg;
 pub use outbox::{Outbox, OutboxMsg};
 pub use settings::{SettingsDialog, SettingsMsg};
+pub use trusted::{InlineOriginal, InlineOriginals, TrustMsg};
 pub use types::*;
 pub use vacation::{AutoReplyMsg, AutoReplyState};
 
@@ -126,6 +128,7 @@ impl AppModel {
             Message::MaskedEmail(m) => self.handle_masked_email(m),
             Message::Contacts(m) => self.handle_contacts(m),
             Message::Original(m) => self.handle_original(m),
+            Message::Trust(m) => self.handle_trust(m),
             Message::Folder(m) => self.handle_folder(m),
             #[cfg(target_os = "linux")]
             Message::ComposeFileTransfer(_) | Message::ComposeFileTransferResolved(_) => {

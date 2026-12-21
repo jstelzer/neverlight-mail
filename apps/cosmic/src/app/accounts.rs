@@ -76,6 +76,14 @@ impl AppModel {
         }
         let removed = self.accounts.remove(idx);
         let removed_id = removed.config.id.clone();
+        // Its trusted senders go with it (#215).
+        if self.prefs.trusted_senders.remove(&removed_id).is_some()
+            && let Err(e) = self
+                .prefs
+                .save(neverlight_mail_core::config::Client::Cosmic)
+        {
+            log::warn!("Failed to forget the removed account's trusted senders: {e}");
+        }
 
         // Keep compose account index valid.
         if self.accounts.is_empty() {

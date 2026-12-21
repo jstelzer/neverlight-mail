@@ -53,7 +53,7 @@ impl AppModel {
 
     /// Save the choices; the status line says `done`, or that it's only for
     /// this run.
-    fn save_prefs(&mut self, done: String) {
+    pub(super) fn save_prefs(&mut self, done: String) {
         self.status_message = match self.prefs.save(Client::Cosmic) {
             Ok(()) => done,
             Err(e) => format!("{done} (not saved: {e})"),
@@ -87,7 +87,8 @@ impl AppModel {
             )
             .push(widget::text::caption(
                 "While the app runs. Shows the account and how many, never who or what.",
-            ));
+            ))
+            .push(self.trusted_senders_view());
         Some(
             widget::dialog()
                 .title("Settings")
@@ -98,6 +99,53 @@ impl AppModel {
                 )
                 .into(),
         )
+    }
+}
+
+impl AppModel {
+    /// Each account's trusted senders (#215), each with its choice.
+    fn trusted_senders_view(&self) -> Element<'_, Message> {
+        let mut column = widget::Column::new()
+            .spacing(8)
+            .push(widget::text::heading("Trusted senders"));
+        let mut any = false;
+        for account in &self.accounts {
+            let id = account.config.id.as_str();
+            let list = self.trust_list(id);
+            if list.is_empty() {
+                continue;
+            }
+            any = true;
+            column = column.push(widget::text::body(account.config.label.as_str()));
+            for sender in list {
+                column = column.push(
+                    widget::Row::new()
+                        .spacing(8)
+                        .align_y(cosmic::iced::Alignment::Center)
+                        .push(
+                            widget::text::body(sender.address.as_str())
+                                .width(cosmic::iced::Length::Fill),
+                        )
+                        .push(crate::ui::trusted::picker(
+                            id,
+                            sender.address.clone(),
+                            Some(sender.level),
+                        )),
+                );
+            }
+        }
+        if !any {
+            column = column.push(widget::text::caption(
+                "None yet: a message's Trust sender choice adds its address.",
+            ));
+        }
+        column
+            .push(widget::text::caption(
+                "Their messages show as the original by themselves, but only when your mail \
+                 server confirms who sent them (DMARC), on a provider Neverlight Mail knows \
+                 (Fastmail for now). This client's own list; changes apply at once.",
+            ))
+            .into()
     }
 }
 

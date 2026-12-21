@@ -60,6 +60,10 @@ impl AppModel {
                             account_id: account.map_or("", |a| a.config.id.as_str()),
                             list: account.map_or(&[], |a| a.masked.list()),
                         },
+                        crate::ui::message_view::Trust {
+                            senders: &self.prefs.trusted_senders,
+                            inline: &self.inline,
+                        },
                         // The card's remote line is for the window; the
                         // dialog has its own banner.
                         self.original
