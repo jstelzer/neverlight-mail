@@ -188,7 +188,9 @@ pub mod rules {
         RuleProblem, RuleSet, Scope, Sender, SenderCheck, Text, When, decode, encode, problems,
         sort,
     };
-    pub use crate::engine::rules::{Found, SaveError, Version, load, save};
+    pub use crate::engine::rules::{
+        Found, Home, NotSorted, Run, SaveError, Sorted, Version, find_home, load, save, sort_new,
+    };
 }
 
 pub mod session {

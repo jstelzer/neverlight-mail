@@ -177,8 +177,13 @@ pub enum EmailChanges {
     /// No `Email` state yet: nothing to catch up on. The first thread page
     /// fetched (`threads::threads_page`) seeds it.
     NotStarted,
-    /// Changes applied (possibly none).
-    Applied { changed: usize, destroyed: usize },
+    /// Changes applied (possibly none). `created`: the emails new in the
+    /// account since the last sync, for the sorting rules (`rules::sort_new`).
+    Applied {
+        changed: usize,
+        destroyed: usize,
+        created: Vec<String>,
+    },
     /// The server couldn't calculate changes. The account's cached emails,
     /// coverage, membership and `Email` state were dropped (#274); every
     /// mailbox re-fetches its head on its next page.
@@ -207,6 +212,7 @@ pub async fn sync_email_changes(
 
     let mut changed = 0;
     let mut destroyed = 0;
+    let mut created = Vec::new();
     for iteration in 0..50 {
         // At most one Email/get's worth of changes per round (#98): the
         // server pages the rest with hasMoreChanges.
@@ -233,6 +239,7 @@ pub async fn sync_email_changes(
             .ok_or_else(|| JmapError::Protocol("Missing Email/changes response".into()))?;
         let changes = parse_changes_response(&mc.1)?;
 
+        let batch_created = changes.created.clone();
         let fetch_ids: Vec<String> = changes
             .created
             .iter()
@@ -273,16 +280,25 @@ pub async fn sync_email_changes(
         }
         changed += batch_changed;
         destroyed += batch_destroyed;
+        created.extend(batch_created);
 
         if !changes.has_more_changes {
-            return Ok(EmailChanges::Applied { changed, destroyed });
+            return Ok(EmailChanges::Applied {
+                changed,
+                destroyed,
+                created,
+            });
         }
         log::info!("Email/changes hasMoreChanges for {account_id} (iteration {iteration})");
         since_state = changes.new_state.0;
     }
 
     log::warn!("Email/changes for {account_id}: still more after 50 batches; resuming next sync");
-    Ok(EmailChanges::Applied { changed, destroyed })
+    Ok(EmailChanges::Applied {
+        changed,
+        destroyed,
+        created,
+    })
 }
 
 /// The uncached emails of threads that just got a new email (#13): a reply
