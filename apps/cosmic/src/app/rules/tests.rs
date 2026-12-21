@@ -330,3 +330,23 @@ fn a_save_goes_to_the_home_or_the_account_picked() {
     });
     assert!(app.rules_target().is_err(), "a newer set is never replaced");
 }
+
+#[test]
+fn a_removed_accounts_late_answers_are_dropped() {
+    let mut app = model(vec![account("a", ConnectionState::Connected)]);
+    let _ = app.handle_rules(RulesMsg::Looked {
+        account_id: "gone".into(),
+        result: Ok(holding(set(vec![star_bank("r1")]))),
+    });
+    let _ = app.handle_rules(RulesMsg::Saved {
+        account_id: "gone".into(),
+        set: set(vec![star_bank("r1")]),
+        result: Ok(Version::default()),
+    });
+    let _ = app.handle_rules(RulesMsg::Looked {
+        account_id: "a".into(),
+        result: Ok(Found::Nothing(Version::default())),
+    });
+    assert_eq!(app.rules.settled(), Settled::NoRules);
+    assert_eq!(runs(&app), None);
+}

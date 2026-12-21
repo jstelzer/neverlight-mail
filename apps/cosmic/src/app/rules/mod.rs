@@ -211,6 +211,14 @@ pub enum RulesMsg {
 impl AppModel {
     pub(in crate::app) fn handle_rules(&mut self, message: RulesMsg) -> Task<Message> {
         match message {
+            // A removed account's late answer is dropped: it must not hold
+            // rules again.
+            RulesMsg::Looked { account_id, .. } | RulesMsg::Saved { account_id, .. }
+                if self.account_index(&account_id).is_none() =>
+            {
+                log::info!("Sorting rules: dropped an answer for removed account {account_id}");
+                Task::none()
+            }
             RulesMsg::Looked { account_id, result } => {
                 if let Err(e) = &result {
                     log::warn!("Looking for sorting rules failed: {e}");
