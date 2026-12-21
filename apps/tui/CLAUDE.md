@@ -79,6 +79,16 @@ src/
     │                  the page is one tall image cropped to the scroll (ui/original.rs), a
     │                  new snapshot when the pane's width changes; links numbered under it with
     │                  their text (html-safe-md `original_links`), since most are tracker redirects
+    ├── trusted.rs   — Trusted senders (#215, core `trust`): `t` opens `TrustPanel`, an account's
+    │                  list (the open message's sender on top); Enter steps a row's level, and
+    │                  only closing applies and saves (`apply_trust_panel`, `ClientPrefs.trusted_senders`),
+    │                  so a level stepped past never loads anything. Closing or leaving the
+    │                  conversation stops its trusted original (`close_trusted_original`). `show_trusted`, after each conversation shown:
+    │                  the newest message inline by itself (`Origin::Trusted`), once per message
+    │                  (`tried`); the session runs core `trust::decide` on the fetched original
+    │                  before the helper starts (`Update::NotTrusted` says why), and remote
+    │                  content only at its level. A trust change closes one shown by itself;
+    │                  `O`'s (`Origin::Asked`) are left alone
     ├── mailto.rs    — `mailto:` links (#330): the argument's, and one followed in the original
     │                  (`follow_link`: mail to compose, the web out). It waits in `pending_mailto`
     │                  while compose is open (compose takes every key, so nothing else blocks it);

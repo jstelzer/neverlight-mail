@@ -13,6 +13,7 @@ mod move_picker;
 mod original;
 mod outbox;
 mod search;
+mod trusted;
 mod vacation;
 
 pub fn render(frame: &mut Frame, app: &mut App) {
@@ -67,6 +68,9 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     }
     if let Some(picker) = &app.move_picker {
         move_picker::render(frame, picker, main_area);
+    }
+    if let Some(panel) = &app.trusted.panel {
+        trusted::render(frame, panel, main_area);
     }
 }
 

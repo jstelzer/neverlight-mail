@@ -98,6 +98,9 @@ impl App {
         if self.move_picker.is_some() {
             return self.handle_move_key(key.code);
         }
+        if self.trusted.panel.is_some() {
+            return self.handle_trust_key(key.code);
+        }
         if let Some(selected) = self.attachment_list {
             return self.handle_attachment_key(key, selected);
         }
@@ -156,6 +159,7 @@ impl App {
             }
             KeyCode::Char('P') => self.switch_original_place(),
             KeyCode::Char('T') => self.next_mark_read(),
+            KeyCode::Char('t') => self.open_trust_panel(),
             KeyCode::Char('N') => self.next_notice(),
             KeyCode::Char('L') => self.load_original_remote(),
             KeyCode::Char(n @ '1'..='9') => {
