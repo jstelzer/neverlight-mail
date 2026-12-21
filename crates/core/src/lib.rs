@@ -37,6 +37,7 @@ mod engine {
     pub(crate) mod push_subscription;
     pub(crate) mod reply;
     pub(crate) mod rights;
+    pub(crate) mod rules;
     pub(crate) mod search;
     pub(crate) mod secrets;
     pub(crate) mod session;
@@ -179,6 +180,14 @@ pub mod reply {
 
 pub mod rights {
     pub use crate::engine::rights::{MailboxRights, Right, check_flag, check_move};
+}
+
+pub mod rules {
+    pub use crate::engine::rules::{
+        Action, Address, Condition, FORMAT, Incoming, Loaded, Mark, Outcome, Problem, Rule,
+        RuleProblem, RuleSet, Scope, Sender, SenderCheck, Text, When, decode, encode, problems,
+        sort,
+    };
 }
 
 pub mod session {

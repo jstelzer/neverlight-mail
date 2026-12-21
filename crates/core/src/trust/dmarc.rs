@@ -56,6 +56,15 @@ impl Dmarc {
             _ => Self::Missing,
         }
     }
+
+    /// Whether this is a pass for the domain of `sender`, an address: the
+    /// only verdict that vouches for it.
+    pub(crate) fn passes_for(&self, sender: &str) -> bool {
+        let Some((_, domain)) = sender.trim().rsplit_once('@') else {
+            return false;
+        };
+        matches!(self, Self::Pass { domain: passed } if *passed == domain.to_lowercase())
+    }
 }
 
 /// Whether `value` starts with a host in `provider`'s domain spelled as a

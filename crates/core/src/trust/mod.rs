@@ -140,9 +140,8 @@ pub fn decide(list: &[TrustedSender], original: &Original) -> Option<Decision> {
             .then_some(Decision::Ask(Untrusted::NotOneSender));
     };
     let level = list.iter().find(|t| &t.address == sender)?.level;
-    let domain = sender.rsplit_once('@').map(|(_, d)| d);
     Some(match &original.dmarc {
-        Dmarc::Pass { domain: passed } if Some(passed.as_str()) == domain => Decision::Show(level),
+        dmarc if dmarc.passes_for(sender) => Decision::Show(level),
         Dmarc::Pass { .. } | Dmarc::PassUnnamed => Decision::Ask(Untrusted::OtherDomain),
         Dmarc::Result(result) => Decision::Ask(Untrusted::Failed(result.clone())),
         Dmarc::Missing => Decision::Ask(Untrusted::Unchecked),
