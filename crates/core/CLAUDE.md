@@ -355,6 +355,9 @@ crates/core/
 │   ├── outbox.rs                — Queue offline, wait, send on reconnecting (#11)
 │   ├── trusted_senders.rs       — Mail delivered with forged sender checks: on Fastmail its own
 │   │                              DMARC pass is read, elsewhere nothing is believed (#215)
+│   ├── rules_store.rs           — What storing rules in a message needs (#339 step 1): an unsubscribed
+│   │                              folder, a keyword, a JSON attachment byte for byte, a header (found:
+│   │                              not on Stalwart)
 │   ├── oauth_signin.rs          — OAuth discovery; sign-in + refresh (Stalwart)
 │   ├── run-server-suites.sh     — Runs the suites for a server recipe; fails unless every test ran (#42)
 │   └── fixtures/                — Real email fixtures for MIME tests

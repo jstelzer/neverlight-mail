@@ -120,6 +120,10 @@ name = "outbox"
 required-features = ["server-tests"]
 
 [[test]]
+name = "rules_store"
+required-features = ["server-tests"]
+
+[[test]]
 name = "oauth_signin"
 required-features = ["server-tests"]
 
