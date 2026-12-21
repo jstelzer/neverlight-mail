@@ -22,6 +22,10 @@ extension MailStore {
         var result: [FolderInfo] = []
         for i in 0..<list.folder_count() {
             if let f = list.folder_at(i) {
+                // The sorting rules' own folder (#339) isn't mail to show.
+                if ffi_is_rules_folder(f.name.toString(), f.parent_id?.toString() ?? "", f.role?.toString() ?? "") {
+                    continue
+                }
                 result.append(
                     FolderInfo(
                         name: f.name.toString(),

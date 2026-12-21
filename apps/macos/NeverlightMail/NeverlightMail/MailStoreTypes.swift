@@ -11,6 +11,8 @@ enum MailStoreError: LocalizedError, Sendable {
     case noSession
     case accountSessionMissing(String)
     case permanentDeleteUnsupported
+    /// More than one account holds sorting rules (#339): these app account ids.
+    case severalRuleHomes([String])
 
     var errorDescription: String? {
         switch self {
@@ -20,6 +22,8 @@ enum MailStoreError: LocalizedError, Sendable {
             return "No active mail session for account \(accountId)"
         case .permanentDeleteUnsupported:
             return "Already in Trash: permanent delete isn't supported yet"
+        case .severalRuleHomes:
+            return "More than one account holds sorting rules"
         }
     }
 }

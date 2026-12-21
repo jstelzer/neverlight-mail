@@ -30,6 +30,8 @@ pub struct FfiJmapSession {
     pub(crate) push: std::sync::Arc<super::push::Push>,
     /// Its cached masked list's reads and changes (#256).
     pub(crate) masked_cache: super::masked_email::MaskedCache,
+    /// The sorting rules it runs after each sync, and what failed (#339).
+    pub(crate) rules: super::rules::SessionRules,
 }
 
 /// From addresses in order (`ordered_senders`, #152): an async method

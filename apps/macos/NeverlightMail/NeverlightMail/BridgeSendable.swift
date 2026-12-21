@@ -18,6 +18,10 @@ extension FfiContactList: @unchecked Sendable {}
 extension FfiOriginal: @unchecked Sendable {}
 extension FfiVerifiedAccount: @unchecked Sendable {}
 extension FfiSearch: @unchecked Sendable {}
+// Read only on the Rust side (#339).
+extension FfiRules: @unchecked Sendable {}
+// Made, filled and handed to one save by one task; never shared.
+extension FfiRuleSetBuilder: @unchecked Sendable {}
 
 // Transparent structs containing RustString (a class) need explicit Sendable
 // so they can cross async boundaries in generated swift-bridge wrappers.

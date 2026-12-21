@@ -194,3 +194,9 @@ fn a_set_with_problems_isnt_saved() {
         }])
     );
 }
+
+#[test]
+fn new_rule_ids_differ() {
+    assert_ne!(new_rule_id(), new_rule_id());
+    assert!(!new_rule_id().is_empty());
+}

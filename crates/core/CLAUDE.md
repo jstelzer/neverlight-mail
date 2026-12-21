@@ -149,7 +149,8 @@ crates/core/
 │   │                         (SaveError::Changed: another app saved first; the newer wins, no
 │   │                         merge); a moved state is read again (3 tries). Folder: the copy's,
 │   │                         unless a system one, else a top-level Neverlight, made unsubscribed
-│   │                         run.rs: find_home (the account holding the rules message: Nothing,
+│   │                         (is_rules_folder: the one a client hides); new_rule_id for a new rule
+│   │                         run.rs: holds_rules (one account), find_home (the account holding the rules message: Nothing,
 │   │                         One, Several); sort_new(Run, created): the mail a sync found created
 │   │                         (EmailChanges::Applied.created) in the Inbox without $neverlight-sorted,
 │   │                         facts read (From/To/Cc, Subject, List-Id, the account's own server's

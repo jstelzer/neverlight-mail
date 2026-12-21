@@ -36,6 +36,10 @@ actor MailStore {
     var backfillPaused: Bool = false
     /// Each account's auto-reply as last read or saved: what a save starts from (#178).
     var vacations: [String: FfiVacation] = [:]
+    /// The sorting rules as last loaded or saved, and the account holding
+    /// them (#339): what a save starts from.
+    var loadedRules: FfiRules?
+    var rulesHome: String?
 
     // MARK: - Clear
 
@@ -62,6 +66,8 @@ actor MailStore {
         flagLane = LaneState()
         backfillPaused = false
         vacations = [:]
+        loadedRules = nil
+        rulesHome = nil
     }
 
     // MARK: - Private Helpers

@@ -105,6 +105,7 @@ extension MailState {
         checkAllAutoReplies()
         checkAllMaskedEmails()
         syncAllContacts()
+        requestCheckSortingRules()
         diagnosticsLastRefreshAt = Date()
         let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(ticket: refreshTicket)
         await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)
@@ -166,7 +167,7 @@ extension MailState {
         switch error as? MailStoreError {
         case .noSession, .accountSessionMissing:
             return .Reconnect
-        case .permanentDeleteUnsupported, nil:
+        case .permanentDeleteUnsupported, .severalRuleHomes, nil:
             return .Permanent
         }
     }

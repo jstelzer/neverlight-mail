@@ -39,10 +39,16 @@ impl FfiJmapSession {
             .ok_or_else(|| "Cache not available".into())
     }
 
-    /// Bring the cache up to date with the server's email changes, account-wide.
+    /// Bring the cache up to date with the server's email changes,
+    /// account-wide, then run the sorting rules on what's new (#339; what
+    /// they fail to do waits in `take_sort_report`).
     pub async fn sync_email_changes(&self) -> Result<(), FfiError> {
         guarded(async move {
-            sync::sync_email_changes(&self.client, self.cache()?, &self.account_id).await?;
+            let changes =
+                sync::sync_email_changes(&self.client, self.cache()?, &self.account_id).await?;
+            if let sync::EmailChanges::Applied { created, .. } = changes {
+                self.sort_created(&created).await;
+            }
             Ok(())
         })
         .await

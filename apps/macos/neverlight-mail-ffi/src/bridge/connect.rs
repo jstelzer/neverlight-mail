@@ -109,6 +109,7 @@ pub async fn ffi_connect_account(account_id: String) -> Result<FfiJmapSession, F
             masked_access,
             push,
             masked_cache: Default::default(),
+            rules: Default::default(),
         })
     })
     .await

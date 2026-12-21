@@ -322,3 +322,13 @@ fn a_problem_stops_a_save_before_anything_is_sent() {
     );
     assert_eq!(saved.1, 0, "nothing sent");
 }
+
+#[test]
+fn only_a_top_level_plain_neverlight_is_the_rules_folder() {
+    assert!(is_rules_folder("Neverlight", None, None));
+    assert!(is_rules_folder("Neverlight", Some(""), Some("")));
+    assert!(!is_rules_folder("Neverlight", Some("work"), None));
+    assert!(!is_rules_folder("Neverlight", None, Some("archive")));
+    assert!(!is_rules_folder("neverlight", None, None));
+    assert!(!is_rules_folder("Rules", None, None));
+}

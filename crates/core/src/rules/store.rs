@@ -33,8 +33,9 @@ const ATTACHMENT: &str = "rules.json";
 const ATTEMPTS: usize = 3;
 
 /// The rules messages a load found: a save goes ahead only if they're still
-/// the ones there.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// the ones there. The default is none: a save from it goes ahead only if
+/// the account holds no rules.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Version {
     /// Sorted.
     ids: Vec<String>,
@@ -221,6 +222,13 @@ fn stored(email: &Value) -> Option<Stored> {
             .collect(),
         blob,
     })
+}
+
+/// Whether a folder is the one a first save makes (a top-level, role-less
+/// `Neverlight`), for a client to leave out of its folder list. One the user
+/// renamed shows again, under its new name.
+pub fn is_rules_folder(name: &str, parent_id: Option<&str>, role: Option<&str>) -> bool {
+    name == FOLDER && parent_id.is_none_or(str::is_empty) && role.is_none_or(str::is_empty)
 }
 
 /// The folder a save puts the message in, made if there's none.

@@ -49,6 +49,11 @@ final class MailState {
     /// Each account's auto-reply (#178), and the sheet editing one.
     var autoReplyByAccount: [String: AutoReplyStatus] = [:]
     var autoReplySheet: AutoReplySheet?
+    /// The sorting rules (#339): what was found, the accounts rules can name,
+    /// and a save under way.
+    var sortingRules: SortingRulesStatus = .notChecked
+    var ruleAccounts: [RuleAccount] = []
+    var rulesSave: RulesSavePhase = .idle
     /// Each account's masked addresses (#177), and the sheet on one's.
     var maskedByAccount: [String: MaskedEmailStatus] = [:]
     var maskedEmailSheet: MaskedEmailSheet?

@@ -12,6 +12,7 @@ mod outbox;
 mod policy;
 mod push;
 mod push_subscription;
+mod rules;
 mod search;
 mod setup;
 pub(super) mod trust;
@@ -24,6 +25,7 @@ pub(super) use outbox::{FfiDrained, FfiOutboxItem, FfiSendState, FfiUnqueued};
 pub(super) use policy::*;
 pub(super) use push::{FfiPushChange, FfiPushKind};
 pub(super) use push_subscription::*;
+pub(super) use rules::*;
 pub(super) use search::{
     FfiFound, FfiSearchOrder, FfiSearchRow, FfiServerState, FfiSnippetKind, FfiSnippetPart,
 };
@@ -98,9 +100,8 @@ pub(super) mod ffi {
         email: String,
     }
 
-    // The message a draft replies to or forwards, by email ID: sending the
-    // draft marks it $answered or $forwarded (#102).
-    // Declared before FfiDraft: the C header needs it complete there.
+    // The message a draft replies to or forwards (email ID), marked $answered or
+    // $forwarded when it's sent (#102). Before FfiDraft: the C header needs it there.
     enum FfiRespondsTo {
         Nothing,
         Reply { email_id: String },
@@ -234,9 +235,8 @@ pub(super) mod ffi {
         scope: String,
     }
 
-    // Every bridge call's failure. Swift decides from the case, never from
-    // the text: a rejected credential prompts for sign-in or a token, the
-    // rest carry a message to show and say what to do about it (#14).
+    // Every bridge call's failure. Swift decides from the case, never the text: a
+    // rejected credential prompts a sign-in or token; the rest carry what to show (#14).
     enum FfiError {
         // No usable account configuration: run setup.
         NeedsSetup,

@@ -30,6 +30,8 @@ extension MailState {
         do {
             let result = try await store.connectAll()
             trace(op, "resolved-accounts", ["count": String(result.accounts.count)])
+            // Before any sync: mail that came while the app was closed is sorted by it (#339).
+            await checkSortingRules()
             apply(
                 snapshot: MailboxSnapshot(
                     accounts: result.accounts,

@@ -25,6 +25,15 @@ impl ServerIdentity {
         }
     }
 
+    /// The same, from a connected client: its session's `username` and its
+    /// mail account.
+    pub fn of_client(client: &crate::engine::client::JmapClient) -> Self {
+        Self {
+            username: client.signed_in_as().swap_remove(0),
+            account_id: client.account_id.clone(),
+        }
+    }
+
     /// Open a session with a fresh access token just to see who it is.
     pub async fn fetch_with_token(
         jmap_url: &str,

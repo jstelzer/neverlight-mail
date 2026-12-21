@@ -15,6 +15,7 @@ fn main() {
         "src/bridge/declarations/policy.rs",
         "src/bridge/declarations/push.rs",
         "src/bridge/declarations/push_subscription.rs",
+        "src/bridge/declarations/rules.rs",
         "src/bridge/declarations/search.rs",
         "src/bridge/declarations/setup.rs",
         "src/bridge/declarations/trust.rs",
