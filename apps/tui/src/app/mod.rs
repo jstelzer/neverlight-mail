@@ -26,11 +26,13 @@ mod notify;
 pub use notify::Passage;
 mod original;
 mod outbox;
-pub use original::Showing as OriginalShowing;
+pub use original::{Origin as OriginalOrigin, Showing as OriginalShowing};
 pub use outbox::Outbox;
 mod search;
 pub use search::{SearchMode, SearchState, order_label};
 mod sync;
+mod trusted;
+pub use trusted::{TRUST_KEYS, TrustPanel, level_label};
 #[cfg(test)]
 pub(crate) mod test_support;
 mod vacation;
@@ -212,6 +214,8 @@ pub struct App {
     /// The original HTML shown (#36), in a window or inline.
     pub original: Option<original::OriginalView>,
     pub(super) original_sessions: u64,
+    /// Trusted senders (#215): `t`'s list, and what was shown by itself.
+    pub trusted: trusted::Trusted,
     /// Saved view choices: where `O` shows the original.
     pub(super) view: neverlight_mail_core::config::ViewConfig,
     /// The TUI's own choices (#325: when an opened conversation is marked read).
@@ -470,6 +474,7 @@ impl App {
             move_picker: None,
             original: None,
             original_sessions: 0,
+            trusted: trusted::Trusted::default(),
             view,
             prefs,
             mark_read_epoch: 0,

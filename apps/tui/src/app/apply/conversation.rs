@@ -95,5 +95,6 @@ impl App {
         }
         self.conversation = emails;
         self.refit_attachment_list();
+        self.show_trusted();
     }
 }

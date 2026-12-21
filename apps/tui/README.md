@@ -126,6 +126,7 @@ you trust (your ssh session) and check the fingerprint.
 | `s`     | Toggle star                   |
 | `R`     | Toggle read/unread            |
 | `T`     | Step through when an opened conversation is marked read |
+| `t`     | Trusted senders (below, after the original) |
 | `N`     | Step through how new mail is announced |
 | `d`     | Move to Trash                 |
 | `a`     | Move to Archive               |
@@ -352,6 +353,18 @@ Inline:
 | `g` / `G`      | Top / bottom                                               |
 | a number, `Enter` | Open that link in the browser (listed under the page, with what it says) |
 | `Esc` / `q`    | Close                                                      |
+
+### Trusted senders
+
+`t` lists the account's trusted senders, with the open message's sender on
+top. `Enter` steps the selected address through *Ask each time*, *Always show
+the original* and *Always show it with remote content*, and saves the choice
+in `tui.json` (this client's own list, per account). A trusted sender's
+newest message then shows as its original, inline, by itself, when your mail
+server checked who sent it; otherwise it stays as text and the status line
+says why. `Esc` shows the text. In a terminal that can't show the original
+inline, the status line says so and `O` shows it as usual. How the sender is
+checked: [Trusted senders](../../docs/trusted-senders.md).
 
 ### Multi-Account
 

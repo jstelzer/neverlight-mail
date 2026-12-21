@@ -16,7 +16,10 @@ There are two levels, set per address:
   any mail app that loads images.
 
 The list is per account and per device: each client (macOS/iOS, COSMIC, the
-terminal) keeps its own, and nothing about it is sent anywhere. Trust is for
+terminal) keeps its own, and nothing about it is sent anywhere. In the
+terminal, `t` sets it, and a trusted sender's newest message replaces the
+reading pane with its original (`Esc` shows the text), in terminals that
+show the original inline. Trust is for
 **one exact address** (`news@shop.example`), never a whole domain.
 
 ## Why a trusted sender's message may still show as text

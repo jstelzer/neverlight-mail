@@ -10,6 +10,7 @@ use image::DynamicImage;
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::config::OriginalPlace;
 use neverlight_mail_core::email::{self, OriginalBody, OriginalLink};
+use neverlight_mail_core::trust::{self, Decision, TrustLevel, TrustedSender};
 use neverlight_mail_html_view::protocol::{
     FromHelper, Mode, ModeName, Part, RemoteContent, Show, ToHelper,
 };
@@ -32,6 +33,10 @@ pub struct Start {
     pub title: String,
     pub snap: Snap,
     pub remote: RemoteContent,
+    /// Shown by itself for a trusted sender (#215): the account's list, so
+    /// the fetched original is shown only if core decides it may be, and
+    /// with remote content only at that level.
+    pub trusted: Option<Vec<TrustedSender>>,
 }
 
 /// What a session sends back, tagged with its number: a later session's
@@ -42,10 +47,15 @@ pub struct OriginalUpdate {
 }
 
 pub enum Update {
-    /// Fetched and handed to the helper: its links.
+    /// Fetched and handed to the helper: its links, and whether remote
+    /// content was allowed.
     Shown {
         links: Vec<OriginalLink>,
+        remote: RemoteContent,
     },
+    /// A trusted sender's message that isn't shown by itself: why (core
+    /// `Untrusted::message`), or `None` when its sender isn't trusted.
+    NotTrusted(Option<String>),
     /// The message has no HTML to show, or it can't be shown (why).
     NoOriginal(String),
     /// A snapshot, decoded.
@@ -77,6 +87,15 @@ async fn run(
         }
         Ok(OriginalBody::Unshowable(why)) => return send(Update::NoOriginal(why)),
         Err(e) => return send(Update::Failed(format!("fetch: {e}"))),
+    };
+    let remote = match &start.trusted {
+        None => start.remote,
+        Some(list) => match trust::decide(list, &original) {
+            Some(Decision::Show(TrustLevel::Original)) => RemoteContent::Blocked,
+            Some(Decision::Show(TrustLevel::OriginalAndRemote)) => RemoteContent::Allowed,
+            Some(Decision::Ask(why)) => return send(Update::NotTrusted(Some(why.message()))),
+            None => return send(Update::NotTrusted(None)),
+        },
     };
     if commands.is_closed() {
         return;
@@ -116,14 +135,20 @@ async fn run(
                 data: p.data,
             })
             .collect(),
-        remote: start.remote,
+        remote,
         mode,
     });
+    // Closed while the helper started (a trust lowered, the conversation
+    // left): nothing is shown, so nothing remote loads.
+    if commands.is_closed() {
+        return;
+    }
     if let Err(e) = requests.send(&show).await {
         return send(Update::Failed(format!("the HTML view helper: {e}")));
     }
     send(Update::Shown {
         links: original.links,
+        remote,
     });
     let reader = tokio::spawn(relay(session, events, tx.clone()));
     while let Some(command) = commands.recv().await {

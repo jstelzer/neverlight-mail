@@ -7,7 +7,7 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Paragraph};
 use ratatui_image::Image;
 
-use crate::app::{App, OriginalShowing};
+use crate::app::{App, OriginalOrigin, OriginalShowing};
 
 /// Link rows shown at most; the rest open by number all the same.
 const LINK_ROWS: u16 = 6;
@@ -26,7 +26,14 @@ pub fn render(frame: &mut Frame, app: &mut App, area: Rect) -> bool {
         RemoteContent::Blocked => "remote content blocked, L loads",
         RemoteContent::Allowed => "remote content loaded",
     };
-    let title = format!(" Original: {} ({remote}; Esc closes) ", view.subject);
+    let title = match view.origin {
+        OriginalOrigin::Asked => format!(" Original: {} ({remote}; Esc closes) ", view.subject),
+        // Shown by itself (#215): Esc is the way back to the text.
+        OriginalOrigin::Trusted => format!(
+            " Original: {} (a trusted sender, {remote}; Esc shows the text) ",
+            view.subject
+        ),
+    };
     let links: Vec<Line> = view
         .links
         .iter()

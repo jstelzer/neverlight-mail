@@ -6,11 +6,14 @@
 //! offers; session.rs runs one showing. Inline: ↑↓ / j k scroll, PgUp PgDn,
 //! a link's number then Enter opens it, `L` loads remote content, Esc
 //! closes. While a window is open, `L` loads remote content in it.
+//! A trusted sender's newest message is shown inline by itself (#215,
+//! `trusted.rs`), when core's decision on the fetched original allows.
 
 use crossterm::event::{KeyCode, KeyEvent};
 use image::DynamicImage;
 use neverlight_mail_core::config::OriginalPlace;
 use neverlight_mail_core::email::OriginalLink;
+use neverlight_mail_core::trust::TrustedSender;
 use neverlight_mail_html_view::protocol::{RemoteContent, ToHelper};
 use ratatui::layout::Rect;
 use ratatui_image::Resize;
@@ -25,6 +28,8 @@ mod session;
 
 pub use place::Wanted;
 pub use session::{OriginalUpdate, Update};
+#[cfg(test)]
+pub(super) use tests::view_for;
 
 use place::{Offered, Snap, crop};
 
@@ -42,8 +47,19 @@ pub enum Showing {
     Inline(Page),
 }
 
+/// Why an original is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    /// `O`, `W` or `I`.
+    Asked,
+    /// By itself, for a trusted sender (#215).
+    Trusted,
+}
+
 pub struct OriginalView {
     session: u64,
+    pub email_id: String,
+    pub origin: Origin,
     pub place: OriginalPlace,
     pub subject: String,
     pub remote: RemoteContent,
@@ -90,6 +106,12 @@ impl App {
     }
 
     pub(super) fn show_original(&mut self, wanted: Wanted) {
+        self.start_original(wanted, None);
+    }
+
+    /// Start showing the open conversation's newest message: as asked, or,
+    /// with `trusted` (its account's list), for a trusted sender.
+    pub(super) fn start_original(&mut self, wanted: Wanted, trusted: Option<Vec<TrustedSender>>) {
         let Some(email) = self.conversation.last() else {
             self.status = "Open a conversation to show its original".into();
             return;
@@ -121,6 +143,10 @@ impl App {
         let asked_px = self.pane_px();
         let snap = Snap::for_pane(asked_px);
         let (commands, commands_rx) = mpsc::unbounded_channel();
+        let origin = match trusted {
+            Some(_) => Origin::Trusted,
+            None => Origin::Asked,
+        };
         let title = if summary.subject.is_empty() {
             "(no subject)".to_string()
         } else {
@@ -136,6 +162,7 @@ impl App {
                 title: title.clone(),
                 snap,
                 remote: RemoteContent::Blocked,
+                trusted,
             },
             commands_rx,
             self.bg_tx.clone(),
@@ -143,6 +170,8 @@ impl App {
         // Replacing an earlier one drops its sender, which closes it.
         self.original = Some(OriginalView {
             session,
+            email_id: summary.email_id.clone(),
+            origin,
             place,
             subject: title,
             remote: RemoteContent::Blocked,
@@ -156,6 +185,13 @@ impl App {
             commands,
         });
         self.status = "Loading the original…".into();
+    }
+
+    /// Whether this terminal shows the original inline.
+    pub(super) fn inline_offered(&self) -> bool {
+        Offered::here(self.picker_protocol)
+            .choose(Wanted::Only(OriginalPlace::Inline), self.view.original)
+            .is_ok()
     }
 
     pub(super) fn close_original(&mut self) {
@@ -203,8 +239,12 @@ impl App {
             return;
         };
         match update.update {
-            Update::Shown { links } => {
+            Update::Shown { links, remote } => {
                 view.links = links;
+                // Allowed at a trusted sender's level; never lowers an `L`.
+                if remote == RemoteContent::Allowed {
+                    view.remote = remote;
+                }
                 if view.place == OriginalPlace::Window {
                     view.showing = Showing::Window;
                     // What's enforced, even if L came while it loaded (#255).
@@ -230,6 +270,12 @@ impl App {
             }
             Update::Link(url) => self.status = self.follow_link(&url),
             Update::Closed => self.close_original(),
+            Update::NotTrusted(why) => {
+                self.close_original();
+                if let Some(why) = why {
+                    self.status = why;
+                }
+            }
             Update::NoOriginal(why) => {
                 self.close_original();
                 self.status = format!("No original to show: {why}");
