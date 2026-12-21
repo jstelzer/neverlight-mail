@@ -71,9 +71,11 @@ pub enum When {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "field", rename_all = "snake_case")]
 pub enum Condition {
-    /// A From address (or its name, for `contains`), and, with
-    /// `SenderCheck::DmarcPass`, the account's mail server's word that it
-    /// came from its domain.
+    /// A From address (or its name, for `contains`). With
+    /// `SenderCheck::DmarcPass`, only the one From address, which the
+    /// account's mail server says came from its domain, and only what that
+    /// vouches for: `is` the whole address, `contains` a domain (it or one
+    /// under it), never a name.
     From {
         text: Text,
         check: SenderCheck,

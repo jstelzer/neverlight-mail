@@ -111,9 +111,14 @@ fn in_scope(scope: &Scope, account: &ServerIdentity) -> bool {
 
 fn holds(condition: &Condition, message: &Incoming<'_>) -> bool {
     match condition {
-        Condition::From { text, check } => {
-            addresses_match(message.from, text) && checked(*check, message)
-        }
+        Condition::From {
+            text,
+            check: SenderCheck::None,
+        } => addresses_match(message.from, text),
+        Condition::From {
+            text,
+            check: SenderCheck::DmarcPass,
+        } => verified_from(message, text),
         Condition::To { text } => addresses_match(message.to, text),
         Condition::Subject { text } => text_matches(message.subject, text),
         Condition::ListId { text } => message
@@ -123,14 +128,27 @@ fn holds(condition: &Condition, message: &Incoming<'_>) -> bool {
     }
 }
 
-/// The sender check a From condition asks for: a DMARC pass for the domain
-/// of the message's one From address.
-fn checked(check: SenderCheck, message: &Incoming<'_>) -> bool {
-    match (check, message.from) {
-        (SenderCheck::None, _) => true,
-        (SenderCheck::DmarcPass, [one]) => message.dmarc.passes_for(&one.email),
-        (SenderCheck::DmarcPass, _) => false,
-    }
+/// A From condition with the sender check: the message's one From address,
+/// with a DMARC pass for its domain. The text is matched only against what
+/// that pass vouches for, never a name or the rest of the address: `is` the
+/// whole address, `contains` its domain, that domain or one under it.
+fn verified_from(message: &Incoming<'_>, text: &Text) -> bool {
+    let [one] = message.from else {
+        return false;
+    };
+    let address = one.email.trim().to_lowercase();
+    let Some((_, domain)) = address.rsplit_once('@') else {
+        return false;
+    };
+    let wanted = text.value().trim().to_lowercase();
+    let matched = match text {
+        Text::Is(_) => address == wanted,
+        Text::Contains(_) => {
+            let wanted = wanted.trim_start_matches('@');
+            domain == wanted || domain.ends_with(&format!(".{wanted}"))
+        }
+    };
+    matched && message.dmarc.passes_for(&address)
 }
 
 /// `is`: an address, exactly; `contains`: in an address or a name.

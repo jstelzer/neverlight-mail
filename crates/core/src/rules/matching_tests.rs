@@ -159,6 +159,53 @@ fn a_dmarc_check_needs_a_pass_for_the_one_senders_domain() {
 }
 
 #[test]
+fn a_dmarc_check_matches_only_what_the_pass_vouches_for() {
+    let verified = |text| from(text, SenderCheck::DmarcPass);
+    let mut facts = sample_facts();
+    assert!(matches(verified(is("billing@bank.example")), &facts));
+    assert!(matches(verified(contains("bank.example")), &facts));
+    assert!(matches(verified(contains("@BANK.example")), &facts));
+    assert!(
+        !matches(verified(contains("billing")), &facts),
+        "not the local part"
+    );
+    assert!(
+        !matches(verified(contains("Bank Billing")), &facts),
+        "not the name"
+    );
+    assert!(
+        !matches(verified(contains("ank.example")), &facts),
+        "whole labels only"
+    );
+
+    facts.from = vec![address(None, "alerts@mail.bank.example")];
+    facts.dmarc = pass("mail.bank.example");
+    assert!(
+        matches(verified(contains("bank.example")), &facts),
+        "a domain under it"
+    );
+
+    // Senders on evil.test, with evil.test's own pass.
+    for (name, email) in [
+        (Some("billing@bank.example"), "x@evil.test"),
+        (Some("bank.example"), "x@evil.test"),
+        (None, "bank.example@evil.test"),
+        (None, "billing@bank.example.evil.test"),
+    ] {
+        facts.from = vec![address(name, email)];
+        facts.dmarc = pass(email.rsplit_once('@').map(|(_, d)| d).unwrap_or(""));
+        assert!(
+            !matches(verified(contains("bank.example")), &facts),
+            "{name:?} <{email}>"
+        );
+        assert!(
+            !matches(verified(is("billing@bank.example")), &facts),
+            "{name:?} <{email}>"
+        );
+    }
+}
+
+#[test]
 fn to_looks_at_every_recipient() {
     let facts = sample_facts();
     assert!(matches(

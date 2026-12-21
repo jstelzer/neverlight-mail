@@ -131,7 +131,8 @@ crates/core/
 │   ├── rules/              — Our own sorting rules (#339), no I/O yet. format.rs: RuleSet (format
 │   │                         FORMAT, rules in order); a Rule has a Scope (AllAccounts, or one
 │   │                         Account by its ServerIdentity), When (All/Any), Conditions (From with
-│   │                         SenderCheck::DmarcPass for the account's own server's pass, To/Cc,
+│   │                         SenderCheck::DmarcPass for the account's own server's pass: then
+│   │                         only what it vouches for, `is` the address, `contains` its domain), To/Cc,
 │   │                         Subject, ListId, SenderInContacts: nothing a client keeps for itself)
 │   │                         and Actions (Move by mailbox ID, one account's rules only; MarkRead,
 │   │                         Star, Stop). decode: Newer (neither run nor overwritten) or
