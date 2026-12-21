@@ -56,30 +56,64 @@ fn the_panel_puts_the_newest_sender_on_top_unless_listed() {
     assert_eq!(panel.selected, 1, "the listed sender is selected");
 }
 
+fn listed(app: &App) -> Option<Vec<TrustLevel>> {
+    app.prefs
+        .trusted_senders
+        .get("a")
+        .map(|l| l.iter().map(|t| t.level).collect())
+}
+
 #[test]
-fn enter_steps_through_the_levels_and_the_list_follows() {
+fn enter_steps_the_row_and_closing_applies_it() {
     let mut app = reading("e1");
     app.open_trust_panel();
-    let listed = |app: &App| {
-        app.prefs
-            .trusted_senders
-            .get("a")
-            .map(|l| l.iter().map(|t| t.level).collect::<Vec<_>>())
-    };
     assert_eq!(
         app.step_selected(),
         Some(("bob@example.com".into(), Some(TrustLevel::Original)))
     );
+    assert_eq!(listed(&app), None, "nothing applies while it's open");
+    assert_eq!(app.apply_trust_panel(), Applied::Changed);
+    assert!(app.trusted.panel.is_none());
     assert_eq!(listed(&app), Some(vec![TrustLevel::Original]));
+
+    app.open_trust_panel();
     app.step_selected();
-    assert_eq!(listed(&app), Some(vec![TrustLevel::OriginalAndRemote]));
-    assert_eq!(app.step_selected(), Some(("bob@example.com".into(), None)));
+    app.step_selected();
+    assert_eq!(app.apply_trust_panel(), Applied::Changed);
     assert_eq!(listed(&app), None, "an emptied account is dropped");
+
+    app.open_trust_panel();
+    assert_eq!(app.apply_trust_panel(), Applied::Unchanged);
+}
+
+#[test]
+fn lowering_a_trust_never_passes_through_remote_content() {
+    let mut app = reading("e1");
+    trusting(&mut app, TrustLevel::Original);
+    app.open_trust_panel();
+    // Original steps to remote content, then to asking.
     assert_eq!(
-        app.trusted.panel.as_ref().map(|p| p.rows.len()),
-        Some(1),
-        "still listed while open"
+        app.step_selected().map(|(_, l)| l),
+        Some(Some(TrustLevel::OriginalAndRemote))
     );
+    assert_eq!(listed(&app), Some(vec![TrustLevel::Original]));
+    assert!(app.original.is_none(), "nothing shown on the way");
+    app.step_selected();
+    app.apply_trust_panel();
+    assert_eq!(listed(&app), None);
+}
+
+#[test]
+fn closing_or_leaving_the_conversation_stops_its_trusted_original() {
+    let mut app = reading("e1");
+    app.original = Some(view_for("e1", Origin::Trusted, OriginalPlace::Inline));
+    app.close_conversation();
+    assert!(app.original.is_none());
+
+    let mut app = reading("e1");
+    app.original = Some(view_for("e1", Origin::Asked, OriginalPlace::Inline));
+    app.close_conversation();
+    assert!(app.original.is_some(), "O's stays, as before");
 }
 
 #[test]
@@ -128,11 +162,14 @@ fn a_trust_change_closes_what_was_shown_by_itself() {
     app.open_trust_panel();
     // OriginalAndRemote steps to ask each time.
     assert_eq!(app.step_selected(), Some(("bob@example.com".into(), None)));
+    assert!(app.original.is_some(), "not before the list closes");
+    app.apply_trust_panel();
     assert!(app.original.is_none(), "remote content no longer allowed");
 
     let mut app = reading("e1");
     app.original = Some(view_for("e1", Origin::Asked, OriginalPlace::Inline));
     app.open_trust_panel();
     app.step_selected();
+    app.apply_trust_panel();
     assert!(app.original.is_some(), "one asked for isn't the trust's");
 }

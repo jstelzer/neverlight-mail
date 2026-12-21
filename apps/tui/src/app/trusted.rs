@@ -2,7 +2,8 @@
 //! trusted addresses (the open conversation's, else the active one's), with
 //! the newest message's sender on top if it isn't listed; Enter steps the
 //! selected one through ask each time, the original, the original with
-//! remote content, and saves (`tui.json`, by account).
+//! remote content; closing it applies the levels then shown, so one passed
+//! on the way never does, and saves (`tui.json`, by account).
 //!
 //! A trusted sender's newest message is shown inline by itself, where this
 //! terminal shows the original inline (original/): the session fetches it
@@ -19,7 +20,14 @@ use super::original::{Origin, Wanted};
 use super::{App, AppEvent};
 
 /// The panel's keys, shown in its title.
-pub const TRUST_KEYS: &str = "↑↓ · Enter changes · Esc close";
+pub const TRUST_KEYS: &str = "↑↓ · Enter changes · Esc applies and closes";
+
+/// Whether closing the panel changed the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Applied {
+    Changed,
+    Unchanged,
+}
 
 #[derive(Debug, Default)]
 pub struct Trusted {
@@ -96,45 +104,74 @@ impl App {
         };
         let last = panel.rows.len().saturating_sub(1);
         match code {
-            KeyCode::Esc | KeyCode::Char('t' | 'q') => self.trusted.panel = None,
+            KeyCode::Esc | KeyCode::Char('t' | 'q') => {
+                if self.apply_trust_panel() == Applied::Changed {
+                    self.status = match self.prefs.save(Client::Tui) {
+                        Ok(()) => "Trusted senders saved".into(),
+                        Err(e) => format!("Trusted senders changed, not saved: {e}"),
+                    };
+                }
+            }
             KeyCode::Down | KeyCode::Char('j') => panel.selected = (panel.selected + 1).min(last),
             KeyCode::Up | KeyCode::Char('k') => panel.selected = panel.selected.saturating_sub(1),
             KeyCode::Enter | KeyCode::Char(' ') => {
                 let Some((address, level)) = self.step_selected() else {
                     return AppEvent::Continue;
                 };
-                let label = level_label(level);
-                self.status = match self.prefs.save(Client::Tui) {
-                    Ok(()) => format!("{address}: {label}"),
-                    Err(e) => format!("{address}: {label} (not saved: {e})"),
-                };
+                self.status = format!("{address}: {} (when the list closes)", level_label(level));
             }
             _ => {}
         }
         AppEvent::Continue
     }
 
-    /// Step the selected address to its next level, in the account's list,
-    /// and show the open conversation again under it. Not saved.
+    /// Step the selected address to its next level, in the panel only:
+    /// the levels passed on the way (remote content, on the way back to
+    /// asking) never apply.
     pub(super) fn step_selected(&mut self) -> Option<(String, Option<TrustLevel>)> {
         let panel = self.trusted.panel.as_mut()?;
         let row = panel.rows.get_mut(panel.selected)?;
         row.1 = next(row.1);
-        let (address, level) = row.clone();
-        let account_id = panel.account_id.clone();
-        let list = self
+        Some(row.clone())
+    }
+
+    /// Close the panel and put its levels in the account's list (not
+    /// saved). If that changed it, the open conversation is decided again.
+    pub(super) fn apply_trust_panel(&mut self) -> Applied {
+        let Some(panel) = self.trusted.panel.take() else {
+            return Applied::Unchanged;
+        };
+        let before = self
             .prefs
             .trusted_senders
-            .entry(account_id.clone())
-            .or_default();
-        match level {
-            Some(level) => trust::trust(list, &address, level),
-            None => trust::untrust(list, &address),
+            .get(&panel.account_id)
+            .cloned()
+            .unwrap_or_default();
+        let mut list = before.clone();
+        for (address, level) in &panel.rows {
+            match level {
+                Some(level) => trust::trust(&mut list, address, *level),
+                None => trust::untrust(&mut list, address),
+            }
+        }
+        if list == before {
+            return Applied::Unchanged;
         }
         if list.is_empty() {
-            self.prefs.trusted_senders.remove(&account_id);
+            self.prefs.trusted_senders.remove(&panel.account_id);
+        } else {
+            self.prefs.trusted_senders.insert(panel.account_id, list);
         }
         // Shown under the old trust: close it, and decide again.
+        self.close_trusted_original();
+        self.show_trusted();
+        Applied::Changed
+    }
+
+    /// Close an original shown by itself, and let the open conversation's
+    /// be shown by itself again: its trust changed, or the conversation
+    /// closed or another is opening, so it mustn't go on loading.
+    pub(super) fn close_trusted_original(&mut self) {
         self.trusted.tried = None;
         if self
             .original
@@ -143,8 +180,6 @@ impl App {
         {
             self.close_original();
         }
-        self.show_trusted();
-        Some((address, level))
     }
 
     /// After a conversation is shown: its newest message by itself, if

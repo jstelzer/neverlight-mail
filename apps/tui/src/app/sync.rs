@@ -233,6 +233,10 @@ impl App {
         let lane_epoch = self.start_lane(Lane::Message);
         self.phase = Phase::Loading;
         self.status = "Loading conversation…".into();
+        // Another conversation: the last one's trusted original stops.
+        if self.open_thread.as_deref() != Some(thread.thread_id.as_str()) {
+            self.close_trusted_original();
+        }
         self.open_thread = Some(thread.thread_id.clone());
         self.start_mark_read(&thread);
 

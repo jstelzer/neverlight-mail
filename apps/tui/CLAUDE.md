@@ -80,8 +80,10 @@ src/
     │                  new snapshot when the pane's width changes; links numbered under it with
     │                  their text (html-safe-md `original_links`), since most are tracker redirects
     ├── trusted.rs   — Trusted senders (#215, core `trust`): `t` opens `TrustPanel`, an account's
-    │                  list (the open message's sender on top); Enter steps a level and saves
-    │                  `ClientPrefs.trusted_senders`. `show_trusted`, after each conversation shown:
+    │                  list (the open message's sender on top); Enter steps a row's level, and
+    │                  only closing applies and saves (`apply_trust_panel`, `ClientPrefs.trusted_senders`),
+    │                  so a level stepped past never loads anything. Closing or leaving the
+    │                  conversation stops its trusted original (`close_trusted_original`). `show_trusted`, after each conversation shown:
     │                  the newest message inline by itself (`Origin::Trusted`), once per message
     │                  (`tried`); the session runs core `trust::decide` on the fetched original
     │                  before the helper starts (`Update::NotTrusted` says why), and remote

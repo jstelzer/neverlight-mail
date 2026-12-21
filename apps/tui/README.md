@@ -358,8 +358,9 @@ Inline:
 
 `t` lists the account's trusted senders, with the open message's sender on
 top. `Enter` steps the selected address through *Ask each time*, *Always show
-the original* and *Always show it with remote content*, and saves the choice
-in `tui.json` (this client's own list, per account). A trusted sender's
+the original* and *Always show it with remote content*. `Esc` closes the
+list and applies the levels it shows (one stepped past on the way never
+applies), saved in `tui.json` (this client's own list, per account). A trusted sender's
 newest message then shows as its original, inline, by itself, when your mail
 server checked who sent it; otherwise it stays as text and the status line
 says why. `Esc` shows the text. In a terminal that can't show the original

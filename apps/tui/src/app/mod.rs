@@ -390,6 +390,7 @@ impl App {
 
     /// Clear the body pane.
     pub(super) fn close_conversation(&mut self) {
+        self.close_trusted_original();
         self.open_thread = None;
         self.conversation.clear();
         self.body_text = None;
