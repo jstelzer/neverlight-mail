@@ -57,26 +57,7 @@ pub fn view(state: DialogState<'_>) -> Element<'_, Message> {
             );
         }
     }
-    if !state.links.is_empty() {
-        let mut links = widget::Column::new()
-            .spacing(4)
-            .padding([12, 0])
-            .push(widget::text::heading("Links"));
-        for link in state.links {
-            let label = if link.text.is_empty() {
-                link.url.clone()
-            } else {
-                link.text.clone()
-            };
-            links = links.push(
-                widget::Column::new()
-                    .push(
-                        widget::button::link(label)
-                            .on_press(Message::Original(OriginalMsg::OpenLink(link.url.clone()))),
-                    )
-                    .push(widget::text::caption(link.url.clone())),
-            );
-        }
+    if let Some(links) = links(state.links) {
         column = column.push(links);
     }
 
@@ -94,4 +75,32 @@ pub fn view(state: DialogState<'_>) -> Element<'_, Message> {
                 .on_press(Message::Original(OriginalMsg::OpenWindow)),
         )
         .into()
+}
+
+/// The page's links, each opening as a followed link does; none if it has
+/// none. The page is a picture, so this is how they're reached.
+pub fn links(links: &[OriginalLink]) -> Option<Element<'_, Message>> {
+    if links.is_empty() {
+        return None;
+    }
+    let mut column = widget::Column::new()
+        .spacing(4)
+        .padding([12, 0])
+        .push(widget::text::heading("Links"));
+    for link in links {
+        let label = if link.text.is_empty() {
+            link.url.clone()
+        } else {
+            link.text.clone()
+        };
+        column = column.push(
+            widget::Column::new()
+                .push(
+                    widget::button::link(label)
+                        .on_press(Message::Original(OriginalMsg::OpenLink(link.url.clone()))),
+                )
+                .push(widget::text::caption(link.url.clone())),
+        );
+    }
+    Some(column.into())
 }

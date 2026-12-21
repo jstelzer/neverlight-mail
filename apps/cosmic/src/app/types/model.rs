@@ -149,6 +149,8 @@ pub struct AppModel {
     /// how many showings there have been (each one's number).
     pub(in crate::app) original: Option<crate::app::original::Showing>,
     pub(in crate::app) original_sessions: u64,
+    /// Trusted senders' originals in the conversation's cards (#215).
+    pub(in crate::app) inline: crate::app::InlineOriginals,
 
     /// A `mailto:` link waiting to open compose (#330).
     pub(in crate::app) pending_mailto: Option<neverlight_mail_core::mailto::MailtoRequest>,

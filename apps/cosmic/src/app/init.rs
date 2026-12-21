@@ -180,6 +180,7 @@ impl AppModel {
             outbox: Default::default(),
             original: None,
             original_sessions: 0,
+            inline: Default::default(),
             pending_mailto: None,
             key_help: Default::default(),
             compose_account_labels: Vec::new(),

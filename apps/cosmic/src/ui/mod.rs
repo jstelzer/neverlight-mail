@@ -7,3 +7,4 @@ pub mod message_view;
 pub mod original;
 pub mod outbox_list;
 pub mod sidebar;
+pub mod trusted;

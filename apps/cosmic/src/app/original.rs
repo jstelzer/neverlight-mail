@@ -24,12 +24,12 @@ use tokio::sync::mpsc::{self, UnboundedReceiver};
 use super::{AppModel, Message};
 
 /// How long a helper gets to close before it's killed.
-const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+pub(super) const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// The dialog's page: how wide the message is laid out, in CSS pixels (mail
 /// is made for about 600 to 700), and drawn at twice that, so it's sharp on
 /// a HiDPI screen.
 pub const PAGE_WIDTH: u32 = 800;
-const PAGE_SCALE: f32 = 2.0;
+pub(super) const PAGE_SCALE: f32 = 2.0;
 /// The tallest piece the page is cut into, in device pixels: a GPU texture
 /// has a size limit (often 8192), and a long newsletter at 2x is past it.
 const STRIP: u32 = 2048;
@@ -416,10 +416,18 @@ async fn run(
 /// The snapshot decoded and cut into strips, off the main loop: a long page
 /// is a big image.
 async fn strips(png: Vec<u8>) -> Update {
+    match decode(png).await {
+        Ok(page) => Update::Page(page),
+        Err(why) => Update::Failed(why),
+    }
+}
+
+/// A snapshot decoded and cut, off the main loop; why not.
+pub(super) async fn decode(png: Vec<u8>) -> Result<Page, String> {
     match tokio::task::spawn_blocking(move || cut(&png)).await {
-        Ok(Ok(page)) => Update::Page(page),
-        Ok(Err(e)) => Update::Failed(format!("the snapshot: {e}")),
-        Err(e) => Update::Failed(format!("the snapshot: {e}")),
+        Ok(Ok(page)) => Ok(page),
+        Ok(Err(e)) => Err(format!("the snapshot: {e}")),
+        Err(e) => Err(format!("the snapshot: {e}")),
     }
 }
 

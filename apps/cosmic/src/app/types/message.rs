@@ -153,6 +153,8 @@ pub enum Message {
     Contacts(crate::app::ContactsMsg),
     /// The original HTML, in the helper's window (#36).
     Original(crate::app::OriginalMsg),
+    /// Trusted senders and their originals in the cards (#215).
+    Trust(crate::app::TrustMsg),
     /// Creating, renaming, deleting a folder (#331).
     Folder(crate::app::FolderMsg),
 

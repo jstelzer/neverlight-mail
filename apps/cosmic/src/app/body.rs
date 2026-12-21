@@ -106,6 +106,7 @@ impl AppModel {
         self.conversation.clear();
         self.conversation_editors.clear();
         self.active_conversation_id = None;
+        self.prune_inline();
     }
 
     /// Show a conversation's emails, keeping bodies already loaded for the
@@ -156,6 +157,7 @@ impl AppModel {
             self.active_conversation_id = self.conversation.last().map(|e| e.email_id.clone());
         }
 
+        self.prune_inline();
         self.update_conversation_status();
         let Some(cache) = self.cache.clone() else {
             return Task::none();
@@ -343,6 +345,8 @@ impl AppModel {
                         entry.plain_body = plain_body;
                         entry.attachments = attachments;
                         entry.loaded = true;
+                        self.update_conversation_status();
+                        return self.request_inline(&account_id, &email_id);
                     }
                     Err(e) => {
                         let msg = format!("Failed to load: {e}");

@@ -80,6 +80,23 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   │                            `Remote` in and snapshots, links and `closed` out; events
 │   │   │                            read on their own task (select!-safe); dropped: closed.
 │   │   │                            Esc closes the dialog; triage keys don't act under it
+│   │   ├── trusted.rs             — Trusted senders (#215, core `trust`): each account's list in
+│   │   │                            `cosmic.json` (`ClientPrefs.trusted_senders`; a removed account's
+│   │   │                            goes with it). A body that loads (`ConversationBodyLoaded`) asks
+│   │   │                            `request_inline`: for a trusted From, `Load` fetches the original
+│   │   │                            (core `get_original`), core `decide`s (DMARC from the account's own
+│   │   │                            server), and a helper of its own draws one snapshot (`snapshot`,
+│   │   │                            30 s at most; original.rs's `decode` cuts it), shown in the card
+│   │   │                            (ui/trusted.rs `card_body`) with its links; else the text and why.
+│   │   │                            `InlineOriginals` by account/email, a token and an abort handle
+│   │   │                            per load: replacing or dropping a card's state aborts its load
+│   │   │                            and kills its helper (the helper draws remote content before the
+│   │   │                            result returns, so a stale load must not run on), and only the
+│   │   │                            latest result lands. Show as
+│   │   │                            text holds for the opening; a trust change (`set_trust`, saved by
+│   │   │                            `handle_trust`) decides the account's loaded cards again; pruned
+│   │   │                            with the conversation (`prune_inline`). Settings lists each
+│   │   │                            account's, a dropdown each (`ui::trusted::picker`)
 │   │   ├── search.rs              — Search (#222, core `search`): `SearchState`; every change of
 │   │   │                            the bar runs the cache's search (and `suggest` when it finds
 │   │   │                            nothing: "Did you mean" under the bar), Enter asks each server
@@ -130,8 +147,11 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │       │                            sent to a masked address gets a "Masked:" line and Manage…;
 │       │                            each loaded card has Show original (and Load remote content
 │       │                            while its window is open)
-│       ├── original.rs            — The original's dialog: banner, the page's strips, links,
-│       │                            Close and Open in a window
+│       ├── original.rs            — The original's dialog: banner, the page's strips, links
+│       │                            (`links`, shared with the cards), Close and Open in a window
+│       ├── trusted.rs             — A card's Trust sender dropdown (`card_picker`, one-address From
+│       │                            only) and its body: the original inline (banner, strips, links)
+│       │                            or the text, with why when the original was asked for
 │       ├── folders.rs             — A folder's right-click menu, the header's New folder button, the dialog
 │       ├── contacts.rs            — The address book dialog: search, then names and addresses with Write
 │       ├── masked_email.rs        — The Masked Email dialog: New address, the list, or the sign-in offer

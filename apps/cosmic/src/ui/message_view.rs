@@ -5,6 +5,8 @@ use cosmic::widget::{image, markdown, text_editor};
 
 use crate::app::masked_email::sent_to_line;
 use crate::app::{ConversationEntry, DraftMsg, MaskedMsg, Message, OriginalMsg};
+use crate::ui::trusted;
+pub use crate::ui::trusted::Trust;
 use neverlight_mail_core::masked_email::{self, MaskedEmail};
 use neverlight_mail_core::models::{AttachmentData, MessageSummary, ThreadSummary};
 use neverlight_mail_core::reply::ReplyScope;
@@ -33,6 +35,7 @@ pub type OriginalShown<'a> = Option<(&'a str, RemoteContent)>;
 
 pub fn view<'a>(
     masked: Masked<'a>,
+    trust: Trust<'a>,
     original: OriginalShown<'a>,
     (selectable, folder): (bool, FolderKind),
     selected: Option<(usize, &'a ThreadSummary)>,
@@ -57,7 +60,7 @@ pub fn view<'a>(
     }
     conversation_view(
         masked,
-        original,
+        (&trust, original),
         conversation,
         conversation_editors,
         (selectable, folder),
@@ -68,7 +71,7 @@ pub fn view<'a>(
 
 fn conversation_view<'a>(
     masked: Masked<'a>,
-    original: OriginalShown<'a>,
+    (trust, original): (&Trust<'a>, OriginalShown<'a>),
     conversation: &'a [ConversationEntry],
     conversation_editors: &'a [text_editor::Content],
     (selectable, folder): (bool, FolderKind),
@@ -104,34 +107,44 @@ fn conversation_view<'a>(
                 !entry.markdown_items.is_empty()
             };
 
-            if has_content {
-                if selectable {
-                    if let Some(editor) = conversation_editors.get(entry_idx) {
-                        card_col = card_col.push(
-                            widget::container(widget::text_editor::text_editor(editor).on_action(
-                                move |action| Message::ConversationBodyAction {
-                                    index: entry_idx,
-                                    action,
-                                },
-                            ))
-                            .padding([8, 0])
-                            .width(Length::Fill),
-                        );
-                    }
-                } else {
-                    let md = markdown::view(
-                        &entry.markdown_items,
-                        markdown::Settings::with_style(markdown::Style::from_palette(
-                            cosmic::iced::Theme::Dark.palette(),
-                        )),
-                    )
-                    .map(Message::LinkClicked);
-                    card_col =
-                        card_col.push(widget::container(md).padding([8, 0]).width(Length::Fill));
-                }
+            let text: Option<Element<'a, Message>> = if !has_content {
+                None
+            } else if selectable {
+                conversation_editors.get(entry_idx).map(|editor| {
+                    widget::container(widget::text_editor::text_editor(editor).on_action(
+                        move |action| Message::ConversationBodyAction {
+                            index: entry_idx,
+                            action,
+                        },
+                    ))
+                    .padding([8, 0])
+                    .width(Length::Fill)
+                    .into()
+                })
+            } else {
+                let md = markdown::view(
+                    &entry.markdown_items,
+                    markdown::Settings::with_style(markdown::Style::from_palette(
+                        cosmic::iced::Theme::Dark.palette(),
+                    )),
+                )
+                .map(Message::LinkClicked);
+                Some(
+                    widget::container(md)
+                        .padding([8, 0])
+                        .width(Length::Fill)
+                        .into(),
+                )
+            };
+            let account_id = entry.summary.account_id.as_str();
+            if let Some(body) = trusted::card_body(trust, (account_id, &entry.email_id), text) {
+                card_col = card_col.push(body);
             }
 
             card_col = card_col.push(original_row(&entry.email_id, original));
+            if let Some(picker) = trusted::card_picker(trust, account_id, &entry.summary.from) {
+                card_col = card_col.push(picker);
+            }
 
             if !entry.attachments.is_empty() {
                 card_col = card_col.push(attachments_section(
