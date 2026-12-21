@@ -80,6 +80,8 @@ impl AppModel {
             return Task::none();
         };
         self.accounts[idx].conn_state = ConnectionState::Error(e.message.clone());
+        // Other accounts' syncs no longer wait for this one's rules (#339).
+        self.settle_rules();
         let label = &self.accounts[idx].config.label;
         log::error!(
             "JMAP connection failed for '{label}' (attempt {}): {e}",

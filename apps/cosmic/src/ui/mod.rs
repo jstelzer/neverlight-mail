@@ -6,5 +6,6 @@ pub mod message_list;
 pub mod message_view;
 pub mod original;
 pub mod outbox_list;
+pub mod rules;
 pub mod sidebar;
 pub mod trusted;

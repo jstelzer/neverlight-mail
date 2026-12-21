@@ -19,7 +19,7 @@ use serde_json::{Map, Value, json};
 
 use super::format::RuleSet;
 use super::matching::{Address, Incoming, Mark, Outcome, Sender, sort};
-use super::store::list;
+use super::store::{Found, list};
 use crate::engine::account_identity::ServerIdentity;
 use crate::engine::client::JmapClient;
 use crate::engine::email::authentication_results;
@@ -46,6 +46,44 @@ pub enum Home {
 /// Whether `client`'s account holds the rules message.
 pub async fn holds_rules(client: &JmapClient) -> Result<bool, JmapError> {
     Ok(!list(client).await?.messages.is_empty())
+}
+
+/// What the rules are, from each account's `load`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Settled<K> {
+    /// No account holds any: a first save picks one.
+    NoRules,
+    /// More than one does (these): none run until the user keeps one.
+    Several(Vec<K>),
+    /// This account holds them, as found there.
+    Home(K, Found),
+}
+
+impl<K> Settled<K> {
+    /// The rules to run: none unless one account holds a readable set.
+    pub fn runs(&self) -> Option<&RuleSet> {
+        match self {
+            Self::Home(_, Found::Rules { set, .. }) => Some(set),
+            _ => None,
+        }
+    }
+}
+
+/// Where the rules are, from what `load` found in each account (`key`
+/// names it for the caller).
+pub fn settle<K>(found: impl IntoIterator<Item = (K, Found)>) -> Settled<K> {
+    let mut holding: Vec<(K, Found)> = found
+        .into_iter()
+        .filter(|(_, found)| !matches!(found, Found::Nothing(_)))
+        .collect();
+    match holding.len() {
+        0 => Settled::NoRules,
+        1 => {
+            let (key, found) = holding.remove(0);
+            Settled::Home(key, found)
+        }
+        _ => Settled::Several(holding.into_iter().map(|(key, _)| key).collect()),
+    }
 }
 
 /// Look for the rules in each account.

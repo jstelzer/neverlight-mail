@@ -14,6 +14,7 @@ mod navigation;
 mod notify;
 pub(crate) mod original;
 mod outbox;
+pub(crate) mod rules;
 pub(crate) mod search;
 mod settings;
 mod setup;
@@ -34,6 +35,7 @@ pub use masked_email::{MaskedEmails, MaskedMsg};
 pub use navigation::{KeyHelp, Triage};
 pub use original::OriginalMsg;
 pub use outbox::{Outbox, OutboxMsg};
+pub use rules::RulesMsg;
 pub use settings::{SettingsDialog, SettingsMsg};
 pub use trusted::{InlineOriginal, InlineOriginals, TrustMsg};
 pub use types::*;
@@ -130,6 +132,7 @@ impl AppModel {
             Message::Original(m) => self.handle_original(m),
             Message::Trust(m) => self.handle_trust(m),
             Message::Folder(m) => self.handle_folder(m),
+            Message::Rules(m) => self.handle_rules(m),
             #[cfg(target_os = "linux")]
             Message::ComposeFileTransfer(_) | Message::ComposeFileTransferResolved(_) => {
                 self.handle_compose(message)

@@ -200,3 +200,31 @@ fn new_rule_ids_differ() {
     assert_ne!(new_rule_id(), new_rule_id());
     assert!(!new_rule_id().is_empty());
 }
+
+#[test]
+fn problem_lines_name_each_rule() {
+    let mut set = RuleSet::default();
+    set.rules.push(Rule {
+        id: "r1".into(),
+        name: " Bank ".into(),
+        scope: Scope::AllAccounts,
+        when: When::All,
+        conditions: Vec::new(),
+        actions: vec![Action::Star],
+    });
+    set.rules.push(Rule {
+        id: "r2".into(),
+        name: String::new(),
+        scope: Scope::AllAccounts,
+        when: When::Any,
+        conditions: vec![Condition::SenderInContacts],
+        actions: Vec::new(),
+    });
+    assert_eq!(
+        problem_lines(&set),
+        [
+            "Rule 1 (Bank): the rule has no conditions",
+            "Rule 2: the rule has no actions",
+        ]
+    );
+}

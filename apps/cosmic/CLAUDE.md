@@ -97,6 +97,21 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   │                            `handle_trust`) decides the account's loaded cards again; pruned
 │   │   │                            with the conversation (`prune_inline`). Settings lists each
 │   │   │                            account's, a dropdown each (`ui::trusted::picker`)
+│   │   ├── rules/                 — Sorting rules (#339, core `rules`): mod.rs, `SortingRules`: what
+│   │   │                            each account held at its last look (core `load`, after each folder
+│   │   │                            sync; a failed look keeps the last), core `settle` for the home, and
+│   │   │                            `RulesNow` on a tokio `watch` that every email sync reads: the
+│   │   │                            selected folder's (`sync_threads_task`; the sync and the sort aren't
+│   │   │                            aborted, since a sync reports what it created once) and, while there
+│   │   │                            are rules, one per other account (`sort_new_mail`). Syncs wait (30 s
+│   │   │                            at most) until every connecting account has been looked at once, so
+│   │   │                            mail from while the app was closed is sorted. What a rule couldn't do
+│   │   │                            goes to the status (`SyncMessagesComplete.sorted`, `RulesMsg::Sorted`).
+│   │   │                            The rules' folder is left out of the folder lists
+│   │   │                            (`without_rules_folder`). editor.rs: the dialog's copy (`RulesDialog`:
+│   │   │                            `draft`, `base`, `Edit`s), Save over the account's version (a first
+│   │   │                            save picks the account); refused: the edit kept, the accounts looked
+│   │   │                            at again, Revert shows theirs. Opened from Settings
 │   │   ├── search.rs              — Search (#222, core `search`): `SearchState`; every change of
 │   │   │                            the bar runs the cache's search (and `suggest` when it finds
 │   │   │                            nothing: "Did you mean" under the bar), Enter asks each server
@@ -153,6 +168,9 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │       │                            only) and its body: the original inline (banner, strips, links)
 │       │                            or the text, with why when the original was asked for
 │       ├── folders.rs             — A folder's right-click menu, the header's New folder button, the dialog
+│       ├── rules.rs               — The sorting rules' dialog: where they're kept (or why none run),
+│       │                            each rule (name, account, all/any, conditions, actions), core's
+│       │                            problems, Save / Revert
 │       ├── contacts.rs            — The address book dialog: search, then names and addresses with Write
 │       ├── masked_email.rs        — The Masked Email dialog: New address, the list, or the sign-in offer
 │       └── compose_dialog.rs      — Compose/reply/forward dialog

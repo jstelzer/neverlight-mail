@@ -227,24 +227,11 @@ impl FfiRuleSetBuilder {
     }
 
     pub fn builder_problems(&self) -> Vec<String> {
-        problem_lines(&self.set)
+        rules::problem_lines(&self.set)
     }
 }
 
 /// Each problem as a line naming its rule.
-fn problem_lines(set: &RuleSet) -> Vec<String> {
-    rules::problems(set)
-        .into_iter()
-        .map(|p| {
-            let name = set.rules[p.index].name.trim();
-            match name {
-                "" => format!("Rule {}: {}", p.index + 1, p.problem),
-                name => format!("Rule {} ({name}): {}", p.index + 1, p.problem),
-            }
-        })
-        .collect()
-}
-
 pub fn ffi_is_rules_folder(name: String, parent_id: String, role: String) -> bool {
     rules::is_rules_folder(&name, Some(&parent_id), Some(&role))
 }
@@ -337,7 +324,7 @@ impl FfiJmapSession {
                 .await
                 .map_err(|e| match e {
                     SaveError::Jmap(e) => FfiError::from(e),
-                    SaveError::Problems(_) => problem_lines(&edited.set).join("; ").into(),
+                    SaveError::Problems(_) => rules::problem_lines(&edited.set).join("; ").into(),
                     changed @ SaveError::Changed => changed.to_string().into(),
                 })?;
             Ok(FfiRules {

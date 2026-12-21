@@ -164,6 +164,8 @@ pub struct AppModel {
     /// conversation is marked read.
     pub(in crate::app) prefs: neverlight_mail_core::config::ClientPrefs,
     pub(in crate::app) settings_dialog: crate::app::SettingsDialog,
+    /// The sorting rules: each account's, the ones syncs run, the editor (#339).
+    pub(in crate::app) rules: crate::app::rules::SortingRules,
 
     // Pane layout
     pub(in crate::app) panes: pane_grid::State<PaneKind>,

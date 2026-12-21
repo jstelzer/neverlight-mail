@@ -116,19 +116,37 @@ impl AppModel {
         }
         let (abort_handle, abort_reg) = AbortHandle::new_pair();
         self.message_abort = Some(abort_handle);
+        let rules = self.rules.receiver();
         cosmic::task::future(async move {
-            let sync = async {
-                neverlight_mail_core::sync::sync_email_changes(&client, &cache, &account_id)
-                    .await?;
+            // The sync and the sorting rules aren't aborted: a sync reports
+            // what it found created once, so it's sorted now or never (#339).
+            let changes =
+                neverlight_mail_core::sync::sync_email_changes(&client, &cache, &account_id).await;
+            let sorted = match &changes {
+                Ok(changes) => {
+                    crate::app::rules::sort_created(&client, &cache, &account_id, changes, rules)
+                        .await
+                }
+                Err(_) => Vec::new(),
+            };
+            let page = async {
+                changes?;
                 threads::threads_page(&client, &cache, &account_id, &mailbox_id, None, limit).await
             };
-            let Ok(result) = Abortable::new(sync, abort_reg).await else {
-                return Message::Noop;
+            let Ok(result) = Abortable::new(page, abort_reg).await else {
+                return match sorted.is_empty() {
+                    true => Message::Noop,
+                    false => Message::Rules(crate::app::RulesMsg::Sorted {
+                        account_id,
+                        result: Ok(sorted),
+                    }),
+                };
             };
             Message::SyncMessagesComplete {
                 account_id,
                 mailbox_id,
                 epoch,
+                sorted,
                 result: result
                     .map(|page| (page.threads, page.end))
                     .map_err(Failure::from),

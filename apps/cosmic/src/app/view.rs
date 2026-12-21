@@ -143,6 +143,15 @@ impl AppModel {
         if let Some(dialog) = self.settings_view() {
             return Some(dialog);
         }
+        if let Some(dialog) = &self.rules.dialog {
+            return Some(crate::ui::rules::dialog(&self.rules, dialog, |id| {
+                self.accounts
+                    .iter()
+                    .find(|a| a.config.id == id)
+                    .map(|a| a.config.label.clone())
+                    .unwrap_or_else(|| id.to_owned())
+            }));
+        }
         if let Some(dialog) = self.auto_reply_dialog() {
             return Some(dialog);
         }

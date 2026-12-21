@@ -119,8 +119,12 @@ impl AppModel {
                 // With the folders in, push drafts saved offline or before the
                 // app quit, send what waits in the outbox (#11), and read the
                 // auto-reply for the sidebar (#178) and the masked addresses
-                // (#177), and sync the address books (#179).
+                // (#177), and sync the address books (#179). Look for the
+                // sorting rules, and sort this account's new mail unless the
+                // selected folder's sync does (#339).
                 return Task::batch([
+                    self.look_for_rules(&account_id),
+                    self.sort_new_mail(&account_id),
                     applied,
                     self.push_pending_drafts(&account_id),
                     self.drain_outbox(&account_id),
@@ -141,17 +145,14 @@ impl AppModel {
                 account_id,
                 mailbox_id,
                 epoch,
-                result: Ok(page),
+                sorted,
+                result,
             } => {
-                return self.handle_sync_messages_ok(account_id, mailbox_id, epoch, page);
-            }
-            Message::SyncMessagesComplete {
-                ref account_id,
-                epoch,
-                result: Err(ref e),
-                ..
-            } => {
-                return self.handle_sync_messages_err(account_id, epoch, e);
+                self.report_sorting(&account_id, sorted);
+                return match result {
+                    Ok(page) => self.handle_sync_messages_ok(account_id, mailbox_id, epoch, page),
+                    Err(e) => self.handle_sync_messages_err(&account_id, epoch, &e),
+                };
             }
 
             Message::SelectFolder(acct_idx, folder_idx) => {
