@@ -86,6 +86,9 @@ impl App {
         if self.vacation.is_some() {
             return self.handle_vacation_key(key);
         }
+        if self.rules.panel.is_some() {
+            return self.handle_rules_key(key);
+        }
         if self.masked_panel.is_some() {
             return self.handle_masked_key(key.code);
         }
@@ -150,6 +153,7 @@ impl App {
             KeyCode::Char('M') => self.open_masked_emails(),
             KeyCode::Char('C') => self.open_contacts(),
             KeyCode::Char('F') => self.open_folder_panel(),
+            KeyCode::Char('S') => self.open_rules(),
             KeyCode::Char('O') => self.show_original(original::Wanted::Preferred),
             KeyCode::Char('W') => {
                 self.show_original(original::Wanted::Only(OriginalPlace::Window));

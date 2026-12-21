@@ -116,7 +116,7 @@ impl AppModel {
         }
         let (abort_handle, abort_reg) = AbortHandle::new_pair();
         self.message_abort = Some(abort_handle);
-        let rules = self.rules.receiver();
+        let rules = self.rules.looks.watcher();
         cosmic::task::future(async move {
             // The sync and the sorting rules aren't aborted: a sync reports
             // what it found created once, so it's sorted now or never (#339).
@@ -124,8 +124,14 @@ impl AppModel {
                 neverlight_mail_core::sync::sync_email_changes(&client, &cache, &account_id).await;
             let sorted = match &changes {
                 Ok(changes) => {
-                    crate::app::rules::sort_created(&client, &cache, &account_id, changes, rules)
-                        .await
+                    neverlight_mail_core::rules::sort_created(
+                        &client,
+                        &cache,
+                        &account_id,
+                        changes,
+                        rules,
+                    )
+                    .await
                 }
                 Err(_) => Vec::new(),
             };

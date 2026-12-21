@@ -184,13 +184,15 @@ pub mod rights {
 
 pub mod rules {
     pub use crate::engine::rules::{
-        Action, Address, Condition, FORMAT, Incoming, Loaded, Mark, Outcome, Problem, Rule,
-        RuleProblem, RuleSet, Scope, Sender, SenderCheck, Text, When, decode, encode, new_rule_id,
-        problem_lines, problems, sort,
+        Action, Address, Condition, Edit, FORMAT, Field, Incoming, Kind, Loaded, Mark, Outcome,
+        Problem, Rule, RuleProblem, RuleSet, Scope, Sender, SenderCheck, Shift, Test, Text,
+        WHEN_LABELS, When, decode, edit, encode, new_rule, new_rule_id, problem_lines, problems,
+        sort, text_of,
     };
     pub use crate::engine::rules::{
-        Found, Home, NotSorted, Run, SaveError, Settled, Sorted, Version, find_home, holds_rules,
-        is_rules_folder, load, save, settle, sort_new,
+        Found, Home, Looks, NotSorted, Run, SETTLE_WAIT, SaveError, Settled, Sorted, Version,
+        Watcher, find_home, holds_rules, is_rules_folder, load, save, settle, sort_created,
+        sort_new,
     };
 }
 

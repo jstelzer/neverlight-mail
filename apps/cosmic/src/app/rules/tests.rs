@@ -4,7 +4,9 @@ use neverlight_mail_core::config::{
 };
 use neverlight_mail_core::rules::{Action, Condition, Rule, Scope, SenderCheck, Text, When};
 
-use super::editor::{Choice, Edit, SaveState, Shift};
+use neverlight_mail_core::account_identity::ServerIdentity;
+
+use super::editor::{Choice, Edit, SaveState};
 use super::*;
 use crate::app::AccountState;
 
@@ -59,15 +61,10 @@ fn holding(rules: RuleSet) -> Found {
     }
 }
 
-fn now(app: &AppModel) -> RulesNow {
-    app.rules.receiver().borrow().clone()
-}
-
+/// How many rules syncs run; panics while unpublished.
 fn runs(app: &AppModel) -> Option<usize> {
-    match now(app) {
-        RulesNow::Settled(rules) => rules.map(|r| r.rules.len()),
-        RulesNow::Unsettled => panic!("still unsettled"),
-    }
+    assert!(app.rules.looks.published(), "still unsettled");
+    app.rules.settled().runs().map(|r| r.rules.len())
 }
 
 #[test]
@@ -82,10 +79,7 @@ fn syncs_wait_for_every_connecting_account() {
         account_id: "a".into(),
         result: Ok(Found::Nothing(Version::default())),
     });
-    assert!(
-        matches!(now(&app), RulesNow::Unsettled),
-        "b is still connecting"
-    );
+    assert!(!app.rules.looks.published(), "b is still connecting");
 
     // The home connecting last: its rules run from the first sync.
     let _ = app.handle_rules(RulesMsg::Looked {
@@ -187,91 +181,38 @@ fn editor() -> RulesDialog {
 }
 
 #[test]
-fn a_new_rule_gets_an_id_and_core_names_its_problems() {
+fn dropdown_places_name_accounts_and_folders() {
     let mut dialog = editor();
     assert!(!dialog.edited());
-    dialog.apply(Edit::AddRule);
-    dialog.apply(Edit::Kind(1, 0, 0));
-    let rule = &dialog.draft.rules[1];
-    assert!(!rule.id.is_empty() && rule.id != "r1");
-    assert_eq!(rule.name, "Rule 2");
+    dialog.apply(Edit::Rule(rules::Edit::Kind(0, 0, rules::Kind::Move)));
+    dialog.apply(Edit::Folder(0, 0, 1));
     assert_eq!(
-        rules::problem_lines(&dialog.draft),
-        [
-            "Rule 2 (Rule 2): a condition has no text to look for",
-            "Rule 2 (Rule 2): a move needs the rule to be for one account",
-            "Rule 2 (Rule 2): a move names no folder",
-        ]
-    );
-
-    dialog.apply(Edit::Value(1, 0, "news@example.org".into()));
-    dialog.apply(Edit::Scope(1, 1));
-    dialog.apply(Edit::Folder(1, 0, 1));
-    assert_eq!(rules::problem_lines(&dialog.draft), Vec::<String>::new());
-    assert_eq!(
-        dialog.draft.rules[1].actions,
-        [Action::Move {
-            mailbox: "mb-lists".into()
-        }]
-    );
-    assert_eq!(dialog.scope_index(&dialog.draft.rules[1].scope), Some(1));
-    assert!(dialog.edited());
-
-    // Another account's folder doesn't follow the rule there.
-    dialog.apply(Edit::Scope(1, 0));
-    assert_eq!(
-        dialog.draft.rules[1].actions,
-        [Action::Move {
+        dialog.draft.rules[0].actions[0],
+        Action::Move {
             mailbox: String::new()
-        }]
+        },
+        "every account: no folder to pick"
     );
+    dialog.apply(Edit::Scope(0, 1));
+    dialog.apply(Edit::Folder(0, 0, 1));
+    dialog.apply(Edit::Folder(0, 0, 9));
+    assert_eq!(
+        dialog.draft.rules[0].actions[0],
+        Action::Move {
+            mailbox: "mb-lists".into()
+        }
+    );
+    assert_eq!(dialog.scope_index(&dialog.draft.rules[0].scope), Some(1));
+    assert_eq!(rules::problem_lines(&dialog.draft), Vec::<String>::new());
+    dialog.apply(Edit::Scope(0, 5));
+    assert_eq!(
+        dialog.scope_index(&dialog.draft.rules[0].scope),
+        Some(1),
+        "no such place"
+    );
+    assert!(dialog.edited());
     dialog.apply(Edit::Revert);
     assert!(!dialog.edited());
-}
-
-#[test]
-fn conditions_keep_their_text_across_fields_and_tests() {
-    let mut dialog = editor();
-    dialog.apply(Edit::Test(0, 0, 1));
-    dialog.apply(Edit::Verified(0, 0, true));
-    assert_eq!(
-        dialog.draft.rules[0].conditions[0],
-        Condition::From {
-            text: Text::Is("bank.example".into()),
-            check: SenderCheck::DmarcPass,
-        }
-    );
-    dialog.apply(Edit::Field(0, 0, 2));
-    assert_eq!(
-        dialog.draft.rules[0].conditions[0],
-        Condition::Subject {
-            text: Text::Is("bank.example".into())
-        }
-    );
-    dialog.apply(Edit::Field(0, 0, 4));
-    dialog.apply(Edit::Verified(0, 0, true));
-    assert_eq!(
-        dialog.draft.rules[0].conditions[0],
-        Condition::SenderInContacts
-    );
-    dialog.apply(Edit::RemoveCondition(0, 0));
-    dialog.apply(Edit::RemoveCondition(0, 5));
-    assert!(dialog.draft.rules[0].conditions.is_empty());
-}
-
-#[test]
-fn rules_move_and_go() {
-    let mut dialog = editor();
-    dialog.apply(Edit::AddRule);
-    let second = dialog.draft.rules[1].id.clone();
-    dialog.apply(Edit::MoveRule(0, Shift::Up));
-    dialog.apply(Edit::MoveRule(1, Shift::Down));
-    assert_eq!(dialog.draft.rules[1].id, second, "nothing past the ends");
-    dialog.apply(Edit::MoveRule(1, Shift::Up));
-    assert_eq!(dialog.draft.rules[0].id, second);
-    dialog.apply(Edit::RemoveRule(0));
-    assert_eq!(dialog.draft.rules.len(), 1);
-    assert_eq!(dialog.draft.rules[0].id, "r1");
 }
 
 #[test]
@@ -282,7 +223,10 @@ fn a_refused_save_keeps_the_edit_and_revert_shows_the_other_apps() {
         result: Ok(holding(set(vec![star_bank("r1")]))),
     });
     app.rules.dialog = Some(editor());
-    let _ = app.handle_rules(RulesMsg::Edit(Edit::Name(0, "Mine".into())));
+    let _ = app.handle_rules(RulesMsg::Edit(Edit::Rule(rules::Edit::Name(
+        0,
+        "Mine".into(),
+    ))));
     let _ = app.handle_rules(RulesMsg::Saved {
         account_id: "a".into(),
         set: set(vec![]),

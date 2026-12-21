@@ -5,17 +5,30 @@
 use cosmic::Element;
 use cosmic::iced::{Alignment, Length};
 use cosmic::widget;
-use neverlight_mail_core::rules::{Action, Condition, Found, Rule, SenderCheck, Settled, Text};
+use std::sync::LazyLock;
+
+use neverlight_mail_core::rules::{
+    self, Action, Condition, Field, Found, Kind, Rule, SenderCheck, Settled, Shift, Test,
+};
 
 use crate::app::Message;
-use crate::app::rules::editor::{
-    Edit, FIELDS, KINDS, RulesDialog, SaveState, Shift, TESTS, WHENS, field_index, text_of,
-};
+use crate::app::rules::editor::{Edit, RulesDialog, SaveState};
 use crate::app::rules::{RulesMsg, SortingRules};
 
 fn edit(e: Edit) -> Message {
     Message::Rules(RulesMsg::Edit(e))
 }
+
+fn change(e: rules::Edit) -> Message {
+    edit(Edit::Rule(e))
+}
+
+// Core's labels, in core's order, for the dropdowns.
+static FIELDS: LazyLock<Vec<&str>> = LazyLock::new(|| Field::ALL.map(Field::label).to_vec());
+static TESTS: LazyLock<Vec<&str>> = LazyLock::new(|| Test::ALL.map(Test::label).to_vec());
+static KINDS: LazyLock<Vec<&str>> = LazyLock::new(|| Kind::ALL.map(Kind::label).to_vec());
+static WHENS: LazyLock<Vec<&str>> =
+    LazyLock::new(|| rules::WHEN_LABELS.map(|(_, label)| label).to_vec());
 
 /// The dialog; `label` names an account by its app id.
 pub fn dialog<'a>(
@@ -94,8 +107,8 @@ pub fn dialog<'a>(
     for (r, rule) in dialog.draft.rules.iter().enumerate() {
         list = list.push(rule_view(dialog, r, rule));
     }
-    list = list.push(widget::button::standard("Add rule").on_press(edit(Edit::AddRule)));
-    let problems = neverlight_mail_core::rules::problem_lines(&dialog.draft);
+    list = list.push(widget::button::standard("Add rule").on_press(change(rules::Edit::AddRule)));
+    let problems = rules::problem_lines(&dialog.draft);
     for line in &problems {
         list = list.push(widget::text::body(line.clone()));
     }
@@ -122,12 +135,17 @@ fn rule_view<'a>(dialog: &'a RulesDialog, r: usize, rule: &'a Rule) -> Element<'
             .align_y(Alignment::Center)
             .push(
                 widget::text_input("Name", &rule.name)
-                    .on_input(move |name| edit(Edit::Name(r, name)))
+                    .on_input(move |name| change(rules::Edit::Name(r, name)))
                     .width(Length::Fill),
             )
-            .push(widget::button::text("Up").on_press(edit(Edit::MoveRule(r, Shift::Up))))
-            .push(widget::button::text("Down").on_press(edit(Edit::MoveRule(r, Shift::Down))))
-            .push(widget::button::destructive("Delete").on_press(edit(Edit::RemoveRule(r)))),
+            .push(widget::button::text("Up").on_press(change(rules::Edit::MoveRule(r, Shift::Up))))
+            .push(
+                widget::button::text("Down")
+                    .on_press(change(rules::Edit::MoveRule(r, Shift::Down))),
+            )
+            .push(
+                widget::button::destructive("Delete").on_press(change(rules::Edit::RemoveRule(r))),
+            ),
     );
     column = column.push(
         widget::Row::new()
@@ -144,14 +162,14 @@ fn rule_view<'a>(dialog: &'a RulesDialog, r: usize, rule: &'a Rule) -> Element<'
                 Some(usize::from(
                     rule.when == neverlight_mail_core::rules::When::Any,
                 )),
-                move |i| edit(Edit::When(r, i)),
+                move |i| change(rules::Edit::When(r, rules::WHEN_LABELS[i].0)),
             )),
     );
     for (c, condition) in rule.conditions.iter().enumerate() {
         column = column.push(condition_row(r, c, condition));
     }
-    column =
-        column.push(widget::button::text("Add condition").on_press(edit(Edit::AddCondition(r))));
+    column = column
+        .push(widget::button::text("Add condition").on_press(change(rules::Edit::AddCondition(r))));
     let folders = dialog.choice_for(&rule.scope);
     for (a, action) in rule.actions.iter().enumerate() {
         let mut row = widget::Row::new()
@@ -159,8 +177,8 @@ fn rule_view<'a>(dialog: &'a RulesDialog, r: usize, rule: &'a Rule) -> Element<'
             .align_y(Alignment::Center)
             .push(widget::dropdown(
                 &KINDS[..],
-                Some(kind_index(action)),
-                move |k| edit(Edit::Kind(r, a, k)),
+                Kind::ALL.iter().position(|k| *k == Kind::of(action)),
+                move |k| change(rules::Edit::Kind(r, a, Kind::ALL[k])),
             ));
         if let Action::Move { mailbox } = action {
             row = match folders {
@@ -174,11 +192,14 @@ fn rule_view<'a>(dialog: &'a RulesDialog, r: usize, rule: &'a Rule) -> Element<'
         }
         column = column.push(
             row.push(widget::space().width(cosmic::iced::Length::Fill))
-                .push(widget::button::text("Remove").on_press(edit(Edit::RemoveAction(r, a)))),
+                .push(
+                    widget::button::text("Remove")
+                        .on_press(change(rules::Edit::RemoveAction(r, a))),
+                ),
         );
     }
     column
-        .push(widget::button::text("Add action").on_press(edit(Edit::AddAction(r))))
+        .push(widget::button::text("Add action").on_press(change(rules::Edit::AddAction(r))))
         .into()
 }
 
@@ -188,18 +209,18 @@ fn condition_row(r: usize, c: usize, condition: &Condition) -> Element<'_, Messa
         .align_y(Alignment::Center)
         .push(widget::dropdown(
             &FIELDS[..],
-            Some(field_index(condition)),
-            move |f| edit(Edit::Field(r, c, f)),
+            Field::ALL.iter().position(|f| *f == Field::of(condition)),
+            move |f| change(rules::Edit::Field(r, c, Field::ALL[f])),
         ));
-    if let Some(text) = text_of(condition) {
-        let test = usize::from(matches!(text, Text::Is(_)));
+    if let Some(text) = rules::text_of(condition) {
+        let test = Test::ALL.iter().position(|t| *t == Test::of(text));
         row = row
-            .push(widget::dropdown(&TESTS[..], Some(test), move |t| {
-                edit(Edit::Test(r, c, t))
+            .push(widget::dropdown(&TESTS[..], test, move |t| {
+                change(rules::Edit::Test(r, c, Test::ALL[t]))
             }))
             .push(
                 widget::text_input("Text", text.value())
-                    .on_input(move |v| edit(Edit::Value(r, c, v)))
+                    .on_input(move |v| change(rules::Edit::Value(r, c, v)))
                     .width(Length::Fill),
             );
     }
@@ -207,18 +228,9 @@ fn condition_row(r: usize, c: usize, condition: &Condition) -> Element<'_, Messa
         row = row.push(
             widget::toggler(*check == SenderCheck::DmarcPass)
                 .label("Verified (DMARC)".to_string())
-                .on_toggle(move |on| edit(Edit::Verified(r, c, on))),
+                .on_toggle(move |on| change(rules::Edit::Verified(r, c, on))),
         );
     }
-    row.push(widget::button::text("Remove").on_press(edit(Edit::RemoveCondition(r, c))))
+    row.push(widget::button::text("Remove").on_press(change(rules::Edit::RemoveCondition(r, c))))
         .into()
-}
-
-fn kind_index(action: &Action) -> usize {
-    match action {
-        Action::Move { .. } => 0,
-        Action::MarkRead => 1,
-        Action::Star => 2,
-        Action::Stop => 3,
-    }
 }

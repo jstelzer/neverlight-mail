@@ -97,10 +97,10 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   │                            `handle_trust`) decides the account's loaded cards again; pruned
 │   │   │                            with the conversation (`prune_inline`). Settings lists each
 │   │   │                            account's, a dropdown each (`ui::trusted::picker`)
-│   │   ├── rules/                 — Sorting rules (#339, core `rules`): mod.rs, `SortingRules`: what
-│   │   │                            each account held at its last look (core `load`, after each folder
-│   │   │                            sync; a failed look keeps the last), core `settle` for the home, and
-│   │   │                            `RulesNow` on a tokio `watch` that every email sync reads: the
+│   │   ├── rules/                 — Sorting rules (#339, core `rules`): mod.rs, `SortingRules`: core
+│   │   │                            `Looks`: each account's last look (core `load`, after each folder
+│   │   │                            sync; a failed look keeps the last), the home it settles, and
+│   │   │                            the rules published on a tokio `watch` that every email sync reads: the
 │   │   │                            selected folder's (`sync_threads_task`; the sync and the sort aren't
 │   │   │                            aborted, since a sync reports what it created once) and, while there
 │   │   │                            are rules, one per other account (`sort_new_mail`). Syncs wait (30 s
@@ -109,7 +109,7 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   │                            goes to the status (`SyncMessagesComplete.sorted`, `RulesMsg::Sorted`).
 │   │   │                            The rules' folder is left out of the folder lists
 │   │   │                            (`without_rules_folder`). editor.rs: the dialog's copy (`RulesDialog`:
-│   │   │                            `draft`, `base`, `Edit`s), Save over the account's version (a first
+│   │   │                            `draft`, `base`; core's `rules::Edit`s, and the dropdowns' places), Save over the account's version (a first
 │   │   │                            save picks the account); refused: the edit kept, the accounts looked
 │   │   │                            at again, Revert shows theirs. Opened from Settings
 │   │   ├── search.rs              — Search (#222, core `search`): `SearchState`; every change of

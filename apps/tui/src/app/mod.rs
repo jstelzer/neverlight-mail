@@ -26,6 +26,7 @@ mod notify;
 pub use notify::Passage;
 mod original;
 mod outbox;
+pub(crate) mod rules;
 pub use original::{Origin as OriginalOrigin, Showing as OriginalShowing};
 pub use outbox::Outbox;
 mod search;
@@ -216,6 +217,8 @@ pub struct App {
     pub(super) original_sessions: u64,
     /// Trusted senders (#215): `t`'s list, and what was shown by itself.
     pub trusted: trusted::Trusted,
+    /// Sorting rules (#339): each account's last look, and `S`'s panel.
+    pub rules: rules::SortingRules,
     /// Saved view choices: where `O` shows the original.
     pub(super) view: neverlight_mail_core::config::ViewConfig,
     /// The TUI's own choices (#325: when an opened conversation is marked read).
@@ -423,6 +426,7 @@ impl App {
             ),
         );
         app.spawn_load_folders();
+        app.look_for_rules_everywhere();
         app.spawn_watchers();
         app.refresh_outbox();
         Ok(app)
@@ -476,6 +480,7 @@ impl App {
             original: None,
             original_sessions: 0,
             trusted: trusted::Trusted::default(),
+            rules: rules::SortingRules::default(),
             view,
             prefs,
             mark_read_epoch: 0,

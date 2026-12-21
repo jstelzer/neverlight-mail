@@ -114,6 +114,21 @@ src/
     │                  drops the page (`spawn_sync_under_search`, #248); moving folder or
     │                  account leaves it.
     │                  ui/search.rs: the typing line, the order in the title, snippets
+    ├── rules/       — Sorting rules (#339, core `rules`): mod.rs, `SortingRules`: core `Looks`
+    │                  (each connected account looked at with core `load` at start, on each
+    │                  refresh and after a reconnect; settled, then published to every sync)
+    │                  and the panel. The active account's sync (`spawn_synced_page`) runs with
+    │                  its sort (core `sort_created`) in a task the folder lane can't abort (a
+    │                  sync reports what it created once), the page after it; another account's
+    │                  push, poll or retry syncs and sorts it while there are rules
+    │                  (`sort_new_mail`), and all of them at the first settle and each refresh.
+    │                  What a rule couldn't do goes to the status line. `set_folders` hides the
+    │                  rules' folder (`without_rules_folder`). panel.rs: `S`'s `RulesPanel`, a
+    │                  draft edited with core `rules::edit`: the list (`Place::List`) or one
+    │                  rule's `rows`; `key` decides, tested without an App. editing.rs: opening
+    │                  (each connected account's folders, from the cache or the server), saving
+    │                  over the home's version (a first save: the account `a` picked); refused:
+    │                  the edit kept, the accounts looked at again, `u` shows theirs
     ├── sync.rs      — Folder, thread-page and conversation loading (core `threads`)
     ├── test_support.rs — (tests) an `App` on an in-memory cache, accounts that never connect
     │                  (a test that needs a client gives one an offline `JmapClient` on core's
@@ -169,6 +184,7 @@ All JMAP and cache calls run via `tokio::spawn`, sending results through `BgResu
 - `MaskedEmail` — an account's masked addresses (cached, or fetched), one's state changed, or one made
 - `Contacts` — an account's contacts synced, a lookup for To or Cc, or the book for `C`
 - `Folder` — a folder created, renamed or deleted
+- `Rules` — a look for the sorting rules, a sort's failures, the panel's accounts, a save
 - `Original` — the original's session: shown (its links), a page, a link followed, closed, failed
 - `NewMailCheck` — the folders of an account that isn't active, for its notices
 - `PushStateChanged` — EventSource state change (the active account refreshes; another is checked for new mail while notices are on)

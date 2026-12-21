@@ -1,28 +1,16 @@
 //! The sorting rules' editor: a copy of the rules (`draft`) edited in the
-//! dialog, checked by core (`problem_lines`) and saved over what was loaded.
-//! A save another app beat is refused (core `SaveError::Changed`): the
-//! accounts are looked at again and the edit is kept.
+//! dialog with core's edits (`rules::edit`), checked by core
+//! (`problem_lines`) and saved over what was loaded. A save another app beat
+//! is refused (core `SaveError::Changed`): the accounts are looked at again
+//! and the edit is kept.
 
 use cosmic::app::Task;
 use neverlight_mail_core::account_identity::ServerIdentity;
 use neverlight_mail_core::config::AccountId;
-use neverlight_mail_core::rules::{
-    self, Action, Condition, Rule, RuleSet, Scope, SenderCheck, Settled, Text, Version, When,
-};
+use neverlight_mail_core::rules::{self, RuleSet, Scope, Settled, Version};
 
 use super::RulesMsg;
 use crate::app::{AppModel, Message};
-
-pub const FIELDS: [&str; 5] = [
-    "From",
-    "To or Cc",
-    "Subject",
-    "List-Id",
-    "Sender is in contacts",
-];
-pub const TESTS: [&str; 2] = ["contains", "is"];
-pub const WHENS: [&str; 2] = ["All conditions hold", "Any condition holds"];
-pub const KINDS: [&str; 4] = ["Move to", "Mark read", "Star", "Stop (no later rule)"];
 
 /// An account rules can name: one connected here, by its server's names.
 #[derive(Debug, Clone)]
@@ -34,6 +22,15 @@ pub struct Choice {
     pub folder_ids: Vec<String>,
 }
 
+impl Choice {
+    fn scope(&self) -> Scope {
+        Scope::Account {
+            username: self.identity.username.clone(),
+            account_id: self.identity.account_id.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SaveState {
     Idle,
@@ -41,29 +38,13 @@ pub enum SaveState {
     Failed(String),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Shift {
-    Up,
-    Down,
-}
-
+/// A change in the dialog: core's, or one by a dropdown's place.
 #[derive(Debug, Clone)]
 pub enum Edit {
-    AddRule,
-    RemoveRule(usize),
-    MoveRule(usize, Shift),
-    Name(usize, String),
+    Rule(rules::Edit),
+    /// A rule's account: 0 every account, then each choice.
     Scope(usize, usize),
-    When(usize, usize),
-    AddCondition(usize),
-    RemoveCondition(usize, usize),
-    Field(usize, usize, usize),
-    Test(usize, usize, usize),
-    Value(usize, usize, String),
-    Verified(usize, usize, bool),
-    AddAction(usize),
-    RemoveAction(usize, usize),
-    Kind(usize, usize, usize),
+    /// A move's folder, by its place in the rule's account's list.
     Folder(usize, usize, usize),
     /// Where a first save keeps them (an index into `choices`).
     Home(usize),
@@ -109,251 +90,53 @@ impl RulesDialog {
     pub fn scope_index(&self, scope: &Scope) -> Option<usize> {
         match scope {
             Scope::AllAccounts => Some(0),
-            Scope::Account { .. } => {
-                let identity = identity_of(scope)?;
-                self.choices
-                    .iter()
-                    .position(|c| c.identity == identity)
-                    .map(|i| i + 1)
-            }
+            Scope::Account { .. } => self
+                .choices
+                .iter()
+                .position(|c| c.scope() == *scope)
+                .map(|i| i + 1),
         }
     }
 
     /// The account a rule for `scope` moves within.
     pub fn choice_for(&self, scope: &Scope) -> Option<&Choice> {
-        let identity = identity_of(scope)?;
-        self.choices.iter().find(|c| c.identity == identity)
+        self.choices.iter().find(|c| c.scope() == *scope)
     }
 
     /// Make one edit. Out-of-range places do nothing.
     pub fn apply(&mut self, edit: Edit) {
-        if let Edit::AddRule = edit {
-            let number = self.draft.rules.len() + 1;
-            self.draft.rules.push(new_rule(number));
-            return;
-        }
-        if let Edit::Home(i) = edit {
-            self.new_home = i;
-            return;
-        }
-        if let Edit::Revert = edit {
-            self.draft = self.base.clone();
-            return;
-        }
-        if let Edit::Scope(r, i) = edit {
-            let scope = match i {
-                0 => Some(Scope::AllAccounts),
-                i => self.choices.get(i - 1).map(|c| Scope::Account {
-                    username: c.identity.username.clone(),
-                    account_id: c.identity.account_id.clone(),
-                }),
-            };
-            if let (Some(rule), Some(scope)) = (self.draft.rules.get_mut(r), scope) {
-                // A folder belongs to one account.
-                for action in &mut rule.actions {
-                    if let Action::Move { mailbox } = action {
-                        mailbox.clear();
-                    }
-                }
-                rule.scope = scope;
+        let edit = match edit {
+            Edit::Rule(edit) => edit,
+            Edit::Scope(r, 0) => rules::Edit::Scope(r, Scope::AllAccounts),
+            Edit::Scope(r, i) => {
+                let Some(choice) = self.choices.get(i - 1) else {
+                    return;
+                };
+                rules::Edit::Scope(r, choice.scope())
             }
-            return;
-        }
-        if let Edit::Folder(r, a, i) = edit {
-            let Some(rule) = self.draft.rules.get(r) else {
+            Edit::Folder(r, a, i) => {
+                let Some(id) = self
+                    .draft
+                    .rules
+                    .get(r)
+                    .and_then(|rule| self.choice_for(&rule.scope))
+                    .and_then(|c| c.folder_ids.get(i))
+                    .cloned()
+                else {
+                    return;
+                };
+                rules::Edit::Folder(r, a, id)
+            }
+            Edit::Home(i) => {
+                self.new_home = i;
                 return;
-            };
-            let Some(id) = self
-                .choice_for(&rule.scope)
-                .and_then(|c| c.folder_ids.get(i))
-                .cloned()
-            else {
+            }
+            Edit::Revert => {
+                self.draft = self.base.clone();
                 return;
-            };
-            if let Some(Action::Move { mailbox }) = self.draft.rules[r].actions.get_mut(a) {
-                *mailbox = id;
             }
-            return;
-        }
-        if let Edit::RemoveRule(r) = edit {
-            if r < self.draft.rules.len() {
-                self.draft.rules.remove(r);
-            }
-            return;
-        }
-        if let Edit::MoveRule(r, shift) = edit {
-            let to = match shift {
-                Shift::Up => r.checked_sub(1),
-                Shift::Down => Some(r + 1),
-            };
-            if let Some(to) =
-                to.filter(|to| *to < self.draft.rules.len() && r < self.draft.rules.len())
-            {
-                self.draft.rules.swap(r, to);
-            }
-            return;
-        }
-        let Some(rule) = rule_at(&mut self.draft, &edit) else {
-            return;
         };
-        edit_rule(rule, edit);
-    }
-}
-
-fn rule_at<'a>(set: &'a mut RuleSet, edit: &Edit) -> Option<&'a mut Rule> {
-    let r = match edit {
-        Edit::Name(r, _)
-        | Edit::When(r, _)
-        | Edit::AddCondition(r)
-        | Edit::RemoveCondition(r, _)
-        | Edit::Field(r, ..)
-        | Edit::Test(r, ..)
-        | Edit::Value(r, ..)
-        | Edit::Verified(r, ..)
-        | Edit::AddAction(r)
-        | Edit::RemoveAction(r, _)
-        | Edit::Kind(r, ..) => *r,
-        _ => return None,
-    };
-    set.rules.get_mut(r)
-}
-
-/// An edit within one rule.
-fn edit_rule(rule: &mut Rule, edit: Edit) {
-    match edit {
-        Edit::Name(_, name) => rule.name = name,
-        Edit::When(_, i) => rule.when = if i == 1 { When::Any } else { When::All },
-        Edit::AddCondition(_) => rule.conditions.push(from_contains("")),
-        Edit::RemoveCondition(_, c) if c < rule.conditions.len() => {
-            rule.conditions.remove(c);
-        }
-        Edit::AddAction(_) => rule.actions.push(Action::MarkRead),
-        Edit::RemoveAction(_, a) if a < rule.actions.len() => {
-            rule.actions.remove(a);
-        }
-        Edit::Field(_, c, field) => {
-            if let Some(condition) = rule.conditions.get_mut(c) {
-                *condition = with_field(condition, field);
-            }
-        }
-        Edit::Test(_, c, test) => {
-            if let Some(text) = rule.conditions.get_mut(c).and_then(text_mut) {
-                let value = text.value().to_owned();
-                *text = if test == 1 {
-                    Text::Is(value)
-                } else {
-                    Text::Contains(value)
-                };
-            }
-        }
-        Edit::Value(_, c, value) => {
-            if let Some(text) = rule.conditions.get_mut(c).and_then(text_mut) {
-                *text = match text {
-                    Text::Is(_) => Text::Is(value),
-                    Text::Contains(_) => Text::Contains(value),
-                };
-            }
-        }
-        Edit::Verified(_, c, on) => {
-            if let Some(Condition::From { check, .. }) = rule.conditions.get_mut(c) {
-                *check = if on {
-                    SenderCheck::DmarcPass
-                } else {
-                    SenderCheck::None
-                };
-            }
-        }
-        Edit::Kind(_, a, kind) => {
-            if let Some(action) = rule.actions.get_mut(a) {
-                *action = match kind {
-                    0 => Action::Move {
-                        mailbox: String::new(),
-                    },
-                    1 => Action::MarkRead,
-                    2 => Action::Star,
-                    _ => Action::Stop,
-                };
-            }
-        }
-        _ => {}
-    }
-}
-
-fn new_rule(number: usize) -> Rule {
-    Rule {
-        id: rules::new_rule_id(),
-        name: format!("Rule {number}"),
-        scope: Scope::AllAccounts,
-        when: When::All,
-        conditions: vec![from_contains("")],
-        actions: vec![Action::MarkRead],
-    }
-}
-
-fn from_contains(value: &str) -> Condition {
-    Condition::From {
-        text: Text::Contains(value.to_owned()),
-        check: SenderCheck::None,
-    }
-}
-
-fn identity_of(scope: &Scope) -> Option<ServerIdentity> {
-    match scope {
-        Scope::AllAccounts => None,
-        Scope::Account {
-            username,
-            account_id,
-        } => Some(ServerIdentity {
-            username: username.clone(),
-            account_id: account_id.clone(),
-        }),
-    }
-}
-
-pub fn field_index(condition: &Condition) -> usize {
-    match condition {
-        Condition::From { .. } => 0,
-        Condition::To { .. } => 1,
-        Condition::Subject { .. } => 2,
-        Condition::ListId { .. } => 3,
-        Condition::SenderInContacts => 4,
-    }
-}
-
-pub fn text_of(condition: &Condition) -> Option<&Text> {
-    match condition {
-        Condition::From { text, .. }
-        | Condition::To { text }
-        | Condition::Subject { text }
-        | Condition::ListId { text } => Some(text),
-        Condition::SenderInContacts => None,
-    }
-}
-
-fn text_mut(condition: &mut Condition) -> Option<&mut Text> {
-    match condition {
-        Condition::From { text, .. }
-        | Condition::To { text }
-        | Condition::Subject { text }
-        | Condition::ListId { text } => Some(text),
-        Condition::SenderInContacts => None,
-    }
-}
-
-/// `condition` as another field, keeping its text.
-fn with_field(condition: &Condition, field: usize) -> Condition {
-    let text = text_of(condition)
-        .cloned()
-        .unwrap_or_else(|| Text::Contains(String::new()));
-    match field {
-        0 => Condition::From {
-            text,
-            check: SenderCheck::None,
-        },
-        1 => Condition::To { text },
-        2 => Condition::Subject { text },
-        3 => Condition::ListId { text },
-        _ => Condition::SenderInContacts,
+        rules::edit(&mut self.draft, edit);
     }
 }
 
@@ -421,6 +204,7 @@ impl AppModel {
         };
         let version = self
             .rules
+            .looks
             .version_in(&home)
             .ok_or("Those rules were saved by a newer Neverlight Mail")?;
         Ok((home, version))
@@ -472,7 +256,7 @@ impl AppModel {
     ) -> Task<Message> {
         match result {
             Ok(version) => {
-                self.rules.saved(account_id, set.clone(), version);
+                self.rules.looks.saved(account_id, set.clone(), version);
                 if let Some(dialog) = &mut self.rules.dialog {
                     dialog.saving = SaveState::Idle;
                     dialog.base = set;

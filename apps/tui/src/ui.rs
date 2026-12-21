@@ -12,6 +12,7 @@ mod masked_email;
 mod move_picker;
 mod original;
 mod outbox;
+mod rules;
 mod search;
 mod trusted;
 mod vacation;
@@ -71,6 +72,9 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     }
     if let Some(panel) = &app.trusted.panel {
         trusted::render(frame, panel, main_area);
+    }
+    if let Some(panel) = &app.rules.panel {
+        rules::render(frame, app, panel, main_area);
     }
 }
 

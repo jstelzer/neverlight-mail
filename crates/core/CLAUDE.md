@@ -160,6 +160,13 @@ crates/core/
 │   │                         with ifInState: move, marks, $neverlight-sorted; a moved state is read
 │   │                         again (handled or out of the Inbox: left). No match: left untouched.
 │   │                         A refused change is NotSorted, with the server's reason
+│   │                         looks.rs: Looks, what a client knows across its accounts (each
+│   │                         one's last look, a failed one keeping what it had; settled; the
+│   │                         version a save replaces) and the rules published to its syncs
+│   │                         (Watcher, SETTLE_WAIT 30 s), sort_created for a sync's result;
+│   │                         each client decides when every account was looked at. edit.rs:
+│   │                         editing a set as a form does (Edit, with Field/Test/Kind and
+│   │                         their labels): every client's editor makes the same changes
 │   ├── attachment.rs       — Files to attach; received ones saved (never overwrite) or opened (documents and media only)
 │   ├── reply.rs            — Reply / reply-all recipients (#39)
 │   ├── rights.rs           — Mailbox myRights (MailboxRights, #103): check_flag / check_move, which

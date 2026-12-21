@@ -81,6 +81,8 @@ pub enum BgResult {
     Contacts(contacts::ContactsResult),
     /// A folder created, renamed or deleted (#331).
     Folder(folders::FolderResult),
+    /// Sorting rules (#339): a look, a sort, the panel's choices, a save.
+    Rules(rules::RulesResult),
     /// Push state changed — trigger refresh
     PushStateChanged {
         account_idx: usize,
