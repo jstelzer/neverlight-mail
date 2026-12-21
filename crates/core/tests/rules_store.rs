@@ -1,14 +1,16 @@
-//! What storing sorting rules in a message needs from a server (#339, step
-//! 1): a folder of our own, left unsubscribed for other apps; a message in
-//! it holding the rules as a JSON attachment, marked with a keyword and a
-//! header of our own; each read back as written, and the message found
-//! again by the keyword or the header.
-//!
-//! Nothing in core uses this yet: it records what each server keeps
-//! (`docs/interop.md`) before the store is designed on it. One test per
-//! property, so a server that lacks one leaves out only that.
+//! Storing sorting rules in a message (#339). Step 1: what that needs from
+//! a server: a folder of our own, left unsubscribed for other apps; a
+//! message in it holding the rules as a JSON attachment, marked with a
+//! keyword and a header of our own; each read back as written, and the
+//! message found again by the keyword or the header (`docs/interop.md`). One
+//! test per property, so a server that lacks one leaves out only that.
+//! Then core's store on it (`rules::load` / `save`): a save read back, a
+//! stale one refused, a newer format left alone.
 
 use neverlight_mail_core::client::JmapClient;
+use neverlight_mail_core::rules::{
+    Action, Condition, FORMAT, Found, Rule, RuleSet, SaveError, Scope, Text, When, load, save,
+};
 use neverlight_mail_test_support::connect_client;
 use serde_json::{Value, json};
 
@@ -53,6 +55,22 @@ async fn rules_keyword_is_kept_and_found() {
         )
         .await?;
         listed(&found, &stored.email)
+    }
+    .await;
+    stored.finish(outcome).await;
+}
+
+#[tokio::test]
+async fn rules_keyword_finds_only_its_messages() {
+    let stored = Stored::new().await;
+    let outcome = async {
+        let found = ask(
+            &stored.client,
+            "Email/query",
+            json!({ "filter": { "hasKeyword": KEYWORD } }),
+        )
+        .await?;
+        same(&found["ids"], &json!([&stored.email]))
     }
     .await;
     stored.finish(outcome).await;
@@ -138,6 +156,161 @@ async fn rules_header_is_found() {
     stored.finish(outcome).await;
 }
 
+#[tokio::test]
+async fn rules_saved_are_loaded_back() {
+    let client = clean_client().await;
+    let outcome = async {
+        let Found::Nothing(first) = load(&client).await.map_err(|e| e.to_string())? else {
+            return Err("found rules before saving any".into());
+        };
+        let saved = save(&client, &first, &rules("first"))
+            .await
+            .map_err(|e| e.to_string())?;
+        match load(&client).await.map_err(|e| e.to_string())? {
+            Found::Rules { set, version } if set == rules("first") && version == saved => {}
+            other => return Err(format!("loaded {other:?}")),
+        }
+        let folder = ask(
+            &client,
+            "Mailbox/get",
+            json!({ "properties": ["name", "isSubscribed"] }),
+        )
+        .await?;
+        let ours = folder["list"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|m| m["name"] == "Neverlight")
+            .ok_or("no Neverlight folder")?;
+        same(&ours["isSubscribed"], &json!(false))?;
+
+        let again = save(&client, &saved, &rules("second"))
+            .await
+            .map_err(|e| e.to_string())?;
+        match load(&client).await.map_err(|e| e.to_string())? {
+            Found::Rules { set, version } if set == rules("second") && version == again => {}
+            other => return Err(format!("loaded {other:?}")),
+        }
+        let left = marked(&client).await?;
+        same(&json!(left.len()), &json!(1))
+    }
+    .await;
+    finish_clean(&client, outcome).await;
+}
+
+#[tokio::test]
+async fn rules_saved_from_a_stale_load_are_refused() {
+    let client = clean_client().await;
+    let outcome = async {
+        let Found::Nothing(stale) = load(&client).await.map_err(|e| e.to_string())? else {
+            return Err("found rules before saving any".into());
+        };
+        save(&client, &stale, &rules("theirs"))
+            .await
+            .map_err(|e| e.to_string())?;
+        match save(&client, &stale, &rules("mine")).await {
+            Err(SaveError::Changed) => {}
+            other => return Err(format!("the stale save: {other:?}")),
+        }
+        match load(&client).await.map_err(|e| e.to_string())? {
+            Found::Rules { set, .. } if set == rules("theirs") => Ok(()),
+            other => Err(format!("loaded {other:?}")),
+        }
+    }
+    .await;
+    finish_clean(&client, outcome).await;
+}
+
+#[tokio::test]
+async fn rules_from_a_newer_format_are_left_alone() {
+    let client = clean_client().await;
+    let outcome = async {
+        let newer = format!("{{\"format\":{},\"rules\":[]}}", FORMAT + 1);
+        let stored = Stored::create(&client, newer.as_bytes()).await;
+        match load(&client).await.map_err(|e| e.to_string())? {
+            Found::Newer { format } if format == FORMAT + 1 => {}
+            other => return Err(format!("loaded {other:?}")),
+        }
+        ask(
+            &client,
+            "Mailbox/set",
+            json!({ "destroy": [&stored.folder], "onDestroyRemoveEmails": true }),
+        )
+        .await
+        .map(drop)
+    }
+    .await;
+    finish_clean(&client, outcome).await;
+}
+
+/// A one-rule set told apart by its name.
+fn rules(name: &str) -> RuleSet {
+    RuleSet {
+        format: FORMAT,
+        rules: vec![Rule {
+            id: "r1".into(),
+            name: name.into(),
+            scope: Scope::AllAccounts,
+            when: When::All,
+            conditions: vec![Condition::Subject {
+                text: Text::Contains("[neverlight rules test]".into()),
+            }],
+            actions: vec![Action::MarkRead],
+        }],
+    }
+}
+
+/// A client on an account with no rules messages: what an earlier failed
+/// run left is removed first. The Neverlight folder stays: Cyrus refuses to
+/// destroy a folder named as one it destroyed a moment before ("Mailbox
+/// already exists"), and a save uses the one there.
+async fn clean_client() -> JmapClient {
+    let (_session, client) = connect_client().await;
+    clean(&client).await.expect("clean the account");
+    client
+}
+
+/// Remove the rules messages, then fail if the test did.
+async fn finish_clean(client: &JmapClient, outcome: Result<(), String>) {
+    clean(client).await.expect("clean the account");
+    if let Err(why) = outcome {
+        panic!("{why}");
+    }
+}
+
+async fn clean(client: &JmapClient) -> Result<(), String> {
+    let ids = marked(client).await?;
+    if !ids.is_empty() {
+        let done = ask(client, "Email/set", json!({ "destroy": ids })).await?;
+        same(&done["notDestroyed"], &Value::Null)?;
+    }
+    Ok(())
+}
+
+/// The messages with the keyword, checked one by one: James's search also
+/// finds messages without it.
+async fn marked(client: &JmapClient) -> Result<Vec<String>, String> {
+    let found = ask(
+        client,
+        "Email/query",
+        json!({ "filter": { "hasKeyword": KEYWORD } }),
+    )
+    .await?;
+    let got = ask(
+        client,
+        "Email/get",
+        json!({ "ids": found["ids"], "properties": ["keywords"] }),
+    )
+    .await?;
+    Ok(got["list"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| e["keywords"][KEYWORD] == true)
+        .filter_map(|e| e["id"].as_str().map(str::to_owned))
+        .collect())
+}
+
 /// A rules message in a folder of its own, removed by `finish`.
 struct Stored {
     client: JmapClient,
@@ -148,6 +321,12 @@ struct Stored {
 impl Stored {
     async fn new() -> Self {
         let (_session, client) = connect_client().await;
+        Self::create(&client, RULES).await
+    }
+
+    /// One holding `rules`, made with `client`.
+    async fn create(client: &JmapClient, rules: &[u8]) -> Self {
+        let client = client.clone();
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .expect("clock")
@@ -164,7 +343,7 @@ impl Stored {
         .expect("Mailbox/set");
         let folder = created(&made, "f");
         let blob = client
-            .upload_blob(RULES, "application/json")
+            .upload_blob(rules, "application/json")
             .await
             .expect("upload the rules");
         let made = ask(
