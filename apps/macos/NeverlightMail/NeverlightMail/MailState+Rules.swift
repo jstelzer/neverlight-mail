@@ -22,7 +22,7 @@ extension MailState {
         ruleAccounts = await store.ruleAccounts()
         let found = await store.loadSortingRules()
         if case .failed(let why) = found {
-            Self.logger.warning("Reading the sorting rules failed: \(why, privacy: .public)")
+            Self.logger.warning("Reading the sorting rules failed: \(why)")
         }
         sortingRules = found
         await reportSorting()
@@ -33,7 +33,7 @@ extension MailState {
         let lines = await store.takeSortReports()
         guard let last = lines.last else { return }
         for line in lines {
-            Self.logger.warning("\(line, privacy: .public)")
+            Self.logger.warning("\(line)")
         }
         status = lines.count == 1 ? last : "\(last) (and \(lines.count - 1) more)"
     }
