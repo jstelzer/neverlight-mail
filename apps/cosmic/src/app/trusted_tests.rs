@@ -132,3 +132,48 @@ fn a_closed_conversations_originals_are_dropped() {
     assert!(app.inline.get("a", "M1").is_some());
     assert!(app.inline.get("a", "M2").is_none());
 }
+
+#[test]
+fn replacing_or_dropping_a_cards_state_aborts_its_load() {
+    let mut app = model();
+    app.conversation.push(card("M1", "news@shop.example"));
+    let (first, _) = AbortHandle::new_pair();
+    let key = inline_key("a", "M1");
+    app.inline.put(key.clone(), InlineOriginal::Loading(1));
+    app.inline.loads.insert(key.clone(), first.clone());
+    // Show as text: the load under way is aborted.
+    let _ = app.handle_trust(TrustMsg::AsText {
+        account_id: "a".into(),
+        email_id: "M1".into(),
+    });
+    assert!(first.is_aborted());
+
+    let (second, _) = AbortHandle::new_pair();
+    app.inline.put(key.clone(), InlineOriginal::Loading(2));
+    app.inline.loads.insert(key.clone(), second.clone());
+    // The conversation changes: dropped, and aborted.
+    app.conversation.clear();
+    app.prune_inline();
+    assert!(second.is_aborted());
+    assert!(app.inline.loads.is_empty());
+
+    let (third, _) = AbortHandle::new_pair();
+    app.conversation.push(card("M1", "news@shop.example"));
+    app.inline.put(key.clone(), InlineOriginal::Loading(3));
+    app.inline.loads.insert(key.clone(), third.clone());
+    // A trust change for the account: aborted before deciding again.
+    let _ = app.set_trust("a", "news@shop.example", None);
+    assert!(third.is_aborted());
+
+    // A finished load's handle is let go, not aborted.
+    let (done, _) = AbortHandle::new_pair();
+    app.inline.put(key.clone(), InlineOriginal::Loading(4));
+    app.inline.loads.insert(key.clone(), done.clone());
+    let _ = app.handle_trust(TrustMsg::Loaded {
+        key,
+        token: 4,
+        inline: InlineOriginal::AsText,
+    });
+    assert!(!done.is_aborted());
+    assert!(app.inline.loads.is_empty());
+}

@@ -8,13 +8,16 @@
 //! on it (a DMARC pass from the account's own mail server), then the HTML
 //! view helper's snapshot, shown in the card in place of the text, its
 //! links under it. Otherwise the text shows, and the card says why. Each
-//! load carries a token: only the latest for a message lands, so one begun
-//! under an earlier trust can't (Show as text and a trust change start
-//! over). Dropped when the conversation changes.
+//! load carries a token and an abort handle: replacing or dropping a card's
+//! state (another load, Show as text, a trust change, the conversation
+//! closing) aborts its load, and with it the helper (killed on drop), so
+//! one begun under an earlier trust can't still draw the page with its
+//! remote content; the token keeps a result that raced the abort out.
 
 use std::collections::HashMap;
 
 use cosmic::app::Task;
+use futures::future::{AbortHandle, Abortable};
 use neverlight_mail_core::client::JmapClient;
 use neverlight_mail_core::email::{self, OriginalBody, OriginalLink};
 use neverlight_mail_core::trust::{self, Decision, TrustLevel, TrustedSender};
@@ -46,16 +49,45 @@ pub enum InlineOriginal {
     AsText,
 }
 
-/// Each card's original, by `inline_key`.
+/// Each card's original, by `inline_key`, and the loads under way.
 #[derive(Default)]
 pub struct InlineOriginals {
     shown: HashMap<String, InlineOriginal>,
+    loads: HashMap<String, AbortHandle>,
     tokens: u64,
 }
 
 impl InlineOriginals {
     pub fn get(&self, account_id: &str, email_id: &str) -> Option<&InlineOriginal> {
         self.shown.get(&inline_key(account_id, email_id))
+    }
+
+    /// Set a card's state, aborting its load under way.
+    fn put(&mut self, key: String, state: InlineOriginal) {
+        if let Some(load) = self.loads.remove(&key) {
+            load.abort();
+        }
+        self.shown.insert(key, state);
+    }
+
+    /// A load's result: kept only if it's the card's latest.
+    fn finish(&mut self, key: String, token: u64, inline: InlineOriginal) {
+        if matches!(self.shown.get(&key), Some(InlineOriginal::Loading(t)) if *t == token) {
+            self.loads.remove(&key);
+            self.shown.insert(key, inline);
+        }
+    }
+
+    /// Keep the cards `keep` says, aborting the others' loads.
+    fn retain(&mut self, keep: impl Fn(&str) -> bool) {
+        self.shown.retain(|key, _| keep(key));
+        self.loads.retain(|key, load| {
+            let kept = keep(key);
+            if !kept {
+                load.abort();
+            }
+            kept
+        });
     }
 }
 
@@ -113,8 +145,7 @@ impl AppModel {
                 email_id,
             } => {
                 self.inline
-                    .shown
-                    .insert(inline_key(&account_id, &email_id), InlineOriginal::AsText);
+                    .put(inline_key(&account_id, &email_id), InlineOriginal::AsText);
                 Task::none()
             }
             TrustMsg::LoadRemote {
@@ -126,13 +157,7 @@ impl AppModel {
                 self.load_inline(&account_id, &email_id, RemoteContent::Allowed)
             }
             TrustMsg::Loaded { key, token, inline } => {
-                let current = matches!(
-                    self.inline.shown.get(&key),
-                    Some(InlineOriginal::Loading(t)) if *t == token
-                );
-                if current {
-                    self.inline.shown.insert(key, inline);
-                }
+                self.inline.finish(key, token, inline);
                 Task::none()
             }
         }
@@ -167,7 +192,7 @@ impl AppModel {
             self.prefs.trusted_senders.remove(account_id);
         }
         let prefix = inline_key(account_id, "");
-        self.inline.shown.retain(|key, _| !key.starts_with(&prefix));
+        self.inline.retain(|key| !key.starts_with(&prefix));
         let loaded: Vec<String> = self
             .conversation
             .iter()
@@ -217,19 +242,19 @@ impl AppModel {
                 "no {} (the HTML view helper) installed",
                 neverlight_mail_html_view::HELPER
             );
-            self.inline.shown.insert(key, InlineOriginal::Failed(why));
+            self.inline.put(key, InlineOriginal::Failed(why));
             return Task::none();
         };
         let Some(client) = self.client_for_account(account_id) else {
             let why = "no connection".to_string();
-            self.inline.shown.insert(key, InlineOriginal::Failed(why));
+            self.inline.put(key, InlineOriginal::Failed(why));
             return Task::none();
         };
         self.inline.tokens += 1;
         let token = self.inline.tokens;
-        self.inline
-            .shown
-            .insert(key.clone(), InlineOriginal::Loading(token));
+        self.inline.put(key.clone(), InlineOriginal::Loading(token));
+        let (abort, registration) = AbortHandle::new_pair();
+        self.inline.loads.insert(key.clone(), abort);
         let load = Load {
             client,
             email_id: email_id.to_string(),
@@ -238,8 +263,10 @@ impl AppModel {
             remote,
         };
         cosmic::task::future(async move {
-            let inline = load.run().await;
-            Message::Trust(TrustMsg::Loaded { key, token, inline })
+            match Abortable::new(load.run(), registration).await {
+                Ok(inline) => Message::Trust(TrustMsg::Loaded { key, token, inline }),
+                Err(_) => Message::Noop,
+            }
         })
     }
 
@@ -250,7 +277,7 @@ impl AppModel {
             .iter()
             .map(|e| inline_key(&e.summary.account_id, &e.email_id))
             .collect();
-        self.inline.shown.retain(|key, _| keys.contains(key));
+        self.inline.retain(|key| keys.iter().any(|k| k == key));
     }
 }
 

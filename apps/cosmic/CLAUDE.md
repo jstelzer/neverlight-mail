@@ -88,8 +88,11 @@ apps/cosmic/                        (GUI binary crate; workspace root is ../../)
 │   │   │                            server), and a helper of its own draws one snapshot (`snapshot`,
 │   │   │                            30 s at most; original.rs's `decode` cuts it), shown in the card
 │   │   │                            (ui/trusted.rs `card_body`) with its links; else the text and why.
-│   │   │                            `InlineOriginals` by account/email, a token per load: only the
-│   │   │                            latest lands, so one begun under an earlier trust can't. Show as
+│   │   │                            `InlineOriginals` by account/email, a token and an abort handle
+│   │   │                            per load: replacing or dropping a card's state aborts its load
+│   │   │                            and kills its helper (the helper draws remote content before the
+│   │   │                            result returns, so a stale load must not run on), and only the
+│   │   │                            latest result lands. Show as
 │   │   │                            text holds for the opening; a trust change (`set_trust`, saved by
 │   │   │                            `handle_trust`) decides the account's loaded cards again; pruned
 │   │   │                            with the conversation (`prune_inline`). Settings lists each
