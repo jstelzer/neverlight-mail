@@ -230,6 +230,7 @@ extension MailState {
         lines.append("tocDriftCount=\(diagnosticsTocDriftCount)")
         lines.append("postconditionFailureCount=\(diagnosticsPostconditionFailureCount)")
         lines.append("actionRetryCount=\(diagnosticsActionRetryCount)")
+        lines.append("reconnecting=\(reconnectTasks.count)")
         lines.append("autoReconnectCount=\(diagnosticsReconnectCount)")
         lines.append("sendAttempts=\(diagnosticsSendAttempts)")
         lines.append("sendSuccessCount=\(diagnosticsSendSuccessCount)")
