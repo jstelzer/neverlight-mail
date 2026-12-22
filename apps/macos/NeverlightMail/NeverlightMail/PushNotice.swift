@@ -102,6 +102,29 @@ enum PushReading: Equatable, Sendable {
     static let log = Logger(subsystem: "com.neverlight.mail", category: "push")
 }
 
+/// One delivery, told more than once (#366): a server resending a notice,
+/// or two subscriptions reaching this device. Each new-mail banner carries
+/// its delivery (every account and its `EmailDelivery` state) in its
+/// `userInfo`; a push for one already shown replaces that banner instead of
+/// adding one. (The extension can't drop a push without Apple's filtering
+/// entitlement, but it can remove the banner shown before.)
+enum PushRepeat {
+    /// Where a banner keeps its delivery.
+    static let key = "nl.delivery"
+
+    /// The delivery a notice tells of; none for a verification, or when an
+    /// account's state is missing (two such can't be told apart).
+    static func delivery(_ notice: PushNotice) -> String? {
+        guard case .newMail(let states) = notice, !states.values.contains("") else { return nil }
+        return states.sorted { $0.key < $1.key }.map { "\($0.key)@\($0.value)" }.joined(separator: " ")
+    }
+
+    /// The banners already shown for `delivery`, by notification id.
+    static func shown(_ delivery: String, in delivered: [(id: String, userInfo: [AnyHashable: Any])]) -> [String] {
+        delivered.filter { ($0.userInfo[key] as? String) == delivery }.map(\.id)
+    }
+}
+
 /// What a banner says. The account's name only (v1): nothing about the mail
 /// is in a notice anyway.
 struct PushBanner: Equatable, Sendable {

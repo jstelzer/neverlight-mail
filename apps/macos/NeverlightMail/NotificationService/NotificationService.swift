@@ -1,4 +1,5 @@
 import UserNotifications
+import os
 
 /// Rewrites a push from the relay (#311) before it's shown. The relay sends
 /// a generic banner and the notice encrypted to this install (`nl.c`); this
@@ -29,6 +30,30 @@ final class NotificationService: UNNotificationServiceExtension {
         content.title = banner.title
         content.body = banner.body
         content.threadIdentifier = banner.thread
+        if let delivery = PushRepeat.delivery(notice) {
+            content.userInfo[PushRepeat.key] = delivery
+            let repeats = Self.shown(delivery)
+            if !repeats.isEmpty {
+                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: repeats)
+                PushReading.log.notice(
+                    "push \(request.identifier, privacy: .public): a repeat; \(repeats.count) banner(s) replaced")
+            }
+        }
         contentHandler(content)
+    }
+
+    /// The banners already shown for `delivery`. Waits for the system's
+    /// answer at most 2 s; none if it hasn't come (a repeat then shows).
+    private static func shown(_ delivery: String) -> [String] {
+        let found = OSAllocatedUnfairLock<[String]>(initialState: [])
+        let done = DispatchSemaphore(value: 0)
+        UNUserNotificationCenter.current().getDeliveredNotifications { delivered in
+            let ids = PushRepeat.shown(
+                delivery, in: delivered.map { ($0.request.identifier, $0.request.content.userInfo) })
+            found.withLock { $0 = ids }
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 2)
+        return found.withLock { $0 }
     }
 }
