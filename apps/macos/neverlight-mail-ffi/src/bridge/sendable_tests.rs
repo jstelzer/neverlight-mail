@@ -21,6 +21,7 @@ const ASSERTED: &[&str] = &[
     "FfiVacation",
     "FfiMaskedList",
     "FfiContactList",
+    "FfiSubscriptionList",
     "FfiOriginal",
     "FfiVerifiedAccount",
     "FfiSearch",
@@ -40,6 +41,7 @@ fn every_type_swift_shares_across_threads_is_send_and_sync() {
     sendable::<super::FfiVacation>();
     sendable::<super::FfiMaskedList>();
     sendable::<super::FfiContactList>();
+    sendable::<super::FfiSubscriptionList>();
     sendable::<super::FfiOriginal>();
     sendable::<super::FfiVerifiedAccount>();
     sendable::<super::FfiSearch>();
