@@ -7,14 +7,19 @@ import os
 /// A verification code is kept for the app to send back. A push that can't
 /// be read keeps the relay's banner. Every push is logged (#366: category
 /// push), with its APNs id, so a banner shown twice can be traced.
+///
+/// New mail is checked with the account's server first (#365, `InboxCheck`):
+/// a banner sounds only for new, unread Inbox mail; mail filed elsewhere, and
+/// a check that couldn't be made, are listed silently. A delivery told again
+/// keeps the loudness its first banner had.
 final class NotificationService: UNNotificationServiceExtension {
     override func didReceive(
         _ request: UNNotificationRequest,
         withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
     ) {
+        let push = request.identifier
         let reading = PushReading(request.content.userInfo, keys: PushKeychain.load)
-        PushReading.log.notice(
-            "push \(request.identifier, privacy: .public): \(reading.logText, privacy: .public)")
+        PushReading.log.notice("push \(push, privacy: .public): \(reading.logText, privacy: .public)")
         guard case .read(let notice) = reading,
             let content = request.content.mutableCopy() as? UNMutableNotificationContent
         else {
@@ -30,30 +35,105 @@ final class NotificationService: UNNotificationServiceExtension {
         content.title = banner.title
         content.body = banner.body
         content.threadIdentifier = banner.thread
+        guard case .newMail(let states) = notice else {
+            contentHandler(content)
+            return
+        }
+        var level: InboxCheck.Level?
         if let delivery = PushRepeat.delivery(notice) {
             content.userInfo[PushRepeat.key] = delivery
             let repeats = Self.shown(delivery)
             if !repeats.isEmpty {
-                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: repeats)
+                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: repeats.map(\.id))
+                level = repeats.contains { $0.level == .active } ? .active : .passive
                 PushReading.log.notice(
-                    "push \(request.identifier, privacy: .public): a repeat; \(repeats.count) banner(s) replaced")
+                    "push \(push, privacy: .public): a repeat; \(repeats.count) banner(s) replaced")
             }
         }
+        let decided = level ?? Self.check(Array(states.keys), push: push)
+        content.interruptionLevel = decided == .active ? .active : .passive
         contentHandler(content)
     }
 
-    /// The banners already shown for `delivery`. Waits for the system's
-    /// answer at most 2 s; none if it hasn't come (a repeat then shows).
-    private static func shown(_ delivery: String) -> [String] {
-        let found = OSAllocatedUnfairLock<[String]>(initialState: [])
+    /// Check each account the notice names; remember what was found.
+    private static func check(_ accounts: [String], push: String) -> InboxCheck.Level {
+        let checks = PushKeychain.inboxChecks()
+        var seen = PushKeychain.inboxSeen()
+        var outcomes: [InboxCheck.Outcome] = []
+        for account in accounts.sorted() {
+            let (outcome, kept) = InboxCheck.run(checks[account], seen: seen[account], now: Date(), fetch: fetch)
+            if let kept { seen[account] = kept }
+            outcomes.append(outcome)
+            PushReading.log.notice(
+                "push \(push, privacy: .public): \(PushReading.tag(account), privacy: .public) \(outcome.logText, privacy: .public)"
+            )
+        }
+        // Not kept: the next check looks again from the last one kept.
+        try? PushKeychain.setInboxSeen(seen)
+        return InboxCheck.combined(outcomes).level
+    }
+
+    /// One request, waited on at most 12 s; no redirects followed (a
+    /// credential never follows one off its origin, as in core).
+    private static func fetch(_ request: URLRequest) -> Result<(Data, Int), InboxCheck.Failure> {
+        let result = OSAllocatedUnfairLock<Result<(Data, Int), InboxCheck.Failure>?>(initialState: nil)
+        let done = DispatchSemaphore(value: 0)
+        let task = session.dataTask(with: request) { data, response, error in
+            let answer: Result<(Data, Int), InboxCheck.Failure>
+            if let error {
+                answer = .failure(InboxCheck.Failure(reason: error.localizedDescription))
+            } else if let http = response as? HTTPURLResponse {
+                answer = .success((data ?? Data(), http.statusCode))
+            } else {
+                answer = .failure(InboxCheck.Failure(reason: "no answer"))
+            }
+            result.withLock { $0 = answer }
+            done.signal()
+        }
+        task.resume()
+        guard done.wait(timeout: .now() + 12) == .success else {
+            task.cancel()
+            return .failure(InboxCheck.Failure(reason: "no answer in time"))
+        }
+        return result.withLock { $0 } ?? .failure(InboxCheck.Failure(reason: "no answer"))
+    }
+
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
+    }()
+
+    /// The banners already shown for `delivery` and how loud each was. Waits
+    /// for the system's answer at most 2 s; none if it hasn't come.
+    private static func shown(_ delivery: String) -> [(id: String, level: InboxCheck.Level)] {
+        let found = OSAllocatedUnfairLock<[(id: String, level: InboxCheck.Level)]>(initialState: [])
         let done = DispatchSemaphore(value: 0)
         UNUserNotificationCenter.current().getDeliveredNotifications { delivered in
-            let ids = PushRepeat.shown(
-                delivery, in: delivered.map { ($0.request.identifier, $0.request.content.userInfo) })
-            found.withLock { $0 = ids }
+            let ids = Set(
+                PushRepeat.shown(
+                    delivery, in: delivered.map { ($0.request.identifier, $0.request.content.userInfo) }))
+            let shown = delivered.filter { ids.contains($0.request.identifier) }.map {
+                (
+                    id: $0.request.identifier,
+                    level: $0.request.content.interruptionLevel == .passive ? InboxCheck.Level.passive : .active
+                )
+            }
+            found.withLock { $0 = shown }
             done.signal()
         }
         _ = done.wait(timeout: .now() + 2)
         return found.withLock { $0 }
+    }
+}
+
+/// Refuses every redirect: the request carries the account's credential.
+private final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
     }
 }

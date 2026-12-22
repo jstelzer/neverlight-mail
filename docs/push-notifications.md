@@ -109,6 +109,25 @@ pushes (`EmailDelivery`). Fastmail does. A server that refuses a
 subscription shows why under Settings → Notifications; the app still finds
 new mail while it runs.
 
+## When a banner sounds
+
+A push says only that mail was delivered to an account, not where it
+went. So before showing it, the app asks your mail server once (with the
+credential described above, still valid): is any of it new, unread mail
+in the Inbox?
+
+- **Yes:** the banner sounds and shows, as usual.
+- **No** (mail your provider's filters or Junk put elsewhere, or mail
+  already read): it's listed in Notification Center silently. No sound, no
+  lit screen.
+- **The check couldn't be made** (no network, the access token expired
+  while the app wasn't running, the server refused): silently as well.
+  Nothing is lost; open the app to see.
+
+The same delivery pushed twice keeps the first banner's loudness. Mail
+your own sorting rules will move still counts as Inbox mail here: the
+rules run in the app.
+
 ## Banners you didn't expect
 
 Every push is written to the system log, so a banner can be traced. On
@@ -126,6 +145,8 @@ category:push`. Each push the notification extension handles is one line:
   the push carried no notice.
 - `push <id>: a repeat; N banner(s) replaced`: a delivery already shown
   came again. Its banner was replaced, so it shows once.
+- `push <id>: <account> new Inbox mail (N)`, `nothing new in the Inbox`
+  or `couldn't check: <why>`: the check above, and so whether it sounded.
 - `app banner <id>: …`: a banner the app posted itself, from its own
   check of the unread counts.
 
