@@ -149,7 +149,7 @@ struct StatusBar: View {
                 .help("Reconnect")
             }
 
-            Text(healthLabel)
+            Text(health.rawValue)
                 .font(.caption2.weight(.semibold))
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
@@ -184,21 +184,23 @@ struct StatusBar: View {
         return .orange
     }
 
-    private var healthLabel: String {
-        if isError { return "Bad" }
-        if state.diagnosticsRefreshStuck || state.diagnosticsRefreshPending || !state.diagnosticsIdleAvailable
-            || state.diagnosticsNotificationStatus == "denied" || state.diagnosticsReconnectCount > 0
-        {
-            return "Warn"
-        }
-        return "Good"
+    private var health: DiagnosticsHealth {
+        DiagnosticsHealth(
+            .init(
+                failed: isError,
+                refreshStuck: state.diagnosticsRefreshStuck,
+                refreshPending: state.diagnosticsRefreshPending,
+                pushAvailable: state.diagnosticsIdleAvailable,
+                notificationsDenied: state.diagnosticsNotificationStatus == "denied",
+                reconnecting: state.reconnectTasks.count
+            ))
     }
 
     private var healthColor: Color {
-        switch healthLabel {
-        case "Bad": return .red
-        case "Warn": return .orange
-        default: return .green
+        switch health {
+        case .bad: .red
+        case .warn: .orange
+        case .good: .green
         }
     }
 }
@@ -226,9 +228,8 @@ struct DiagnosticsPanel: View {
                 row("Refresh Stuck", state.diagnosticsRefreshStuck ? "true" : "false")
                 row("Refresh Stuck Count", "\(state.diagnosticsRefreshStuckCount)")
                 row("Last Refresh (ms)", "\(state.diagnosticsLastRefreshDurationMs)")
-                if state.diagnosticsReconnectCount > 0 {
-                    row("Auto-Reconnects", "\(state.diagnosticsReconnectCount)")
-                }
+                row("Reconnecting", "\(state.reconnectTasks.count)")
+                row("Auto-Reconnects", "\(state.diagnosticsReconnectCount)")
                 if let lastRefresh = state.diagnosticsLastRefreshAt {
                     row("Last Refresh At", Self.shortTimestamp(lastRefresh))
                 }
