@@ -88,6 +88,24 @@ final class PushNoticeTests: XCTestCase {
             verification.logText, "verification for \(PushReading.tag("s1"))", "the code itself is never logged")
     }
 
+    /// A delivery told twice replaces its banner (#366); another delivery,
+    /// or a notice without a state, doesn't.
+    func testARepeatedDeliveryIsFoundAmongTheBannersShown() {
+        let notice = PushNotice.newMail(states: ["u2": "J9", "u1": "J8"])
+        let delivery = PushRepeat.delivery(notice)
+        XCTAssertEqual(delivery, "u1@J8 u2@J9")
+        XCTAssertNil(PushRepeat.delivery(.newMail(states: ["u1": ""])), "no state: can't tell repeats apart")
+        XCTAssertNil(PushRepeat.delivery(.verification(id: "s1", code: "c")))
+        let shown: [(id: String, userInfo: [AnyHashable: Any])] = [
+            ("a", [PushRepeat.key: "u1@J8 u2@J9"]),
+            ("b", [PushRepeat.key: "u1@J7"]),
+            ("c", ["aps": [:]]),
+            ("d", [PushRepeat.key: "u1@J8 u2@J9"]),
+        ]
+        XCTAssertEqual(PushRepeat.shown("u1@J8 u2@J9", in: shown), ["a", "d"])
+        XCTAssertEqual(PushRepeat.shown("u1@J6", in: shown), [])
+    }
+
     func testTheCiphertextIsFoundInThePush() {
         XCTAssertEqual(PushNotice.carried(in: ["aps": [:], "nl": ["c": "abc"]]), "abc")
         XCTAssertNil(PushNotice.carried(in: ["aps": [:]]))

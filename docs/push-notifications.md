@@ -100,12 +100,14 @@ category:push`. Each push the notification extension handles is one line:
 
 - `push <id>: new mail <account>@<state> …`: read, with each account's
   delivery state. The same account and state twice is one delivery told
-  twice (#366); two states are two deliveries.
+  twice (#366), and its banner shows once; two states are two deliveries.
 - `push <id>: unreadable`: not encrypted to this install's keys, such as
   a subscription left from an earlier install. It shows the relay's
   generic banner.
 - `push <id>: no keys` or `not carried`: the keys couldn't be read, or
   the push carried no notice.
+- `push <id>: a repeat; N banner(s) replaced`: a delivery already shown
+  came again. Its banner was replaced, so it shows once.
 - `app banner <id>: …`: a banner the app posted itself, from its own
   check of the unread counts.
 
