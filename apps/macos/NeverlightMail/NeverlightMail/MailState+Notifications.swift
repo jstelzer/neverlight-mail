@@ -94,6 +94,10 @@ extension MailState {
         // The badge: unread across every inbox.
         content.badge = NSNumber(value: delta.totalInboxUnread)
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        // Beside the pushes' lines (#366): a banner the app posts itself.
+        PushReading.log.notice(
+            "app banner \(request.identifier, privacy: .public): \(delta.inboxNew) new in Inbox, \(delta.totalNew) in all"
+        )
         try? await UNUserNotificationCenter.current().add(request)
     }
 
