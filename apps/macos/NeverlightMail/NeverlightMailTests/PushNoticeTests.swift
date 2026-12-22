@@ -70,7 +70,12 @@ final class PushNoticeTests: XCTestCase {
         let push: [AnyHashable: Any] = ["aps": [:], "nl": ["c": carried]]
         let read = PushReading(push, keys: { keys })
         XCTAssertEqual(read, .read(.newMail(states: ["u1": "J8", "u2": "J9"])))
-        XCTAssertEqual(read.logText, "new mail u1@J8 u2@J9")
+        XCTAssertEqual(
+            read.logText, "new mail \(PushReading.tag("u1"))@J8 \(PushReading.tag("u2"))@J9",
+            "account ids as a hash, never in the clear")
+        XCTAssertEqual(PushReading.tag("u1").count, 8)
+        XCTAssertNotEqual(PushReading.tag("u1"), PushReading.tag("u2"))
+        XCTAssertFalse(read.logText.contains("u1"))
         XCTAssertEqual(PushReading(["aps": [:]], keys: { keys }), .notCarried)
         XCTAssertEqual(PushReading(push, keys: { nil }), .noKeys)
         XCTAssertEqual(PushReading(push, keys: { throw CocoaError(.fileReadUnknown) }), .noKeys)
@@ -79,7 +84,8 @@ final class PushNoticeTests: XCTestCase {
         let code = try encrypt(
             json(#"{"@type":"PushVerification","pushSubscriptionId":"s1","verificationCode":"c0de"}"#), to: keys)
         let verification = PushReading(["nl": ["c": code]], keys: { keys })
-        XCTAssertEqual(verification.logText, "verification for s1", "the code itself is never logged")
+        XCTAssertEqual(
+            verification.logText, "verification for \(PushReading.tag("s1"))", "the code itself is never logged")
     }
 
     func testTheCiphertextIsFoundInThePush() {

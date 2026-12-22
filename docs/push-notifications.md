@@ -97,7 +97,9 @@ category:push`. Each push the notification extension handles is one line:
 - `app banner <id>: …`: a banner the app posted itself, from its own
   check of the unread counts.
 
-Ids and states are opaque: no names, addresses or mail are logged.
+No names, addresses or mail are logged. An account (or subscription) is
+a short hash of its id: the same account always has the same one, but it
+can't be looked up. A state is the server's opaque token.
 A delivery is any delivery to the account, including Junk and mail your
 provider's own filters file elsewhere; banners only for the Inbox are
 #365.

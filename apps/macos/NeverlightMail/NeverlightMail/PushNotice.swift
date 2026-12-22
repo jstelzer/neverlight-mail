@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import os
 
@@ -75,16 +76,25 @@ enum PushReading: Equatable, Sendable {
         self = .read(notice)
     }
 
-    /// One line: opaque ids and states only, never a name or an address.
+    /// One line, never a name or an address. Account and subscription ids
+    /// are stable, so they're logged as a short hash (`tag`): enough to tell
+    /// two apart, not to look one up. A delivery state is opaque and changes
+    /// with each delivery.
     var logText: String {
         switch self {
         case .notCarried: return "not carried"
         case .noKeys: return "no keys"
         case .unreadable: return "unreadable"
-        case .read(.verification(let id, _)): return "verification for \(id)"
+        case .read(.verification(let id, _)): return "verification for \(Self.tag(id))"
         case .read(.newMail(let states)):
-            return "new mail " + states.keys.sorted().map { "\($0)@\(states[$0] ?? "")" }.joined(separator: " ")
+            return "new mail "
+                + states.keys.sorted().map { "\(Self.tag($0))@\(states[$0] ?? "")" }.joined(separator: " ")
         }
+    }
+
+    /// The first 4 bytes of an id's SHA-256, in hex.
+    static func tag(_ id: String) -> String {
+        SHA256.hash(data: Data(id.utf8)).prefix(4).map { String(format: "%02x", $0) }.joined()
     }
 
     /// Where a push's reading goes: the unified log, subsystem
