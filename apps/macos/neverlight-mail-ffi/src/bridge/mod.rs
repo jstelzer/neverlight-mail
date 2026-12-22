@@ -33,7 +33,10 @@ pub use original::FfiOriginal;
 pub use outbox::FfiOutboxList;
 pub use policy::*;
 pub use push::{FfiPushWaiter, ffi_fixture_push_change, ffi_push_waiter};
-pub use push_subscription::FfiSubscriptionList;
+pub use push_subscription::{
+    FfiSubscriptionList, ffi_fixture_echo_push_access, ffi_fixture_echo_push_target,
+    ffi_fixture_echo_unsubscribed, ffi_fixture_subscribed, ffi_fixture_subscription_list,
+};
 pub use rules::{
     FfiRuleSetBuilder, FfiRules, ffi_fixture_rules, ffi_is_rules_folder, ffi_rule_set_builder,
 };

@@ -40,6 +40,7 @@ extension FfiDraft: @unchecked Sendable {}
 extension FfiPushTarget: @unchecked Sendable {}
 extension FfiSubscribed: @unchecked Sendable {}
 extension FfiUnsubscribed: @unchecked Sendable {}
+extension FfiPushAccess: @unchecked Sendable {}
 
 // Shared enums are plain values, but the generated type doesn't declare it.
 extension FfiBackfillStep: @unchecked Sendable {}

@@ -106,6 +106,8 @@ extension MailState {
         checkAllMaskedEmails()
         syncAllContacts()
         requestCheckSortingRules()
+        // A renewed token reaches the notification extension (#365).
+        requestShareInboxChecks()
         diagnosticsLastRefreshAt = Date()
         let runQueuedRefreshAfterFinalize = await store.completeRefreshCycle(ticket: refreshTicket)
         await finalizeRefresh(runQueuedRefreshAfterFinalize: runQueuedRefreshAfterFinalize)

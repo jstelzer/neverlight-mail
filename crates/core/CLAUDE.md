@@ -40,6 +40,9 @@ crates/core/
 │   │                         client/renewal.rs: an OAuth access token is renewed before it expires
 │   │                         (-08 §6.3), by the request that finds it in its last tenth of life;
 │   │                         a failed renewal keeps the current token and retries a minute later
+│   │                         access() (#365): the current credential for another process on the
+│   │                         device (API URL, account id, header, valid_until: the renewal time);
+│   │                         read-only, never the refresh token; Debug never shows it
 │   │                         client/resend.rs: after a transport error, reads are sent again,
 │   │                         writes only if they never reached the server (no double send)
 │   │                         redirects: http_client_builder follows them within the origin only

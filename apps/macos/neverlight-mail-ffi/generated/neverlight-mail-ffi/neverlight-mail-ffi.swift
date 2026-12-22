@@ -5712,6 +5712,9 @@ public func ffi_fixture_echo_push_target(_ value: FfiPushTarget) -> FfiPushTarge
 public func ffi_fixture_echo_unsubscribed(_ value: FfiUnsubscribed) -> FfiUnsubscribed {
     __swift_bridge__$ffi_fixture_echo_unsubscribed(value.intoFfiRepr()).intoSwiftRepr()
 }
+public func ffi_fixture_echo_push_access(_ value: FfiPushAccess) -> FfiPushAccess {
+    __swift_bridge__$ffi_fixture_echo_push_access(value.intoFfiRepr()).intoSwiftRepr()
+}
 public struct FfiPushTarget {
     public var device_client_id: RustString
     public var url: RustString
@@ -5956,6 +5959,49 @@ extension __swift_bridge__$Option$FfiListedSubscription {
         }
     }
 }
+public struct FfiPushAccess {
+    public var api_url: RustString
+    public var account_id: RustString
+    public var authorization: RustString
+    public var valid_until: Optional<RustString>
+
+    public init(api_url: RustString,account_id: RustString,authorization: RustString,valid_until: Optional<RustString>) {
+        self.api_url = api_url
+        self.account_id = account_id
+        self.authorization = authorization
+        self.valid_until = valid_until
+    }
+
+    @inline(__always)
+    func intoFfiRepr() -> __swift_bridge__$FfiPushAccess {
+        { let val = self; return __swift_bridge__$FfiPushAccess(api_url: { let rustString = val.api_url.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), account_id: { let rustString = val.account_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), authorization: { let rustString = val.authorization.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), valid_until: { if let rustString = optionalStringIntoRustString(val.valid_until) { rustString.isOwned = false; return rustString.ptr } else { return nil } }()); }()
+    }
+}
+extension __swift_bridge__$FfiPushAccess {
+    @inline(__always)
+    func intoSwiftRepr() -> FfiPushAccess {
+        { let val = self; return FfiPushAccess(api_url: RustString(ptr: val.api_url), account_id: RustString(ptr: val.account_id), authorization: RustString(ptr: val.authorization), valid_until: { let val = val.valid_until; if val != nil { return RustString(ptr: val!) } else { return nil } }()); }()
+    }
+}
+extension __swift_bridge__$Option$FfiPushAccess {
+    @inline(__always)
+    func intoSwiftRepr() -> Optional<FfiPushAccess> {
+        if self.is_some {
+            return self.val.intoSwiftRepr()
+        } else {
+            return nil
+        }
+    }
+
+    @inline(__always)
+    static func fromSwiftRepr(_ val: Optional<FfiPushAccess>) -> __swift_bridge__$Option$FfiPushAccess {
+        if let v = val {
+            return __swift_bridge__$Option$FfiPushAccess(is_some: true, val: v.intoFfiRepr())
+        } else {
+            return __swift_bridge__$Option$FfiPushAccess(is_some: false, val: __swift_bridge__$FfiPushAccess())
+        }
+    }
+}
 
 
 extension FfiJmapSessionRef {
@@ -6080,6 +6126,31 @@ extension FfiJmapSessionRef {
         var cb: (Result<FfiUnsubscribed, Error>) -> ()
     
         public init(cb: @escaping (Result<FfiUnsubscribed, Error>) -> ()) {
+            self.cb = cb
+        }
+    }
+
+    public func push_access() async throws -> FfiPushAccess {
+        func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiPushAccessAndFfiError) {
+            let wrapper = Unmanaged<CbWrapper$FfiJmapSession$push_access>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+            switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiPushAccessAndFfiError$ResultOk: wrapper.cb(.success(rustFnRetVal.payload.ok.intoSwiftRepr())) case __swift_bridge__$ResultFfiPushAccessAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+        }
+
+        return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiPushAccess, Error>) in
+            let callback = { rustFnRetVal in
+                continuation.resume(with: rustFnRetVal)
+            }
+
+            let wrapper = CbWrapper$FfiJmapSession$push_access(cb: callback)
+            let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+            __swift_bridge__$FfiJmapSession$push_access(wrapperPtr, onComplete, ptr)
+        })
+    }
+    class CbWrapper$FfiJmapSession$push_access {
+        var cb: (Result<FfiPushAccess, Error>) -> ()
+    
+        public init(cb: @escaping (Result<FfiPushAccess, Error>) -> ()) {
             self.cb = cb
         }
     }

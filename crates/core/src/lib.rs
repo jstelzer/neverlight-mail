@@ -74,6 +74,7 @@ pub mod backfill {
 }
 
 pub mod client {
+    pub use crate::engine::client::renewal::Access;
     pub use crate::engine::client::{JmapClient, JmapResponse};
 }
 

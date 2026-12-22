@@ -11,6 +11,14 @@ enum PushAccountState: Equatable, Sendable {
     case failed(String)
 }
 
+/// An account's current credential, as the store hands it over (#365).
+struct PushAccess: Equatable, Sendable {
+    let apiUrl: String
+    let accountId: String
+    let authorization: String
+    let validUntil: Date?
+}
+
 extension MailStore {
     /// Subscribe every connected account to `endpoint`, keeping each one's
     /// subscription that `verified` names where it still fits.
@@ -64,6 +72,26 @@ extension MailStore {
             }
         }
         return failed
+    }
+
+    /// Each connected account's current credential, for the notification
+    /// extension's own check (#365), by the app's account id.
+    func pushAccesses() async -> [String: PushAccess] {
+        var accesses: [String: PushAccess] = [:]
+        for (accountId, session) in sessions {
+            guard let access = try? await session.push_access() else { continue }
+            accesses[accountId] = Self.pushAccess(access)
+        }
+        return accesses
+    }
+
+    nonisolated static func pushAccess(_ access: FfiPushAccess) -> PushAccess {
+        PushAccess(
+            apiUrl: access.api_url.toString(),
+            accountId: access.account_id.toString(),
+            authorization: access.authorization.toString(),
+            validUntil: access.valid_until.flatMap { try? Date($0.toString(), strategy: .iso8601) }
+        )
     }
 
     /// Each connected account's id on its server, which its notices name.

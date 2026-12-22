@@ -133,7 +133,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// (sleep and wake, a network change) on a transfer with nothing to read.
 const TCP_KEEPALIVE: Duration = Duration::from_secs(30);
 
-mod renewal;
+pub(crate) mod renewal;
 mod resend;
 pub(crate) use renewal::Renewal;
 use resend::Resend;

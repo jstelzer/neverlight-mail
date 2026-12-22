@@ -141,6 +141,67 @@ impl JmapClient {
     }
 }
 
+/// What another process on this device needs to make its own requests with
+/// this account's current credential (#365: the iOS notification extension
+/// asking where new mail went). Read-only: it never renews, so an OAuth
+/// access token stops being used at `valid_until`; the refresh token stays
+/// with this client.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Access {
+    pub api_url: String,
+    /// The account's id on its server.
+    pub account_id: String,
+    /// The `Authorization` header's value.
+    pub authorization: String,
+    /// When to stop using it: when this client would renew an OAuth access
+    /// token, a few minutes before it expires; `None` for a credential that
+    /// doesn't expire.
+    pub valid_until: Option<jiff::Timestamp>,
+}
+
+/// Never the credential itself.
+impl std::fmt::Debug for Access {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Access")
+            .field("api_url", &self.api_url)
+            .field("account_id", &self.account_id)
+            .field("authorization", &"…")
+            .field("valid_until", &self.valid_until)
+            .finish()
+    }
+}
+
+impl JmapClient {
+    /// The current credential, renewed first if it's due, for another
+    /// process to use as it is ([`Access`]).
+    pub async fn access(&self) -> Access {
+        let authorization = self.auth_header().await;
+        let valid_until = self.renewal.as_ref().map(|renewal| {
+            let due = *renewal
+                .due_at
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let left = due.saturating_duration_since(Instant::now());
+            let left = jiff::SignedDuration::try_from(left).unwrap_or(jiff::SignedDuration::ZERO);
+            jiff::Timestamp::now()
+                .saturating_add(left)
+                .unwrap_or_else(|_| jiff::Timestamp::now())
+        });
+        let api_url = self
+            .endpoints
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .api_url
+            .clone();
+        Access {
+            api_url,
+            account_id: self.account_id.clone(),
+            authorization,
+            valid_until,
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "renewal_tests.rs"]
 mod tests;

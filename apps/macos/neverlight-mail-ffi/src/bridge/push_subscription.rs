@@ -4,7 +4,8 @@
 use neverlight_mail_core::push_subscription::{self, Listed, PushTarget, Subscribed};
 
 use super::declarations::{
-    FfiListedSubscription, FfiPushTarget, FfiSubscribed, FfiSubscriptionState, FfiUnsubscribed,
+    FfiListedSubscription, FfiPushAccess, FfiPushTarget, FfiSubscribed, FfiSubscriptionState,
+    FfiUnsubscribed,
 };
 use super::error::guarded;
 use super::ffi::FfiError;
@@ -71,6 +72,19 @@ impl FfiJmapSession {
         .await
     }
 
+    pub async fn push_access(&self) -> Result<FfiPushAccess, FfiError> {
+        guarded(async move {
+            let access = self.client.access().await;
+            Ok(FfiPushAccess {
+                api_url: access.api_url,
+                account_id: access.account_id,
+                authorization: access.authorization,
+                valid_until: access.valid_until.map(|t| t.to_string()),
+            })
+        })
+        .await
+    }
+
     pub async fn push_destroy(&self, id: String) -> Result<FfiUnsubscribed, FfiError> {
         guarded(async move {
             push_subscription::destroy(&self.client, &id).await?;
@@ -117,4 +131,75 @@ impl FfiJmapSession {
         })
         .await
     }
+}
+
+// For the Swift boundary tests (#33): through the real conversions.
+
+/// Core's `Subscribed` in `state`, through the real conversion (#311).
+pub fn ffi_fixture_subscribed(
+    state: super::declarations::FfiSubscriptionState,
+) -> super::declarations::FfiSubscribed {
+    use super::declarations::FfiSubscriptionState;
+    use neverlight_mail_core::push_subscription::Subscribed;
+    let id = "sub-1".to_owned();
+    match state {
+        FfiSubscriptionState::Verified => Subscribed::Verified { id },
+        FfiSubscriptionState::AwaitsVerification => Subscribed::AwaitsVerification { id },
+    }
+    .into()
+}
+
+/// A push target through core's `PushTarget` and back.
+pub fn ffi_fixture_echo_push_target(
+    value: super::declarations::FfiPushTarget,
+) -> super::declarations::FfiPushTarget {
+    let target = neverlight_mail_core::push_subscription::PushTarget::from(value);
+    super::declarations::FfiPushTarget {
+        device_client_id: target.device_client_id,
+        url: target.url,
+        p256dh: target.p256dh,
+        auth: target.auth,
+    }
+}
+
+/// Three subscriptions (#366): this install's, expiring; another with a
+/// Unicode device id; one for every type, with no host.
+pub fn ffi_fixture_subscription_list() -> FfiSubscriptionList {
+    use neverlight_mail_core::push_subscription::Listed;
+    let listed = |id: &str, device: &str, host: &str, expires: Option<&str>, types| Listed {
+        id: id.into(),
+        device_client_id: device.into(),
+        host: host.into(),
+        expires: expires.map(|t| t.parse().expect("fixture timestamp")),
+        types,
+    };
+    FfiSubscriptionList::new(vec![
+        listed(
+            "s1",
+            "neverlight-ios-1",
+            "apn.example",
+            Some("2026-12-25T00:00:00Z"),
+            Some(vec!["EmailDelivery".into()]),
+        ),
+        listed(
+            "s2",
+            super::fixtures::UNICODE,
+            "relay.example:8443",
+            None,
+            Some(vec!["EmailDelivery".into(), "Mailbox".into()]),
+        ),
+        listed("s3", "other", "", None, None),
+    ])
+}
+
+pub fn ffi_fixture_echo_push_access(
+    value: super::declarations::FfiPushAccess,
+) -> super::declarations::FfiPushAccess {
+    value
+}
+
+pub fn ffi_fixture_echo_unsubscribed(
+    value: super::declarations::FfiUnsubscribed,
+) -> super::declarations::FfiUnsubscribed {
+    value
 }

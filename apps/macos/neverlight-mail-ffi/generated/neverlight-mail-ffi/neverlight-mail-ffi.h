@@ -852,6 +852,8 @@ typedef struct __swift_bridge__$FfiUnsubscribed { uint32_t destroyed; } __swift_
 typedef struct __swift_bridge__$Option$FfiUnsubscribed { bool is_some; __swift_bridge__$FfiUnsubscribed val; } __swift_bridge__$Option$FfiUnsubscribed;
 typedef struct __swift_bridge__$FfiListedSubscription { void* id; void* device_client_id; void* host; void* expires; void* types; } __swift_bridge__$FfiListedSubscription;
 typedef struct __swift_bridge__$Option$FfiListedSubscription { bool is_some; __swift_bridge__$FfiListedSubscription val; } __swift_bridge__$Option$FfiListedSubscription;
+typedef struct __swift_bridge__$FfiPushAccess { void* api_url; void* account_id; void* authorization; void* valid_until; } __swift_bridge__$FfiPushAccess;
+typedef struct __swift_bridge__$Option$FfiPushAccess { bool is_some; __swift_bridge__$FfiPushAccess val; } __swift_bridge__$Option$FfiPushAccess;
 typedef struct FfiSubscriptionList FfiSubscriptionList;
 void __swift_bridge__$FfiSubscriptionList$_free(void* self);
 
@@ -869,6 +871,7 @@ void __swift_bridge__$FfiJmapSession$push_verify(void* callback_wrapper, void __
 void __swift_bridge__$FfiJmapSession$push_unsubscribe(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$push_unsubscribe$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiUnsubscribedAndFfiError ret), void* self, void* device_client_id);
 void __swift_bridge__$FfiJmapSession$push_subscriptions(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$push_subscriptions$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiSubscriptionListAndFfiError ret), void* self);
 void __swift_bridge__$FfiJmapSession$push_destroy(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$push_destroy$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiUnsubscribedAndFfiError ret), void* self, void* id);
+void __swift_bridge__$FfiJmapSession$push_access(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$push_access$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiPushAccessAndFfiError ret), void* self);
 void* __swift_bridge__$FfiJmapSession$push_account_id(void* self);
 uintptr_t __swift_bridge__$FfiSubscriptionList$subscription_count(void* self);
 struct __swift_bridge__$Option$FfiListedSubscription __swift_bridge__$FfiSubscriptionList$subscription_at(void* self, uintptr_t index);
@@ -876,6 +879,7 @@ void* __swift_bridge__$ffi_fixture_subscription_list(void);
 struct __swift_bridge__$FfiSubscribed __swift_bridge__$ffi_fixture_subscribed(struct __swift_bridge__$FfiSubscriptionState state);
 struct __swift_bridge__$FfiPushTarget __swift_bridge__$ffi_fixture_echo_push_target(struct __swift_bridge__$FfiPushTarget value);
 struct __swift_bridge__$FfiUnsubscribed __swift_bridge__$ffi_fixture_echo_unsubscribed(struct __swift_bridge__$FfiUnsubscribed value);
+struct __swift_bridge__$FfiPushAccess __swift_bridge__$ffi_fixture_echo_push_access(struct __swift_bridge__$FfiPushAccess value);
 typedef enum __swift_bridge__$ResultFfiSubscribedAndFfiError$Tag {__swift_bridge__$ResultFfiSubscribedAndFfiError$ResultOk, __swift_bridge__$ResultFfiSubscribedAndFfiError$ResultErr} __swift_bridge__$ResultFfiSubscribedAndFfiError$Tag;
 union __swift_bridge__$ResultFfiSubscribedAndFfiError$Fields {struct __swift_bridge__$FfiSubscribed ok; struct __swift_bridge__$FfiError err;};
 typedef struct __swift_bridge__$ResultFfiSubscribedAndFfiError{__swift_bridge__$ResultFfiSubscribedAndFfiError$Tag tag; union __swift_bridge__$ResultFfiSubscribedAndFfiError$Fields payload;} __swift_bridge__$ResultFfiSubscribedAndFfiError;
@@ -885,6 +889,9 @@ typedef struct __swift_bridge__$ResultFfiUnsubscribedAndFfiError{__swift_bridge_
 typedef enum __swift_bridge__$ResultFfiSubscriptionListAndFfiError$Tag {__swift_bridge__$ResultFfiSubscriptionListAndFfiError$ResultOk, __swift_bridge__$ResultFfiSubscriptionListAndFfiError$ResultErr} __swift_bridge__$ResultFfiSubscriptionListAndFfiError$Tag;
 union __swift_bridge__$ResultFfiSubscriptionListAndFfiError$Fields {void* ok; struct __swift_bridge__$FfiError err;};
 typedef struct __swift_bridge__$ResultFfiSubscriptionListAndFfiError{__swift_bridge__$ResultFfiSubscriptionListAndFfiError$Tag tag; union __swift_bridge__$ResultFfiSubscriptionListAndFfiError$Fields payload;} __swift_bridge__$ResultFfiSubscriptionListAndFfiError;
+typedef enum __swift_bridge__$ResultFfiPushAccessAndFfiError$Tag {__swift_bridge__$ResultFfiPushAccessAndFfiError$ResultOk, __swift_bridge__$ResultFfiPushAccessAndFfiError$ResultErr} __swift_bridge__$ResultFfiPushAccessAndFfiError$Tag;
+union __swift_bridge__$ResultFfiPushAccessAndFfiError$Fields {struct __swift_bridge__$FfiPushAccess ok; struct __swift_bridge__$FfiError err;};
+typedef struct __swift_bridge__$ResultFfiPushAccessAndFfiError{__swift_bridge__$ResultFfiPushAccessAndFfiError$Tag tag; union __swift_bridge__$ResultFfiPushAccessAndFfiError$Fields payload;} __swift_bridge__$ResultFfiPushAccessAndFfiError;
 
 
 // File automatically generated by swift-bridge.
