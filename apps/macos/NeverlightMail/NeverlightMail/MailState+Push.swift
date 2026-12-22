@@ -254,10 +254,14 @@ extension MailState {
     /// Give the notification extension what it needs to ask each account's
     /// server where new mail went (#365): only while push is on, for accounts
     /// holding a subscription; rewritten only when it changed (a renewed
-    /// token, a new account). Runs in the push lane, so turning push off,
-    /// which deletes it, can't be undone by a write under way.
+    /// token, a new account); deleted while push is off. Runs in the push
+    /// lane, so turning push off, which deletes it, can't be undone by a
+    /// write under way.
     func shareInboxChecks() async {
-        guard pushPreferences.choice == .on else { return }
+        guard pushPreferences.choice == .on else {
+            PushKeychain.deleteInboxChecks()
+            return
+        }
         let accesses = await store.pushAccesses()
         let holding = pushPreferences.holding
         let fresh: [PushCheck] = accounts.compactMap { account in
@@ -305,6 +309,9 @@ extension MailState {
     /// are forgotten only once every account is done: one that can't be
     /// reached is tried again after the next connect.
     private func removePushSubscriptions() async {
+        // The credentials shared with the extension (#365) go first, whatever
+        // the unsubscribe below manages.
+        PushKeychain.deleteInboxChecks()
         guard let keys = try? PushKeychain.load() else {
             pushPreferences.clear()
             pushAccounts = [:]

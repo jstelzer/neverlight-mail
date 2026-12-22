@@ -150,6 +150,12 @@ enum PushKeychain {
         try write(.inboxChecks, JSONEncoder().encode(checks))
     }
 
+    /// The shared credentials go as soon as push is turned off, before any
+    /// unsubscribe: a retry needs only the identity.
+    static func deleteInboxChecks() {
+        SecItemDelete(query(.inboxChecks) as CFDictionary)
+    }
+
     /// Keep a verification code the extension received, by subscription id.
     static func stashVerification(id: String, code: String) throws {
         var codes = verificationCodes()
