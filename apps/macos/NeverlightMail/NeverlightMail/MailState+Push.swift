@@ -248,6 +248,43 @@ extension MailState {
         } catch {
             pushPhase = .failed("Banners can't name the account: \(error)")
         }
+        await shareInboxChecks()
+    }
+
+    /// Give the notification extension what it needs to ask each account's
+    /// server where new mail went (#365): only while push is on, for accounts
+    /// holding a subscription; rewritten only when it changed (a renewed
+    /// token, a new account). Runs in the push lane, so turning push off,
+    /// which deletes it, can't be undone by a write under way.
+    func shareInboxChecks() async {
+        guard pushPreferences.choice == .on else { return }
+        let accesses = await store.pushAccesses()
+        let holding = pushPreferences.holding
+        let fresh: [PushCheck] = accounts.compactMap { account in
+            guard holding.contains(account.id), let access = accesses[account.id],
+                let inbox = foldersByAccount[account.id]?.first(where: { $0.role == "inbox" })
+            else { return nil }
+            return PushCheck(
+                appAccountId: account.id,
+                apiUrl: access.apiUrl,
+                accountId: access.accountId,
+                inboxId: inbox.mailboxId,
+                authorization: access.authorization,
+                validUntil: access.validUntil
+            )
+        }
+        let previous = PushKeychain.inboxChecks()
+        let checks = PushCheck.merged(previous: previous, fresh: fresh, holding: holding)
+        guard checks != previous else { return }
+        do {
+            try PushKeychain.setInboxChecks(checks)
+        } catch {
+            pushPhase = .failed("Notifications can't tell new Inbox mail from mail filed elsewhere: \(error)")
+        }
+    }
+
+    func requestShareInboxChecks() {
+        Task { await inPushLane { await self.shareInboxChecks() } }
     }
 
     /// Codes that came before their subscription's id did.

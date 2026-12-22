@@ -53,6 +53,7 @@ enum PushKeychain {
         case identity = "web-push-identity"
         case accountNames = "account-names"
         case verificationCodes = "verification-codes"
+        case inboxChecks = "inbox-checks"
     }
 
     private struct Stored: Codable {
@@ -138,6 +139,17 @@ enum PushKeychain {
         try write(.accountNames, JSONEncoder().encode(names))
     }
 
+    /// What the extension needs to ask each account's server where new mail
+    /// went (#365), by the server's account id.
+    static func inboxChecks() -> [String: PushCheck] {
+        guard let data = try? read(.inboxChecks) else { return [:] }
+        return (try? JSONDecoder().decode([String: PushCheck].self, from: data)) ?? [:]
+    }
+
+    static func setInboxChecks(_ checks: [String: PushCheck]) throws {
+        try write(.inboxChecks, JSONEncoder().encode(checks))
+    }
+
     /// Keep a verification code the extension received, by subscription id.
     static func stashVerification(id: String, code: String) throws {
         var codes = verificationCodes()
@@ -159,9 +171,41 @@ enum PushKeychain {
 
     /// Forget everything (push turned off): the next identity is new.
     static func delete() {
-        for item in [Item.identity, .accountNames, .verificationCodes] {
+        for item in [Item.identity, .accountNames, .verificationCodes, .inboxChecks] {
             SecItemDelete(query(item) as CFDictionary)
         }
+    }
+}
+
+/// One account's check, as the app shares it with the notification
+/// extension (#365): where to ask, with what credential and until when, and
+/// which mailbox is the Inbox. Kept in the shared keychain group, readable
+/// after the first unlock (pushes come while the device is locked). The
+/// extension only reads it and never renews the credential.
+struct PushCheck: Codable, Equatable, Sendable {
+    /// The app's own id for the account.
+    let appAccountId: String
+    let apiUrl: String
+    /// The account's id on its server: what its notices name.
+    let accountId: String
+    let inboxId: String
+    /// The `Authorization` header's value.
+    let authorization: String
+    /// Not used after this; nil: it doesn't expire.
+    let validUntil: Date?
+
+    /// The checks to keep: each `fresh` one, and the last one of an account
+    /// still `holding` a subscription that this round didn't reach (not
+    /// connected: its notices still come); any other is dropped.
+    static func merged(previous: [String: PushCheck], fresh: [PushCheck], holding: Set<String>) -> [String: PushCheck] {
+        let reached = Set(fresh.map(\.appAccountId))
+        var checks: [String: PushCheck] = [:]
+        for check in previous.values where holding.contains(check.appAccountId) && !reached.contains(check.appAccountId)
+        {
+            checks[check.accountId] = check
+        }
+        for check in fresh { checks[check.accountId] = check }
+        return checks
     }
 }
 

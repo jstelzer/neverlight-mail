@@ -49,6 +49,17 @@ mod ffi_push_subscription {
         types: Option<String>,
     }
 
+    // This account's current credential for the notification extension's
+    // own check (#365): read-only, used until valid_until (RFC 3339; none:
+    // it doesn't expire), never renewed there.
+    #[swift_bridge(swift_repr = "struct")]
+    struct FfiPushAccess {
+        api_url: String,
+        account_id: String,
+        authorization: String,
+        valid_until: Option<String>,
+    }
+
     #[swift_bridge(already_declared)]
     enum FfiError {}
 
@@ -86,6 +97,8 @@ mod ffi_push_subscription {
             self: &FfiJmapSession,
             id: String,
         ) -> Result<FfiUnsubscribed, FfiError>;
+        // The current credential, renewed first if due (#365).
+        async fn push_access(self: &FfiJmapSession) -> Result<FfiPushAccess, FfiError>;
         // The server's own id for this account: what its notices name, so
         // the notification extension can tell which account has new mail.
         fn push_account_id(self: &FfiJmapSession) -> String;
@@ -104,9 +117,11 @@ mod ffi_push_subscription {
         fn ffi_fixture_subscribed(state: FfiSubscriptionState) -> FfiSubscribed;
         fn ffi_fixture_echo_push_target(value: FfiPushTarget) -> FfiPushTarget;
         fn ffi_fixture_echo_unsubscribed(value: FfiUnsubscribed) -> FfiUnsubscribed;
+        fn ffi_fixture_echo_push_access(value: FfiPushAccess) -> FfiPushAccess;
     }
 }
 
 pub(in crate::bridge) use ffi_push_subscription::{
-    FfiListedSubscription, FfiPushTarget, FfiSubscribed, FfiSubscriptionState, FfiUnsubscribed,
+    FfiListedSubscription, FfiPushAccess, FfiPushTarget, FfiSubscribed, FfiSubscriptionState,
+    FfiUnsubscribed,
 };

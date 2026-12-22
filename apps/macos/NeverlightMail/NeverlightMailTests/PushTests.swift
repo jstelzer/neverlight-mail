@@ -75,6 +75,37 @@ final class PushTests: XCTestCase {
                 "This device · via apn.example · EmailDelivery · until "))
     }
 
+    /// #365: the credential the extension checks with crosses whole; an
+    /// expiry is a date, none is none.
+    func testTheAccessCrossesWithItsExpiry() throws {
+        let sent = FfiPushAccess(
+            api_url: RustString("https://api.example/jmap/"), account_id: RustString("u1"),
+            authorization: RustString("Bearer gr\u{fc}\u{df}e"), valid_until: RustString("2026-12-23T01:00:00Z"))
+        let access = MailStore.pushAccess(ffi_fixture_echo_push_access(sent))
+        XCTAssertEqual(access.apiUrl, "https://api.example/jmap/")
+        XCTAssertEqual(access.accountId, "u1")
+        XCTAssertEqual(access.authorization, "Bearer gr\u{fc}\u{df}e")
+        XCTAssertEqual(access.validUntil, try Date("2026-12-23T01:00:00Z", strategy: .iso8601))
+        let forever = FfiPushAccess(
+            api_url: RustString("a"), account_id: RustString("b"), authorization: RustString("c"), valid_until: nil)
+        XCTAssertNil(MailStore.pushAccess(ffi_fixture_echo_push_access(forever)).validUntil)
+    }
+
+    /// #365: a reached account's check replaces its last; one not reached
+    /// this time keeps its last while it holds a subscription; one that no
+    /// longer does is dropped.
+    func testChecksAreKeptForAccountsStillHoldingASubscription() {
+        func check(_ app: String, _ server: String, _ token: String) -> PushCheck {
+            PushCheck(
+                appAccountId: app, apiUrl: "https://api.example/", accountId: server, inboxId: "inbox",
+                authorization: "Bearer \(token)", validUntil: nil)
+        }
+        let previous = ["u1": check("a", "u1", "old"), "u2": check("b", "u2", "old"), "u3": check("c", "u3", "old")]
+        let merged = PushCheck.merged(previous: previous, fresh: [check("a", "u1", "new")], holding: ["a", "b"])
+        XCTAssertEqual(merged, ["u1": check("a", "u1", "new"), "u2": check("b", "u2", "old")])
+        XCTAssertEqual(PushCheck.merged(previous: previous, fresh: [], holding: []), [:], "push off: none")
+    }
+
     func testASubscriptionCrossesInBothStates() {
         XCTAssertEqual(MailStore.pushState(ffi_fixture_subscribed(.Verified)), .subscribed(id: "sub-1"))
         XCTAssertEqual(

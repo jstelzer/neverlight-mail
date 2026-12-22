@@ -25,7 +25,7 @@ use super::types::{
 };
 
 /// Non-ASCII on purpose: strings cross as UTF-8 byte lengths, not characters.
-const UNICODE: &str = "Grüße 📬 — ünïcode";
+pub(super) const UNICODE: &str = "Grüße 📬 — ünïcode";
 
 fn folder(name: &str, mailbox_id: &str, role: Option<&str>, parent_id: Option<&str>) -> Folder {
     Folder {
@@ -430,67 +430,4 @@ pub async fn ffi_fixture_async_panic() -> Result<u32, FfiError> {
         panic!("a bug in an async call");
     })
     .await
-}
-
-/// Core's `Subscribed` in `state`, through the real conversion (#311).
-pub fn ffi_fixture_subscribed(
-    state: super::declarations::FfiSubscriptionState,
-) -> super::declarations::FfiSubscribed {
-    use super::declarations::FfiSubscriptionState;
-    use neverlight_mail_core::push_subscription::Subscribed;
-    let id = "sub-1".to_owned();
-    match state {
-        FfiSubscriptionState::Verified => Subscribed::Verified { id },
-        FfiSubscriptionState::AwaitsVerification => Subscribed::AwaitsVerification { id },
-    }
-    .into()
-}
-
-/// A push target through core's `PushTarget` and back.
-pub fn ffi_fixture_echo_push_target(
-    value: super::declarations::FfiPushTarget,
-) -> super::declarations::FfiPushTarget {
-    let target = neverlight_mail_core::push_subscription::PushTarget::from(value);
-    super::declarations::FfiPushTarget {
-        device_client_id: target.device_client_id,
-        url: target.url,
-        p256dh: target.p256dh,
-        auth: target.auth,
-    }
-}
-
-/// Three subscriptions (#366): this install's, expiring; another with a
-/// Unicode device id; one for every type, with no host.
-pub fn ffi_fixture_subscription_list() -> super::push_subscription::FfiSubscriptionList {
-    use neverlight_mail_core::push_subscription::Listed;
-    let listed = |id: &str, device: &str, host: &str, expires: Option<&str>, types| Listed {
-        id: id.into(),
-        device_client_id: device.into(),
-        host: host.into(),
-        expires: expires.map(|t| t.parse().expect("fixture timestamp")),
-        types,
-    };
-    super::push_subscription::FfiSubscriptionList::new(vec![
-        listed(
-            "s1",
-            "neverlight-ios-1",
-            "apn.example",
-            Some("2026-12-25T00:00:00Z"),
-            Some(vec!["EmailDelivery".into()]),
-        ),
-        listed(
-            "s2",
-            UNICODE,
-            "relay.example:8443",
-            None,
-            Some(vec!["EmailDelivery".into(), "Mailbox".into()]),
-        ),
-        listed("s3", "other", "", None, None),
-    ])
-}
-
-pub fn ffi_fixture_echo_unsubscribed(
-    value: super::declarations::FfiUnsubscribed,
-) -> super::declarations::FfiUnsubscribed {
-    value
 }

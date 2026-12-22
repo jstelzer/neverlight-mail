@@ -90,3 +90,35 @@ async fn a_failed_renewal_keeps_the_current_token_and_waits_to_retry() {
         "not again until RETRY_AFTER"
     );
 }
+
+/// #365: another process gets the current credential and when to stop using
+/// it, never the means to renew it; and the credential never shows in Debug.
+#[tokio::test]
+async fn access_is_the_current_token_until_it_would_be_renewed() {
+    let (base, mut bodies) = serve_each(vec![]).await;
+    let client = renewing_client(
+        &format!("{base}/token"),
+        leak(Memory::holding("acct", "r1")),
+        3600,
+    );
+    let before = jiff::Timestamp::now();
+    let access = client.access().await;
+    assert_eq!(access.authorization, "Bearer t");
+    assert_eq!(access.account_id, client.account_id);
+    assert!(!access.api_url.is_empty());
+    let until = access.valid_until.expect("an OAuth token expires");
+    let left = until.duration_since(before).as_secs();
+    assert!(
+        (3290..=3300).contains(&left),
+        "renewal time, 5 min early: {left}"
+    );
+    assert!(bodies.try_recv().is_err(), "nothing renewed");
+    assert!(!format!("{access:?}").contains("Bearer"), "never in Debug");
+}
+
+#[tokio::test]
+async fn a_token_that_doesnt_expire_has_no_end() {
+    let base = "http://127.0.0.1:9";
+    let client = test_http::client(base, JmapSession::for_test(base));
+    assert_eq!(client.access().await.valid_until, None);
+}
