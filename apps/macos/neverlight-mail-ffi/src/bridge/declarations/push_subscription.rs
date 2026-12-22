@@ -37,6 +37,18 @@ mod ffi_push_subscription {
         destroyed: u32,
     }
 
+    // One subscription these credentials have, any install's (#366): the
+    // endpoint's host only; expires as RFC 3339; types comma-separated,
+    // none for every type.
+    #[swift_bridge(swift_repr = "struct")]
+    struct FfiListedSubscription {
+        id: String,
+        device_client_id: String,
+        host: String,
+        expires: Option<String>,
+        types: Option<String>,
+    }
+
     #[swift_bridge(already_declared)]
     enum FfiError {}
 
@@ -65,13 +77,30 @@ mod ffi_push_subscription {
             self: &FfiJmapSession,
             device_client_id: String,
         ) -> Result<FfiUnsubscribed, FfiError>;
+        // Every subscription these credentials have (Settings →
+        // Diagnostics, #366).
+        async fn push_subscriptions(self: &FfiJmapSession)
+        -> Result<FfiSubscriptionList, FfiError>;
+        // Destroy one subscription by id, whichever install made it.
+        async fn push_destroy(
+            self: &FfiJmapSession,
+            id: String,
+        ) -> Result<FfiUnsubscribed, FfiError>;
         // The server's own id for this account: what its notices name, so
         // the notification extension can tell which account has new mail.
         fn push_account_id(self: &FfiJmapSession) -> String;
     }
 
+    extern "Rust" {
+        type FfiSubscriptionList;
+
+        fn subscription_count(&self) -> usize;
+        fn subscription_at(&self, index: usize) -> Option<FfiListedSubscription>;
+    }
+
     // For the Swift boundary tests (fixtures.rs, #33).
     extern "Rust" {
+        fn ffi_fixture_subscription_list() -> FfiSubscriptionList;
         fn ffi_fixture_subscribed(state: FfiSubscriptionState) -> FfiSubscribed;
         fn ffi_fixture_echo_push_target(value: FfiPushTarget) -> FfiPushTarget;
         fn ffi_fixture_echo_unsubscribed(value: FfiUnsubscribed) -> FfiUnsubscribed;
@@ -79,5 +108,5 @@ mod ffi_push_subscription {
 }
 
 pub(in crate::bridge) use ffi_push_subscription::{
-    FfiPushTarget, FfiSubscribed, FfiSubscriptionState, FfiUnsubscribed,
+    FfiListedSubscription, FfiPushTarget, FfiSubscribed, FfiSubscriptionState, FfiUnsubscribed,
 };

@@ -55,6 +55,26 @@ final class PushTests: XCTestCase {
 
     // MARK: - The bridge (#33)
 
+    /// Diagnostics (#366): the server's list crosses whole, ours told apart.
+    func testTheServersSubscriptionsCrossAndOursIsMarked() throws {
+        let listed = MailStore.serverSubscriptions(ffi_fixture_subscription_list(), thisDevice: "neverlight-ios-1")
+        XCTAssertEqual(listed.map(\.id), ["s1", "s2", "s3"])
+        XCTAssertEqual(listed.map(\.whose), [.thisDevice, .anotherInstall, .anotherInstall])
+        XCTAssertEqual(listed.map(\.host), ["apn.example", "relay.example:8443", ""])
+        XCTAssertEqual(listed[0].expires, try Date("2026-12-25T00:00:00Z", strategy: .iso8601))
+        XCTAssertNil(listed[1].expires)
+        XCTAssertEqual(listed[0].types, ["EmailDelivery"])
+        XCTAssertEqual(listed[1].types, ["EmailDelivery", "Mailbox"])
+        XCTAssertNil(listed[2].types, "none listed: every type")
+        let noKeys = MailStore.serverSubscriptions(ffi_fixture_subscription_list(), thisDevice: nil)
+        XCTAssertEqual(Set(noKeys.map(\.whose)), [.anotherInstall])
+        XCTAssertEqual(
+            ServerSubscriptionsSection.describe(listed[2]), "Another install · everything")
+        XCTAssertTrue(
+            ServerSubscriptionsSection.describe(listed[0]).hasPrefix(
+                "This device · via apn.example · EmailDelivery · until "))
+    }
+
     func testASubscriptionCrossesInBothStates() {
         XCTAssertEqual(MailStore.pushState(ffi_fixture_subscribed(.Verified)), .subscribed(id: "sub-1"))
         XCTAssertEqual(

@@ -143,6 +143,59 @@ pub async fn unsubscribe(client: &JmapClient, device_client_id: &str) -> Result<
     Ok(ids.len())
 }
 
+/// A subscription the credentials have, as a device's diagnostics list it
+/// (#366). Only this credential's: a subscription belongs to the credential
+/// that made it (RFC 8620 §7.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    pub id: String,
+    /// The install that made it (ours: `PushTarget::device_client_id`).
+    pub device_client_id: String,
+    /// Where it pushes: the endpoint's host only, "" when the server
+    /// doesn't say. The rest of the URL is a capability.
+    pub host: String,
+    pub expires: Option<Timestamp>,
+    /// What it's pushed for; `None`: every type.
+    pub types: Option<Vec<String>>,
+}
+
+/// Every subscription these credentials have, any install's.
+pub async fn listed(client: &JmapClient) -> Result<Vec<Listed>, JmapError> {
+    get(client).await?.iter().map(parse_listed).collect()
+}
+
+/// Destroy one subscription, whichever install made it.
+pub async fn destroy(client: &JmapClient, id: &str) -> Result<(), JmapError> {
+    set(client, json!({ "destroy": [id] })).await.map(drop)
+}
+
+fn parse_listed(item: &Value) -> Result<Listed, JmapError> {
+    let (device_client_id, existing) = parse(item)?;
+    let types = item.get("types").and_then(Value::as_array).map(|types| {
+        types
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    });
+    Ok(Listed {
+        id: existing.id,
+        device_client_id,
+        host: host_of(&existing.url).to_owned(),
+        expires: existing.expires,
+        types,
+    })
+}
+
+/// `https://user@host:port/path?q` → `host:port`; "" for no URL.
+fn host_of(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host)
+}
+
 fn plan(ours: Vec<Existing>, target: &PushTarget, verified: Option<&str>, now: Timestamp) -> Plan {
     let (keep, others): (Vec<Existing>, Vec<Existing>) = ours
         .into_iter()
@@ -172,13 +225,17 @@ async fn ours(client: &JmapClient, target: &PushTarget) -> Result<Vec<Existing>,
 
 /// Every subscription the credentials have, with its `deviceClientId`.
 async fn list(client: &JmapClient) -> Result<Vec<(String, Existing)>, JmapError> {
+    get(client).await?.iter().map(parse).collect()
+}
+
+async fn get(client: &JmapClient) -> Result<Vec<Value>, JmapError> {
     let call = MethodCall("PushSubscription/get".into(), json!({}), "g".into());
     let resp = client.call(vec![call]).await?;
-    let list = response(&resp, "g", "PushSubscription/get")?
+    response(&resp, "g", "PushSubscription/get")?
         .get("list")
         .and_then(Value::as_array)
-        .ok_or_else(|| JmapError::Protocol("PushSubscription/get returned no list".into()))?;
-    list.iter().map(parse).collect()
+        .cloned()
+        .ok_or_else(|| JmapError::Protocol("PushSubscription/get returned no list".into()))
 }
 
 fn parse(item: &Value) -> Result<(String, Existing), JmapError> {

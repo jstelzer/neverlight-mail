@@ -139,6 +139,9 @@ final class MailState {
     // Push through the APNs relay (#311): opt-in, from Settings
     var pushPhase: PushPhase = .off
     var pushAccounts: [String: PushAccountState] = [:]
+    /// Each account's subscriptions as its server lists them (#366): the
+    /// Notifications pane's "On the server".
+    var serverSubscriptions: [String: ServerSubscriptions] = [:]
     @ObservationIgnored let pushPreferences = PushPreferences()
     /// Verification codes pushed before their subscription's id came back.
     @ObservationIgnored var pushEarlyCodes: [String: String] = [:]

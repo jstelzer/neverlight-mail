@@ -59,6 +59,8 @@ struct PushSettingsView: View {
                 }
             }
 
+            ServerSubscriptionsSection(state: state)
+
             Section {
                 Button("Reset Notifications…", role: .destructive) { confirmingReset = true }
                     .disabled(isBusy)
