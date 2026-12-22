@@ -210,16 +210,22 @@ extension MailState {
     /// can't see or destroy it, and it would push to this device until the
     /// old sign-in is revoked at the provider. So it's destroyed with the old
     /// credential while that still works. This never stops the sign-in (a
-    /// rejected credential is a common reason for one): on a failure the
-    /// account is forgotten here, since the new credential can't reach it
-    /// either, and what to do is returned to be shown.
+    /// rejected credential is a common reason for one): a failure is returned
+    /// to be shown, and nothing is forgotten until the new credential is
+    /// stored (`newCredentialStored`), so a save that fails leaves the old
+    /// one's subscription still known here.
     func releasePushSubscription(beforeReplacing accountId: String) async -> String? {
         guard let failure = await removePushSubscription(accountId: accountId) else { return nil }
+        return Self.oldSubscriptionLeft(failure)
+    }
+
+    /// The new credential is stored: what the old one's subscription left
+    /// here is forgotten, since the new one can't reach it.
+    func newCredentialStored(_ accountId: String) async {
         await inPushLane {
             self.pushPreferences.forget(accountId: accountId)
             self.pushAccounts[accountId] = nil
         }
-        return Self.oldSubscriptionLeft(failure)
     }
 
     nonisolated static func oldSubscriptionLeft(_ failure: String) -> String {

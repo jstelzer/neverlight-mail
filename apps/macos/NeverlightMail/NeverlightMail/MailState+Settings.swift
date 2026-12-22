@@ -35,8 +35,9 @@ extension MailState {
     func saveAccountSettings(_ account: AccountSettings, token: String) async {
         settingsStatus = .working
         let saved = settingsAccounts.first { $0.id == account.id }
+        let change = Self.credentialChange(from: saved, to: account, token: token)
         var leftBehind: String?
-        if case .replaced = Self.credentialChange(from: saved, to: account, token: token) {
+        if case .replaced = change {
             // Its push subscription is the old credential's (#366).
             leftBehind = await releasePushSubscription(beforeReplacing: account.id)
         }
@@ -46,6 +47,7 @@ extension MailState {
             settingsStatus = .failed(errorMessage(error))
             return
         }
+        if case .replaced = change { await newCredentialStored(account.id) }
         loadAccountSettings()
         settingsStatus = .saved(accountId: account.id)
         await connect()
