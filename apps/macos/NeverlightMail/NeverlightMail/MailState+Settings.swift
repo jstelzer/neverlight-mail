@@ -34,15 +34,35 @@ extension MailState {
 
     func saveAccountSettings(_ account: AccountSettings, token: String) async {
         settingsStatus = .working
+        let saved = settingsAccounts.first { $0.id == account.id }
+        let change = Self.credentialChange(from: saved, to: account, token: token)
+        var leftBehind: String?
+        if case .replaced = change {
+            // Its push subscription is the old credential's (#366).
+            leftBehind = await releasePushSubscription(beforeReplacing: account.id)
+        }
         do {
             try ffi_save_account_settings(Self.ffiSettings(account), token)
         } catch {
             settingsStatus = .failed(errorMessage(error))
             return
         }
+        if case .replaced = change { await newCredentialStored(account.id) }
         loadAccountSettings()
         settingsStatus = .saved(accountId: account.id)
         await connect()
+        if let leftBehind { status = leftBehind }
+    }
+
+    /// Whether a settings save signs the account in with another credential:
+    /// a new token, or another server or username (core then drops the
+    /// stored token, #154). An empty token keeps the stored one.
+    nonisolated static func credentialChange(from saved: AccountSettings?, to edited: AccountSettings, token: String)
+        -> CredentialChange
+    {
+        guard let saved else { return .kept }
+        let moved = saved.jmapUrl != edited.jmapUrl || saved.username != edited.username
+        return token.isEmpty && !moved ? .kept : .replaced
     }
 
     func removeAccount(_ accountId: String) async {

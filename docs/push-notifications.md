@@ -57,6 +57,18 @@ The banner names the account and says it has new mail. The relay's push
 carries only a generic banner; a notification extension in the app decrypts
 the notice on the device and puts the account's name in.
 
+## Signing in again
+
+A push subscription belongs to the sign-in that made it: a later sign-in
+can't see it or remove it. So before the app replaces an account's
+credential (signing in again in the browser, a new token, another server
+or username), it removes that account's subscription with the old one. If
+the old one no longer works, the app says so: the old subscription keeps
+pushing to this device, beside the new one, until you revoke the old
+sign-in at your mail provider (on Fastmail, under Settings → Privacy &
+Security, connected apps and API tokens). Revoking it removes its
+subscription.
+
 ## Running your own relay
 
 The relay is `apps/push-relay`, a small Cloudflare Worker with no

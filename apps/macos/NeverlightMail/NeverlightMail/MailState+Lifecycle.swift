@@ -300,6 +300,10 @@ extension MailState {
     }
 
     func submitOAuthReauth() async {
+        // Fixed before the first wait: another account's re-auth prompt can
+        // change these while the browser is open.
+        let accountId = reauthAccountId
+        let jmapUrl = reauthJmapUrl
         let redirectUri = "com.neverlight.mail://callback"
         isOAuthInProgress = true
         status = "Discovering OAuth server..."
@@ -307,7 +311,7 @@ extension MailState {
 
         do {
             // A new registration, as for a new account (-08 §4.5).
-            let oauthStart = try await ffi_oauth_start(reauthJmapUrl, redirectUri)
+            let oauthStart = try await ffi_oauth_start(jmapUrl, redirectUri)
 
             let authUrlString = oauthStart.auth_url.toString()
             guard let authURL = URL(string: authUrlString) else {
@@ -347,11 +351,16 @@ extension MailState {
             status = "Exchanging authorization code..."
             let tokens = try await completeOAuth(oauthStart, callbackURL: callbackURL, redirectUri: redirectUri)
 
+            // Only once the new sign-in worked: its push subscription is the
+            // old credential's (#366).
+            let leftBehind = await releasePushSubscription(beforeReplacing: accountId)
             status = "Updating credentials..."
-            try ffi_oauth_reauth_account(reauthAccountId, oauthStart, tokens)
+            try ffi_oauth_reauth_account(accountId, oauthStart, tokens)
+            await newCredentialStored(accountId)
 
             needsOAuthReauth = false
             await connect()
+            if let leftBehind { status = leftBehind }
         } catch let error as ASWebAuthenticationSessionError
             where error.code == .canceledLogin
         {

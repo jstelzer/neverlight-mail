@@ -198,6 +198,39 @@ final class PushTests: XCTestCase {
     }
 }
 
+/// A subscription belongs to the credential that made it (#366): a save
+/// that signs in with another one removes it first.
+final class PushCredentialTests: XCTestCase {
+    private let saved = AccountSettings(
+        id: "acct", label: "Work", jmapUrl: "https://mail.example/jmap", username: "me",
+        emailAddresses: "me@example.com", auth: .token, historySync: .off)
+
+    func testANewTokenOrAnotherServerReplacesTheCredential() {
+        var other = saved
+        XCTAssertEqual(MailState.credentialChange(from: saved, to: other, token: "new-token"), .replaced)
+        other.jmapUrl = "https://other.example/jmap"
+        XCTAssertEqual(MailState.credentialChange(from: saved, to: other, token: ""), .replaced)
+        other = saved
+        other.username = "someone-else"
+        XCTAssertEqual(MailState.credentialChange(from: saved, to: other, token: ""), .replaced)
+    }
+
+    func testALabelOrAddressEditKeepsIt() {
+        var edited = saved
+        edited.label = "Personal"
+        edited.emailAddresses = "me@example.com, alias@example.com"
+        edited.historySync = .on(maxPerMailbox: 100)
+        XCTAssertEqual(MailState.credentialChange(from: saved, to: edited, token: ""), .kept)
+        XCTAssertEqual(MailState.credentialChange(from: nil, to: edited, token: "t"), .kept, "nothing saved yet")
+    }
+
+    func testAnOldSubscriptionLeftBehindSaysWhatToDo() {
+        let text = MailState.oldSubscriptionLeft("not connected")
+        XCTAssertTrue(text.contains("not connected"))
+        XCTAssertTrue(text.contains("revoke the old sign-in"))
+    }
+}
+
 /// A server pushes its code as soon as it makes the subscription, which
 /// can be before the call that made it returns the id (#311).
 @MainActor

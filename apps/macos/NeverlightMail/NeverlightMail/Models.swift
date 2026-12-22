@@ -50,6 +50,12 @@ struct AccountSettings: Identifiable, Hashable, Sendable {
     var historySync: HistorySyncSetting
 }
 
+/// Whether a settings save keeps the account's credential (#366).
+enum CredentialChange: Equatable, Sendable {
+    case kept
+    case replaced
+}
+
 /// The settings screen's last save or removal.
 enum SettingsStatus: Equatable, Sendable {
     case idle
