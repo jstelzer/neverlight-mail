@@ -78,3 +78,26 @@ Push needs a server that supports JMAP `PushSubscription` and new-mail
 pushes (`EmailDelivery`). Fastmail does. A server that refuses a
 subscription shows why under Settings → Notifications; the app still finds
 new mail while it runs.
+
+## Banners you didn't expect
+
+Every push is written to the system log, so a banner can be traced. On
+the Mac, open Console, pick the device (an iPhone needs to be plugged in
+or on the same network), and filter on `subsystem:com.neverlight.mail
+category:push`. Each push the notification extension handles is one line:
+
+- `push <id>: new mail <account>@<state> …`: read, with each account's
+  delivery state. The same account and state twice is one delivery told
+  twice (#366); two states are two deliveries.
+- `push <id>: unreadable`: not encrypted to this install's keys, such as
+  a subscription left from an earlier install. It shows the relay's
+  generic banner.
+- `push <id>: no keys` or `not carried`: the keys couldn't be read, or
+  the push carried no notice.
+- `app banner <id>: …`: a banner the app posted itself, from its own
+  check of the unread counts.
+
+Ids and states are opaque: no names, addresses or mail are logged.
+A delivery is any delivery to the account, including Junk and mail your
+provider's own filters file elsewhere; banners only for the Inbox are
+#365.

@@ -37,7 +37,7 @@ final class PushNoticeTests: XCTestCase {
         let carried = try encrypt(
             json(#"{"@type":"StateChange","changed":{"u2":{"EmailDelivery":"J9"},"u1":{"EmailDelivery":"J8"}}}"#),
             to: keys)
-        XCTAssertEqual(PushNotice(carried: carried, keys: keys), .newMail(accounts: ["u1", "u2"]))
+        XCTAssertEqual(PushNotice(carried: carried, keys: keys), .newMail(states: ["u1": "J8", "u2": "J9"]))
         XCTAssertNil(PushNotice(carried: carried, keys: PushKeys.generate()), "another install can't read it")
         XCTAssertNil(PushNotice(carried: nil, keys: keys))
     }
@@ -55,6 +55,33 @@ final class PushNoticeTests: XCTestCase {
         XCTAssertNil(PushNotice(json("not json")))
     }
 
+    func testAStateChangeWithoutADeliveryStateStillCounts() {
+        XCTAssertEqual(
+            PushNotice(json(#"{"@type":"StateChange","changed":{"u1":{"Email":"E4"}}}"#)), .newMail(states: ["u1": ""]))
+    }
+
+    /// The log line (#366) says why a push wasn't read, and for new mail each
+    /// account's delivery state: the same state twice is one delivery told twice.
+    func testAPushIsLoggedAsReadOrWhyNot() throws {
+        let keys = PushKeys.generate()
+        let carried = try encrypt(
+            json(#"{"@type":"StateChange","changed":{"u2":{"EmailDelivery":"J9"},"u1":{"EmailDelivery":"J8"}}}"#),
+            to: keys)
+        let push: [AnyHashable: Any] = ["aps": [:], "nl": ["c": carried]]
+        let read = PushReading(push, keys: { keys })
+        XCTAssertEqual(read, .read(.newMail(states: ["u1": "J8", "u2": "J9"])))
+        XCTAssertEqual(read.logText, "new mail u1@J8 u2@J9")
+        XCTAssertEqual(PushReading(["aps": [:]], keys: { keys }), .notCarried)
+        XCTAssertEqual(PushReading(push, keys: { nil }), .noKeys)
+        XCTAssertEqual(PushReading(push, keys: { throw CocoaError(.fileReadUnknown) }), .noKeys)
+        XCTAssertEqual(PushReading(push, keys: { PushKeys.generate() }), .unreadable)
+        XCTAssertEqual(PushReading(push, keys: { PushKeys.generate() }).logText, "unreadable")
+        let code = try encrypt(
+            json(#"{"@type":"PushVerification","pushSubscriptionId":"s1","verificationCode":"c0de"}"#), to: keys)
+        let verification = PushReading(["nl": ["c": code]], keys: { keys })
+        XCTAssertEqual(verification.logText, "verification for s1", "the code itself is never logged")
+    }
+
     func testTheCiphertextIsFoundInThePush() {
         XCTAssertEqual(PushNotice.carried(in: ["aps": [:], "nl": ["c": "abc"]]), "abc")
         XCTAssertNil(PushNotice.carried(in: ["aps": [:]]))
@@ -62,10 +89,10 @@ final class PushNoticeTests: XCTestCase {
 
     func testTheBannerNamesTheAccount() {
         let names = ["u1": "Personal", "u2": "Work"]
-        let one = PushBanner(.newMail(accounts: ["u1"]), names: names)
+        let one = PushBanner(.newMail(states: ["u1": "J1"]), names: names)
         XCTAssertEqual([one.title, one.body, one.thread], ["Personal", "New mail", "u1"])
-        XCTAssertEqual(PushBanner(.newMail(accounts: ["u1", "u2"]), names: names).title, "Personal, Work")
-        XCTAssertEqual(PushBanner(.newMail(accounts: ["u9"]), names: names).title, "Neverlight Mail")
+        XCTAssertEqual(PushBanner(.newMail(states: ["u2": "J2", "u1": "J1"]), names: names).title, "Personal, Work")
+        XCTAssertEqual(PushBanner(.newMail(states: ["u9": ""]), names: names).title, "Neverlight Mail")
         XCTAssertEqual(
             PushBanner(.verification(id: "s1", code: "c"), names: names).body, "Notifications of new mail are on.")
     }

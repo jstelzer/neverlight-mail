@@ -1,10 +1,13 @@
 import Foundation
+import os
 
 /// What a mail server pushed, decrypted (RFC 8620 §7.1, §7.2.2). Read by the
 /// app and by the notification extension, which writes the banner (#311).
 enum PushNotice: Equatable, Sendable {
-    /// New mail in these accounts, by the server's account id.
-    case newMail(accounts: [String])
+    /// New mail: each account, by the server's id, with its `EmailDelivery`
+    /// state ("" if the notice has none). Two notices with one state are one
+    /// delivery told twice (#366).
+    case newMail(states: [String: String])
     /// A new subscription's code, to send back.
     case verification(id: String, code: String)
 
@@ -13,7 +16,8 @@ enum PushNotice: Equatable, Sendable {
         switch notice["@type"] as? String {
         case "StateChange":
             guard let changed = notice["changed"] as? [String: Any], !changed.isEmpty else { return nil }
-            self = .newMail(accounts: changed.keys.sorted())
+            self = .newMail(
+                states: changed.mapValues { (($0 as? [String: Any])?["EmailDelivery"] as? String) ?? "" })
         case "PushVerification":
             guard let id = notice["pushSubscriptionId"] as? String,
                 let code = notice["verificationCode"] as? String
@@ -32,10 +36,60 @@ enum PushNotice: Equatable, Sendable {
         self.init(plain)
     }
 
+    /// The accounts a new-mail notice names, in order.
+    var accounts: [String] {
+        guard case .newMail(let states) = self else { return [] }
+        return states.keys.sorted()
+    }
+
     /// The relay's ciphertext in a push's payload.
     static func carried(in userInfo: [AnyHashable: Any]) -> String? {
         (userInfo["nl"] as? [String: Any])?["c"] as? String
     }
+}
+
+/// What became of a push, for the log (#366): read, or why not.
+enum PushReading: Equatable, Sendable {
+    /// The relay carried no ciphertext (too large, or not encrypted).
+    case notCarried
+    /// This install has no push keys, or they couldn't be read.
+    case noKeys
+    /// Not encrypted to these keys (another install's subscription), or not
+    /// a notice we know.
+    case unreadable
+    case read(PushNotice)
+
+    init(_ userInfo: [AnyHashable: Any], keys: () throws -> PushKeys?) {
+        guard let carried = PushNotice.carried(in: userInfo) else {
+            self = .notCarried
+            return
+        }
+        guard let found = try? keys() else {
+            self = .noKeys
+            return
+        }
+        guard let notice = PushNotice(carried: carried, keys: found) else {
+            self = .unreadable
+            return
+        }
+        self = .read(notice)
+    }
+
+    /// One line: opaque ids and states only, never a name or an address.
+    var logText: String {
+        switch self {
+        case .notCarried: return "not carried"
+        case .noKeys: return "no keys"
+        case .unreadable: return "unreadable"
+        case .read(.verification(let id, _)): return "verification for \(id)"
+        case .read(.newMail(let states)):
+            return "new mail " + states.keys.sorted().map { "\($0)@\(states[$0] ?? "")" }.joined(separator: " ")
+        }
+    }
+
+    /// Where a push's reading goes: the unified log, subsystem
+    /// com.neverlight.mail, category push.
+    static let log = Logger(subsystem: "com.neverlight.mail", category: "push")
 }
 
 /// What a banner says. The account's name only (v1): nothing about the mail
@@ -48,7 +102,8 @@ struct PushBanner: Equatable, Sendable {
 
     init(_ notice: PushNotice, names: [String: String]) {
         switch notice {
-        case .newMail(let accounts):
+        case .newMail:
+            let accounts = notice.accounts
             let known = accounts.compactMap { names[$0] }
             title = known.isEmpty ? "Neverlight Mail" : known.joined(separator: ", ")
             body = "New mail"

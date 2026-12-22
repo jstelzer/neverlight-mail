@@ -4,15 +4,18 @@ import UserNotifications
 /// a generic banner and the notice encrypted to this install (`nl.c`); this
 /// decrypts it with the keys in the shared keychain and names the account.
 /// A verification code is kept for the app to send back. A push that can't
-/// be read keeps the relay's banner.
+/// be read keeps the relay's banner. Every push is logged (#366: category
+/// push), with its APNs id, so a banner shown twice can be traced.
 final class NotificationService: UNNotificationServiceExtension {
     override func didReceive(
         _ request: UNNotificationRequest,
         withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
     ) {
-        guard let content = request.content.mutableCopy() as? UNMutableNotificationContent,
-            let keys = try? PushKeychain.load(),
-            let notice = PushNotice(carried: PushNotice.carried(in: request.content.userInfo), keys: keys)
+        let reading = PushReading(request.content.userInfo, keys: PushKeychain.load)
+        PushReading.log.notice(
+            "push \(request.identifier, privacy: .public): \(reading.logText, privacy: .public)")
+        guard case .read(let notice) = reading,
+            let content = request.content.mutableCopy() as? UNMutableNotificationContent
         else {
             contentHandler(request.content)
             return
