@@ -221,3 +221,56 @@ async fn unsubscribe_with_none_sends_no_set() {
     );
     assert_eq!(fake.methods(), ["PushSubscription/get"]);
 }
+
+/// Diagnostics (#366): every subscription the credentials have, any
+/// install's, with only the endpoint's host.
+#[tokio::test]
+async fn every_subscription_is_listed_with_its_host_only() {
+    let mut all_types = sub("s3", "other", "", None);
+    all_types["types"] = Value::Null;
+    let fake = fake_with(vec![
+        sub("s1", DEVICE, URL, Some("2026-12-25T00:00:00Z")),
+        sub(
+            "s2",
+            "neverlight-mac-1",
+            "https://user@relay.example:8443/p/xyz?q=1",
+            None,
+        ),
+        all_types,
+    ])
+    .await;
+    let listed = listed(&fake.client()).await.expect("listed");
+    assert_eq!(
+        listed,
+        vec![
+            Listed {
+                id: "s1".into(),
+                device_client_id: DEVICE.into(),
+                host: "apn.example".into(),
+                expires: Some("2026-12-25T00:00:00Z".parse().expect("timestamp")),
+                types: Some(vec!["EmailDelivery".into()]),
+            },
+            Listed {
+                id: "s2".into(),
+                device_client_id: "neverlight-mac-1".into(),
+                host: "relay.example:8443".into(),
+                expires: None,
+                types: Some(vec!["EmailDelivery".into()]),
+            },
+            Listed {
+                id: "s3".into(),
+                device_client_id: "other".into(),
+                host: String::new(),
+                expires: None,
+                types: None,
+            },
+        ]
+    );
+}
+
+#[tokio::test]
+async fn one_subscription_is_destroyed_by_id() {
+    let fake = fake_with(vec![sub("s2", "other", URL, None)]).await;
+    destroy(&fake.client(), "s2").await.expect("destroy");
+    assert_eq!(the_set(&fake), json!({ "destroy": ["s2"] }));
+}

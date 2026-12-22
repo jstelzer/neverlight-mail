@@ -69,6 +69,15 @@ sign-in at your mail provider (on Fastmail, under Settings → Privacy &
 Security, connected apps and API tokens). Revoking it removes its
 subscription.
 
+## What your servers hold
+
+Settings → Notifications lists, for each account, every push subscription
+its server has for this sign-in: this device's and any other install's,
+where it pushes (the relay's host), what for, and until when. Another
+install's can be removed there. A subscription made by an earlier
+sign-in isn't listed (each sign-in sees only its own): revoke that
+sign-in at your provider.
+
 ## Running your own relay
 
 The relay is `apps/push-relay`, a small Cloudflare Worker with no

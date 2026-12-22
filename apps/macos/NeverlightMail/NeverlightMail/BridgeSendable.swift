@@ -15,6 +15,7 @@ extension FfiSenders: @unchecked Sendable {}
 extension FfiVacation: @unchecked Sendable {}
 extension FfiMaskedList: @unchecked Sendable {}
 extension FfiContactList: @unchecked Sendable {}
+extension FfiSubscriptionList: @unchecked Sendable {}
 extension FfiOriginal: @unchecked Sendable {}
 extension FfiVerifiedAccount: @unchecked Sendable {}
 extension FfiSearch: @unchecked Sendable {}

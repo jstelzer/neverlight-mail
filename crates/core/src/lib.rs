@@ -258,7 +258,7 @@ pub mod masked_email {
 
 pub mod push_subscription {
     pub use crate::engine::push_subscription::{
-        PushTarget, Subscribed, subscribe, unsubscribe, verify,
+        Listed, PushTarget, Subscribed, destroy, listed, subscribe, unsubscribe, verify,
     };
 }
 

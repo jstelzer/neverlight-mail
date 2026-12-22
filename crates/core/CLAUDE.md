@@ -245,7 +245,9 @@ crates/core/
 │   │                         install, found by its deviceClientId; core keeps no state: subscribe
 │   │                         keeps the one the frontend last verified at the same url (extended
 │   │                         when under 48 h from expiring), replaces any other; verify sends the
-│   │                         pushed code back; unsubscribe destroys the install's
+│   │                         pushed code back; unsubscribe destroys the install's; listed
+│   │                         (#366): every subscription the credential has, any install's, the
+│   │                         endpoint's host only; destroy removes one by id
 │   ├── parse.rs            — RFC 5322 body extraction via mail-parser
 │   ├── mime.rs             — render_body, render_body_markdown, open_link
 │   ├── config/             — mod.rs re-exports; file.rs (config.json: accounts, credential storage),

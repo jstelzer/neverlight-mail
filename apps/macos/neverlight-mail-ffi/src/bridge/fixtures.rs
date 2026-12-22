@@ -459,6 +459,36 @@ pub fn ffi_fixture_echo_push_target(
     }
 }
 
+/// Three subscriptions (#366): this install's, expiring; another with a
+/// Unicode device id; one for every type, with no host.
+pub fn ffi_fixture_subscription_list() -> super::push_subscription::FfiSubscriptionList {
+    use neverlight_mail_core::push_subscription::Listed;
+    let listed = |id: &str, device: &str, host: &str, expires: Option<&str>, types| Listed {
+        id: id.into(),
+        device_client_id: device.into(),
+        host: host.into(),
+        expires: expires.map(|t| t.parse().expect("fixture timestamp")),
+        types,
+    };
+    super::push_subscription::FfiSubscriptionList::new(vec![
+        listed(
+            "s1",
+            "neverlight-ios-1",
+            "apn.example",
+            Some("2026-12-25T00:00:00Z"),
+            Some(vec!["EmailDelivery".into()]),
+        ),
+        listed(
+            "s2",
+            UNICODE,
+            "relay.example:8443",
+            None,
+            Some(vec!["EmailDelivery".into(), "Mailbox".into()]),
+        ),
+        listed("s3", "other", "", None, None),
+    ])
+}
+
 pub fn ffi_fixture_echo_unsubscribed(
     value: super::declarations::FfiUnsubscribed,
 ) -> super::declarations::FfiUnsubscribed {
