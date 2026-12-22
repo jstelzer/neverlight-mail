@@ -37,7 +37,10 @@ struct ServerSubscriptionsSection: View {
                 state.requestRemoveServerSubscription(accountId: removal.accountId, id: removal.subscription.id)
             }
         } message: { _ in
-            Text("Its server stops pushing to that install. If that install is still running with notifications on, it subscribes again.")
+            Text(
+                "Its server stops pushing to that install. If that install is still running with notifications on, "
+                    + "it subscribes again."
+            )
         }
     }
 
