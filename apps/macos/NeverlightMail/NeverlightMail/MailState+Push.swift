@@ -205,6 +205,28 @@ extension MailState {
         return failure
     }
 
+    /// Before an account's credential is replaced (#366). A subscription
+    /// belongs to the credential that made it (RFC 8620 §7.2): the new one
+    /// can't see or destroy it, and it would push to this device until the
+    /// old sign-in is revoked at the provider. So it's destroyed with the old
+    /// credential while that still works. This never stops the sign-in (a
+    /// rejected credential is a common reason for one): on a failure the
+    /// account is forgotten here, since the new credential can't reach it
+    /// either, and what to do is returned to be shown.
+    func releasePushSubscription(beforeReplacing accountId: String) async -> String? {
+        guard let failure = await removePushSubscription(accountId: accountId) else { return nil }
+        await inPushLane {
+            self.pushPreferences.forget(accountId: accountId)
+            self.pushAccounts[accountId] = nil
+        }
+        return Self.oldSubscriptionLeft(failure)
+    }
+
+    nonisolated static func oldSubscriptionLeft(_ failure: String) -> String {
+        "The old sign-in's push subscription couldn't be removed (\(failure)). It may push to this device "
+            + "alongside the new one until you revoke the old sign-in at your mail provider."
+    }
+
     /// Tell the notification extension each subscribed account's name, by
     /// the id its server's notices use. A failure is shown: banners would
     /// say only "Neverlight Mail".

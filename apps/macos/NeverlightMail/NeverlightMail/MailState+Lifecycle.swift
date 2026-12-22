@@ -347,11 +347,15 @@ extension MailState {
             status = "Exchanging authorization code..."
             let tokens = try await completeOAuth(oauthStart, callbackURL: callbackURL, redirectUri: redirectUri)
 
+            // Only once the new sign-in worked: its push subscription is the
+            // old credential's (#366).
+            let leftBehind = await releasePushSubscription(beforeReplacing: reauthAccountId)
             status = "Updating credentials..."
             try ffi_oauth_reauth_account(reauthAccountId, oauthStart, tokens)
 
             needsOAuthReauth = false
             await connect()
+            if let leftBehind { status = leftBehind }
         } catch let error as ASWebAuthenticationSessionError
             where error.code == .canceledLogin
         {
