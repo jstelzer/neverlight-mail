@@ -123,6 +123,13 @@ enum PushRepeat {
     static func shown(_ delivery: String, in delivered: [(id: String, userInfo: [AnyHashable: Any])]) -> [String] {
         delivered.filter { ($0.userInfo[key] as? String) == delivery }.map(\.id)
     }
+
+    /// The silent banners a push left (#365: mail filed elsewhere, or a check
+    /// that couldn't be made): once the app is open they've done their job.
+    /// Only push banners (they carry a delivery); never one that sounded.
+    static func quiet(in delivered: [(id: String, userInfo: [AnyHashable: Any], passive: Bool)]) -> [String] {
+        delivered.filter { $0.passive && $0.userInfo[key] is String }.map(\.id)
+    }
 }
 
 /// What a banner says. The account's name only (v1): nothing about the mail

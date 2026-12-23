@@ -111,6 +111,7 @@ extension MailState {
         case .active:
             diagnosticsScenePhase = "active"
             trace(beginOperation("lifecycle"), "active")
+            await clearQuietBanners()
             if !hasPerformedInitialConnect && !isConnecting {
                 await connect(opId: beginOperation("connect-on-active"))
                 return

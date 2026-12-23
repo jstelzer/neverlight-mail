@@ -181,3 +181,22 @@ extension MailState {
     }
     #endif
 }
+
+extension MailState {
+    /// Remove the silent banners pushes left (#365 step 4): the app is open,
+    /// so the mail is in view. Banners that sounded, the app's own and the
+    /// badge are left alone.
+    func clearQuietBanners() async {
+        let center = UNUserNotificationCenter.current()
+        let delivered = await center.deliveredNotifications().map {
+            (
+                id: $0.request.identifier, userInfo: $0.request.content.userInfo,
+                passive: $0.request.content.interruptionLevel == .passive
+            )
+        }
+        let quiet = PushRepeat.quiet(in: delivered)
+        guard !quiet.isEmpty else { return }
+        center.removeDeliveredNotifications(withIdentifiers: quiet)
+        PushReading.log.notice("app: \(quiet.count, privacy: .public) silent banner(s) removed on opening")
+    }
+}
