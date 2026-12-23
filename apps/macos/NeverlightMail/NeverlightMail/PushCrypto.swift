@@ -54,6 +54,7 @@ enum PushKeychain {
         case accountNames = "account-names"
         case verificationCodes = "verification-codes"
         case inboxChecks = "inbox-checks"
+        case inboxSeen = "inbox-seen"
     }
 
     private struct Stored: Codable {
@@ -150,6 +151,17 @@ enum PushKeychain {
         try write(.inboxChecks, JSONEncoder().encode(checks))
     }
 
+    /// What the extension's last checks found, by the server's account id:
+    /// its own, never written by the app.
+    static func inboxSeen() -> [String: InboxCheck.Seen] {
+        guard let data = try? read(.inboxSeen) else { return [:] }
+        return (try? JSONDecoder().decode([String: InboxCheck.Seen].self, from: data)) ?? [:]
+    }
+
+    static func setInboxSeen(_ seen: [String: InboxCheck.Seen]) throws {
+        try write(.inboxSeen, JSONEncoder().encode(seen))
+    }
+
     /// The shared credentials go as soon as push is turned off, before any
     /// unsubscribe: a retry needs only the identity.
     static func deleteInboxChecks() {
@@ -177,7 +189,7 @@ enum PushKeychain {
 
     /// Forget everything (push turned off): the next identity is new.
     static func delete() {
-        for item in [Item.identity, .accountNames, .verificationCodes, .inboxChecks] {
+        for item in [Item.identity, .accountNames, .verificationCodes, .inboxChecks, .inboxSeen] {
             SecItemDelete(query(item) as CFDictionary)
         }
     }
