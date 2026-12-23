@@ -330,3 +330,45 @@ async fn a_renewal_asks_for_the_scope_the_sign_in_was_granted() {
         .expect("refreshed");
     assert_eq!(scope_sent(&bodies.recv().await.unwrap()), OAUTH_SCOPE);
 }
+
+/// A store whose account is removed by another process between a renewal's
+/// look at the stored token and its write (#306, tla/Removal.tla).
+struct RemovedMeanwhile {
+    held: Mutex<Option<String>>,
+    removed: std::sync::atomic::AtomicBool,
+}
+
+impl SecretStore for RemovedMeanwhile {
+    fn get(&self, _: &str) -> Result<Option<String>, String> {
+        Ok(self.held.lock().unwrap().clone())
+    }
+    fn set(&self, _: &str, secret: &str) -> Result<(), String> {
+        // The removal: the account leaves the config, then its token goes.
+        self.removed
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        *self.held.lock().unwrap() = None;
+        *self.held.lock().unwrap() = Some(secret.into());
+        Ok(())
+    }
+    fn discard(&self, _: &str) -> Result<(), String> {
+        *self.held.lock().unwrap() = None;
+        Ok(())
+    }
+    fn account_exists(&self, _: &str) -> bool {
+        !self.removed.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+#[tokio::test]
+async fn a_token_stored_just_after_its_account_was_removed_is_discarded() {
+    let (base, _) = serve_each(vec![tokens("a2", "r2")]).await;
+    let endpoint = format!("{base}/token");
+    let store = RemovedMeanwhile {
+        held: Mutex::new(Some("r1".into())),
+        removed: Default::default(),
+    };
+    refresh(&grant("removed-meanwhile", &endpoint), &store)
+        .await
+        .expect("refreshed");
+    assert_eq!(store.get("").unwrap(), None, "the token came back");
+}

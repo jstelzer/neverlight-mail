@@ -470,10 +470,14 @@ or when the cache holds `max_per_mailbox` of its emails
 
 1. **Account isolation**: every query and mutation filters by `account_id`.
    Removing an account removes all its rows, coverage and the thread index
-   included, and refuses any written for it later in the process (#259): a
-   sync still running for it would write them back. `TEMP` triggers on the
-   cache's one connection abort the write with `CacheError::AccountRemoved`,
-   so a refused batch rolls back whole and its state token stays unset.
+   included, and refuses any written for it later by any process sharing the
+   files (#259, #306, `tla/Removal.tla`): a sync or composer still running
+   for it would write them back. Each file has a `removed_accounts` table,
+   and triggers in the file that abort the insert with
+   `CacheError::AccountRemoved`, so a refused batch rolls back whole and its
+   state token stays unset. One mark for both files isn't enough: SQLite
+   commits them one after the other. A migration that rebuilds an account
+   table must make its trigger again (a test checks).
    Account IDs are new UUIDs, so an account added again never meets the
    refusal. `ACCOUNT_TABLES` (`store/accounts.rs`) lists the tables; a test
    fails if a table with an `account_id` column is missing from it.

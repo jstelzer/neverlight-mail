@@ -36,6 +36,11 @@ pub(crate) trait SecretStore: Sync {
     fn get(&self, key: &str) -> Result<Option<String>, String>;
     fn set(&self, key: &str, secret: &str) -> Result<(), String>;
     fn discard(&self, key: &str) -> Result<(), String>;
+    /// Whether the account `key` names is still set up: `false` only if it
+    /// was removed, here or by another process (#306).
+    fn account_exists(&self, _key: &str) -> bool {
+        true
+    }
     /// Where processes sharing this store take turns changing a secret
     /// (#174: two apps renewing one account's refresh token); `None` if
     /// only this process uses it.
@@ -113,6 +118,10 @@ pub(crate) trait Backing: Sync {
     fn legacy_get(&self, key: &str) -> Result<Option<String>, String>;
     /// Delete that copy from the config file.
     fn legacy_clear(&self, key: &str) -> Result<(), String>;
+    /// As `SecretStore::account_exists`.
+    fn account_exists(&self, _key: &str) -> bool {
+        true
+    }
     /// As `SecretStore::lock_dir`.
     fn lock_dir(&self) -> Option<PathBuf> {
         None
@@ -206,6 +215,10 @@ impl<B: Backing> SecretStore for Stored<B> {
         }
     }
 
+    fn account_exists(&self, key: &str) -> bool {
+        self.backing.account_exists(key)
+    }
+
     fn lock_dir(&self) -> Option<PathBuf> {
         self.backing.lock_dir()
     }
@@ -243,6 +256,13 @@ impl Backing for RefreshTokens {
     }
     fn legacy_clear(&self, account_id: &str) -> Result<(), String> {
         rewrite(|a| forget_clear_refresh_token(a, account_id))
+    }
+    /// In the config file, unless it can't say (none, or unreadable).
+    fn account_exists(&self, account_id: &str) -> bool {
+        match load() {
+            Ok(Some(config)) => config.accounts.iter().any(|a| a.id == account_id),
+            Ok(None) | Err(_) => true,
+        }
     }
     /// Every process on this machine reads the same keyring entry.
     fn lock_dir(&self) -> Option<PathBuf> {
