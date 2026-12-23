@@ -14,15 +14,27 @@ enum InboxCheck {
         case passive
     }
 
+    /// What a check that couldn't be made does (#365 step 3, the user's
+    /// choice; silent unless they choose otherwise).
+    enum WhenUnchecked: String, Codable, CaseIterable, Sendable {
+        /// Never ping for nothing.
+        case silent
+        /// Never miss mail: as before the check.
+        case sound
+    }
+
     enum Outcome: Equatable, Sendable {
         case newInboxMail(Int)
         /// Delivered elsewhere, already read, or already announced.
         case nothingNew
         case couldNotCheck(String)
 
-        var level: Level {
-            if case .newInboxMail = self { return .active }
-            return .passive
+        func level(_ unchecked: WhenUnchecked) -> Level {
+            switch self {
+            case .newInboxMail: .active
+            case .nothingNew: .passive
+            case .couldNotCheck: unchecked == .sound ? .active : .passive
+            }
         }
 
         var logText: String {

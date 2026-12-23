@@ -277,6 +277,13 @@ extension MailState {
                 validUntil: access.validUntil
             )
         }
+        if PushKeychain.whenUnchecked() != pushPreferences.whenUnchecked {
+            do {
+                try PushKeychain.setWhenUnchecked(pushPreferences.whenUnchecked)
+            } catch {
+                pushPhase = .failed("Notifications can't keep your choice for mail they couldn't check: \(error)")
+            }
+        }
         let previous = PushKeychain.inboxChecks()
         let checks = PushCheck.merged(previous: previous, fresh: fresh, holding: holding)
         guard checks != previous else { return }
@@ -285,6 +292,14 @@ extension MailState {
         } catch {
             pushPhase = .failed("Notifications can't tell new Inbox mail from mail filed elsewhere: \(error)")
         }
+    }
+
+    /// The user's choice for a check that couldn't be made; reaches the
+    /// extension with the checks.
+    func requestWhenUnchecked(_ choice: InboxCheck.WhenUnchecked) {
+        guard choice != pushPreferences.whenUnchecked else { return }
+        pushPreferences.whenUnchecked = choice
+        requestShareInboxChecks()
     }
 
     func requestShareInboxChecks() {

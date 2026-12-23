@@ -121,8 +121,10 @@ in the Inbox?
   already read): it's listed in Notification Center silently. No sound, no
   lit screen.
 - **The check couldn't be made** (no network, the access token expired
-  while the app wasn't running, the server refused): silently as well.
-  Nothing is lost; open the app to see.
+  while the app wasn't running, the server refused): silently as well,
+  unless you choose otherwise in Settings → Notifications ("When new mail
+  can't be checked": Stay silent or Sound anyway). Nothing is lost
+  either way; open the app to see.
 
 The same delivery pushed twice keeps the first banner's loudness. Mail
 your own sorting rules will move still counts as Inbox mail here: the
