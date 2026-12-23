@@ -74,10 +74,8 @@ struct MessageListView: View {
                         }
                     }
                 }
-                .onChange(of: state.selectedMessage) { _, newMessage in
-                    if let message = newMessage {
-                        state.requestMessageSelection(message)
-                    }
+                .onChange(of: state.selectedMessage) { old, new in
+                    state.selectedRowChanged(from: old, to: new)
                 }
                 #if os(macOS)
                 // Delete with the list focused (#12); the menu's is ⌘⌫.

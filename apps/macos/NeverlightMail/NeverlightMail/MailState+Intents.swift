@@ -43,6 +43,15 @@ extension MailState {
         }
     }
 
+    func requestConversationReload(_ message: MessageInfo) {
+        let opId = beginOperation("reload-conversation", ["id": message.id])
+        Task {
+            await store.scheduleLatestMessageIntent {
+                await self.reloadConversation(message, opId: opId)
+            }
+        }
+    }
+
     func requestLoadMoreThreads() {
         Task { await loadMoreThreads() }
     }

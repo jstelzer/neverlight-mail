@@ -137,11 +137,47 @@ extension MailState {
         clearConversation()
         isLoadingBody = true
 
-        // Cancel any pending auto-read from the previous message
+        scheduleAutoRead(message: message)
+        await loadOpenConversation(message, ticket: ticket, opId: op)
+    }
+
+    /// The selected row changed: another conversation opens; the same one
+    /// stays as it is unless there's something to load (#379).
+    func selectedRowChanged(from old: MessageInfo?, to new: MessageInfo?) {
+        guard let new else { return }
+        switch ConversationUpdate.of(old: old, new: new, shown: conversation) {
+        case .open:
+            requestMessageSelection(new)
+        case .reload:
+            scheduleAutoRead(message: new)
+            requestConversationReload(new)
+        case .finishLoading:
+            stopAutoReadIfRead(new)
+            requestConversationReload(new)
+        case .keep:
+            stopAutoReadIfRead(new)
+        }
+    }
+
+    /// Marked read already: the wait mustn't undo a later "mark unread".
+    private func stopAutoReadIfRead(_ row: MessageInfo) {
+        guard row.unreadCount == 0 else { return }
         autoReadTask?.cancel()
         autoReadTask = nil
-        scheduleAutoRead(message: message)
+    }
 
+    /// Load the open conversation again without emptying it, so what's being
+    /// read stays where it is.
+    func reloadConversation(_ message: MessageInfo, opId: String) async {
+        let ticket = await store.beginMessageSelectionTicket()
+        guard selectedMessage?.id == message.id else { return }
+        isLoadingBody = conversation.isEmpty
+        await loadOpenConversation(message, ticket: ticket, opId: opId)
+    }
+
+    private func loadOpenConversation(
+        _ message: MessageInfo, ticket: MailStoreMessageSelectionTicket, opId op: String
+    ) async {
         if let cached = try? await store.cachedConversation(for: message), !cached.isEmpty {
             guard await isCurrentSelection(ticket, message) else {
                 trace(op, "discard-cached-conversation-stale")
@@ -200,7 +236,8 @@ extension MailState {
                 message: msg,
                 body: previous[msg.emailId]?.body,
                 isSent: senderEmails.contains(where: { msg.from.lowercased().contains($0) }),
-                loaded: previous[msg.emailId]?.loaded ?? false
+                // One that failed is tried again.
+                loaded: previous[msg.emailId]?.body != nil
             )
         }
         pruneInlineOriginals()
@@ -239,13 +276,17 @@ extension MailState {
         trace(opId, "conversation-bodies-loaded")
     }
 
+    /// Replaces any wait already under way.
     private func scheduleAutoRead(message: MessageInfo) {
+        autoReadTask?.cancel()
+        autoReadTask = nil
         guard let wait = Self.markReadWait(markReadChoice, unreadCount: message.unreadCount) else { return }
         autoReadTask = Task {
             try? await Task.sleep(for: wait)
             guard !Task.isCancelled else { return }
-            guard self.selectedMessage?.id == message.id else { return }
-            await markRead(message)
+            // The row as it is now: it may have been starred meanwhile.
+            guard let current = self.selectedMessage, current.id == message.id else { return }
+            await markRead(current)
         }
     }
 
