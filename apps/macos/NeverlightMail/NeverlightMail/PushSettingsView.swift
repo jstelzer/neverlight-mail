@@ -5,6 +5,7 @@ import SwiftUI
 struct PushSettingsView: View {
     @Bindable var state: MailState
     @State private var confirmingReset = false
+    @State private var whenUnchecked = InboxCheck.WhenUnchecked.silent
 
     private var resetMessage: String {
         state.pushPreferences.choice == .on
@@ -46,6 +47,20 @@ struct PushSettingsView: View {
                 )
             }
 
+            if state.pushPreferences.choice == .on {
+                Section {
+                    Picker("When new mail can't be checked", selection: $whenUnchecked) {
+                        Text("Stay silent").tag(InboxCheck.WhenUnchecked.silent)
+                        Text("Sound anyway").tag(InboxCheck.WhenUnchecked.sound)
+                    }
+                    .onChange(of: whenUnchecked) { _, choice in state.requestWhenUnchecked(choice) }
+                } footer: {
+                    Text(
+                        "A banner sounds for new mail in the Inbox. Mail your provider files elsewhere is listed silently. When the server can't be asked (no network, or the sign-in needs the app to renew it), this decides."
+                    )
+                }
+            }
+
             Section("What it sends, and who can read it") { PushExplainer() }
                 .font(.callout)
 
@@ -78,6 +93,7 @@ struct PushSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear { whenUnchecked = state.pushPreferences.whenUnchecked }
     }
 
     private var isBusy: Bool {

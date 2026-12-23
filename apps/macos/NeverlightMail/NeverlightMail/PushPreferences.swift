@@ -40,11 +40,19 @@ struct PushPreferences {
         static let leftover = "push.leftover"
         static let endpointToken = "push.endpoint.token"
         static let endpointURL = "push.endpoint.url"
+        static let whenUnchecked = "push.when-unchecked"
     }
 
     var choice: PushChoice {
         get { defaults.string(forKey: Key.choice).flatMap(PushChoice.init(rawValue:)) ?? .off }
         nonmutating set { defaults.set(newValue.rawValue, forKey: Key.choice) }
+    }
+
+    /// What a banner does when the extension couldn't check where the mail
+    /// went (#365): kept through a reset, like the choice.
+    var whenUnchecked: InboxCheck.WhenUnchecked {
+        get { defaults.string(forKey: Key.whenUnchecked).flatMap(InboxCheck.WhenUnchecked.init(rawValue:)) ?? .silent }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: Key.whenUnchecked) }
     }
 
     /// Account id → the subscription it verified.

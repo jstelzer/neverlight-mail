@@ -70,7 +70,7 @@ final class NotificationService: UNNotificationServiceExtension {
         }
         // Not kept: the next check looks again from the last one kept.
         try? PushKeychain.setInboxSeen(seen)
-        return InboxCheck.combined(outcomes).level
+        return InboxCheck.combined(outcomes).level(PushKeychain.whenUnchecked())
     }
 
     /// One request, waited on at most 12 s; no redirects followed (a

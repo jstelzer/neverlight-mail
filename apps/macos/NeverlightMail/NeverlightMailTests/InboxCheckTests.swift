@@ -32,7 +32,7 @@ final class InboxCheckTests: XCTestCase {
             return .success((self.answer([("m1", self.now - 5)]), 200))
         }
         XCTAssertEqual(outcome, .newInboxMail(1))
-        XCTAssertEqual(outcome.level, .active)
+        XCTAssertEqual(outcome.level(.silent), .active)
         XCTAssertEqual(seen, InboxCheck.Seen(after: now - 5, announced: ["m1"]))
 
         let request = try XCTUnwrap(sent)
@@ -52,7 +52,7 @@ final class InboxCheckTests: XCTestCase {
     func testNothingNewInTheInboxIsSilent() {
         let (outcome, seen) = InboxCheck.run(check(), seen: nil, now: now) { _ in .success((self.answer([]), 200)) }
         XCTAssertEqual(outcome, .nothingNew)
-        XCTAssertEqual(outcome.level, .passive)
+        XCTAssertEqual(outcome.level(.silent), .passive)
         XCTAssertEqual(seen?.announced, [])
     }
 
@@ -107,9 +107,27 @@ final class InboxCheckTests: XCTestCase {
         for (shared, fetch, reason) in cases {
             let (outcome, seen) = InboxCheck.run(shared, seen: nil, now: now, fetch: fetch)
             XCTAssertEqual(outcome, .couldNotCheck(reason))
-            XCTAssertEqual(outcome.level, .passive)
+            XCTAssertEqual(outcome.level(.silent), .passive)
             XCTAssertNil(seen)
         }
+    }
+
+    /// The user's choice decides only a check that couldn't be made; it's
+    /// silent until they choose, and kept by name.
+    func testTheChoiceDecidesOnlyAFailedCheck() throws {
+        XCTAssertEqual(InboxCheck.Outcome.couldNotCheck("x").level(.silent), .passive)
+        XCTAssertEqual(InboxCheck.Outcome.couldNotCheck("x").level(.sound), .active)
+        XCTAssertEqual(InboxCheck.Outcome.nothingNew.level(.sound), .passive, "filed mail stays silent")
+        XCTAssertEqual(InboxCheck.Outcome.newInboxMail(1).level(.silent), .active)
+
+        let suite = "InboxCheckTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = PushPreferences(defaults: defaults)
+        XCTAssertEqual(preferences.whenUnchecked, .silent)
+        preferences.whenUnchecked = .sound
+        preferences.clear()
+        XCTAssertEqual(PushPreferences(defaults: defaults).whenUnchecked, .sound, "a reset keeps it")
     }
 
     func testATokenStillValidIsUsed() {

@@ -55,6 +55,7 @@ enum PushKeychain {
         case verificationCodes = "verification-codes"
         case inboxChecks = "inbox-checks"
         case inboxSeen = "inbox-seen"
+        case whenUnchecked = "when-unchecked"
     }
 
     private struct Stored: Codable {
@@ -162,6 +163,17 @@ enum PushKeychain {
         try write(.inboxSeen, JSONEncoder().encode(seen))
     }
 
+    /// The user's choice for a check that couldn't be made; the app keeps it
+    /// (`PushPreferences.whenUnchecked`) and copies it here.
+    static func whenUnchecked() -> InboxCheck.WhenUnchecked {
+        guard let data = try? read(.whenUnchecked) else { return .silent }
+        return InboxCheck.WhenUnchecked(rawValue: String(decoding: data, as: UTF8.self)) ?? .silent
+    }
+
+    static func setWhenUnchecked(_ choice: InboxCheck.WhenUnchecked) throws {
+        try write(.whenUnchecked, Data(choice.rawValue.utf8))
+    }
+
     /// The shared credentials go as soon as push is turned off, before any
     /// unsubscribe: a retry needs only the identity.
     static func deleteInboxChecks() {
@@ -189,7 +201,7 @@ enum PushKeychain {
 
     /// Forget everything (push turned off): the next identity is new.
     static func delete() {
-        for item in [Item.identity, .accountNames, .verificationCodes, .inboxChecks, .inboxSeen] {
+        for item in [Item.identity, .accountNames, .verificationCodes, .inboxChecks, .inboxSeen, .whenUnchecked] {
             SecItemDelete(query(item) as CFDictionary)
         }
     }
