@@ -59,35 +59,61 @@ pub(crate) struct AccountResolution {
 ///
 /// Resolution order:
 /// 1. Environment variables (`NEVERLIGHT_MAIL_JMAP_TOKEN` + `NEVERLIGHT_MAIL_USER`) → single env account
-/// 2. Config file (`~/.config/neverlight-mail/config.json`) → multi-account with keyring
+/// 2. Config file (`config.json` in the app's `home`) → multi-account with keyring
 /// 3. Returns `Err(ConfigNeedsInput)` if UI input is needed
 pub fn resolve_all_accounts() -> Result<Vec<AccountConfig>, ConfigNeedsInput> {
     accounts_or_input(resolve_all_accounts_detailed())
+}
+
+/// What `resolve_accounts` found.
+#[derive(Debug)]
+pub struct Resolved {
+    /// The accounts that can sign in.
+    pub accounts: Vec<AccountConfig>,
+    /// What to ask the user, one for each account that can't.
+    pub needs_input: Vec<ConfigNeedsInput>,
+}
+
+/// As `resolve_all_accounts`, but no account is left out without a word:
+/// each one whose credential is missing says what it needs. Both lists are
+/// empty if no account is set up.
+pub fn resolve_accounts() -> Resolved {
+    let result = resolve_all_accounts_detailed();
+    Resolved {
+        accounts: result.accounts,
+        needs_input: result.failures.into_iter().map(needs).collect(),
+    }
 }
 
 fn accounts_or_input(result: AccountResolution) -> Result<Vec<AccountConfig>, ConfigNeedsInput> {
     if !result.accounts.is_empty() {
         return Ok(result.accounts);
     }
-    // All accounts failed — pick the most useful error for the UI
-    if let Some(f) = result.failures.first() {
-        if f.auth_backend == "oauth" {
-            return Err(ConfigNeedsInput::OAuthReauth {
-                account_id: f.account_id.clone(),
-                label: f.label.clone(),
-                jmap_url: f.jmap_url.clone(),
-                username: f.username.clone(),
-                error: f.error.clone(),
-            });
-        }
-        return Err(ConfigNeedsInput::TokenOnly {
-            account_id: f.account_id.clone(),
-            jmap_url: f.jmap_url.clone(),
-            username: f.username.clone(),
-            error: Some(f.error.clone()),
-        });
+    // All accounts failed: the first one's error is what the UI shows.
+    Err(result
+        .failures
+        .into_iter()
+        .next()
+        .map_or(ConfigNeedsInput::FullSetup, needs))
+}
+
+/// What an account that didn't resolve needs from the user.
+fn needs(failure: AccountResolutionError) -> ConfigNeedsInput {
+    if failure.auth_backend == "oauth" {
+        return ConfigNeedsInput::OAuthReauth {
+            account_id: failure.account_id,
+            label: failure.label,
+            jmap_url: failure.jmap_url,
+            username: failure.username,
+            error: failure.error,
+        };
     }
-    Err(ConfigNeedsInput::FullSetup)
+    ConfigNeedsInput::TokenOnly {
+        account_id: failure.account_id,
+        jmap_url: failure.jmap_url,
+        username: failure.username,
+        error: Some(failure.error),
+    }
 }
 
 /// Resolve all accounts, returning both successes and per-account failures.

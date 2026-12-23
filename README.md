@@ -59,7 +59,9 @@ through EventSource.
 | [Terminal](apps/tui) | Linux, macOS | [README](apps/tui/README.md) |
 | [Native Apple](apps/macos) | macOS, iOS | [README](apps/macos/README.md) |
 
-All three share one engine and the same config and credential handling.
+All three share one engine and the same config and credential handling. The
+terminal client keeps accounts of its own, apart from the desktop app on the
+same machine.
 
 The release's Linux tarball installs the COSMIC and terminal clients; the
 macOS DMG holds the app, which carries the terminal client too (link it onto

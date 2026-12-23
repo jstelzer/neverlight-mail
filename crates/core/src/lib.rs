@@ -80,10 +80,11 @@ pub mod client {
 
 pub mod config {
     pub use crate::engine::config::{
-        AccountCapabilities, AccountConfig, AccountId, AuthBackend, AuthMethod, Client,
+        AccountCapabilities, AccountConfig, AccountId, Adopted, AuthBackend, AuthMethod, Client,
         ClientPrefs, ConfigNeedsInput, DEFAULT_JMAP_SESSION_URL, FileAccountConfig, HistorySync,
-        LayoutConfig, MultiAccountFileConfig, OriginalPlace, TerminalNotice, ViewConfig,
-        new_account_id, remove_account, resolve_all_accounts,
+        LayoutConfig, MultiAccountFileConfig, OriginalPlace, Resolved, TerminalNotice, ViewConfig,
+        adopt_desktop_accounts, new_account_id, remove_account, resolve_accounts,
+        resolve_all_accounts, use_tui_home,
     };
 }
 

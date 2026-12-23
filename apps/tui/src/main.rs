@@ -1,3 +1,4 @@
+mod accounts;
 mod app;
 mod compose;
 mod setup;
@@ -58,6 +59,8 @@ fn detect_picker(terminal: Option<&str>) -> Picker {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     env_logger::init();
+    // Before anything reads the config or a credential (#377).
+    config::use_tui_home().map_err(|e| anyhow::anyhow!("{e}"))?;
 
     let args: Vec<String> = env::args().skip(1).collect();
     let mut link = None;
@@ -65,6 +68,9 @@ async fn main() -> anyhow::Result<()> {
         [] => {}
         ["vault", "create"] => return vault::create(),
         ["grant-for", url] => return transfer::grant_for(url),
+        ["accounts"] => return accounts::list(),
+        ["accounts", "add"] => return accounts::add(),
+        ["accounts", "remove", number] => return accounts::remove(number).await,
         ["import-grant"] => return transfer::import_grant().await,
         // Compose with a mailto: link (#330), read before the terminal is
         // taken: one that's refused says why here.
@@ -77,24 +83,16 @@ async fn main() -> anyhow::Result<()> {
         },
         _ => {
             eprintln!(
-                "usage: neverlight-mail-tui [mailto:<link> | vault create | grant-for <session-url> | import-grant]"
+                "usage: neverlight-mail-tui [mailto:<link> | accounts [add | remove <number>] | vault create | grant-for <session-url> | import-grant]"
             );
             std::process::exit(2);
         }
     }
     vault::open_at_start(vault::Without::GoOn)?;
 
-    let accounts = match config::resolve_all_accounts() {
-        Ok(accounts) if !accounts.is_empty() => accounts,
-        Ok(_) => return Err(anyhow::anyhow!("No accounts configured")),
-        Err(needs_input) => {
-            match setup::run_setup(needs_input)? {
-                setup::SetupResult::Cancelled => return Ok(()),
-                setup::SetupResult::Configured { .. } => {}
-            }
-            config::resolve_all_accounts()
-                .map_err(|e| anyhow::anyhow!("Config error after setup: {e:?}"))?
-        }
+    accounts::adopt()?;
+    let Some(accounts) = accounts::at_start()? else {
+        return Ok(());
     };
 
     let mut app = App::with_accounts(accounts).await?;

@@ -1,4 +1,4 @@
-//! The config file (`~/.config/neverlight-mail/config.json`): what is stored
+//! The config file (`config.json` in the app's `home`): what is stored
 //! per account, how credentials are stored, and loading, saving and removing
 //! accounts.
 
@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use super::account::AccountId;
+use super::home;
 use crate::engine::account_identity::ServerIdentity;
 use crate::engine::secrets::{APP_PASSWORDS, REFRESH_TOKENS, SecretStore};
 
@@ -134,7 +135,7 @@ impl MultiAccountFileConfig {
         Self::read(&config_path())
     }
 
-    fn read(path: &Path) -> Result<Option<Self>, String> {
+    pub(super) fn read(path: &Path) -> Result<Option<Self>, String> {
         if !path.exists() {
             return Ok(None);
         }
@@ -162,7 +163,7 @@ impl MultiAccountFileConfig {
         Self::update_in(&config_dir(), change)
     }
 
-    fn update_in<T>(
+    pub(super) fn update_in<T>(
         dir: &Path,
         change: impl FnOnce(&mut Self) -> Result<T, String>,
     ) -> Result<T, String> {
@@ -181,6 +182,19 @@ impl MultiAccountFileConfig {
                 .map_err(|e| format!("Failed to save config: {e}"))?;
         }
         Ok(done)
+    }
+
+    /// Write the file in `dir` for the first time, even with no accounts in
+    /// it. One that's there already stays as it is.
+    pub(super) fn create_in(&self, dir: &Path) -> Result<(), String> {
+        let _one_at_a_time = lock_config(dir)?;
+        let path = dir.join(CONFIG_FILE);
+        if path.exists() {
+            return Ok(());
+        }
+        self.check_no_clear_text()?;
+        atomic_write(&path, self.to_json()?.as_bytes())
+            .map_err(|e| format!("Failed to save config: {e}"))
     }
 
     fn to_json(&self) -> Result<String, String> {
@@ -217,7 +231,8 @@ impl MultiAccountFileConfig {
 }
 
 /// Remove an account from the config file and delete its stored credential
-/// (app password or OAuth refresh token). The cache is separate: callers
+/// (app password or OAuth refresh token), both this app's own (`home`). The
+/// cache is separate: callers
 /// clear it with `CacheHandle::remove_account`. A credential that can't be
 /// deleted is logged, not an error: the account is already gone.
 pub fn remove_account(account_id: &str) -> Result<FileAccountConfig, String> {
@@ -238,17 +253,16 @@ pub fn remove_account(account_id: &str) -> Result<FileAccountConfig, String> {
     Ok(removed)
 }
 
+/// This app's config directory (`home`).
 pub(crate) fn config_dir() -> PathBuf {
-    dirs::config_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("neverlight-mail")
+    home::current().config_dir()
 }
 
 fn config_path() -> PathBuf {
     config_dir().join(CONFIG_FILE)
 }
 
-const CONFIG_FILE: &str = "config.json";
+pub(super) const CONFIG_FILE: &str = "config.json";
 
 /// How long to wait for another update of the config file, which only reads
 /// and writes it.
@@ -333,7 +347,7 @@ pub(crate) fn open_lock_file(path: &Path) -> io::Result<fs::File> {
 
 /// Create `dir` (and missing parents) owner-only, and make an existing `dir`
 /// owner-only.
-fn private_dir(dir: &Path) -> io::Result<()> {
+pub(super) fn private_dir(dir: &Path) -> io::Result<()> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]

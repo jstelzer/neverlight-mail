@@ -4,8 +4,8 @@
 //! - one refresh at a time per account, so two connects never present the
 //!   same refresh token, one of them just superseded (which a server may
 //!   take as theft and answer by revoking the whole sign-in). Within a
-//!   process by a lock per account; across processes (two apps on one
-//!   keyring entry, #174) by a lock file where the store says
+//!   process by a lock per account; across processes (two copies of an app
+//!   on one keyring entry, #174) by a lock file where the store says
 //!   (`SecretStore::lock_dir`);
 //! - the refresh token read from where it's stored now, not from the copy
 //!   loaded at startup, which a refresh since may have superseded;

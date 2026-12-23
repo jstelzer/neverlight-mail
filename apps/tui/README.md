@@ -57,9 +57,31 @@ export NEVERLIGHT_MAIL_PASSWORD=yourpassword
 cargo run
 ```
 
-Or use a `~/.config/neverlight-mail/config.json` file — see [neverlight-mail-core](https://github.com/neverlight/neverlight-mail-core) for config resolution details.
+Or start it and sign in; the account is kept in
+`~/.config/neverlight-mail-tui/config.json` (on macOS
+`~/Library/Application Support/neverlight-mail-tui/`), its sign-in in the
+keyring.
 
-Multiple accounts are supported. All accounts from config resolution are connected on startup. Press `1`-`9` to switch between them.
+### Accounts
+
+```bash
+neverlight-mail-tui accounts            # list them, numbered
+neverlight-mail-tui accounts add        # sign in to another
+neverlight-mail-tui accounts remove 2   # says what's only on this machine, then asks
+```
+
+All of them are connected at start. Press `1`-`9` to switch between them. At
+start it asks about each one that isn't signed in; answer `n` to go on
+without it.
+
+The TUI's accounts are its own: the desktop app (COSMIC or the Mac app) has
+a config and sign-ins of its own, and adding or removing an account in one
+does nothing in the other. Up to v0.9.1 they shared them. The first start
+after that copies the accounts, with app passwords and API tokens. For an
+account signed in with the browser it asks for a new sign-in, because two
+apps using one can get it revoked; on a machine where no desktop app has
+run, the sign-in moves instead. Your cached mail, drafts and outbox stay. An
+older TUI started after that won't have the vault, or a sign-in that moved.
 
 ### A host with no keyring
 
@@ -79,7 +101,7 @@ symbols. Nothing is written in clear text. One `neverlight-mail-tui` at a time h
 the vault open: two would share its refresh tokens and race to renew them,
 which a server may answer by signing both out. A forgotten passphrase can't
 be recovered; delete `vault.key` and `vault.age` from
-`~/.config/neverlight-mail/` and sign in again.
+`~/.config/neverlight-mail-tui/` and sign in again.
 
 ### Signing in a host with no browser
 

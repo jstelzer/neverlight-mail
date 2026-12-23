@@ -42,7 +42,7 @@ pub(crate) trait SecretStore: Sync {
         true
     }
     /// Where processes sharing this store take turns changing a secret
-    /// (#174: two apps renewing one account's refresh token); `None` if
+    /// (#174: two copies of an app renewing one account's refresh token); `None` if
     /// only this process uses it.
     fn lock_dir(&self) -> Option<PathBuf> {
         None
@@ -266,7 +266,7 @@ impl Backing for RefreshTokens {
             Ok(None) | Err(_) => true,
         }
     }
-    /// Every process on this machine reads the same keyring entry.
+    /// Every copy of this app on this machine reads the same keyring entry.
     fn lock_dir(&self) -> Option<PathBuf> {
         Some(config_dir())
     }
