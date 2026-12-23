@@ -111,17 +111,18 @@ fn same_server(a: &str, b: &str) -> bool {
 /// Save the identity a connect saw, if the config entry doesn't have it.
 /// Fills in entries added before identities were recorded.
 pub(crate) fn record(account_id: &str, identity: &ServerIdentity) {
-    let Ok(Some(mut multi)) = MultiAccountFileConfig::load() else {
-        return;
-    };
-    let Some(fac) = multi.accounts.iter_mut().find(|a| a.id == account_id) else {
-        return;
-    };
-    if fac.server_identity.as_ref() == Some(identity) {
-        return;
+    // Usually it does: look before taking the file's lock on every connect.
+    let missing =
+        |a: &FileAccountConfig| a.id == account_id && a.server_identity.as_ref() != Some(identity);
+    match MultiAccountFileConfig::load() {
+        Ok(Some(multi)) if multi.accounts.iter().any(missing) => {}
+        _ => return,
     }
-    fac.server_identity = Some(identity.clone());
-    if let Err(e) = multi.save() {
+    let saved = MultiAccountFileConfig::update(|multi| {
+        multi.account_mut(account_id)?.server_identity = Some(identity.clone());
+        Ok(())
+    });
+    if let Err(e) = saved {
         log::warn!("Failed to record the server identity of account {account_id}: {e}");
     }
 }

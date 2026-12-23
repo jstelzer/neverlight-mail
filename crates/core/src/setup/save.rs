@@ -2,14 +2,14 @@
 //! to the config file. Every app adds and re-authorizes accounts through
 //! here, so token and browser sign-ins are saved the same way.
 
-use super::submit::store_token;
+use super::submit::{retire_old_token, store_token};
 use super::verify::{Credential, OAuthGrant, Verified};
 use crate::engine::account_identity::{NewAccount, ensure_new};
 use crate::engine::config::{
     AccountCapabilities, AccountId, FileAccountConfig, HistorySync, MultiAccountFileConfig,
     PasswordBackend, new_account_id,
 };
-use crate::engine::secrets::{REFRESH_TOKENS, SecretStore};
+use crate::engine::secrets::{APP_PASSWORDS, REFRESH_TOKENS, SecretStore};
 
 /// What the user chose on the confirm step.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,18 +46,22 @@ pub fn save_new_account(verified: Verified, choices: AccountChoices) -> Result<A
     } = verified;
     let jmap_url = sign_in.jmap_url;
     let (username, typed) = match &sign_in.credential {
-        Credential::Token { username, .. } => (username.trim().to_string(), username.trim()),
-        Credential::OAuth(_) => (server_username.clone(), ""),
+        Credential::Token { username, .. } => {
+            let username = username.trim().to_string();
+            (username.clone(), username)
+        }
+        Credential::OAuth(_) => (server_username.clone(), String::new()),
     };
 
-    let mut multi = MultiAccountFileConfig::load()?.unwrap_or_default();
-    // Again: another app may have added it since the sign-in.
+    // Again: another app may have added it since the sign-in. Before its
+    // credential is stored, and once more as it's saved.
     let new = NewAccount {
         jmap_url: &jmap_url,
-        username: typed,
+        username: &typed,
         identity: Some(&identity),
     };
-    ensure_new(&multi.accounts, &new)?;
+    let saved = MultiAccountFileConfig::load()?.unwrap_or_default();
+    ensure_new(&saved.accounts, &new)?;
 
     let id = new_account_id();
     let auth = match sign_in.credential {
@@ -68,20 +72,22 @@ pub fn save_new_account(verified: Verified, choices: AccountChoices) -> Result<A
         "" => server_username,
         label => label.to_string(),
     };
-    multi.accounts.push(FileAccountConfig {
+    let account = FileAccountConfig {
         id: id.clone(),
         label,
-        jmap_url,
-        username,
+        jmap_url: jmap_url.clone(),
+        username: username.clone(),
         auth,
         email_addresses: addresses,
         capabilities: AccountCapabilities::default(),
         history_sync: choices.history_sync,
-        server_identity: Some(identity),
-    });
-    multi
-        .save()
-        .map_err(|e| format!("Failed to save config: {e}"))?;
+        server_identity: Some(identity.clone()),
+    };
+    keep_or_forget(&account, |multi| {
+        ensure_new(&multi.accounts, &new)?;
+        multi.accounts.push(account.clone());
+        Ok(())
+    })?;
     Ok(id)
 }
 
@@ -89,13 +95,49 @@ pub fn save_new_account(verified: Verified, choices: AccountChoices) -> Result<A
 /// grant.
 pub fn save_reauth(account_id: &str, grant: OAuthGrant) -> Result<(), String> {
     let mut multi = MultiAccountFileConfig::load()?.ok_or("No accounts are set up")?;
-    let Some(account) = multi.accounts.iter_mut().find(|a| a.id == account_id) else {
-        return Err("Account not found in config".into());
-    };
+    let mut account = multi.account_mut(account_id)?.clone();
     account.auth = oauth_backend(account_id, grant);
-    multi
-        .save()
-        .map_err(|e| format!("Failed to save config: {e}"))
+    keep_or_forget(&account, |multi| {
+        multi.account_mut(account_id)?.auth = account.auth.clone();
+        Ok(())
+    })
+}
+
+/// Save `change`, which puts `account`'s just-stored credential to use. If
+/// it can't be saved (the account was removed meanwhile), the credential
+/// isn't left behind.
+pub(super) fn keep_or_forget<T>(
+    account: &FileAccountConfig,
+    change: impl FnOnce(&mut MultiAccountFileConfig) -> Result<T, String>,
+) -> Result<T, String> {
+    MultiAccountFileConfig::update(change).inspect_err(|_| {
+        // Unreadable: it can't say whether the credential is in use.
+        if let Ok(saved) = MultiAccountFileConfig::load() {
+            let accounts = saved.unwrap_or_default().accounts;
+            forget_unused(&*APP_PASSWORDS, &*REFRESH_TOKENS, &accounts, account);
+        }
+    })
+}
+
+/// Discard the credential stored for `account`, unless one of the `saved`
+/// accounts signs in with it.
+fn forget_unused(
+    passwords: &dyn SecretStore,
+    refresh_tokens: &dyn SecretStore,
+    saved: &[FileAccountConfig],
+    account: &FileAccountConfig,
+) {
+    match account.auth {
+        PasswordBackend::Keyring | PasswordBackend::Plaintext { .. } => {
+            retire_old_token(passwords, saved, account);
+        }
+        PasswordBackend::OAuth { .. } if saved.iter().any(|a| a.id == account.id) => {}
+        PasswordBackend::OAuth { .. } => {
+            if let Err(e) = refresh_tokens.discard(&account.id) {
+                log::warn!("Couldn't delete the sign-in of an account that wasn't saved: {e}");
+            }
+        }
+    }
 }
 
 /// The refresh token goes to the keyring, else memory, never the config
@@ -112,3 +154,7 @@ fn oauth_backend(account_id: &str, grant: OAuthGrant) -> PasswordBackend {
         refresh_token_plaintext: None,
     }
 }
+
+#[cfg(test)]
+#[path = "save_tests.rs"]
+mod tests;

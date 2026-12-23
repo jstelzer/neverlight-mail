@@ -254,6 +254,9 @@ crates/core/
 │   ├── parse.rs            — RFC 5322 body extraction via mail-parser
 │   ├── mime.rs             — render_body, render_body_markdown, open_link
 │   ├── config/             — mod.rs re-exports; file.rs (config.json: accounts, credential storage),
+│   │                         written only through MultiAccountFileConfig::update, which holds
+│   │                         config.lock from the read to the save, so overlapping changes by other
+│   │                         apps are kept (#378); credentials are stored outside it,
 │   │                         resolve.rs (env → file+keyring → ConfigNeedsInput), account.rs
 │   │                         (runtime AccountConfig), layout.rs (pane layout), view.rs (view choices:
 │   │                         where the TUI's `O` shows the original), client.rs (ClientPrefs:

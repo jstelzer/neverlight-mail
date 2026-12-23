@@ -6,7 +6,7 @@
 use crate::engine::account_identity::ServerIdentity;
 use crate::engine::capabilities::CapabilityAccounts;
 use crate::engine::client::{JmapClient, Renewal};
-use crate::engine::config::AccountConfig;
+use crate::engine::config::{AccountConfig, MultiAccountFileConfig};
 use crate::engine::error::ConnectError;
 
 /// Parsed JMAP Session object (RFC 8620 §2).
@@ -126,14 +126,17 @@ impl JmapSession {
                 config.capabilities.supports_submission,
                 session.supports_submission,
             );
-            if let Ok(Some(mut multi)) = crate::engine::config::MultiAccountFileConfig::load()
-                && let Some(fac) = multi.accounts.iter_mut().find(|a| a.id == config.id)
-            {
-                fac.capabilities.supports_push = session.supports_push;
-                fac.capabilities.supports_submission = session.supports_submission;
-                if let Err(e) = multi.save() {
-                    log::warn!("Failed to save healed capabilities: {e}");
+            // An account from the environment, or removed meanwhile, has no
+            // entry to heal.
+            let saved = MultiAccountFileConfig::update(|multi| {
+                if let Ok(fac) = multi.account_mut(&config.id) {
+                    fac.capabilities.supports_push = session.supports_push;
+                    fac.capabilities.supports_submission = session.supports_submission;
                 }
+                Ok(())
+            });
+            if let Err(e) = saved {
+                log::warn!("Failed to save healed capabilities: {e}");
             }
         }
 
