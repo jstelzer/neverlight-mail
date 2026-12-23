@@ -94,7 +94,13 @@ fn the_index_follows_every_write() {
     .expect("delta");
     holds(&conn, "a delta batch");
 
-    do_remove_message(&conn, ACCOUNT, "b1").expect("remove");
+    do_remove_message(
+        &conn,
+        ACCOUNT,
+        "b1",
+        &StateBase::current(&conn, ACCOUNT, "Email"),
+    )
+    .expect("remove");
     holds(&conn, "removing an email");
 
     do_save_conversation(

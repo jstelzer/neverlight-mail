@@ -84,7 +84,8 @@ fn messages_bodies_flags_and_removal_are_isolated_per_account() {
     assert!(!b_after_flags[0].is_read);
     assert!(!b_after_flags[0].is_starred);
 
-    do_remove_message(&conn, "a", "e42").expect("remove message a");
+    do_remove_message(&conn, "a", "e42", &StateBase::current(&conn, "a", "Email"))
+        .expect("remove message a");
     let a_after_remove = do_load_messages(&conn, "a", "mb1", 50, 0).expect("load a removed");
     let b_after_remove = do_load_messages(&conn, "b", "mb1", 50, 0).expect("load b removed");
     assert!(a_after_remove.is_empty());

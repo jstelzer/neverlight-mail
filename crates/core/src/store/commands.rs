@@ -71,7 +71,8 @@ pub(super) enum CacheCmd {
     RemoveMessage {
         account_id: String,
         email_id: String,
-        reply: oneshot::Sender<Result<(), CacheError>>,
+        base: StateBase,
+        reply: oneshot::Sender<Result<Saved, CacheError>>,
     },
     CachedEmailIds {
         account_id: String,

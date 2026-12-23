@@ -386,7 +386,12 @@ crates/core/
 │                             Refresh.tla (liveness: push, the refresh gate, SyncRetry
 │                             and each frontend's driver as constants; every server
 │                             change is eventually shown, under fairness; a new
-│                             watch's first open is reported, #297; Refresh.cfg).
+│                             watch's first open is reported, #297; Refresh.cfg);
+│                             Moves.tla (an email moved here while syncs, fetches, flag
+│                             changes and another device touch it, lost replies, crashes:
+│                             it ends up listed where the server has it; a confirmed move
+│                             removes the row only if the Email state is unchanged,
+│                             #305; Moves.cfg).
 │                             Run by hand, never in CI (#298): `just tla Drafts`
 ├── tests/
 │   ├── mailbox_query_body.rs    — Session, mailbox, query, body tests
