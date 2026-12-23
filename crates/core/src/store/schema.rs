@@ -49,6 +49,7 @@ pub(super) const STEPS: &[Step] = &[
     // a preheader), and search indexes it. Only the render is cached, so
     // which bodies had any can't be told: every one is rendered again.
     ("re-render bodies: hidden elements", invalidate_bodies),
+    ("removed_accounts", super::accounts::mark_in_cache),
 ];
 
 /// The drafts database's migrations (#10), attached as `drafts`. Same rule:
@@ -62,6 +63,7 @@ const DRAFT_STEPS: &[Step] = &[
     ("draft.canceled_seen", add_canceled_seen),
     ("draft_copy", super::draft_copies::create_table),
     ("draft.bcc_addrs", add_bcc),
+    ("removed_accounts", super::accounts::mark_in_drafts),
 ];
 
 /// Bring the cache to the current schema.

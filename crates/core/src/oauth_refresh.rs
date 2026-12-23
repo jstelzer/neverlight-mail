@@ -137,7 +137,22 @@ fn store_over(
     new: &str,
 ) -> Result<(), ConnectError> {
     match store.get(account_id).map_err(ConnectError::TokenStore)? {
-        Some(now) if now == current => store.set(account_id, new).map_err(ConnectError::TokenStore),
+        Some(now) if now == current => {
+            store
+                .set(account_id, new)
+                .map_err(ConnectError::TokenStore)?;
+            // Removed between that look and the write (#306,
+            // `tla/Removal.tla`): a removal takes the account out of the
+            // config before it discards the token, so either its discard is
+            // still to come, or this sees the account gone.
+            if !store.account_exists(account_id) {
+                log::info!("The account was removed while its token was renewed; discarding it");
+                store
+                    .discard(account_id)
+                    .map_err(ConnectError::TokenStore)?;
+            }
+            Ok(())
+        }
         _ => {
             log::info!(
                 "The stored refresh token changed while it was renewed (a sign-in, or the \

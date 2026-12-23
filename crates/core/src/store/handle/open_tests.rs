@@ -83,11 +83,13 @@ fn migrating_a_cache_twice_at_once_sets_nothing_aside() {
     for _ in 0..20 {
         let dir = temp_dir();
         drop(CacheHandle::open_in(&dir, "t").expect("open"));
-        // One step behind: as a cache from before the last step.
+        // As a cache from before the contacts step: its tables gone, and
+        // the version its position, so it and every later step run again.
         let conn = rusqlite::Connection::open(dir.join("cache-t.db")).expect("db");
         conn.execute_batch("DROP TABLE contact_addresses; DROP TABLE contact_books;")
-            .expect("undo the last step");
-        conn.pragma_update(None, "user_version", STEPS.len() - 1)
+            .expect("undo the contacts step");
+        let contacts = STEPS.iter().position(|(name, _)| *name == "contacts");
+        conn.pragma_update(None, "user_version", contacts.expect("the contacts step"))
             .expect("version");
         drop(conn);
         open_twice_at_once(&dir);

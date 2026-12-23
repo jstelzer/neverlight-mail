@@ -358,7 +358,8 @@ crates/core/
 │       │                          Current, the proof every write of server rows or a state token
 │       │                          takes (#279; just check-architecture refuses that SQL anywhere
 │       │                          else); the unchecked saves are test-only (server-tests)
-│       ├── accounts.rs          — account removal: every account table cleared, later writes refused (#259)
+│       ├── accounts.rs          — account removal: every account table cleared, later writes refused (#259),
+│       │                          in every process: a mark and triggers in each file (#306)
 │       └── folder_queries.rs    — Folder CRUD, sync state
 ├── tla/                    — TLA+ models: Outbox.tla (claims, renew, already_sent, lost replies,
 │                             crashes, ifInState #266; Outbox.cfg); Sync.tla (delta syncs and
@@ -386,7 +387,10 @@ crates/core/
 │                             Refresh.tla (liveness: push, the refresh gate, SyncRetry
 │                             and each frontend's driver as constants; every server
 │                             change is eventually shown, under fairness; a new
-│                             watch's first open is reported, #297; Refresh.cfg).
+│                             watch's first open is reported, #297; Refresh.cfg);
+│                             Removal.tla (an account removed while other processes sync,
+│                             save drafts, send or renew its token: nothing of it comes
+│                             back and no send is cleared after, #306; Removal.cfg).
 │                             Run by hand, never in CI (#298): `just tla Drafts`
 ├── tests/
 │   ├── mailbox_query_body.rs    — Session, mailbox, query, body tests
