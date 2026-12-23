@@ -255,7 +255,9 @@ impl Backing for RefreshTokens {
         }))
     }
     fn legacy_clear(&self, account_id: &str) -> Result<(), String> {
-        rewrite(|a| forget_clear_refresh_token(a, account_id))
+        rewrite(|a| {
+            forget_clear_refresh_token(a, account_id);
+        })
     }
     /// In the config file, unless it can't say (none, or unreadable).
     fn account_exists(&self, account_id: &str) -> bool {
@@ -322,7 +324,9 @@ impl Backing for AppPasswords {
         Ok(load()?.and_then(|m| m.accounts.iter().find_map(|a| clear_app_password(a, key))))
     }
     fn legacy_clear(&self, key: &str) -> Result<(), String> {
-        rewrite(|a| forget_clear_app_password(a, key))
+        rewrite(|a| {
+            forget_clear_app_password(a, key);
+        })
     }
 }
 
@@ -351,19 +355,12 @@ fn load() -> Result<Option<MultiAccountFileConfig>, String> {
     MultiAccountFileConfig::load()
 }
 
-/// Apply `change` to every account; save the file only if it changed one.
-fn rewrite(mut change: impl FnMut(&mut FileAccountConfig) -> bool) -> Result<(), String> {
-    let Some(mut multi) = load()? else {
-        return Ok(());
-    };
-    let mut changed = false;
-    for account in &mut multi.accounts {
-        changed |= change(account);
-    }
-    match changed {
-        true => multi.save(),
-        false => Ok(()),
-    }
+/// Apply `change` to every account.
+fn rewrite(change: impl FnMut(&mut FileAccountConfig)) -> Result<(), String> {
+    MultiAccountFileConfig::update(|multi| {
+        multi.accounts.iter_mut().for_each(change);
+        Ok(())
+    })
 }
 
 #[cfg(test)]

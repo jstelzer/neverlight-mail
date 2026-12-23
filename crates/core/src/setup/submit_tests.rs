@@ -101,3 +101,30 @@ fn a_browser_account_has_no_token_to_retire() {
 
     assert!(store.stored(&password_key("me", URL)).is_some());
 }
+
+#[test]
+fn an_edit_keeps_what_changed_since_the_form_read_it() {
+    let edited = FileAccountConfig {
+        label: "Work".into(),
+        ..token("a", "me", URL)
+    };
+    // Meanwhile a connect noted what the server supports.
+    let mut now = token("a", "me", URL);
+    now.capabilities.supports_push = true;
+    let mut multi = MultiAccountFileConfig {
+        accounts: vec![now],
+    };
+
+    let before = apply_edit(&mut multi, &edited).unwrap();
+
+    assert_eq!(before.label, "Mail");
+    assert_eq!(multi.accounts[0].label, "Work");
+    assert!(multi.accounts[0].capabilities.supports_push);
+}
+
+#[test]
+fn an_edit_doesnt_bring_a_removed_account_back() {
+    let mut multi = MultiAccountFileConfig::default();
+    assert!(apply_edit(&mut multi, &token("a", "me", URL)).is_err());
+    assert!(multi.accounts.is_empty());
+}

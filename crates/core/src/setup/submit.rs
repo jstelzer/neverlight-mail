@@ -4,7 +4,7 @@
 use super::form::{SetupOutcome, SetupTransition};
 use super::model::{SetupModel, SetupStep};
 use super::request::SetupRequest;
-use super::save::{AccountChoices, save_new_account};
+use super::save::{AccountChoices, keep_or_forget, save_new_account};
 use super::validate::parse_email_list;
 use crate::engine::config::{FileAccountConfig, MultiAccountFileConfig, PasswordBackend};
 use crate::engine::keyring::password_key;
@@ -24,24 +24,26 @@ impl SetupModel {
                     return SetupTransition::Continue;
                 }
 
-                let token_backend = store_token(username, jmap_url, &self.token);
-
-                let mut multi = match MultiAccountFileConfig::load() {
-                    Ok(Some(m)) => m,
-                    _ => {
-                        self.error = Some("Could not load existing config".into());
+                let Ok(Some(mut multi)) = MultiAccountFileConfig::load() else {
+                    self.error = Some("Could not load existing config".into());
+                    return SetupTransition::Continue;
+                };
+                let mut account = match multi.account_mut(account_id) {
+                    Ok(account) => account.clone(),
+                    Err(e) => {
+                        self.error = Some(e);
                         return SetupTransition::Continue;
                     }
                 };
-                match multi.accounts.iter_mut().find(|a| a.id == *account_id) {
-                    Some(acct) => acct.auth = token_backend,
-                    None => {
-                        self.error = Some("Account not found in config".into());
-                        return SetupTransition::Continue;
-                    }
-                }
-                if let Err(e) = multi.save() {
-                    self.error = Some(format!("Failed to save config: {e}"));
+                account.jmap_url = jmap_url.clone();
+                account.username = username.clone();
+                account.auth = store_token(username, jmap_url, &self.token);
+                let saved = keep_or_forget(&account, |multi| {
+                    multi.account_mut(account_id)?.auth = account.auth.clone();
+                    Ok(())
+                });
+                if let Err(e) = saved {
+                    self.error = Some(e);
                     return SetupTransition::Continue;
                 }
                 SetupTransition::Finished(SetupOutcome::Configured {
@@ -84,7 +86,7 @@ impl SetupModel {
                 let username = self.username.trim().to_string();
                 let email_addresses = parse_email_list(&self.email);
 
-                let mut multi = MultiAccountFileConfig::load()
+                let multi = MultiAccountFileConfig::load()
                     .ok()
                     .flatten()
                     .unwrap_or_default();
@@ -111,35 +113,39 @@ impl SetupModel {
                 .find(|l| !l.is_empty())
                 .unwrap_or_default()
                 .to_string();
-                let token_backend = if self.token.is_empty() {
-                    existing.auth.clone()
-                } else {
-                    store_token(&username, &jmap_url, &self.token)
-                };
-
-                let before = existing.clone();
-                let fac = FileAccountConfig {
-                    id: account_id.clone(),
+                let new_token = (!self.token.is_empty())
+                    .then(|| store_token(&username, &jmap_url, &self.token));
+                let edited = FileAccountConfig {
                     label,
                     jmap_url,
                     username,
-                    auth: token_backend,
                     email_addresses,
-                    capabilities: existing.capabilities.clone(),
                     history_sync: self.history_sync,
-                    server_identity: existing.server_identity.clone(),
+                    ..existing.clone()
                 };
 
-                if let Some(pos) = multi.accounts.iter().position(|a| a.id == *account_id) {
-                    multi.accounts[pos] = fac;
-                } else {
-                    multi.accounts.push(fac);
-                }
-                if let Err(e) = multi.save() {
-                    self.error = Some(format!("Failed to save config: {e}"));
-                    return SetupTransition::Continue;
-                }
-                retire_old_token(&*APP_PASSWORDS, &multi.accounts, &before);
+                let saved = match new_token {
+                    Some(auth) => {
+                        let edited = FileAccountConfig { auth, ..edited };
+                        keep_or_forget(&edited, |multi| {
+                            let before = apply_edit(multi, &edited)?;
+                            multi.account_mut(&edited.id)?.auth = edited.auth.clone();
+                            Ok((before, multi.accounts.clone()))
+                        })
+                    }
+                    None => MultiAccountFileConfig::update(|multi| {
+                        let before = apply_edit(multi, &edited)?;
+                        Ok((before, multi.accounts.clone()))
+                    }),
+                };
+                let (before, accounts) = match saved {
+                    Ok(saved) => saved,
+                    Err(e) => {
+                        self.error = Some(e);
+                        return SetupTransition::Continue;
+                    }
+                };
+                retire_old_token(&*APP_PASSWORDS, &accounts, &before);
                 SetupTransition::Finished(SetupOutcome::Configured {
                     account_id: account_id.clone(),
                 })
@@ -154,6 +160,23 @@ impl SetupModel {
             }
         }
     }
+}
+
+/// Put what the form edits into the account as it is now, leaving what it
+/// doesn't (its credential, capabilities, identity) to whoever changed it
+/// since the form read it. Returns the account as it was.
+fn apply_edit(
+    multi: &mut MultiAccountFileConfig,
+    edited: &FileAccountConfig,
+) -> Result<FileAccountConfig, String> {
+    let account = multi.account_mut(&edited.id)?;
+    let before = account.clone();
+    account.label.clone_from(&edited.label);
+    account.jmap_url.clone_from(&edited.jmap_url);
+    account.username.clone_from(&edited.username);
+    account.email_addresses.clone_from(&edited.email_addresses);
+    account.history_sync = edited.history_sync;
+    Ok(before)
 }
 
 /// After an edit moved a token account to a new server or username (with

@@ -3,9 +3,10 @@
 //! accounts.
 
 use serde::{Deserialize, Serialize};
-use std::fs;
+use std::fs::{self, TryLockError};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use super::account::AccountId;
 use crate::engine::account_identity::ServerIdentity;
@@ -130,11 +131,14 @@ pub struct MultiAccountFileConfig {
 
 impl MultiAccountFileConfig {
     pub fn load() -> Result<Option<Self>, String> {
-        let path = config_path();
+        Self::read(&config_path())
+    }
+
+    fn read(path: &Path) -> Result<Option<Self>, String> {
         if !path.exists() {
             return Ok(None);
         }
-        let data = fs::read_to_string(&path).map_err(|e| format!("read config: {e}"))?;
+        let data = fs::read_to_string(path).map_err(|e| format!("read config: {e}"))?;
 
         if let Ok(multi) = serde_json::from_str::<MultiAccountFileConfig>(&data) {
             return Ok(Some(multi));
@@ -143,16 +147,55 @@ impl MultiAccountFileConfig {
         Err("Failed to parse config file".into())
     }
 
-    /// Write the file, unless an account still carries a secret in clear
-    /// text: a credential never reaches the disk unencrypted (`secrets`).
-    /// Reading moves old clear-text secrets out first, so this only stops a
-    /// bug.
-    pub fn save(&self) -> Result<(), String> {
-        self.check_no_clear_text()?;
-        let path = config_path();
-        let data =
-            serde_json::to_string_pretty(self).map_err(|e| format!("serialize config: {e}"))?;
-        atomic_write(&path, data.as_bytes())
+    /// Change the file: the only way to write it (#378). `change` gets the
+    /// accounts as they are now (none if there's no file), and no other
+    /// update, in this process or another, comes between that read and the
+    /// save, so none is lost and a removed account isn't written back.
+    /// Nothing is written if `change` fails or changes nothing.
+    ///
+    /// Keep `change` to the config: other apps wait for it, so storing a
+    /// credential (a keyring may stop to ask the user) goes before or after,
+    /// and an update inside another would wait for itself.
+    pub(crate) fn update<T>(
+        change: impl FnOnce(&mut Self) -> Result<T, String>,
+    ) -> Result<T, String> {
+        Self::update_in(&config_dir(), change)
+    }
+
+    fn update_in<T>(
+        dir: &Path,
+        change: impl FnOnce(&mut Self) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let _one_at_a_time = lock_config(dir)?;
+        let path = dir.join(CONFIG_FILE);
+        let mut multi = Self::read(&path)?.unwrap_or_default();
+        let before = multi.to_json()?;
+        let done = change(&mut multi)?;
+        let after = multi.to_json()?;
+        if after != before {
+            // A credential never reaches the disk unencrypted (`secrets`).
+            // Reading moves old clear-text secrets out first, so this only
+            // stops a bug.
+            multi.check_no_clear_text()?;
+            atomic_write(&path, after.as_bytes())
+                .map_err(|e| format!("Failed to save config: {e}"))?;
+        }
+        Ok(done)
+    }
+
+    fn to_json(&self) -> Result<String, String> {
+        serde_json::to_string_pretty(self).map_err(|e| format!("serialize config: {e}"))
+    }
+
+    /// The account with this ID, to change in an [`update`](Self::update).
+    pub(crate) fn account_mut(
+        &mut self,
+        account_id: &str,
+    ) -> Result<&mut FileAccountConfig, String> {
+        self.accounts
+            .iter_mut()
+            .find(|a| a.id == account_id)
+            .ok_or_else(|| "Account not found in config".into())
     }
 
     /// `Err` naming the first account that holds a credential in clear text.
@@ -178,11 +221,11 @@ impl MultiAccountFileConfig {
 /// clear it with `CacheHandle::remove_account`. A credential that can't be
 /// deleted is logged, not an error: the account is already gone.
 pub fn remove_account(account_id: &str) -> Result<FileAccountConfig, String> {
-    let mut multi = MultiAccountFileConfig::load()?.ok_or("No config file")?;
-    let removed = multi
-        .remove(account_id)
-        .ok_or_else(|| format!("Account '{account_id}' not found"))?;
-    multi.save()?;
+    let removed = MultiAccountFileConfig::update(|multi| {
+        multi
+            .remove(account_id)
+            .ok_or_else(|| format!("Account '{account_id}' not found"))
+    })?;
     let forgotten = match &removed.auth {
         AuthBackend::Keyring | AuthBackend::Plaintext { .. } => APP_PASSWORDS.discard(
             &crate::engine::keyring::password_key(&removed.username, &removed.jmap_url),
@@ -202,7 +245,36 @@ pub(crate) fn config_dir() -> PathBuf {
 }
 
 fn config_path() -> PathBuf {
-    config_dir().join("config.json")
+    config_dir().join(CONFIG_FILE)
+}
+
+const CONFIG_FILE: &str = "config.json";
+
+/// How long to wait for another update of the config file, which only reads
+/// and writes it.
+const OTHER_UPDATE_WAIT: Duration = Duration::from_secs(5);
+
+/// How often to look whether the other update is done.
+const OTHER_UPDATE_POLL: Duration = Duration::from_millis(5);
+
+/// The config file's lock, held for a whole update. A file of its own: each
+/// save replaces `config.json`, and a lock on the old one holds nobody back.
+fn lock_config(dir: &Path) -> Result<fs::File, String> {
+    let fail = |e: io::Error| format!("lock config: {e}");
+    let file = open_lock_file(&dir.join("config.lock")).map_err(fail)?;
+    let give_up_at = Instant::now() + OTHER_UPDATE_WAIT;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) if Instant::now() < give_up_at => {
+                std::thread::sleep(OTHER_UPDATE_POLL);
+            }
+            Err(TryLockError::WouldBlock) => {
+                return Err("another app is changing the config file; try again".into());
+            }
+            Err(TryLockError::Error(e)) => return Err(fail(e)),
+        }
+    }
 }
 
 /// Write data to a temp file then atomically rename into place.
@@ -296,3 +368,7 @@ fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
 #[cfg(test)]
 #[path = "file_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "update_tests.rs"]
+mod update_tests;
