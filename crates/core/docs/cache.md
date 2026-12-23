@@ -434,6 +434,13 @@ Account-wide; no mailbox focus and no head fetch.
    written, and the loop carries on from the stored state. An interrupted
    run resumes from the last saved batch.
 5. Loop while `hasMoreChanges` (at most 50 rounds).
+
+**Moves** (#305, `tla/Moves.tla`): a move the server confirmed removes the
+emails from the cache, and the next sync brings them back in their new
+folder. That removal is checked too: only if the `Email` state is still the
+one read before the move. A sync since may have saved the email in its new
+folder and moved the state past the move, and a row removed after that never
+came back. `move_thread` then reads the thread again instead.
 6. `cannotCalculateChanges`: `reset_coverage` (see Coverage), return `Reset`.
 
 A frontend refresh is `sync_email_changes`, then the first page.
@@ -535,6 +542,7 @@ or when the cache holds `max_per_mailbox` of its emails
 | State seeding | `page_save_seeds_but_never_replaces_email_state` | `coverage_queries.rs` |
 | Atomic deltas | `delta_email_batch_removes_and_saves_atomically`, `delta_batch_saves_cross_mailbox_messages` | `message_queries.rs` |
 | No lost change (#269, #271) | `a_conversation_fetched_before_a_change_doesnt_undo_it`, `a_page_fetched_before_a_change_doesnt_undo_it`, `a_sync_that_saw_less_doesnt_undo_one_that_saw_more`, `a_folder_listing_read_before_a_rename_doesnt_undo_it`, `an_email_deleted_while_changes_couldnt_be_calculated_isnt_kept` (#274) | `sync_race_tests.rs` |
+| Moves racing a sync (#305) | `a_sync_that_saw_the_move_before_its_reply_keeps_the_email`, `a_sync_that_missed_the_move_doesnt_keep_it_in_the_old_folder`, `a_move_whose_reply_was_lost_shows_after_the_next_sync`, `a_sync_that_read_before_the_move_is_corrected_by_the_next` | `threads_move_tests.rs` |
 | Subfolder paths (#271) | `a_renamed_parent_takes_its_subfolders_paths_with_it` | `sync_tests.rs` |
 | Unknown membership (#21) | `an_email_with_unknown_membership_does_not_count` | `thread_queries/list_tests.rs` |
 | No `messages.mailbox_id` (#21) | `dropping_messages_mailbox_id_keeps_the_mail`, `removing_an_emails_first_mailbox_keeps_it_in_the_others` | `schema_tests.rs`, `folder_queries_tests.rs` |

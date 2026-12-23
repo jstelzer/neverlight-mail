@@ -39,7 +39,7 @@ async fn saved_messages_are_listed_and_a_removed_one_is_not() {
     assert_eq!(listed(&cache).await, ["e2", "e1"]);
 
     cache
-        .remove_message(ACCOUNT.into(), "e2".into())
+        .remove_message(ACCOUNT.into(), "e2".into(), StateBase(None))
         .await
         .expect("remove");
     assert_eq!(listed(&cache).await, ["e1"]);

@@ -138,12 +138,14 @@ fn run(conn: &Connection, cmd: CacheCmd) {
         CacheCmd::RemoveMessage {
             account_id,
             email_id,
+            base,
             reply,
         } => {
             let _ = reply.send(message_queries::do_remove_message(
                 conn,
                 &account_id,
                 &email_id,
+                &base,
             ));
         }
         CacheCmd::CachedEmailIds {

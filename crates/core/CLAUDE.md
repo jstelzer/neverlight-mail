@@ -388,6 +388,11 @@ crates/core/
 │                             and each frontend's driver as constants; every server
 │                             change is eventually shown, under fairness; a new
 │                             watch's first open is reported, #297; Refresh.cfg);
+│                             Moves.tla (an email moved here while syncs, fetches, flag
+│                             changes and another device touch it, lost replies, crashes:
+│                             it ends up listed where the server has it; a confirmed move
+│                             removes the row only if the Email state is unchanged,
+│                             #305; Moves.cfg);
 │                             Removal.tla (an account removed while other processes sync,
 │                             save drafts, send or renew its token: nothing of it comes
 │                             back and no send is cleared after, #306; Removal.cfg).
