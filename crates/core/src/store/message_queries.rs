@@ -279,23 +279,39 @@ pub(super) fn do_load_messages(
     Ok(messages)
 }
 
+/// Remove an email this client moved, once the server confirmed it (#305,
+/// `tla/Moves.tla`): the next sync brings it back in its new folder. Only
+/// if the Email state is still `base`, the one read before the move: a sync
+/// since may have saved the email where it is now and moved the state past
+/// the move, and nothing would bring back a row removed after that.
 pub(super) fn do_remove_message(
     conn: &Connection,
     account_id: &str,
     email_id: &str,
-) -> Result<(), CacheError> {
-    conn.execute(
-        "DELETE FROM attachments WHERE account_id = ?1 AND email_id = ?2",
-        rusqlite::params![account_id, email_id],
-    )
-    .map_err(sqlite("Cache attachment cascade error"))?;
-
-    conn.execute(
-        "DELETE FROM messages WHERE account_id = ?1 AND email_id = ?2",
-        rusqlite::params![account_id, email_id],
-    )
-    .map_err(sqlite("Cache remove_message error"))?;
-    Ok(())
+    base: &StateBase,
+) -> Result<Saved, CacheError> {
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(sqlite("Cache tx error"))?;
+    let Some(current) = check(&tx, account_id, "Email", base)? else {
+        return Ok(Saved::Stale);
+    };
+    current
+        .tx()
+        .execute(
+            "DELETE FROM attachments WHERE account_id = ?1 AND email_id = ?2",
+            rusqlite::params![account_id, email_id],
+        )
+        .map_err(sqlite("Cache attachment cascade error"))?;
+    current
+        .tx()
+        .execute(
+            "DELETE FROM messages WHERE account_id = ?1 AND email_id = ?2",
+            rusqlite::params![account_id, email_id],
+        )
+        .map_err(sqlite("Cache remove_message error"))?;
+    tx.commit().map_err(sqlite("Cache commit error"))?;
+    Ok(Saved::Written)
 }
 
 #[cfg(test)]

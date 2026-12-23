@@ -6,6 +6,7 @@ use crate::engine::search::SearchOrder;
 use crate::engine::store::folder_queries::do_save_folders;
 use crate::engine::store::message_queries::{do_remove_message, do_save_messages};
 use crate::engine::store::schema::migrated_in_memory;
+use crate::engine::store::state_base::StateBase;
 use crate::engine::store::test_support::sample_message;
 
 fn setup_conn() -> Connection {
@@ -75,7 +76,7 @@ fn fts_removes_deleted_message() {
         do_search(&conn, "a", "findable", SearchOrder::Newest).expect("search before");
     assert_eq!(hits_before.len(), 1);
 
-    do_remove_message(&conn, "a", "e1").expect("remove");
+    do_remove_message(&conn, "a", "e1", &StateBase::current(&conn, "a", "Email")).expect("remove");
 
     let hits_after = do_search(&conn, "a", "findable", SearchOrder::Newest).expect("search after");
     assert!(hits_after.is_empty(), "FTS should not find deleted message");

@@ -56,14 +56,18 @@ impl CacheHandle {
         .await
     }
 
-    pub async fn remove_message(
+    /// Remove an email moved on the server, if the Email state is still
+    /// `base`, the one read before the move (#305).
+    pub(crate) async fn remove_message(
         &self,
         account_id: String,
         email_id: String,
-    ) -> Result<(), CacheError> {
+        base: StateBase,
+    ) -> Result<Saved, CacheError> {
         self.ask(|reply| CacheCmd::RemoveMessage {
             account_id,
             email_id,
+            base,
             reply,
         })
         .await

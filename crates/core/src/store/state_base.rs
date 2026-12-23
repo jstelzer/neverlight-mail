@@ -8,7 +8,8 @@
 //! the cache no longer holds: the next sync would start past it. So each is
 //! written only if the state is still the one it was based on:
 //!
-//! - `Email`: a delta batch, a thread page, a conversation;
+//! - `Email`: a delta batch, a thread page, a conversation, and the removal
+//!   of an email this client moved (#305, `tla/Moves.tla`);
 //! - `Mailbox`: a folder listing (full or delta) and a delta that found
 //!   nothing;
 //! - `ContactCard`, per address book account (`check_book`, #295,
