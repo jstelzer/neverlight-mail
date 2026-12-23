@@ -126,6 +126,10 @@ in the Inbox?
   can't be checked": Stay silent or Sound anyway). Nothing is lost
   either way; open the app to see.
 
+Opening the app removes the silent ones: by then the mail is in front of
+you. Banners that sounded stay until you clear them, and the badge is
+unchanged.
+
 The same delivery pushed twice keeps the first banner's loudness. Mail
 your own sorting rules will move still counts as Inbox mail here: the
 rules run in the app.

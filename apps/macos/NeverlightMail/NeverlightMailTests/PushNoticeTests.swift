@@ -6,6 +6,18 @@ import XCTest
 /// What the notification extension does with a push (#311): decrypt it, read
 /// the notice, write the banner.
 final class PushNoticeTests: XCTestCase {
+    /// #365 step 4: only a push's silent banners go when the app opens.
+    func testOpeningRemovesOnlyAPushsSilentBanners() {
+        let delivery: [AnyHashable: Any] = [PushRepeat.key: "u1=s1"]
+        let delivered: [(id: String, userInfo: [AnyHashable: Any], passive: Bool)] = [
+            ("filed", delivery, true),
+            ("sounded", delivery, false),
+            ("apps-own", [:], true),
+            ("no-delivery", ["other": 1], false),
+        ]
+        XCTAssertEqual(PushRepeat.quiet(in: delivered), ["filed"])
+    }
+
     /// Encrypt `plain` to `keys` as a mail server would (RFC 8291, one
     /// aes128gcm record): the other half of `WebPush.decrypt`.
     private func encrypt(_ plain: Data, to keys: PushKeys) throws -> String {
