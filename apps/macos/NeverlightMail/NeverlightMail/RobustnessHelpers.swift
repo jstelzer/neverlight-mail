@@ -97,6 +97,25 @@ enum TocReconciler {
     }
 }
 
+/// What a change of the selected row means for the open conversation (#379).
+enum ConversationUpdate: Equatable {
+    /// Another conversation.
+    case open
+    /// The same one, with other emails: a reply arrived.
+    case reload
+    /// Only the row's flags changed, but some of its emails never loaded.
+    case finishLoading
+    /// Only the row's flags changed.
+    case keep
+
+    static func of(old: MessageInfo?, new: MessageInfo, shown: [ConversationEntry]) -> ConversationUpdate {
+        guard let old, old.id == new.id else { return .open }
+        guard old.emailId == new.emailId, old.messageCount == new.messageCount else { return .reload }
+        let complete = !shown.isEmpty && shown.allSatisfy { $0.body != nil }
+        return complete ? .keep : .finishLoading
+    }
+}
+
 enum MessagePostcondition: Equatable, Sendable {
     case removed
     case stillPresent
