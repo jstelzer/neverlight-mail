@@ -262,7 +262,7 @@ This is the third frontend for `neverlight-mail-core`. The same engine powers:
 - **neverlight-mail-tui** — Terminal client (Rust, ratatui/crossterm)
 - **neverlight-mail-macos** — macOS/iOS client (Swift, via FFI bridge)
 
-All three share the same JMAP engine, config files, credential resolution, SQLite cache schema, and JMAP client. The only difference is how they call it: the Rust clients use `neverlight_mail_core::*` directly, the Swift client goes through the `neverlight-mail-ffi` bridge crate.
+All three share the same JMAP engine, config format (the TUI has files of its own, #377), credential resolution, SQLite cache schema, and JMAP client. The only difference is how they call it: the Rust clients use `neverlight_mail_core::*` directly, the Swift client goes through the `neverlight-mail-ffi` bridge crate.
 
 ## Platform Conditionals
 

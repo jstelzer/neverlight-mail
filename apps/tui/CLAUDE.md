@@ -280,4 +280,9 @@ export NEVERLIGHT_MAIL_JMAP_TOKEN=your-app-password
 export NEVERLIGHT_MAIL_USER=you@example.com
 ```
 
-Or `~/.config/neverlight-mail/config.json` with keyring backend. Multiple accounts supported — all resolved accounts connect on startup.
+Or its own `~/.config/neverlight-mail-tui/config.json` and keyring entries
+(service `neverlight-mail-tui`): nothing is shared with the desktop app
+(#377). `config::use_tui_home` comes first in `main`; `accounts.rs` copies
+the accounts it used to share (once), asks at start about each account that
+can't sign in, and has the `accounts`, `accounts add` and `accounts remove`
+commands. All signed-in accounts connect on startup.

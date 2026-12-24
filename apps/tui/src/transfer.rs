@@ -52,6 +52,7 @@ pub async fn import_grant() -> anyhow::Result<()> {
         Storage::Vault => vault::open_at_start(Without::Stop)?,
         Storage::Keyring => {}
     }
+    crate::accounts::adopt()?;
     let receiver = GrantReceiver::new();
     println!("On your desktop, run: neverlight-mail-tui grant-for <session-url>");
     println!("and paste this key there:\n");
@@ -133,9 +134,16 @@ fn read_key_raw() -> anyhow::Result<String> {
 }
 
 fn confirm(prompt: &str) -> anyhow::Result<bool> {
+    Ok(matches!(ask_line(prompt)?.as_str(), "y" | "Y" | "yes"))
+}
+
+/// A line typed at `prompt`, trimmed.
+pub fn ask_line(prompt: &str) -> anyhow::Result<String> {
     eprint!("{prompt}");
     io::stderr().flush()?;
     let mut answer = String::new();
-    io::stdin().lock().read_line(&mut answer)?;
-    Ok(matches!(answer.trim(), "y" | "Y" | "yes"))
+    if io::stdin().lock().read_line(&mut answer)? == 0 {
+        anyhow::bail!("No answer: the input ended");
+    }
+    Ok(answer.trim().to_string())
 }

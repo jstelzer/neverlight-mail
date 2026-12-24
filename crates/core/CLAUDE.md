@@ -257,6 +257,10 @@ crates/core/
 │   │                         written only through MultiAccountFileConfig::update, which holds
 │   │                         config.lock from the read to the save, so overlapping changes by other
 │   │                         apps are kept (#378); credentials are stored outside it,
+│   │                         home.rs (whose files and keyring entries: the desktop app's or the
+│   │                         TUI's, #377; use_tui_home first thing in the TUI's main), adopt.rs
+│   │                         (the TUI's one-time copy of the accounts it used to share; a refresh
+│   │                         token moves only if no desktop app uses them, never in two apps),
 │   │                         resolve.rs (env → file+keyring → ConfigNeedsInput), account.rs
 │   │                         (runtime AccountConfig), layout.rs (pane layout), view.rs (view choices:
 │   │                         where the TUI's `O` shows the original), client.rs (ClientPrefs:
@@ -517,8 +521,11 @@ the next one (the TUI and the Mac have no timer; COSMIC's is 5 min).
 
 `config::resolve_all_accounts()`:
 1. Environment variables (`NEVERLIGHT_MAIL_JMAP_TOKEN` + `NEVERLIGHT_MAIL_USER`) → single env account
-2. Config file (`~/.config/neverlight-mail/config.json`) → multi-account with keyring
+2. Config file (`~/.config/neverlight-mail/config.json`; the TUI's own is in `neverlight-mail-tui/`, #377) → multi-account with keyring
 3. Returns `Err(ConfigNeedsInput)` if UI input is needed
+
+It leaves out an account that can't sign in while another can;
+`resolve_accounts()` returns what each one needs (the TUI asks at start).
 
 ### History sync is opt-in
 

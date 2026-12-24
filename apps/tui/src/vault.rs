@@ -62,6 +62,7 @@ pub fn create() -> anyhow::Result<()> {
         ),
         Storage::Memory => {}
     }
+    crate::accounts::adopt()?;
     println!(
         "Sign-ins will be kept in a file encrypted under this passphrase, and asked for at \
          each start. Forgotten, they're lost: sign in again."

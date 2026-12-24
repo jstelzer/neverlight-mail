@@ -25,7 +25,7 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::iter;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use age::secrecy::{ExposeSecret, SecretString};
@@ -109,6 +109,33 @@ impl Vault {
             dir,
             open: Mutex::default(),
         }
+    }
+
+    pub(crate) fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// Move the files to `to`'s directory, which exists, unless there's a
+    /// vault there. `InUse` if a process has this one open: it would go on
+    /// renewing sign-ins it no longer owns. The key goes last: until it has,
+    /// this is still the vault, and moving it again finishes the job.
+    pub(crate) fn move_to(&self, to: &Self) -> Result<(), VaultError> {
+        if !self.exists() || to.exists() {
+            return Ok(());
+        }
+        let _lock = self.claim()?;
+        for (from, to) in [
+            (self.secrets_path(), to.secrets_path()),
+            (self.key_path(), to.key_path()),
+        ] {
+            match std::fs::rename(&from, &to) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(VaultError::Failed(format!("move {}: {e}", from.display())));
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     fn key_path(&self) -> PathBuf {

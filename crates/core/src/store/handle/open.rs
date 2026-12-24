@@ -2,8 +2,9 @@
 //! migrated), the attached drafts database, the cache thread, and `ask`, which
 //! every method uses to send a command and wait for the reply.
 
+use crate::engine::config::databases_dir;
 use crate::engine::store::error::{CacheError, sqlite};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Instant;
 
 use rusqlite::Connection;
@@ -22,7 +23,7 @@ pub struct CacheHandle {
 impl CacheHandle {
     /// Open (or create) the cache database and spawn the background thread.
     pub fn open(app_id: &str) -> Result<Self, CacheError> {
-        Self::open_in(&Self::resolve_path()?, app_id)
+        Self::open_in(&databases_dir(), app_id)
     }
 
     /// `open`, with `cache-<app>.db` and `drafts-<app>.db` in `db_path`.
@@ -115,11 +116,6 @@ impl CacheHandle {
             })
             .map_err(|_| CacheError::Closed)?;
         rx.await.map_err(|_| CacheError::Closed)?
-    }
-
-    fn resolve_path() -> Result<PathBuf, CacheError> {
-        let base = dirs::data_dir().unwrap_or_else(|| PathBuf::from("."));
-        Ok(base.join("neverlight-mail"))
     }
 }
 
