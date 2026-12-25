@@ -4,7 +4,7 @@
 use super::form::{FieldId, SetupFields, SetupInput, SetupOutcome, SetupTransition};
 use super::request::SetupRequest;
 use super::save::save_reauth;
-use super::verify::{Credential, OAuthGrant, SignIn, Verified, VerifyError};
+use super::verify::{Credential, OAuthGrant, SignIn, Verified, VerifiedReauth, VerifyError};
 use crate::engine::config::{AccountId, ConfigNeedsInput, DEFAULT_JMAP_SESSION_URL, HistorySync};
 
 /// Where a new account's setup is: signing in, waiting for the server, or
@@ -231,6 +231,7 @@ impl SetupModel {
             }
             SetupInput::OAuthSignedIn(grant) => return self.oauth_signed_in(grant),
             SetupInput::Verified(result) => self.verified(result),
+            SetupInput::ReauthVerified(result) => return self.reauth_verified(result),
         }
         SetupTransition::Continue
     }
@@ -247,15 +248,35 @@ impl SetupModel {
             }
             SetupRequest::Reauth { account_id, .. } => {
                 let account_id = account_id.clone();
-                match save_reauth(&account_id, grant) {
-                    Ok(()) => SetupTransition::Finished(SetupOutcome::Configured { account_id }),
-                    Err(e) => {
-                        self.error = Some(e);
-                        SetupTransition::Continue
-                    }
-                }
+                self.step = SetupStep::Verifying;
+                self.error = None;
+                SetupTransition::VerifyReauth { account_id, grant }
             }
             SetupRequest::TokenOnly { .. } | SetupRequest::Edit { .. } => SetupTransition::Continue,
+        }
+    }
+
+    /// Whose mailbox the re-authorization opened: save it, or say why not
+    /// and wait for another sign-in. An answer for another setup is dropped.
+    fn reauth_verified(&mut self, result: Result<VerifiedReauth, VerifyError>) -> SetupTransition {
+        let (SetupRequest::Reauth { account_id, .. }, SetupStep::Verifying) =
+            (&self.request, &self.step)
+        else {
+            return SetupTransition::Continue;
+        };
+        let account_id = account_id.clone();
+        let saved = match result {
+            Ok(reauth) if reauth.account_id != account_id => return SetupTransition::Continue,
+            Ok(reauth) => save_reauth(reauth),
+            Err(e) => Err(e.to_string()),
+        };
+        self.step = SetupStep::SignIn;
+        match saved {
+            Ok(()) => SetupTransition::Finished(SetupOutcome::Configured { account_id }),
+            Err(e) => {
+                self.error = Some(e);
+                SetupTransition::Continue
+            }
         }
     }
 

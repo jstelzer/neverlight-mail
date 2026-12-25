@@ -65,6 +65,23 @@ mod ffi_setup {
         // Boundary test (#33): the grant, round-tripped.
         fn ffi_fixture_echo_oauth_grant(value: FfiOAuthGrant) -> FfiOAuthGrant;
     }
+
+    extern "Rust" {
+        // A re-authorization that opened the account's own mailbox, not
+        // saved yet. It holds the credential, as FfiVerifiedAccount does.
+        type FfiVerifiedReauth;
+
+        // Check whose mailbox a browser re-authorization opens. Fails
+        // (nothing saved, the old grant kept) if it isn't the account's.
+        async fn ffi_reauth_verify(
+            account_id: String,
+            grant: FfiOAuthGrant,
+            access_token: String,
+            refresh_token: String,
+        ) -> Result<FfiVerifiedReauth, FfiError>;
+        // Replace the account's grant with it.
+        fn ffi_reauth_save(reauth: &FfiVerifiedReauth) -> Result<FfiSavedAccount, FfiError>;
+    }
 }
 
 pub(in crate::bridge) use ffi_setup::{FfiOAuthGrant, FfiSavedAccount};

@@ -303,7 +303,10 @@ crates/core/
 │   ├── setup/              — UI-agnostic setup state machine. A new account signs in first
 │   │                         (verify.rs: connect, who it is, its addresses, no duplicate), then
 │   │                         confirms the label and From and saves (save.rs; also browser
-│   │                         re-auth). mod.rs re-exports; form.rs (fields, input/output events),
+│   │                         re-auth: verify_reauth asks whose mailbox
+│   │                         the grant opens, and only a VerifiedReauth can be saved; every
+│   │                         connect checks too, account_identity::settle, and refuses another
+│   │                         mailbox as ConnectError::OtherMailbox). mod.rs re-exports; form.rs (fields, input/output events),
 │   │                         request.rs (what prompted setup), model.rs (the state machine and
 │   │                         its steps), submit.rs (Submit; token-only and edit saves; an edit
 │   │                         that moves a token account to a new server or username discards

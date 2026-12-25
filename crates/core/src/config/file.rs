@@ -132,7 +132,11 @@ pub struct MultiAccountFileConfig {
 
 impl MultiAccountFileConfig {
     pub fn load() -> Result<Option<Self>, String> {
-        Self::read(&config_path())
+        Self::load_in(&config_dir())
+    }
+
+    pub(crate) fn load_in(dir: &Path) -> Result<Option<Self>, String> {
+        Self::read(&dir.join(CONFIG_FILE))
     }
 
     pub(super) fn read(path: &Path) -> Result<Option<Self>, String> {
@@ -163,7 +167,7 @@ impl MultiAccountFileConfig {
         Self::update_in(&config_dir(), change)
     }
 
-    pub(super) fn update_in<T>(
+    pub(crate) fn update_in<T>(
         dir: &Path,
         change: impl FnOnce(&mut Self) -> Result<T, String>,
     ) -> Result<T, String> {
@@ -186,7 +190,7 @@ impl MultiAccountFileConfig {
 
     /// Write the file in `dir` for the first time, even with no accounts in
     /// it. One that's there already stays as it is.
-    pub(super) fn create_in(&self, dir: &Path) -> Result<(), String> {
+    pub(crate) fn create_in(&self, dir: &Path) -> Result<(), String> {
         let _one_at_a_time = lock_config(dir)?;
         let path = dir.join(CONFIG_FILE);
         if path.exists() {
@@ -256,10 +260,6 @@ pub fn remove_account(account_id: &str) -> Result<FileAccountConfig, String> {
 /// This app's config directory (`home`).
 pub(crate) fn config_dir() -> PathBuf {
     home::current().config_dir()
-}
-
-fn config_path() -> PathBuf {
-    config_dir().join(CONFIG_FILE)
 }
 
 pub(super) const CONFIG_FILE: &str = "config.json";

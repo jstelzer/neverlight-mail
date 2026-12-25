@@ -87,7 +87,9 @@ pub fn ffi_save_account_settings(
         SetupTransition::Finished(SetupOutcome::Configured { .. }) => Ok(()),
         SetupTransition::Finished(SetupOutcome::Cancelled) => Err("Edit cancelled".into()),
         // An edit saves in one step; it never signs in (only a new account does).
-        SetupTransition::Continue | SetupTransition::Verify(_) => {
+        SetupTransition::Continue
+        | SetupTransition::Verify(_)
+        | SetupTransition::VerifyReauth { .. } => {
             Err(model.error.unwrap_or_else(|| "Save failed".into()).into())
         }
     }

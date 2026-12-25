@@ -352,11 +352,23 @@ extension MailState {
             status = "Exchanging authorization code..."
             let tokens = try await completeOAuth(oauthStart, callbackURL: callbackURL, redirectUri: redirectUri)
 
+            // The browser may be signed in as someone else: nothing of the
+            // old sign-in is touched until this one is the account's own.
+            let grant = FfiOAuthGrant(
+                issuer: oauthStart.issuer,
+                client_id: oauthStart.client_id,
+                resource: oauthStart.resource,
+                token_endpoint: oauthStart.token_endpoint,
+                scope: tokens.scope
+            )
+            let reauth = try await ffi_reauth_verify(
+                accountId, grant, tokens.access_token.toString(), tokens.refresh_token.toString())
+
             // Only once the new sign-in worked: its push subscription is the
             // old credential's (#366).
             let leftBehind = await releasePushSubscription(beforeReplacing: accountId)
             status = "Updating credentials..."
-            try ffi_oauth_reauth_account(accountId, oauthStart, tokens)
+            _ = try ffi_reauth_save(reauth)
             await newCredentialStored(accountId)
 
             needsOAuthReauth = false

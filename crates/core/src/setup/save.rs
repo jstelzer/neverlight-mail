@@ -2,12 +2,14 @@
 //! to the config file. Every app adds and re-authorizes accounts through
 //! here, so token and browser sign-ins are saved the same way.
 
+use std::path::Path;
+
 use super::submit::{retire_old_token, store_token};
-use super::verify::{Credential, OAuthGrant, Verified};
+use super::verify::{Credential, OAuthGrant, Verified, VerifiedReauth};
 use crate::engine::account_identity::{NewAccount, ensure_new};
 use crate::engine::config::{
     AccountCapabilities, AccountId, FileAccountConfig, HistorySync, MultiAccountFileConfig,
-    PasswordBackend, new_account_id,
+    PasswordBackend, config_dir, new_account_id,
 };
 use crate::engine::secrets::{APP_PASSWORDS, REFRESH_TOKENS, SecretStore};
 
@@ -66,7 +68,7 @@ pub fn save_new_account(verified: Verified, choices: AccountChoices) -> Result<A
     let id = new_account_id();
     let auth = match sign_in.credential {
         Credential::Token { token, .. } => store_token(&username, &jmap_url, &token),
-        Credential::OAuth(grant) => oauth_backend(&id, grant),
+        Credential::OAuth(grant) => oauth_backend(&*REFRESH_TOKENS, &id, grant),
     };
     let label = match choices.label.trim() {
         "" => server_username,
@@ -91,14 +93,29 @@ pub fn save_new_account(verified: Verified, choices: AccountChoices) -> Result<A
     Ok(id)
 }
 
-/// Save a browser re-authorization: the account keeps everything but its
-/// grant.
-pub fn save_reauth(account_id: &str, grant: OAuthGrant) -> Result<(), String> {
-    let mut multi = MultiAccountFileConfig::load()?.ok_or("No accounts are set up")?;
+/// Save a browser re-authorization that opened the account's own mailbox
+/// (`verify_reauth`): the account keeps everything but its grant.
+pub fn save_reauth(reauth: VerifiedReauth) -> Result<(), String> {
+    save_reauth_in(&config_dir(), &*REFRESH_TOKENS, reauth)
+}
+
+fn save_reauth_in(
+    dir: &Path,
+    refresh_tokens: &dyn SecretStore,
+    reauth: VerifiedReauth,
+) -> Result<(), String> {
+    let account_id = reauth.account_id.as_str();
+    // Before the token replaces the one stored: the entry may have changed
+    // since the check.
+    let mut multi = MultiAccountFileConfig::load_in(dir)?.ok_or("No accounts are set up")?;
     let mut account = multi.account_mut(account_id)?.clone();
-    account.auth = oauth_backend(account_id, grant);
-    keep_or_forget(&account, |multi| {
-        multi.account_mut(account_id)?.auth = account.auth.clone();
+    reauth.check(&account)?;
+    account.auth = oauth_backend(refresh_tokens, account_id, reauth.grant.clone());
+    keep_or_forget_in(dir, &*APP_PASSWORDS, refresh_tokens, &account, |multi| {
+        let current = multi.account_mut(account_id)?;
+        reauth.check(current)?;
+        current.auth = account.auth.clone();
+        current.server_identity = Some(reauth.identity.clone());
         Ok(())
     })
 }
@@ -110,11 +127,22 @@ pub(super) fn keep_or_forget<T>(
     account: &FileAccountConfig,
     change: impl FnOnce(&mut MultiAccountFileConfig) -> Result<T, String>,
 ) -> Result<T, String> {
-    MultiAccountFileConfig::update(change).inspect_err(|_| {
+    let (passwords, tokens) = (&*APP_PASSWORDS, &*REFRESH_TOKENS);
+    keep_or_forget_in(&config_dir(), passwords, tokens, account, change)
+}
+
+fn keep_or_forget_in<T>(
+    dir: &Path,
+    passwords: &dyn SecretStore,
+    refresh_tokens: &dyn SecretStore,
+    account: &FileAccountConfig,
+    change: impl FnOnce(&mut MultiAccountFileConfig) -> Result<T, String>,
+) -> Result<T, String> {
+    MultiAccountFileConfig::update_in(dir, change).inspect_err(|_| {
         // Unreadable: it can't say whether the credential is in use.
-        if let Ok(saved) = MultiAccountFileConfig::load() {
+        if let Ok(saved) = MultiAccountFileConfig::load_in(dir) {
             let accounts = saved.unwrap_or_default().accounts;
-            forget_unused(&*APP_PASSWORDS, &*REFRESH_TOKENS, &accounts, account);
+            forget_unused(passwords, refresh_tokens, &accounts, account);
         }
     })
 }
@@ -142,9 +170,13 @@ fn forget_unused(
 
 /// The refresh token goes to the keyring, else memory, never the config
 /// file (`secrets`).
-fn oauth_backend(account_id: &str, grant: OAuthGrant) -> PasswordBackend {
+fn oauth_backend(
+    refresh_tokens: &dyn SecretStore,
+    account_id: &str,
+    grant: OAuthGrant,
+) -> PasswordBackend {
     // Infallible: memory takes what the keyring won't.
-    let _ = REFRESH_TOKENS.set(account_id, &grant.refresh_token);
+    let _ = refresh_tokens.set(account_id, &grant.refresh_token);
     PasswordBackend::OAuth {
         issuer: grant.issuer,
         client_id: grant.client_id,

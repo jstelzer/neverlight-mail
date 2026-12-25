@@ -3,9 +3,12 @@
 //! (core `SetupModel`, COSMIC, TUI, the macOS/iOS app) checks with
 //! [`ensure_new`] before it stores a credential.
 
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
 
-use crate::engine::config::{FileAccountConfig, MultiAccountFileConfig};
+use crate::engine::config::{AuthBackend, FileAccountConfig, MultiAccountFileConfig};
+use crate::engine::error::ConnectError;
 use crate::engine::session::JmapSession;
 
 /// Who the server says an account is, from its JMAP session (RFC 8620 §2).
@@ -38,7 +41,7 @@ impl ServerIdentity {
     pub async fn fetch_with_token(
         jmap_url: &str,
         access_token: &str,
-    ) -> Result<Self, crate::engine::error::ConnectError> {
+    ) -> Result<Self, ConnectError> {
         let (session, _client) = JmapSession::connect_with_token(jmap_url, access_token).await?;
         Ok(Self::of(&session))
     }
@@ -108,29 +111,94 @@ fn same_server(a: &str, b: &str) -> bool {
     normal(a) == normal(b)
 }
 
-/// Save the identity a connect saw, if the config entry doesn't have it.
-/// Fills in entries added before identities were recorded.
-pub(crate) fn record(account_id: &str, identity: &ServerIdentity) {
-    // Usually it does: look before taking the file's lock on every connect.
-    let missing =
-        |a: &FileAccountConfig| a.id == account_id && a.server_identity.as_ref() != Some(identity);
-    match MultiAccountFileConfig::load() {
-        Ok(Some(multi)) if multi.accounts.iter().any(missing) => {}
-        _ => return,
+/// A sign-in that opened a mailbox other than the account's own.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "This sign-in opens {opened}'s mailbox, not {expected}'s. Sign in as {expected}, \
+     or add {opened} as an account of its own"
+)]
+pub struct OtherMailbox {
+    pub opened: String,
+    pub expected: String,
+}
+
+/// Refuse a sign-in to `account` that opens another mailbox: its drafts,
+/// outbox and cache would go to, or mix with, someone else's.
+///
+/// The mail account's id decides; the username may change. An entry saved
+/// before identities were recorded has only its username: a browser one's
+/// came from the server, so it must match if there is one, but a token's
+/// was typed and may not be how the server spells it.
+pub(crate) fn ensure_same(
+    account: &FileAccountConfig,
+    identity: &ServerIdentity,
+) -> Result<(), OtherMailbox> {
+    let username = account.username.trim();
+    let same = match (&account.server_identity, &account.auth) {
+        (Some(known), _) => known.account_id == identity.account_id,
+        (None, AuthBackend::OAuth { .. }) if !username.is_empty() => {
+            username.to_lowercase() == identity.username.trim().to_lowercase()
+        }
+        (None, _) => true,
+    };
+    if same {
+        return Ok(());
     }
-    let saved = MultiAccountFileConfig::update(|multi| {
-        multi.account_mut(account_id)?.server_identity = Some(identity.clone());
-        Ok(())
+    let expected = match &account.server_identity {
+        Some(known) if !known.username.trim().is_empty() => &known.username,
+        _ if !username.is_empty() => &account.username,
+        _ => &account.label,
+    };
+    Err(OtherMailbox {
+        opened: identity.username.clone(),
+        expected: expected.clone(),
+    })
+}
+
+/// Check who a connect says the account is, before anything uses the
+/// connection, and record it if the entry doesn't have it (one added before
+/// identities were, or a username that changed). An account with no entry
+/// (from the environment, or removed meanwhile) has nothing to check.
+pub(crate) fn settle(
+    dir: &Path,
+    account_id: &str,
+    identity: &ServerIdentity,
+) -> Result<(), ConnectError> {
+    // Usually it's recorded: look before taking the file's lock.
+    let multi = MultiAccountFileConfig::load_in(dir)
+        .map_err(ConnectError::Unchecked)?
+        .unwrap_or_default();
+    let Some(account) = multi.accounts.iter().find(|a| a.id == account_id) else {
+        return Ok(());
+    };
+    ensure_same(account, identity)?;
+    if account.server_identity.as_ref() == Some(identity) {
+        return Ok(());
+    }
+    let recorded = MultiAccountFileConfig::update_in(dir, |multi| {
+        let Ok(account) = multi.account_mut(account_id) else {
+            return Ok(Ok(()));
+        };
+        // Again: another app may have recorded it since.
+        let same = ensure_same(account, identity);
+        if same.is_ok() {
+            account.server_identity = Some(identity.clone());
+        }
+        Ok(same)
     });
-    if let Err(e) = saved {
-        log::warn!("Failed to record the server identity of account {account_id}: {e}");
+    match recorded {
+        Ok(same) => Ok(same?),
+        Err(e) => {
+            log::warn!("Failed to record the server identity of account {account_id}: {e}");
+            Ok(())
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::config::{AccountCapabilities, AuthBackend, HistorySync};
+    use crate::engine::config::{AccountCapabilities, HistorySync};
 
     const URL: &str = "https://api.fastmail.com/jmap/session";
 
@@ -214,5 +282,83 @@ mod tests {
         }
         let elsewhere = "https://mail.example.com/jmap/session";
         assert!(ensure_new(&accounts, &new(elsewhere, "me@fastmail.com", None)).is_ok());
+    }
+
+    fn browser(username: &str, identity: Option<ServerIdentity>) -> FileAccountConfig {
+        FileAccountConfig {
+            auth: AuthBackend::OAuth {
+                issuer: "https://auth.example".into(),
+                client_id: "c".into(),
+                resource: URL.into(),
+                token_endpoint: "https://auth.example/token".into(),
+                scope: None,
+                refresh_token_plaintext: None,
+            },
+            ..existing(username, identity)
+        }
+    }
+
+    #[test]
+    fn a_sign_in_must_open_the_accounts_own_mailbox() {
+        let (alice, bob) = (identity("alice@x", "u1"), identity("bob@x", "u2"));
+        // However it signs in, and whatever the username says.
+        for account in [
+            existing("bob@x", Some(alice.clone())),
+            browser("bob@x", Some(alice.clone())),
+        ] {
+            let refused = ensure_same(&account, &bob).unwrap_err();
+            assert_eq!(refused.expected, "alice@x");
+            assert_eq!(refused.opened, "bob@x");
+            assert!(ensure_same(&account, &identity("new-name@x", "u1")).is_ok());
+        }
+    }
+
+    #[test]
+    fn an_entry_without_an_identity_goes_by_what_the_server_called_it() {
+        let bob = identity("bob@x", "u2");
+        assert!(ensure_same(&browser("Bob@x", None), &bob).is_ok());
+        assert!(ensure_same(&browser("alice@x", None), &bob).is_err());
+        // Nothing to compare, or typed: "bob" may be how bob@x signs in.
+        assert!(ensure_same(&browser("", None), &bob).is_ok());
+        assert!(ensure_same(&existing("bob", None), &bob).is_ok());
+    }
+
+    #[test]
+    fn a_connect_records_an_identity_but_never_replaces_the_mailbox() {
+        let dir = std::env::temp_dir().join(format!("nlm-settle-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let config = MultiAccountFileConfig {
+            accounts: vec![existing("alice", None)],
+        };
+        config.create_in(&dir).expect("config");
+        let saved = || {
+            let config = MultiAccountFileConfig::load_in(&dir).expect("read");
+            config.expect("config").accounts[0].server_identity.clone()
+        };
+        let alice = identity("alice@x", "u1");
+
+        settle(&dir, "a", &alice).expect("first connect");
+        assert_eq!(saved(), Some(alice));
+        let renamed = identity("alice2@x", "u1");
+        settle(&dir, "a", &renamed).expect("renamed");
+        assert_eq!(saved(), Some(renamed.clone()));
+
+        let refused = settle(&dir, "a", &identity("bob@x", "u2")).unwrap_err();
+        assert!(matches!(refused, ConnectError::OtherMailbox(_)));
+        assert_eq!(
+            refused.recovery(),
+            crate::engine::error::Recovery::NeedsCredentials
+        );
+        assert_eq!(saved(), Some(renamed), "still the same mailbox");
+        settle(&dir, "env", &identity("bob@x", "u2")).expect("no entry to check");
+
+        std::fs::write(dir.join("config.json"), "{").expect("damage");
+        let unread = settle(&dir, "a", &identity("alice@x", "u1")).unwrap_err();
+        assert_eq!(
+            unread.recovery(),
+            crate::engine::error::Recovery::RetryLater,
+            "not connected unchecked, but tried again"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -232,7 +232,8 @@ masked_email::create(&client, &NewMaskedEmail::for_site(site, note)?)   // `n`; 
 masked_email::edit(&client, &id, &Purpose::typed(site, note)?)          // Enter; then with_purpose
 masked_email::sent_to(&list, &to, &cc) -> Option<&MaskedEmail>
 cache.masked_emails(account_id) / cache.save_masked_emails(account_id, list)
-setup::save_reauth(&account_id, grant)   // M's sign-in offer
+setup::verify_reauth(&account_id, grant) // M's sign-in offer: only the account's own mailbox
+setup::save_reauth(reauth)
 
 // Contacts (#179): nothing sent where not offered
 contacts::sync(&client, &cache, &account_id)   // when folders load

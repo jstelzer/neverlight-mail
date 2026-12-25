@@ -9,6 +9,7 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 use neverlight_mail_core::config::ConfigNeedsInput;
 use neverlight_mail_core::setup::{
     self, FieldId, OAuthGrant, SetupInput, SetupModel, SetupRequest, SetupStep, SetupTransition,
+    VerifiedReauth, VerifyError,
 };
 use neverlight_mail_oauth::{AppInfo, OAuthRedirectHandler};
 
@@ -109,12 +110,23 @@ fn follow(
                     tokio::task::block_in_place(|| handle.block_on(setup::verify(sign_in)));
                 transition = model.update(SetupInput::Verified(result));
             }
+            SetupTransition::VerifyReauth { account_id, grant } => {
+                terminal.draw(|frame| render(frame, model))?;
+                let result = verify_reauth(&account_id, grant);
+                transition = model.update(SetupInput::ReauthVerified(result));
+            }
         }
     }
 }
 
+/// Core's `verify_reauth`, run on this runtime (we're inside #[tokio::main]).
+fn verify_reauth(account_id: &str, grant: OAuthGrant) -> Result<VerifiedReauth, VerifyError> {
+    let handle = tokio::runtime::Handle::current();
+    tokio::task::block_in_place(|| handle.block_on(setup::verify_reauth(account_id, grant)))
+}
+
 /// Sign in through the browser, then hand the grant to the model: a new
-/// account signs in with it, a re-authorization is saved. A failed sign-in
+/// account signs in with it, a re-authorization is checked and saved. A failed sign-in
 /// shows on the form.
 fn sign_in_with_browser(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
@@ -145,7 +157,8 @@ fn sign_in_with_browser(
 }
 
 /// From inside the running TUI (#177): leave its screen, sign `account_id`
-/// in again with the browser, save the grant (core `save_reauth`: the
+/// in again with the browser, check that it opens the account's own mailbox,
+/// save the grant (core `save_reauth`: the
 /// refresh token to the keyring, else memory; the granted scope to the
 /// config), and come back.
 pub(crate) fn sign_in_again(
@@ -158,7 +171,10 @@ pub(crate) fn sign_in_again(
     terminal::disable_raw_mode()?;
     let result = browser_grant(jmap_url)
         .map_err(|e| e.to_string())
-        .and_then(|grant| setup::save_reauth(account_id, grant.clone()).map(|()| grant));
+        .and_then(|grant| {
+            let reauth = verify_reauth(account_id, grant.clone()).map_err(|e| e.to_string())?;
+            setup::save_reauth(reauth).map(|()| grant)
+        });
     terminal::enable_raw_mode()?;
     io::stdout().execute(EnterAlternateScreen)?;
     io::stdout().execute(crossterm::event::EnableMouseCapture)?;

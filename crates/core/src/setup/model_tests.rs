@@ -148,3 +148,34 @@ fn a_browser_sign_in_signs_a_new_account_in_with_its_grant() {
         "{shown}"
     );
 }
+
+#[test]
+fn a_reauthorization_is_checked_before_it_is_saved() {
+    let mut model = SetupModel::from_config_needs(&ConfigNeedsInput::OAuthReauth {
+        account_id: "a".into(),
+        label: "Mail".into(),
+        jmap_url: URL.into(),
+        username: "alice".into(),
+        error: "expired".into(),
+    });
+    let grant = OAuthGrant {
+        issuer: "https://auth.example".into(),
+        client_id: "c".into(),
+        resource: URL.into(),
+        token_endpoint: "https://auth.example/token".into(),
+        access_token: "access".into(),
+        refresh_token: "refresh".into(),
+        scope: "mail".into(),
+    };
+    let transition = model.update(SetupInput::OAuthSignedIn(grant));
+    assert!(
+        matches!(&transition, SetupTransition::VerifyReauth { account_id, .. } if account_id == "a"),
+        "{transition:?}"
+    );
+
+    let refused = Err(VerifyError::Invalid("bob's mailbox".into()));
+    let transition = model.update(SetupInput::ReauthVerified(refused));
+    assert!(matches!(transition, SetupTransition::Continue));
+    assert_eq!(model.error.as_deref(), Some("bob's mailbox"));
+    assert!(matches!(model.step, SetupStep::SignIn), "can sign in again");
+}

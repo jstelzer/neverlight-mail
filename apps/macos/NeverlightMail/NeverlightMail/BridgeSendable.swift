@@ -18,6 +18,7 @@ extension FfiContactList: @unchecked Sendable {}
 extension FfiSubscriptionList: @unchecked Sendable {}
 extension FfiOriginal: @unchecked Sendable {}
 extension FfiVerifiedAccount: @unchecked Sendable {}
+extension FfiVerifiedReauth: @unchecked Sendable {}
 extension FfiSearch: @unchecked Sendable {}
 // Read only on the Rust side (#339).
 extension FfiRules: @unchecked Sendable {}

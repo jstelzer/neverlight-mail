@@ -36,4 +36,6 @@ pub use save::{AccountChoices, save_new_account, save_reauth};
 pub use submit::store_token;
 pub use transfer::{GrantReceiver, Received, TransferError, key_fingerprint, seal_grant};
 pub use validate::parse_email_list;
-pub use verify::{Credential, OAuthGrant, SignIn, Verified, VerifyError, verify};
+pub use verify::{
+    Credential, OAuthGrant, SignIn, Verified, VerifiedReauth, VerifyError, verify, verify_reauth,
+};

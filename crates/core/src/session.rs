@@ -3,10 +3,12 @@
 //! Handles `.well-known/jmap` discovery, capability negotiation,
 //! and construction of `JmapClient` from session data.
 
+use std::path::Path;
+
 use crate::engine::account_identity::ServerIdentity;
 use crate::engine::capabilities::CapabilityAccounts;
 use crate::engine::client::{JmapClient, Renewal};
-use crate::engine::config::{AccountConfig, MultiAccountFileConfig};
+use crate::engine::config::{AccountConfig, MultiAccountFileConfig, config_dir};
 use crate::engine::error::ConnectError;
 
 /// Parsed JMAP Session object (RFC 8620 §2).
@@ -55,6 +57,14 @@ impl JmapSession {
     /// Auto-heals stale capability flags in the on-disk config when the
     /// server's advertised capabilities differ from what was saved.
     pub async fn connect(config: &AccountConfig) -> Result<(Self, JmapClient), ConnectError> {
+        Self::connect_in(&config_dir(), config).await
+    }
+
+    /// [`connect`](Self::connect), with the config file in `dir`.
+    pub(crate) async fn connect_in(
+        dir: &Path,
+        config: &AccountConfig,
+    ) -> Result<(Self, JmapClient), ConnectError> {
         use crate::engine::config::AuthMethod;
         let result = match &config.auth {
             AuthMethod::AppPassword { token } => {
@@ -71,7 +81,7 @@ impl JmapSession {
                 // If we have a cached access token, try it first
                 if let Some(token) = access_token.as_deref() {
                     match Self::connect_with_token(&config.jmap_url, token).await {
-                        Ok(result) => return Self::maybe_heal_capabilities(config, result),
+                        Ok(result) => return Self::maybe_heal_capabilities(dir, config, result),
                         Err(e) => {
                             log::info!("Cached OAuth access token failed ({}), refreshing", e);
                         }
@@ -100,19 +110,21 @@ impl JmapSession {
         };
 
         match result {
-            Ok(pair) => Self::maybe_heal_capabilities(config, pair),
+            Ok(pair) => Self::maybe_heal_capabilities(dir, config, pair),
             Err(e) => Err(e),
         }
     }
 
     /// Compare discovered capabilities against config; update the file if
-    /// stale. Also records who the server says the account is (#26).
+    /// stale. First checks who the server says the account is, and records
+    /// it (#26): another mailbox is refused.
     fn maybe_heal_capabilities(
+        dir: &Path,
         config: &AccountConfig,
         pair: (Self, JmapClient),
     ) -> Result<(Self, JmapClient), ConnectError> {
         let (ref session, _) = pair;
-        crate::engine::account_identity::record(&config.id, &ServerIdentity::of(session));
+        crate::engine::account_identity::settle(dir, &config.id, &ServerIdentity::of(session))?;
         let stale_push = config.capabilities.supports_push != session.supports_push;
         let stale_submission =
             config.capabilities.supports_submission != session.supports_submission;
@@ -128,7 +140,7 @@ impl JmapSession {
             );
             // An account from the environment, or removed meanwhile, has no
             // entry to heal.
-            let saved = MultiAccountFileConfig::update(|multi| {
+            let saved = MultiAccountFileConfig::update_in(dir, |multi| {
                 if let Ok(fac) = multi.account_mut(&config.id) {
                     fac.capabilities.supports_push = session.supports_push;
                     fac.capabilities.supports_submission = session.supports_submission;

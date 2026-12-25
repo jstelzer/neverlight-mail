@@ -384,6 +384,11 @@ pub enum ConnectError {
     /// was discarded (-08 §6.5), or it was never saved.
     #[error("The account is signed out; sign in again")]
     SignedOut,
+    /// Another mailbox answered; nothing of this account's may go there.
+    #[error(transparent)]
+    OtherMailbox(#[from] crate::engine::account_identity::OtherMailbox),
+    #[error("Couldn't check whose mail this is: {0}")]
+    Unchecked(String),
     /// The refresh token couldn't be read, or a new one couldn't be stored,
     /// so the access token that came with it isn't used (-08 §6.4).
     #[error("Couldn't read or store the OAuth refresh token: {0}")]
@@ -418,9 +423,9 @@ impl ConnectError {
                 },
                 _ => Recovery::Permanent,
             },
-            Self::SignedOut => Recovery::NeedsCredentials,
+            Self::SignedOut | Self::OtherMailbox(_) => Recovery::NeedsCredentials,
             // A locked keychain, a full disk: worth trying again.
-            Self::TokenStore(_) => Recovery::RetryLater,
+            Self::TokenStore(_) | Self::Unchecked(_) => Recovery::RetryLater,
         }
     }
 }

@@ -301,12 +301,6 @@ pub(super) mod ffi {
         async fn ffi_oauth_complete(response: FfiOAuthCallback)
         -> Result<FfiTokenResult, FfiError>;
 
-        fn ffi_oauth_reauth_account(
-            account_id: String,
-            start: FfiOAuthStartResult,
-            tokens: FfiTokenResult,
-        ) -> Result<(), FfiError>;
-
         async fn fetch_folders(&self) -> Result<FfiFolderList, FfiError>;
         async fn sync_email_changes(&self) -> Result<(), FfiError>;
 

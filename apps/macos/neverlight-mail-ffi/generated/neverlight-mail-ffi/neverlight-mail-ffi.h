@@ -246,7 +246,6 @@ void __swift_bridge__$ffi_load_cached_folders(void* callback_wrapper, void __swi
 uint32_t __swift_bridge__$ffi_thread_page_size(void);
 void __swift_bridge__$ffi_oauth_start(void* callback_wrapper, void __swift_bridge__$ffi_oauth_start$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiOAuthStartResultAndFfiError ret), void* jmap_url, void* redirect_uri);
 void __swift_bridge__$ffi_oauth_complete(void* callback_wrapper, void __swift_bridge__$ffi_oauth_complete$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiTokenResultAndFfiError ret), struct __swift_bridge__$FfiOAuthCallback response);
-struct __swift_bridge__$ResultVoidAndFfiError __swift_bridge__$ffi_oauth_reauth_account(void* account_id, struct __swift_bridge__$FfiOAuthStartResult start, struct __swift_bridge__$FfiTokenResult tokens);
 void __swift_bridge__$FfiJmapSession$fetch_folders(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$fetch_folders$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiFolderListAndFfiError ret), void* self);
 void __swift_bridge__$FfiJmapSession$sync_email_changes(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$sync_email_changes$async(void* callback_wrapper, struct __swift_bridge__$ResultVoidAndFfiError ret), void* self);
 void __swift_bridge__$FfiJmapSession$threads_first_page(void* callback_wrapper, void __swift_bridge__$FfiJmapSession$threads_first_page$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiThreadListAndFfiError ret), void* self, void* mailbox_id, uint32_t limit);
@@ -1162,18 +1161,35 @@ void* __swift_bridge__$Vec_FfiVerifiedAccount$get_mut(void* vec_ptr, uintptr_t i
 uintptr_t __swift_bridge__$Vec_FfiVerifiedAccount$len(void* vec_ptr);
 void* __swift_bridge__$Vec_FfiVerifiedAccount$as_ptr(void* vec_ptr);
 
+typedef struct FfiVerifiedReauth FfiVerifiedReauth;
+void __swift_bridge__$FfiVerifiedReauth$_free(void* self);
+
+void* __swift_bridge__$Vec_FfiVerifiedReauth$new(void);
+void __swift_bridge__$Vec_FfiVerifiedReauth$drop(void* vec_ptr);
+void __swift_bridge__$Vec_FfiVerifiedReauth$push(void* vec_ptr, void* item_ptr);
+void* __swift_bridge__$Vec_FfiVerifiedReauth$pop(void* vec_ptr);
+void* __swift_bridge__$Vec_FfiVerifiedReauth$get(void* vec_ptr, uintptr_t index);
+void* __swift_bridge__$Vec_FfiVerifiedReauth$get_mut(void* vec_ptr, uintptr_t index);
+uintptr_t __swift_bridge__$Vec_FfiVerifiedReauth$len(void* vec_ptr);
+void* __swift_bridge__$Vec_FfiVerifiedReauth$as_ptr(void* vec_ptr);
+
 void* __swift_bridge__$FfiVerifiedAccount$username(void* self);
 void* __swift_bridge__$FfiVerifiedAccount$addresses(void* self);
 void __swift_bridge__$ffi_setup_verify(void* callback_wrapper, void __swift_bridge__$ffi_setup_verify$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiVerifiedAccountAndFfiError ret), void* jmap_url, void* username, void* token);
 void __swift_bridge__$ffi_setup_verify_oauth(void* callback_wrapper, void __swift_bridge__$ffi_setup_verify_oauth$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiVerifiedAccountAndFfiError ret), void* jmap_url, struct __swift_bridge__$FfiOAuthGrant grant, void* access_token, void* refresh_token);
 struct __swift_bridge__$ResultFfiSavedAccountAndFfiError __swift_bridge__$ffi_setup_save(void* account, void* label, void* addresses);
 struct __swift_bridge__$FfiOAuthGrant __swift_bridge__$ffi_fixture_echo_oauth_grant(struct __swift_bridge__$FfiOAuthGrant value);
+void __swift_bridge__$ffi_reauth_verify(void* callback_wrapper, void __swift_bridge__$ffi_reauth_verify$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiVerifiedReauthAndFfiError ret), void* account_id, struct __swift_bridge__$FfiOAuthGrant grant, void* access_token, void* refresh_token);
+struct __swift_bridge__$ResultFfiSavedAccountAndFfiError __swift_bridge__$ffi_reauth_save(void* reauth);
 typedef enum __swift_bridge__$ResultFfiVerifiedAccountAndFfiError$Tag {__swift_bridge__$ResultFfiVerifiedAccountAndFfiError$ResultOk, __swift_bridge__$ResultFfiVerifiedAccountAndFfiError$ResultErr} __swift_bridge__$ResultFfiVerifiedAccountAndFfiError$Tag;
 union __swift_bridge__$ResultFfiVerifiedAccountAndFfiError$Fields {void* ok; struct __swift_bridge__$FfiError err;};
 typedef struct __swift_bridge__$ResultFfiVerifiedAccountAndFfiError{__swift_bridge__$ResultFfiVerifiedAccountAndFfiError$Tag tag; union __swift_bridge__$ResultFfiVerifiedAccountAndFfiError$Fields payload;} __swift_bridge__$ResultFfiVerifiedAccountAndFfiError;
 typedef enum __swift_bridge__$ResultFfiSavedAccountAndFfiError$Tag {__swift_bridge__$ResultFfiSavedAccountAndFfiError$ResultOk, __swift_bridge__$ResultFfiSavedAccountAndFfiError$ResultErr} __swift_bridge__$ResultFfiSavedAccountAndFfiError$Tag;
 union __swift_bridge__$ResultFfiSavedAccountAndFfiError$Fields {struct __swift_bridge__$FfiSavedAccount ok; struct __swift_bridge__$FfiError err;};
 typedef struct __swift_bridge__$ResultFfiSavedAccountAndFfiError{__swift_bridge__$ResultFfiSavedAccountAndFfiError$Tag tag; union __swift_bridge__$ResultFfiSavedAccountAndFfiError$Fields payload;} __swift_bridge__$ResultFfiSavedAccountAndFfiError;
+typedef enum __swift_bridge__$ResultFfiVerifiedReauthAndFfiError$Tag {__swift_bridge__$ResultFfiVerifiedReauthAndFfiError$ResultOk, __swift_bridge__$ResultFfiVerifiedReauthAndFfiError$ResultErr} __swift_bridge__$ResultFfiVerifiedReauthAndFfiError$Tag;
+union __swift_bridge__$ResultFfiVerifiedReauthAndFfiError$Fields {void* ok; struct __swift_bridge__$FfiError err;};
+typedef struct __swift_bridge__$ResultFfiVerifiedReauthAndFfiError{__swift_bridge__$ResultFfiVerifiedReauthAndFfiError$Tag tag; union __swift_bridge__$ResultFfiVerifiedReauthAndFfiError$Fields payload;} __swift_bridge__$ResultFfiVerifiedReauthAndFfiError;
 
 
 // File automatically generated by swift-bridge.

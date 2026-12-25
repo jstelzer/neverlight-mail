@@ -136,9 +136,6 @@ class CbWrapper$ffi_oauth_complete {
         self.cb = cb
     }
 }
-public func ffi_oauth_reauth_account<GenericIntoRustString: IntoRustString>(_ account_id: GenericIntoRustString, _ start: FfiOAuthStartResult, _ tokens: FfiTokenResult) throws -> () {
-    try { let val = __swift_bridge__$ffi_oauth_reauth_account({ let rustString = account_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), start.intoFfiRepr(), tokens.intoFfiRepr()); switch val.tag { case __swift_bridge__$ResultVoidAndFfiError$ResultOk: return case __swift_bridge__$ResultVoidAndFfiError$ResultErr: throw val.payload.err.intoSwiftRepr() default: fatalError() } }()
-}
 public func ffi_new_attachments() -> FfiOutgoingAttachments {
     FfiOutgoingAttachments(ptr: __swift_bridge__$ffi_new_attachments())
 }
@@ -7936,6 +7933,33 @@ public func ffi_setup_save<GenericIntoRustString: IntoRustString>(_ account: Ffi
 public func ffi_fixture_echo_oauth_grant(_ value: FfiOAuthGrant) -> FfiOAuthGrant {
     __swift_bridge__$ffi_fixture_echo_oauth_grant(value.intoFfiRepr()).intoSwiftRepr()
 }
+public func ffi_reauth_verify<GenericIntoRustString: IntoRustString>(_ account_id: GenericIntoRustString, _ grant: FfiOAuthGrant, _ access_token: GenericIntoRustString, _ refresh_token: GenericIntoRustString) async throws -> FfiVerifiedReauth {
+    func onComplete(cbWrapperPtr: UnsafeMutableRawPointer?, rustFnRetVal: __swift_bridge__$ResultFfiVerifiedReauthAndFfiError) {
+        let wrapper = Unmanaged<CbWrapper$ffi_reauth_verify>.fromOpaque(cbWrapperPtr!).takeRetainedValue()
+        switch rustFnRetVal.tag { case __swift_bridge__$ResultFfiVerifiedReauthAndFfiError$ResultOk: wrapper.cb(.success(FfiVerifiedReauth(ptr: rustFnRetVal.payload.ok))) case __swift_bridge__$ResultFfiVerifiedReauthAndFfiError$ResultErr: wrapper.cb(.failure(rustFnRetVal.payload.err.intoSwiftRepr())) default: fatalError() }
+    }
+
+    return try await withCheckedThrowingContinuation({ (continuation: CheckedContinuation<FfiVerifiedReauth, Error>) in
+        let callback = { rustFnRetVal in
+            continuation.resume(with: rustFnRetVal)
+        }
+
+        let wrapper = CbWrapper$ffi_reauth_verify(cb: callback)
+        let wrapperPtr = Unmanaged.passRetained(wrapper).toOpaque()
+
+        __swift_bridge__$ffi_reauth_verify(wrapperPtr, onComplete, { let rustString = account_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), grant.intoFfiRepr(), { let rustString = access_token.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { let rustString = refresh_token.intoRustString(); rustString.isOwned = false; return rustString.ptr }())
+    })
+}
+class CbWrapper$ffi_reauth_verify {
+    var cb: (Result<FfiVerifiedReauth, Error>) -> ()
+
+    public init(cb: @escaping (Result<FfiVerifiedReauth, Error>) -> ()) {
+        self.cb = cb
+    }
+}
+public func ffi_reauth_save(_ reauth: FfiVerifiedReauthRef) throws -> FfiSavedAccount {
+    try { let val = __swift_bridge__$ffi_reauth_save(reauth.ptr); switch val.tag { case __swift_bridge__$ResultFfiSavedAccountAndFfiError$ResultOk: return val.payload.ok.intoSwiftRepr() case __swift_bridge__$ResultFfiSavedAccountAndFfiError$ResultErr: throw val.payload.err.intoSwiftRepr() default: fatalError() } }()
+}
 public struct FfiOAuthGrant {
     public var issuer: RustString
     public var client_id: RustString
@@ -8099,6 +8123,81 @@ extension FfiVerifiedAccount: Vectorizable {
 
     public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
         __swift_bridge__$Vec_FfiVerifiedAccount$len(vecPtr)
+    }
+}
+
+
+public class FfiVerifiedReauth: FfiVerifiedReauthRefMut {
+    var isOwned: Bool = true
+
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+
+    deinit {
+        if isOwned {
+            __swift_bridge__$FfiVerifiedReauth$_free(ptr)
+        }
+    }
+}
+public class FfiVerifiedReauthRefMut: FfiVerifiedReauthRef {
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+}
+public class FfiVerifiedReauthRef {
+    var ptr: UnsafeMutableRawPointer
+
+    public init(ptr: UnsafeMutableRawPointer) {
+        self.ptr = ptr
+    }
+}
+extension FfiVerifiedReauth: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_FfiVerifiedReauth$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_FfiVerifiedReauth$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: FfiVerifiedReauth) {
+        __swift_bridge__$Vec_FfiVerifiedReauth$push(vecPtr, {value.isOwned = false; return value.ptr;}())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let pointer = __swift_bridge__$Vec_FfiVerifiedReauth$pop(vecPtr)
+        if pointer == nil {
+            return nil
+        } else {
+            return (FfiVerifiedReauth(ptr: pointer!) as! Self)
+        }
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiVerifiedReauthRef> {
+        let pointer = __swift_bridge__$Vec_FfiVerifiedReauth$get(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiVerifiedReauthRef(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<FfiVerifiedReauthRefMut> {
+        let pointer = __swift_bridge__$Vec_FfiVerifiedReauth$get_mut(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return FfiVerifiedReauthRefMut(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<FfiVerifiedReauthRef> {
+        UnsafePointer<FfiVerifiedReauthRef>(OpaquePointer(__swift_bridge__$Vec_FfiVerifiedReauth$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_FfiVerifiedReauth$len(vecPtr)
     }
 }
 
