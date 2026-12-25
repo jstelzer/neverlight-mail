@@ -83,13 +83,6 @@ actor MailStore {
         "\(accountId)-\(mailboxId)"
     }
 
-    func sessionFor(accountHint: String?) -> FfiJmapSession? {
-        if let accountHint, let session = sessions[accountHint] {
-            return session
-        }
-        return sessions.values.first
-    }
-
     func folder(of message: MessageInfo) -> FolderInfo? {
         foldersByAccount[message.accountId]?.first { $0.mailboxId == message.mailboxId }
     }
