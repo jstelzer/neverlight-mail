@@ -169,4 +169,49 @@ async fn a_sign_in_made_before_a_replacement_is_stored_stays() {
 
     let stored = Stored::new(&fake).get("overtaken").unwrap();
     assert_eq!(stored.as_deref(), Some("theirs"));
+    let used = store.get("overtaken").unwrap();
+    assert_eq!(used.as_deref(), Some("theirs"), "here too");
+}
+
+/// As above, but another process removed the account meanwhile.
+#[tokio::test]
+async fn a_replacement_isnt_stored_for_a_removed_account() {
+    let fake = Fake::default();
+    let store = Stored::new(&fake);
+    store.set("removed", "r1").unwrap();
+    fake.broken(true);
+    store_over(&store, "removed", "r1", "r2").unwrap();
+    fake.broken(false);
+    fake.removed
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    Stored::new(&fake).discard("removed").unwrap();
+
+    store.finish_discard("removed").unwrap();
+
+    assert_eq!(Stored::new(&fake).get("removed"), Ok(None));
+    assert_eq!(store.get("removed"), Ok(None));
+}
+
+/// The credential's lock can't be had once the server has replaced the token.
+#[tokio::test]
+async fn a_token_replaced_while_the_lock_is_unavailable_isnt_sent_again() {
+    let dir = std::env::temp_dir().join(format!("nl-refresh-lock-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut fake = Fake::default();
+    Stored::new(&fake).set("unlocked", "r1").unwrap();
+    // A file, so no lock file can be made in it.
+    let not_a_dir = dir.join("file");
+    std::fs::write(&not_a_dir, "").unwrap();
+    fake.lock_dir = Some(not_a_dir.clone());
+    let store = Stored::new(&fake);
+
+    store_over(&store, "unlocked", "r1", "r2").expect("kept in memory");
+    assert_eq!(store.get("unlocked").unwrap().as_deref(), Some("r2"));
+
+    std::fs::remove_file(&not_a_dir).unwrap();
+    std::fs::create_dir(&not_a_dir).unwrap();
+    store.finish_discard("unlocked").unwrap();
+    let stored = Stored::new(&fake).get("unlocked").unwrap();
+    assert_eq!(stored.as_deref(), Some("r2"));
+    let _ = std::fs::remove_dir_all(&dir);
 }

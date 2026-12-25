@@ -142,7 +142,14 @@ fn store_over(
     current: &str,
     new: &str,
 ) -> Result<(), ConnectError> {
-    let _held_still = store.lock(account_id).map_err(ConnectError::TokenStore)?;
+    let _held_still = match store.lock(account_id) {
+        Ok(held) => held,
+        Err(e) if store.keep_for_now(account_id, current, new) => {
+            log::warn!("Couldn't store the new refresh token yet: {e}");
+            return Ok(());
+        }
+        Err(e) => return Err(ConnectError::TokenStore(e)),
+    };
     let stored = store
         .rotate(account_id, current, new)
         .map_err(ConnectError::TokenStore)?;

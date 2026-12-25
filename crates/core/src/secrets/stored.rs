@@ -211,7 +211,8 @@ impl<B: Backing> Stored<B> {
         }
     }
 
-    /// Store what only memory has, unless another process stored one of its own.
+    /// Store what only memory has. If a sign-in stored another meanwhile, that
+    /// one is used from now on; if the account was removed, nothing is kept.
     fn store_pending(&self, key: &str) -> Result<(), String> {
         let Some(ours) = self.in_memory(key) else {
             return Ok(());
@@ -221,14 +222,18 @@ impl<B: Backing> Stored<B> {
             Err(e) if self.nowhere_to_look(&e) => None,
             read => read?,
         };
-        if self
-            .alive(key, vault)
-            .or(self.alive(key, keyring))
-            .is_none()
-        {
-            self.put(key, &ours);
+        match self.alive(key, vault).or(self.alive(key, keyring)) {
+            Some(theirs) if theirs != ours => {
+                self.memory().remove(key);
+            }
+            _ if self.account_exists(key) => self.put(key, &ours),
+            _ => {}
         }
-        Ok(())
+        // Looked at again after the write, as `store_over` does (#306).
+        match self.account_exists(key) {
+            true => Ok(()),
+            false => self.discard(key),
+        }
     }
 
     /// Delete a dead secret from each place that has one, and nothing else.
@@ -320,10 +325,8 @@ impl<B: Backing> SecretStore for Stored<B> {
             Ok(Some(stored)) if stored == current => {}
             Ok(_) => return Ok(false),
             Err(e) => {
-                log::warn!("Keeping the renewed credential for {key} in memory for now: {e}");
-                self.memory().insert(key.into(), new.into());
-                self.decided(key);
-                return Ok(true);
+                log::warn!("Couldn't read what's stored for {key}: {e}");
+                return Ok(self.keep_for_now(key, current, new));
             }
         }
         let only_ours = self.in_memory(key).is_some();
@@ -350,6 +353,15 @@ impl<B: Backing> SecretStore for Stored<B> {
         }
         self.decided(key);
         Ok(true)
+    }
+
+    fn keep_for_now(&self, key: &str, current: &str, new: &str) -> bool {
+        self.bury(key, [current.to_owned()]);
+        locked(&self.unfinished).insert(key.into());
+        log::warn!("Keeping the renewed credential for {key} in memory for now");
+        self.memory().insert(key.into(), new.into());
+        self.decided(key);
+        true
     }
 
     fn discard_refused(&self, key: &str, refused: &str) -> Result<(), String> {

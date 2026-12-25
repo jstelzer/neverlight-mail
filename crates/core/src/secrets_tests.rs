@@ -26,6 +26,8 @@ pub(crate) struct Fake {
     pub(crate) lock_dir: Option<PathBuf>,
     /// The config file's grant.
     pub(crate) saved: Mutex<Option<IssuedTo>>,
+    /// The account was removed from it.
+    pub(crate) removed: std::sync::atomic::AtomicBool,
 }
 
 impl Fake {
@@ -71,6 +73,9 @@ impl Backing for &Fake {
     }
     fn lock_dir(&self) -> Option<PathBuf> {
         self.lock_dir.clone()
+    }
+    fn account_exists(&self, _: &str) -> bool {
+        !self.removed.load(std::sync::atomic::Ordering::SeqCst)
     }
     fn saved_grant(&self, _: &str) -> Result<Option<IssuedTo>, String> {
         Ok(self.saved.lock().unwrap().clone())

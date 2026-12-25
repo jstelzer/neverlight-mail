@@ -37,6 +37,8 @@ use crate::engine::vault::{VAULT, VaultError};
 mod backings;
 mod stored;
 
+#[cfg(test)]
+pub(crate) use backings::saved_grant_in;
 pub(crate) use backings::{AppPasswords, RefreshTokens};
 use stored::FromFile;
 pub(crate) use stored::{MovedIn, Stored};
@@ -78,6 +80,13 @@ pub(crate) trait SecretStore: Sync {
         }
         self.set(key, new)?;
         Ok(true)
+    }
+
+    /// As `rotate`, when `lock` can't be had: nothing stored is read or
+    /// changed. `current` is never used again, and `new` is kept in memory
+    /// for `finish_discard` to store. `false`: this store can't.
+    fn keep_for_now(&self, _key: &str, _current: &str, _new: &str) -> bool {
+        false
     }
 
     /// The server refused `refused` for good: discard it, but nothing another
