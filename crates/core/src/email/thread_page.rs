@@ -1,4 +1,4 @@
-//! Thread-list page fetch: one round trip returns every email of every thread
+//! Thread-list page fetch: a batch returns every email of every thread
 //! on the page (RFC 8621 §4.10 example pattern).
 //!
 //! Paging is by `receivedAt`, not by position or anchor:
@@ -19,6 +19,7 @@ use crate::engine::client::{JmapClient, JmapError, JmapResponse};
 use crate::engine::models::{
     CoverageEnd, CoverageMark, FetchedThreadPage, MessageSummary, ThreadPageRequest,
 };
+use crate::engine::store::StateBase;
 use crate::engine::types::State;
 
 /// Fetch one page of threads in `mailbox_id`, newest first.
@@ -27,6 +28,7 @@ pub(crate) async fn fetch_thread_page(
     mailbox_id: &str,
     request: ThreadPageRequest,
     limit: u32,
+    base: &StateBase,
 ) -> Result<FetchedThreadPage, JmapError> {
     let mut filter = serde_json::json!({ "inMailbox": mailbox_id });
     if let ThreadPageRequest::OlderThan(ts) = request {
@@ -70,8 +72,14 @@ pub(crate) async fn fetch_thread_page(
         ),
     ];
 
-    let resp = client.call(calls).await?;
-    parse_thread_page(&resp, limit)
+    let (seed, resp) = match &base.0 {
+        None => {
+            let (state, resp) = client.call_from_state("Email/get", calls).await?;
+            (Some(State(state)), resp)
+        }
+        Some(_) => (None, client.call(calls).await?),
+    };
+    parse_thread_page(&resp, limit, seed)
 }
 
 fn response<'a>(
@@ -86,7 +94,11 @@ fn response<'a>(
         .ok_or_else(|| JmapError::Protocol(format!("Missing {method} response")))
 }
 
-fn parse_thread_page(resp: &JmapResponse, limit: u32) -> Result<FetchedThreadPage, JmapError> {
+fn parse_thread_page(
+    resp: &JmapResponse,
+    limit: u32,
+    email_state: Option<State>,
+) -> Result<FetchedThreadPage, JmapError> {
     let query = response(resp, "q0", "Email/query")?;
     let representatives = response(resp, "r0", "Email/get (representatives)")?;
     let emails = response(resp, "g0", "Email/get (thread emails)")?;
@@ -118,10 +130,6 @@ fn parse_thread_page(resp: &JmapResponse, limit: u32) -> Result<FetchedThreadPag
     };
 
     let messages = parse_email_list(emails)?;
-    let email_state = emails
-        .get("state")
-        .and_then(Value::as_str)
-        .map(|s| State(s.to_string()));
 
     Ok(FetchedThreadPage {
         messages,
@@ -273,7 +281,7 @@ mod tests {
             ],
         );
 
-        let page = parse_thread_page(&resp, 2).expect("parse");
+        let page = parse_thread_page(&resp, 2, Some(State("before".into()))).expect("parse");
         assert_eq!(page.end, CoverageEnd::MoreOnServer);
         let oldest = page.oldest.expect("oldest");
         assert_eq!(oldest.email_id, "e1");
@@ -282,7 +290,7 @@ mod tests {
             parse_rfc3339_timestamp("2026-01-01T00:00:00Z")
         );
         assert_eq!(page.messages.len(), 3);
-        assert_eq!(page.email_state, Some(State("s1".into())));
+        assert_eq!(page.email_state, Some(State("before".into())));
 
         // The Sent reply keeps its own mailbox.
         let sent = page
@@ -302,14 +310,14 @@ mod tests {
             ],
             vec![email("e1", "t1", "inbox", "2026-01-01T00:00:00Z")],
         );
-        let page = parse_thread_page(&resp, 50).expect("parse");
+        let page = parse_thread_page(&resp, 50, None).expect("parse");
         assert_eq!(page.end, CoverageEnd::Reached);
     }
 
     #[test]
     fn empty_mailbox_has_no_oldest_and_reaches_end() {
         let resp = page_response(&[], vec![], vec![]);
-        let page = parse_thread_page(&resp, 50).expect("parse");
+        let page = parse_thread_page(&resp, 50, None).expect("parse");
         assert!(page.oldest.is_none());
         assert_eq!(page.end, CoverageEnd::Reached);
         assert!(page.messages.is_empty());
@@ -321,7 +329,7 @@ mod tests {
             method_responses: vec![],
             session_state: None,
         };
-        assert!(parse_thread_page(&resp, 50).is_err());
+        assert!(parse_thread_page(&resp, 50, None).is_err());
     }
 
     #[test]

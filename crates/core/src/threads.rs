@@ -114,7 +114,7 @@ pub(crate) async fn fetch_page(
 ) -> Result<Saved, JmapError> {
     log::debug!("threads_page: fetching {request:?} for {mailbox_id}");
     let base = email_base(cache, account_id).await?;
-    let mut page = email::fetch_thread_page(client, mailbox_id, request, limit).await?;
+    let mut page = email::fetch_thread_page(client, mailbox_id, request, limit, &base).await?;
     page.messages = stamp_and_keep_placed(page.messages, account_id);
     cache
         .save_thread_page(

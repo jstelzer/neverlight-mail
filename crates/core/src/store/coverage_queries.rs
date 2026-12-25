@@ -169,6 +169,7 @@ pub(super) fn do_reset_coverage(conn: &Connection, account_id: &str) -> Result<(
         [account_id],
     )
     .map_err(sqlite("reset_coverage attachments error"))?;
+    super::pending_sort::clear(&tx, account_id)?;
     tx.execute("DELETE FROM messages WHERE account_id = ?1", [account_id])
         .map_err(sqlite("reset_coverage messages error"))?;
     tx.execute(

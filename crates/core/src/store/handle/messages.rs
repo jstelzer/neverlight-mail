@@ -7,7 +7,7 @@ use crate::engine::store::error::CacheError;
 use crate::engine::models::{AttachmentData, MessageSummary};
 use crate::engine::search::{SearchOrder, Suggestion};
 use crate::engine::store::commands::CacheCmd;
-use crate::engine::store::{Saved, StateBase};
+use crate::engine::store::{BatchCreated, BatchSaved, Saved, StateBase};
 
 impl CacheHandle {
     #[cfg(any(test, feature = "server-tests"))]
@@ -96,8 +96,10 @@ impl CacheHandle {
         messages: Vec<MessageSummary>,
         since: StateBase,
         state: String,
-    ) -> Result<Saved, CacheError> {
+        created: BatchCreated,
+    ) -> Result<BatchSaved, CacheError> {
         self.ask(|reply| CacheCmd::DeltaEmailBatch {
+            created,
             account_id,
             remove_ids,
             messages,

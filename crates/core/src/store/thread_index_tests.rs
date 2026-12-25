@@ -90,6 +90,7 @@ fn the_index_follows_every_write() {
         &[email("e1", "ta", &["inbox"], 500)],
         &StateBase::current(&conn, ACCOUNT, "Email"),
         "s1",
+        crate::engine::store::BatchCreated::Last(vec![]),
     )
     .expect("delta");
     holds(&conn, "a delta batch");

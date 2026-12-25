@@ -59,6 +59,7 @@ async fn a_delta_batch_removes_saves_and_sets_state() {
             vec![email("new", "t2", &["inbox"], 200)],
             StateBase(None),
             "e9".into(),
+            crate::engine::store::BatchCreated::Last(vec![]),
         )
         .await
         .expect("delta");

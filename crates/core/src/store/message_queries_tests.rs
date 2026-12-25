@@ -310,6 +310,7 @@ fn delta_email_batch_removes_and_saves_atomically() {
         &[new_msg],
         &StateBase::current(&conn, "a", "Email"),
         "s99",
+        crate::engine::store::BatchCreated::Last(vec![]),
     )
     .expect("delta batch");
 
@@ -355,6 +356,7 @@ fn delta_batch_saves_cross_mailbox_messages() {
         &[sent_msg],
         &StateBase::current(&conn, "a", "Email"),
         "s6",
+        crate::engine::store::BatchCreated::Last(vec![]),
     )
     .expect("delta batch");
 
