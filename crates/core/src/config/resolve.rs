@@ -8,6 +8,7 @@ use super::account::{
 use super::file::{
     AccountCapabilities, AuthBackend, FileAccountConfig, HistorySync, MultiAccountFileConfig,
 };
+use crate::engine::clear_text;
 use crate::engine::keyring::password_key;
 use crate::engine::secrets::{APP_PASSWORDS, REFRESH_TOKENS, SecretStore};
 
@@ -131,7 +132,10 @@ pub(crate) fn resolve_all_accounts_detailed() -> AccountResolution {
         };
     }
 
-    // 2. Config file
+    // 2. Config file, once no older version's secret is left in it
+    if let Err(e) = clear_text::move_out() {
+        log::warn!("Clear-text credentials are still in the config file: {e}");
+    }
     match MultiAccountFileConfig::load() {
         Ok(Some(multi)) => {
             let mut accounts = Vec::new();
@@ -205,8 +209,8 @@ fn auth_backend_name(backend: &AuthBackend) -> String {
 /// Resolve a FileAccountConfig into a runtime AccountConfig.
 fn resolve_account(fac: &FileAccountConfig) -> Result<AccountConfig, String> {
     match &fac.auth {
-        // Memory, the keyring, or (`plaintext`, from older versions) the
-        // config file, which this moves the token out of (`secrets`).
+        // `plaintext`: from an older version, and still in the file
+        // (`clear_text`).
         AuthBackend::Plaintext { .. } | AuthBackend::Keyring => {
             let token = APP_PASSWORDS
                 .get(&password_key(&fac.username, &fac.jmap_url))?
@@ -221,8 +225,6 @@ fn resolve_account(fac: &FileAccountConfig) -> Result<AccountConfig, String> {
             scope,
             ..
         } => {
-            // Memory, the keyring, or a leftover plaintext copy, which this
-            // moves out of the config file (`secrets`).
             let refresh_token = REFRESH_TOKENS
                 .get(&fac.id)?
                 .ok_or_else(|| "Signed out: no refresh token is stored".to_string())?;

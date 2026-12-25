@@ -18,14 +18,14 @@
 //! whatever a keyring that failed and came back still holds (for a refresh token,
 //! a superseded one, which a server may answer by revoking the sign-in).
 //! Configs from older versions may hold a secret in clear text
-//! (`refresh_token_plaintext`, the `plaintext` backend); the first read
-//! moves it to the keyring or memory and deletes it from the file.
+//! (`refresh_token_plaintext`, the `plaintext` backend); `clear_text` moves
+//! it here before accounts are resolved, and out of the file.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
-use crate::engine::config::{AuthBackend, FileAccountConfig, MultiAccountFileConfig, config_dir};
+use crate::engine::config::{MultiAccountFileConfig, config_dir};
 use crate::engine::keyring;
 use crate::engine::vault::{VAULT, VaultError};
 
@@ -97,14 +97,14 @@ pub fn create_vault(passphrase: String) -> Result<(), VaultError> {
     VAULT.create(passphrase.into())
 }
 
-/// The policy above, over a keyring and a config file (`Backing`).
+/// The policy above, over a keyring and a vault (`Backing`).
 pub(crate) struct Stored<B: Backing> {
     backing: B,
     memory: Mutex<HashMap<String, String>>,
 }
 
-/// The OS keyring, the vault and the config file, behind a trait so the
-/// policy can be tested without them.
+/// The OS keyring and the vault, behind a trait so the policy can be tested
+/// without them.
 pub(crate) trait Backing: Sync {
     fn keyring_get(&self, key: &str) -> Result<Option<String>, String>;
     fn keyring_set(&self, key: &str, secret: &str) -> Result<(), String>;
@@ -114,10 +114,6 @@ pub(crate) trait Backing: Sync {
     fn vault_set(&self, key: &str, secret: &str) -> Result<(), VaultError>;
     /// A shut vault is no error: nothing in it is reachable this run.
     fn vault_delete(&self, key: &str) -> Result<(), VaultError>;
-    /// A clear-text copy an older version left in the config file, if any.
-    fn legacy_get(&self, key: &str) -> Result<Option<String>, String>;
-    /// Delete that copy from the config file.
-    fn legacy_clear(&self, key: &str) -> Result<(), String>;
     /// As `SecretStore::account_exists`.
     fn account_exists(&self, _key: &str) -> bool {
         true
@@ -139,38 +135,54 @@ impl<B: Backing> Stored<B> {
     fn memory(&self) -> std::sync::MutexGuard<'_, HashMap<String, String>> {
         self.memory.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    /// What memory or the vault holds: newer than the keyring's.
+    ///
+    /// An open vault that can't be read is an error, not a reason to ask
+    /// the keyring: it may hold an older secret the vault's replaced (#241),
+    /// and an old refresh token can cost the sign-in.
+    fn newer_than_keyring(&self, key: &str) -> Result<Option<String>, String> {
+        if let Some(secret) = self.memory().get(key) {
+            return Ok(Some(secret.clone()));
+        }
+        match self.backing.vault_get(key) {
+            Ok(secret) => Ok(secret),
+            Err(VaultError::Shut) => Ok(None),
+            Err(e) => Err(format!("The vault couldn't be read: {e}")),
+        }
+    }
+
+    /// Store an older version's copy of a secret, unless there's one here:
+    /// that's newer. `Err` if the vault can't say.
+    pub(crate) fn move_in(&self, key: &str, secret: &str) -> Result<MovedIn, String> {
+        if self.newer_than_keyring(key)?.is_some() {
+            return Ok(MovedIn::HadNewer);
+        }
+        if let Ok(Some(_)) = self.backing.keyring_get(key) {
+            return Ok(MovedIn::HadNewer);
+        }
+        self.set(key, secret)?;
+        Ok(MovedIn::Stored)
+    }
+}
+
+/// What `move_in` did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MovedIn {
+    Stored,
+    HadNewer,
 }
 
 impl<B: Backing> SecretStore for Stored<B> {
     fn get(&self, key: &str) -> Result<Option<String>, String> {
-        if let Some(token) = self.memory().get(key) {
-            return Ok(Some(token.clone()));
-        }
-        // An open vault that can't be read is an error, not a reason to
-        // ask the keyring: it may hold an older secret the vault's replaced
-        // (#241), and an old refresh token can cost the sign-in.
-        match self.backing.vault_get(key) {
-            Ok(Some(token)) => return Ok(Some(token)),
-            Ok(None) | Err(VaultError::Shut) => {}
-            Err(e) => return Err(format!("The vault couldn't be read: {e}")),
-        }
-        let keyring = self.backing.keyring_get(key);
-        if let Ok(Some(token)) = keyring {
-            return Ok(Some(token));
-        }
-        match self.backing.legacy_get(key) {
-            Ok(Some(token)) => {
-                self.set(key, &token)?;
-                Ok(Some(token))
-            }
-            // Nothing anywhere: signed out, unless the keyring couldn't say.
-            _ => keyring,
+        match self.newer_than_keyring(key)? {
+            Some(secret) => Ok(Some(secret)),
+            None => self.backing.keyring_get(key),
         }
     }
 
     /// Always succeeds: the keyring, else the vault if it's open, else
-    /// memory. A clear-text copy left in the config file is deleted either
-    /// way.
+    /// memory.
     fn set(&self, key: &str, secret: &str) -> Result<(), String> {
         match self.backing.keyring_set(key, secret) {
             Ok(()) => {
@@ -193,9 +205,6 @@ impl<B: Backing> SecretStore for Stored<B> {
                 }
             },
         }
-        if let Err(e) = self.backing.legacy_clear(key) {
-            log::warn!("Couldn't delete a clear-text credential from the config file: {e}");
-        }
         Ok(())
     }
 
@@ -204,7 +213,6 @@ impl<B: Backing> SecretStore for Stored<B> {
         let failed: Vec<String> = [
             self.backing.keyring_delete(key),
             self.backing.vault_delete(key).map_err(|e| e.to_string()),
-            self.backing.legacy_clear(key),
         ]
         .into_iter()
         .filter_map(Result::err)
@@ -224,8 +232,7 @@ impl<B: Backing> SecretStore for Stored<B> {
     }
 }
 
-/// OAuth refresh tokens: keyring entries by account id; the old clear-text
-/// copy was `refresh_token_plaintext`.
+/// OAuth refresh tokens: keyring entries by account id.
 pub(crate) struct RefreshTokens;
 
 impl Backing for RefreshTokens {
@@ -247,21 +254,9 @@ impl Backing for RefreshTokens {
     fn vault_delete(&self, account_id: &str) -> Result<(), VaultError> {
         VAULT.delete(&keyring::refresh_key(account_id))
     }
-    fn legacy_get(&self, account_id: &str) -> Result<Option<String>, String> {
-        Ok(load()?.and_then(|m| {
-            m.accounts
-                .iter()
-                .find_map(|a| clear_refresh_token(a, account_id))
-        }))
-    }
-    fn legacy_clear(&self, account_id: &str) -> Result<(), String> {
-        rewrite(|a| {
-            forget_clear_refresh_token(a, account_id);
-        })
-    }
     /// In the config file, unless it can't say (none, or unreadable).
     fn account_exists(&self, account_id: &str) -> bool {
-        match load() {
+        match MultiAccountFileConfig::load() {
             Ok(Some(config)) => config.accounts.iter().any(|a| a.id == account_id),
             Ok(None) | Err(_) => true,
         }
@@ -272,33 +267,7 @@ impl Backing for RefreshTokens {
     }
 }
 
-/// The account's refresh token in clear text, if it's `account_id`'s.
-fn clear_refresh_token(a: &FileAccountConfig, account_id: &str) -> Option<String> {
-    match &a.auth {
-        AuthBackend::OAuth {
-            refresh_token_plaintext,
-            ..
-        } if a.id == account_id => refresh_token_plaintext.clone(),
-        _ => None,
-    }
-}
-
-/// Drop it; whether there was one.
-fn forget_clear_refresh_token(a: &mut FileAccountConfig, account_id: &str) -> bool {
-    match &mut a.auth {
-        AuthBackend::OAuth {
-            refresh_token_plaintext: plaintext @ Some(_),
-            ..
-        } if a.id == account_id => {
-            *plaintext = None;
-            true
-        }
-        _ => false,
-    }
-}
-
-/// App passwords and API tokens: keyring entries by `username@server`; the
-/// old clear-text copy was the `plaintext` backend, which becomes `keyring`.
+/// App passwords and API tokens: keyring entries by `username@server`.
 pub(crate) struct AppPasswords;
 
 impl Backing for AppPasswords {
@@ -320,49 +289,8 @@ impl Backing for AppPasswords {
     fn vault_delete(&self, key: &str) -> Result<(), VaultError> {
         VAULT.delete(key)
     }
-    fn legacy_get(&self, key: &str) -> Result<Option<String>, String> {
-        Ok(load()?.and_then(|m| m.accounts.iter().find_map(|a| clear_app_password(a, key))))
-    }
-    fn legacy_clear(&self, key: &str) -> Result<(), String> {
-        rewrite(|a| {
-            forget_clear_app_password(a, key);
-        })
-    }
-}
-
-/// The account's app password in clear text, if its key is `key`.
-fn clear_app_password(a: &FileAccountConfig, key: &str) -> Option<String> {
-    match &a.auth {
-        AuthBackend::Plaintext { value }
-            if keyring::password_key(&a.username, &a.jmap_url) == key =>
-        {
-            Some(value.clone())
-        }
-        _ => None,
-    }
-}
-
-/// Make it a `keyring` account; whether it was a clear-text one.
-fn forget_clear_app_password(a: &mut FileAccountConfig, key: &str) -> bool {
-    let clear = clear_app_password(a, key).is_some();
-    if clear {
-        a.auth = AuthBackend::Keyring;
-    }
-    clear
-}
-
-fn load() -> Result<Option<MultiAccountFileConfig>, String> {
-    MultiAccountFileConfig::load()
-}
-
-/// Apply `change` to every account.
-fn rewrite(change: impl FnMut(&mut FileAccountConfig)) -> Result<(), String> {
-    MultiAccountFileConfig::update(|multi| {
-        multi.accounts.iter_mut().for_each(change);
-        Ok(())
-    })
 }
 
 #[cfg(test)]
 #[path = "secrets_tests.rs"]
-mod tests;
+pub(crate) mod tests;

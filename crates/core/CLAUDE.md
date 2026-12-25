@@ -66,7 +66,8 @@ crates/core/
 │   │                         opened it, else memory, NEVER a file in clear text. REFRESH_TOKENS
 │   │                         (OAuth), APP_PASSWORDS (tokens); memory read first; an open vault
 │   │                         that can't be read is an error, never the keyring's older copy
-│   │                         (#241); an older config's clear-text copy is moved out on first read;
+│   │                         (#241); an older config's clear-text copies are moved out together before
+│   │                         accounts are resolved (clear_text.rs);
 │   │                         MultiAccountFileConfig::save refuses to write one. storage() tells a
 │   │                         frontend whether to ask for the vault's passphrase (#151)
 │   ├── vault.rs            — A host with no keyring (#151): vault.key (an age key under the

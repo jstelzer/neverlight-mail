@@ -84,8 +84,8 @@ pub enum AuthBackend {
     #[serde(rename = "keyring")]
     Keyring,
     /// An app password in clear text, from older versions. Only ever read:
-    /// the first read moves it to the keyring (or memory) and rewrites the
-    /// account as `keyring` (`secrets`). Nothing writes it.
+    /// `clear_text` moves it to the keyring (or memory) and rewrites the
+    /// account as `keyring`. Nothing writes it.
     #[serde(rename = "plaintext")]
     Plaintext { value: String },
     /// OAuth 2.0 credentials. Refresh token in keyring, client_id in config.
@@ -101,7 +101,7 @@ pub enum AuthBackend {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         scope: Option<String>,
         /// A refresh token in clear text, from older versions. Only ever
-        /// read, then moved out (`secrets`). Nothing writes it.
+        /// read, then moved out (`clear_text`). Nothing writes it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         refresh_token_plaintext: Option<String>,
     },
@@ -179,8 +179,7 @@ impl MultiAccountFileConfig {
         let after = multi.to_json()?;
         if after != before {
             // A credential never reaches the disk unencrypted (`secrets`).
-            // Reading moves old clear-text secrets out first, so this only
-            // stops a bug.
+            // `clear_text` moves an older version's out first.
             multi.check_no_clear_text()?;
             atomic_write(&path, after.as_bytes())
                 .map_err(|e| format!("Failed to save config: {e}"))?;

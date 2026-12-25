@@ -14,6 +14,7 @@ mod engine {
     pub(crate) mod backfill;
     pub(crate) mod blob;
     pub(crate) mod capabilities;
+    pub(crate) mod clear_text;
     pub(crate) mod client;
     pub(crate) mod config;
     pub(crate) mod contacts;
