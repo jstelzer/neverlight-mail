@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use crate::engine::secrets::SecretStore;
+use crate::engine::secrets::{Issued, SecretStore};
 use crate::test_http::Step;
 
 /// Whether writes to the store work.
@@ -32,8 +32,12 @@ impl Memory {
         }
     }
 
+    /// The stored token, without its grant.
     pub(crate) fn stored(&self, account_id: &str) -> Option<String> {
-        self.tokens.lock().unwrap().get(account_id).cloned()
+        let tokens = self.tokens.lock().unwrap();
+        tokens
+            .get(account_id)
+            .map(|secret| Issued::token_in(secret))
     }
 }
 
@@ -42,7 +46,7 @@ impl SecretStore for Memory {
         if self.reads_fail {
             return Err("keychain locked".into());
         }
-        Ok(self.stored(account_id))
+        Ok(self.tokens.lock().unwrap().get(account_id).cloned())
     }
     fn set(&self, account_id: &str, token: &str) -> Result<(), String> {
         match self.writes {

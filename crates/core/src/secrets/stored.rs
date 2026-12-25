@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use super::{Backing, Held, IssuedTo, SecretStore};
+use super::{Backing, BareGrant, Held, SecretStore};
 use crate::engine::clear_text;
 use crate::engine::vault::VaultError;
 
@@ -41,8 +41,6 @@ pub(crate) struct Stored<B: Backing> {
     /// Keys that may still have a dead secret stored, or whose newest one only
     /// memory has: `finish_discard`.
     unfinished: Mutex<HashSet<String>>,
-    /// The secret this process last used, and the grant it was issued to.
-    issued: Mutex<HashMap<String, (String, IssuedTo)>>,
 }
 
 /// `None`: not looked at yet.
@@ -101,7 +99,6 @@ impl<B: Backing> Stored<B> {
             in_doubt: Mutex::default(),
             dead: Mutex::default(),
             unfinished: Mutex::default(),
-            issued: Mutex::default(),
         }
     }
 
@@ -365,15 +362,26 @@ impl<B: Backing> SecretStore for Stored<B> {
         self.delete_dead(key)
     }
 
-    fn issued_to(&self, key: &str, secret: &str) -> Result<Option<IssuedTo>, String> {
-        match locked(&self.issued).get(key) {
-            Some((used, grant)) if used == secret => Ok(Some(grant.clone())),
-            _ => self.backing.saved_grant(key),
+    fn bare_grant(&self, key: &str) -> Result<BareGrant, String> {
+        match self.backing.vault_hidden() {
+            true => Ok(BareGrant::Unknown),
+            false => self.backing.bare_grant(key),
         }
     }
 
-    fn note_issued(&self, key: &str, secret: &str, grant: IssuedTo) {
-        locked(&self.issued).insert(key.into(), (secret.into(), grant));
+    fn others(&self, key: &str, secret: &str) -> Result<Vec<String>, String> {
+        let keyring = match self.in_keyring(key) {
+            Err(e) if self.nowhere_to_look(&e) => None,
+            read => read?,
+        };
+        let stored = [self.in_vault(key)?, keyring];
+        let other = |s: &String| s != secret && !self.is_dead(key, s);
+        Ok(stored.into_iter().flatten().filter(other).collect())
+    }
+
+    fn set_aside(&self, key: &str, secret: &str) {
+        self.bury(key, [secret.to_owned()]);
+        self.memory().retain(|of, ours| of != key || ours != secret);
     }
 
     fn discard(&self, key: &str) -> Result<(), String> {

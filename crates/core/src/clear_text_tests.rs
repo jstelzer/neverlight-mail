@@ -29,6 +29,7 @@ fn browser(id: &str, secret: Option<&str>) -> FileAccountConfig {
             token_endpoint: "https://mail.example/token".into(),
             scope: None,
             refresh_token_plaintext: secret.map(Into::into),
+            tokens_carry_grant: false,
         },
     )
 }

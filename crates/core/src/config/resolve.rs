@@ -10,7 +10,7 @@ use super::file::{
 use crate::engine::account_identity::Unconfirmed;
 use crate::engine::clear_text;
 use crate::engine::keyring::password_key;
-use crate::engine::secrets::{APP_PASSWORDS, REFRESH_TOKENS, SecretStore};
+use crate::engine::secrets::{APP_PASSWORDS, Issued, REFRESH_TOKENS, SecretStore};
 
 /// What the dialog needs to show when credentials can't be resolved automatically.
 #[derive(Debug, Clone)]
@@ -240,7 +240,7 @@ fn resolve_account(fac: &FileAccountConfig) -> Result<AccountConfig, String> {
                 issuer.clone(),
                 client_id.clone(),
                 token_endpoint.clone(),
-                refresh_token,
+                Issued::token_in(&refresh_token),
                 resource.clone(),
                 scope.clone(),
             ))

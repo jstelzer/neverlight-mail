@@ -55,6 +55,7 @@ fn an_oauth_backend_keeps_its_scope_and_older_files_have_none() {
         token_endpoint: "https://auth.fastmail.com/token".into(),
         scope: Some("urn:ietf:params:oauth:scope:mail".into()),
         refresh_token_plaintext: None,
+        tokens_carry_grant: false,
     };
     let json = serde_json::to_string(&backend).unwrap();
     let AuthBackend::OAuth { scope, .. } = serde_json::from_str(&json).unwrap() else {
@@ -79,6 +80,7 @@ fn auth_backend_oauth_roundtrips() {
         token_endpoint: "https://auth.fastmail.com/token".into(),
         scope: None,
         refresh_token_plaintext: None,
+        tokens_carry_grant: false,
     };
     let json = serde_json::to_string(&backend).unwrap();
     assert!(json.contains(r#""backend":"oauth""#));

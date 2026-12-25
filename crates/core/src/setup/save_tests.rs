@@ -3,7 +3,7 @@ use super::*;
 use crate::engine::account_identity::ServerIdentity;
 use crate::engine::config::AccountConfig;
 use crate::engine::error::ConnectError;
-use crate::engine::secrets::saved_grant_in;
+use crate::engine::secrets::{BareGrant, bare_grant_in};
 use crate::engine::session::JmapSession;
 use crate::test_http;
 use crate::test_secrets::Memory;
@@ -32,6 +32,7 @@ fn browser(id: &str) -> FileAccountConfig {
         token_endpoint: "https://auth.example/token".into(),
         scope: None,
         refresh_token_plaintext: None,
+        tokens_carry_grant: false,
     };
     account(id, auth)
 }
@@ -128,15 +129,9 @@ async fn a_reauthorization_of_the_same_mailbox_replaces_the_grant() {
 
     assert_eq!(tokens.stored("a").as_deref(), Some("new-token"));
     assert_eq!(client_id(&dir), "new-client");
-    // What a client still running sends the new token with.
-    let saved = saved_grant_in(&dir, "a").expect("read").expect("a's");
-    let new = grant();
-    assert_eq!(
-        (saved.client_id, saved.token_endpoint, saved.resource),
-        (new.client_id, new.token_endpoint, new.resource)
-    );
-    assert_eq!(saved.scope, Some(new.scope));
-    assert_eq!(saved_grant_in(&dir, "gone"), Ok(None));
+    // A token from before it isn't this grant's.
+    assert_eq!(bare_grant_in(&dir, "a"), Ok(BareGrant::Unknown));
+    assert_eq!(bare_grant_in(&dir, "gone"), Ok(BareGrant::Unknown));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -271,3 +266,6 @@ async fn a_refused_connect_sends_nothing_of_the_accounts() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[path = "save_pairing_tests.rs"]
+mod pairing;

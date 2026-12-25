@@ -11,7 +11,9 @@ use crate::engine::config::{
     PasswordBackend, config_dir, new_account_id,
 };
 use crate::engine::keyring::password_key;
-use crate::engine::secrets::{APP_PASSWORDS, REFRESH_TOKENS, SecretStore, store_for};
+use crate::engine::secrets::{
+    APP_PASSWORDS, Issued, IssuedTo, REFRESH_TOKENS, SecretStore, store_for,
+};
 
 /// What the user chose on the confirm step.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,7 +77,7 @@ pub fn save_new_account(verified: Verified, choices: AccountChoices) -> Result<A
         ),
         Credential::OAuth(grant) => {
             let auth = oauth_backend(&grant);
-            (&*REFRESH_TOKENS, id.clone(), grant.refresh_token, auth)
+            (&*REFRESH_TOKENS, id.clone(), refresh_secret(&grant)?, auth)
         }
     };
     let label = match choices.label.trim() {
@@ -122,7 +124,7 @@ fn save_reauth_in(
     store_for(
         refresh_tokens,
         account_id,
-        &reauth.grant.refresh_token,
+        &refresh_secret(&reauth.grant)?,
         || {
             MultiAccountFileConfig::update_in(dir, |multi| {
                 let current = multi.account_mut(account_id)?;
@@ -135,6 +137,20 @@ fn save_reauth_in(
     )
 }
 
+/// What's stored of a grant: its refresh token, with what it was issued to.
+fn refresh_secret(grant: &OAuthGrant) -> Result<String, String> {
+    let issued = Issued {
+        token: grant.refresh_token.clone(),
+        grant: IssuedTo {
+            token_endpoint: grant.token_endpoint.clone(),
+            client_id: grant.client_id.clone(),
+            resource: grant.resource.clone(),
+            scope: Some(grant.scope.clone()),
+        },
+    };
+    issued.secret()
+}
+
 /// What the config file keeps of a grant: not its tokens.
 fn oauth_backend(grant: &OAuthGrant) -> PasswordBackend {
     PasswordBackend::OAuth {
@@ -144,6 +160,7 @@ fn oauth_backend(grant: &OAuthGrant) -> PasswordBackend {
         token_endpoint: grant.token_endpoint.clone(),
         scope: Some(grant.scope.clone()),
         refresh_token_plaintext: None,
+        tokens_carry_grant: true,
     }
 }
 

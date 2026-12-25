@@ -37,6 +37,17 @@ fn issued(endpoint: &str, client: &str) -> IssuedTo {
     }
 }
 
+/// `token` as it's stored, with its grant.
+fn kept(token: &str, grant: &IssuedTo) -> String {
+    let token = token.into();
+    let grant = grant.clone();
+    Issued { token, grant }.secret().unwrap()
+}
+
+fn token_in(store: &Stored<impl Backing>, id: &str) -> Option<String> {
+    store.get(id).unwrap().map(|s| Issued::token_in(&s))
+}
+
 /// As a running client asks: with the grant it read when it started.
 async fn refresh_as<B: Backing>(
     store: &Stored<B>,
@@ -62,21 +73,21 @@ async fn each_token_is_sent_as_the_client_it_was_issued_to() {
     let (base, mut bodies) = serve_each(steps).await;
     let old = issued(&format!("{base}/token"), "old");
     let fake = Fake::default();
-    *fake.saved.lock().unwrap() = Some(old.clone());
     fake.open_vault();
     fake.broken(true);
     let ours = Stored::new(&fake);
-    ours.set("two-clients", "r1").unwrap();
+    ours.set("two-clients", &kept("r1", &old)).unwrap();
 
-    // Issued before the other sign-in, so it's known to be the old client's.
     refresh_as(&ours, "two-clients", &old).await.expect("r1");
     assert_eq!(next(&mut bodies), sent("r1", "old"));
 
     fake.broken(false);
     Stored::new(VaultShut(&fake))
-        .set("two-clients", "theirs")
+        .set(
+            "two-clients",
+            &kept("theirs", &issued(&old.token_endpoint, "new")),
+        )
         .unwrap();
-    *fake.saved.lock().unwrap() = Some(issued(&old.token_endpoint, "new"));
 
     let refused = refresh_as(&ours, "two-clients", &old).await;
     assert!(matches!(refused, Err(ConnectError::Refresh(_))));
@@ -85,7 +96,7 @@ async fn each_token_is_sent_as_the_client_it_was_issued_to() {
     let fresh = refresh_as(&ours, "two-clients", &old).await;
     assert_eq!(fresh.expect("theirs works").access_token, "b2");
     assert_eq!(next(&mut bodies), sent("theirs", "new"));
-    let stored = Stored::new(&fake).get("two-clients").unwrap();
+    let stored = token_in(&Stored::new(&fake), "two-clients");
     assert_eq!(stored.as_deref(), Some("theirs2"));
 }
 
@@ -99,8 +110,9 @@ async fn a_newer_sign_ins_token_goes_only_to_its_own_endpoint() {
     let fake = Fake::default();
     let ours = Stored::new(&fake);
     ours.set("moved", "r1").unwrap();
-    Stored::new(&fake).set("moved", "theirs").unwrap();
-    *fake.saved.lock().unwrap() = Some(issued(&format!("{new_base}/token"), "new"));
+    let new = issued(&format!("{new_base}/token"), "new");
+    let theirs = kept("theirs", &new);
+    Stored::new(&fake).set("moved", &theirs).unwrap();
 
     refresh_as(&ours, "moved", &old).await.expect("theirs");
 

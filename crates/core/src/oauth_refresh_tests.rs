@@ -343,7 +343,12 @@ fn scope_sent(body: &[u8]) -> String {
 /// narrow the grant; an account from before it was kept asks for mail.
 #[tokio::test]
 async fn a_renewal_asks_for_the_scope_the_sign_in_was_granted() {
-    let (base, mut bodies) = serve_each(vec![tokens("a2", "r2"), tokens("a3", "r3")]).await;
+    let (base, mut bodies) = serve_each(vec![
+        tokens("a2", "r2"),
+        tokens("a3", "r3"),
+        tokens("a4", "r4"),
+    ])
+    .await;
     let endpoint = format!("{base}/token");
     let store = Memory::holding("scoped", "r1");
     let granted = "urn:ietf:params:oauth:scope:mail https://www.fastmail.com/dev/maskedemail";
@@ -355,9 +360,16 @@ async fn a_renewal_asks_for_the_scope_the_sign_in_was_granted() {
     refresh(&scoped, &store).await.expect("refreshed");
     assert_eq!(scope_sent(&bodies.recv().await.unwrap()), granted);
 
-    refresh(&grant("scoped", &endpoint), &store)
-        .await
-        .expect("refreshed");
+    // Renewed again as an app that read the config before the sign-in would:
+    // the token keeps its own.
+    let older = grant("scoped", &endpoint);
+    refresh(&older, &store).await.expect("refreshed");
+    assert_eq!(scope_sent(&bodies.recv().await.unwrap()), granted);
+
+    // Signed in before the scope was kept: mail only.
+    let store = Memory::holding("unscoped", "r1");
+    let unscoped = grant("unscoped", &endpoint);
+    refresh(&unscoped, &store).await.expect("refreshed");
     assert_eq!(scope_sent(&bodies.recv().await.unwrap()), OAUTH_SCOPE);
 }
 

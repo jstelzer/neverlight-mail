@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{Backing, IssuedTo};
+use super::{Backing, BareGrant, IssuedTo};
 use crate::engine::config::{AuthBackend, MultiAccountFileConfig, config_dir};
 use crate::engine::keyring;
 use crate::engine::vault::{VAULT, VaultError};
@@ -29,8 +29,11 @@ impl Backing for RefreshTokens {
     fn vault_delete(&self, account_id: &str) -> Result<(), VaultError> {
         VAULT.delete(&keyring::refresh_key(account_id))
     }
-    fn saved_grant(&self, account_id: &str) -> Result<Option<IssuedTo>, String> {
-        saved_grant_in(&config_dir(), account_id)
+    fn bare_grant(&self, account_id: &str) -> Result<BareGrant, String> {
+        bare_grant_in(&config_dir(), account_id)
+    }
+    fn vault_hidden(&self) -> bool {
+        VAULT.exists() && matches!(VAULT.get(""), Err(VaultError::Shut))
     }
     /// In the config file, unless it can't say (none, or unreadable).
     fn account_exists(&self, account_id: &str) -> bool {
@@ -45,26 +48,27 @@ impl Backing for RefreshTokens {
     }
 }
 
-/// The grant `config.json` in `dir` has for the account.
-pub(crate) fn saved_grant_in(dir: &Path, account_id: &str) -> Result<Option<IssuedTo>, String> {
+/// The grant `config.json` in `dir` has for the account, if a token without
+/// one may go with it.
+pub(crate) fn bare_grant_in(dir: &Path, account_id: &str) -> Result<BareGrant, String> {
     let config = MultiAccountFileConfig::load_in(dir)?.unwrap_or_default();
     let account = config.accounts.into_iter().find(|a| a.id == account_id);
-    let Some(AuthBackend::OAuth {
-        client_id,
-        resource,
-        token_endpoint,
-        scope,
-        ..
-    }) = account.map(|a| a.auth)
-    else {
-        return Ok(None);
-    };
-    Ok(Some(IssuedTo {
-        token_endpoint,
-        client_id,
-        resource,
-        scope,
-    }))
+    Ok(match account.map(|a| a.auth) {
+        Some(AuthBackend::OAuth {
+            client_id,
+            resource,
+            token_endpoint,
+            scope,
+            tokens_carry_grant: false,
+            ..
+        }) => BareGrant::Saved(IssuedTo {
+            token_endpoint,
+            client_id,
+            resource,
+            scope,
+        }),
+        _ => BareGrant::Unknown,
+    })
 }
 
 /// App passwords and API tokens: keyring entries by `username@server`.

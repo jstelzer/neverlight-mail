@@ -24,13 +24,19 @@ pub(crate) struct Fake {
     /// The host has no keyring at all.
     pub(crate) no_keyring: std::sync::atomic::AtomicBool,
     pub(crate) lock_dir: Option<PathBuf>,
-    /// The config file's grant.
-    pub(crate) saved: Mutex<Option<IssuedTo>>,
+    /// Where the config file is, if there's one.
+    config: Option<PathBuf>,
     /// The account was removed from it.
     pub(crate) removed: std::sync::atomic::AtomicBool,
 }
 
 impl Fake {
+    pub(crate) fn with_config(dir: &std::path::Path) -> Self {
+        Self {
+            config: Some(dir.into()),
+            ..Self::default()
+        }
+    }
     pub(crate) fn unreadable_vault(&self) {
         self.vault_reads(false);
     }
@@ -77,8 +83,11 @@ impl Backing for &Fake {
     fn account_exists(&self, _: &str) -> bool {
         !self.removed.load(std::sync::atomic::Ordering::SeqCst)
     }
-    fn saved_grant(&self, _: &str) -> Result<Option<IssuedTo>, String> {
-        Ok(self.saved.lock().unwrap().clone())
+    fn bare_grant(&self, id: &str) -> Result<BareGrant, String> {
+        match &self.config {
+            Some(dir) => bare_grant_in(dir, id),
+            None => Ok(BareGrant::AsAsked),
+        }
     }
     fn keyring_get(&self, id: &str) -> Result<Option<String>, String> {
         self.is_broken()?;
@@ -285,6 +294,7 @@ fn oauth(plaintext: Option<&str>) -> AuthBackend {
         token_endpoint: "https://mail.example/token".into(),
         scope: None,
         refresh_token_plaintext: plaintext.map(Into::into),
+        tokens_carry_grant: false,
     }
 }
 
