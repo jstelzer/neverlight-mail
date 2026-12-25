@@ -271,6 +271,20 @@ impl<B: Backing> Stored<B> {
         locked(&self.seen).insert(key.into(), Some(secret.into()));
     }
 
+    /// Discard a refused secret, the keyring's first. If that can't be deleted
+    /// now, a vault's stays, though it's dead: it says the keyring's is older
+    /// (storing one there deletes the vault's), in the next run too.
+    fn discard_dead(&self, key: &str) -> Result<(), String> {
+        match self.backing.keyring_delete(key) {
+            Err(e) if !self.backing.keyring_missing() => {
+                self.memory().remove(key);
+                self.decided(key);
+                Err(e)
+            }
+            _ => self.discard(key),
+        }
+    }
+
     /// Whatever the config file has is older than what's done here now, and
     /// any doubt is settled.
     fn decided(&self, key: &str) {
@@ -369,14 +383,14 @@ impl<B: Backing> SecretStore for Stored<B> {
             .or_default()
             .extend(replaced.into_iter().chain([refused.to_owned()]));
         let Some(ours) = ours else {
-            return self.discard(key);
+            return self.discard_dead(key);
         };
         let ours_is_newest = match self.look(key) {
             Ok(stored) => !self.may_be_newer(key, &stored, &ours),
             Err(e) => self.nowhere_to_look(&e),
         };
         if ours_is_newest {
-            return self.discard(key);
+            return self.discard_dead(key);
         }
         // Another process's may be newer: the next try uses it, once it can be
         // read and if it isn't one of the dead.
@@ -389,7 +403,7 @@ impl<B: Backing> SecretStore for Stored<B> {
             return Ok(());
         }
         match self.look(key)? {
-            Some(stored) if self.is_dead(key, &stored) => self.discard(key),
+            Some(stored) if self.is_dead(key, &stored) => self.discard_dead(key),
             _ => Ok(()),
         }
     }

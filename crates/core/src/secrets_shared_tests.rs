@@ -127,3 +127,43 @@ fn an_unreadable_vault_is_neither_written_nor_deleted_from() {
         assert_eq!(fake.in_vault("a").as_deref(), Some("theirs"));
     }
 }
+
+/// The vault took a newer one while the keyring was locked, with an older one
+/// in it, and that newer one is refused before the unlock: the older one never
+/// comes back, in this run or the next, but a later sign-in stays.
+#[test]
+fn a_refused_vault_secret_doesnt_uncover_the_keyrings_older_one() {
+    for (restarts, theirs) in [
+        (false, None),
+        (true, None),
+        (false, Some("theirs")),
+        (true, Some("theirs")),
+    ] {
+        let fake = Fake::default();
+        Stored::new(&fake).set("a", "r0").unwrap();
+        fake.open_vault();
+        fake.broken(true);
+        Stored::new(&fake).set("a", "r1").unwrap();
+        assert_eq!(fake.in_vault("a").as_deref(), Some("r1"));
+
+        let mut ours = Stored::new(&fake);
+        ours.discard_refused("a", "r1").unwrap_err();
+        assert_eq!(ours.get("a"), Ok(None), "asks to sign in");
+        fake.broken(false);
+        if let Some(theirs) = theirs {
+            Stored::new(&fake).set("a", theirs).unwrap();
+        }
+        if restarts {
+            // It tries the vault's again, which is refused again.
+            ours = Stored::new(&fake);
+            ours.discard_refused("a", "r1").unwrap();
+        } else {
+            assert_eq!(ours.get("a").unwrap().as_deref(), theirs);
+            ours.finish_discard("a").unwrap();
+        }
+
+        assert_eq!(ours.get("a").unwrap().as_deref(), theirs);
+        assert_eq!(Stored::new(&fake).get("a").unwrap().as_deref(), theirs);
+        assert_eq!(fake.in_vault("a"), None);
+    }
+}
