@@ -240,20 +240,26 @@ async fn an_older_keyring_token_isnt_taken_for_a_later_sign_in() {
     assert_eq!(in_keyring.as_deref(), Some("r0"), "not ours to delete");
 }
 
-/// A sign-in only memory has, made while the renewal waited, stays when the
-/// renewal then can't have the lock.
+/// A sign-in made here while the renewal waited, whether the keyring took it
+/// or only memory has it, stays when the renewal then can't have the lock.
 #[tokio::test]
 async fn a_replacement_kept_for_now_isnt_kept_over_a_sign_in() {
-    let fake = Fake::default();
-    fake.broken(true);
-    let store = Stored::new(&fake);
-    store.set("signed-in", "r1").unwrap();
-    store.set("signed-in", "theirs").unwrap();
+    for broken in [true, false] {
+        let fake = Fake::default();
+        fake.broken(broken);
+        let store = Stored::new(&fake);
+        store.set("signed-in", "r1").unwrap();
+        store.set("signed-in", "theirs").unwrap();
 
-    assert!(store.keep_for_now("signed-in", "r1", "r2"));
+        assert!(store.keep_for_now("signed-in", "r1", "r2"));
 
-    let used = store.get("signed-in").unwrap();
-    assert_eq!(used.as_deref(), Some("theirs"));
+        let used = store.get("signed-in").unwrap();
+        assert_eq!(used.as_deref(), Some("theirs"), "keyring broken: {broken}");
+        fake.broken(false);
+        store.finish_discard("signed-in").unwrap();
+        let stored = Stored::new(&fake).get("signed-in").unwrap();
+        assert_eq!(stored.as_deref(), Some("theirs"));
+    }
 }
 
 /// The credential's lock can't be had when the server refuses the token: it
