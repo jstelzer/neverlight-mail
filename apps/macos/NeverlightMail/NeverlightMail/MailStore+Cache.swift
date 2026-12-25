@@ -208,8 +208,9 @@ extension MailStore {
         var inboxNew: UInt32 = 0
         var totalInboxUnread = 0
         for (accountId, accountFolders) in folders {
+            let inbox = FolderInfo.inbox(in: accountFolders)
             for folder in accountFolders {
-                let isInbox = folder.role == "inbox" || folder.name.uppercased() == "INBOX"
+                let isInbox = folder == inbox
                 if isInbox { totalInboxUnread += Int(folder.unreadCount) }
                 let previous = baseline["\(folder.mailboxId)-\(accountId)"] ?? 0
                 guard !pushed.contains(accountId), folder.unreadCount > previous else { continue }

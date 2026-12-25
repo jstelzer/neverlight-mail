@@ -68,7 +68,7 @@ extension MailStore {
         if let firstAccount = accounts.first,
             let folders = foldersByAccount[firstAccount.id]
         {
-            selectedFolder = folders.first(where: { $0.name.uppercased() == "INBOX" }) ?? folders.first
+            selectedFolder = FolderInfo.inbox(in: folders) ?? folders.first
         } else {
             selectedFolder = nil
         }

@@ -86,7 +86,30 @@ final class PushAppDelegate: NSObject, UIApplicationDelegate {
 }
 #endif
 
+/// Hosted unit tests must choose their scene before the real app creates
+/// its state, update checker, push delegate or initial connection (#385).
 @main
+@MainActor
+enum MailLaunch {
+    static let isUnitTest =
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        || NSClassFromString("XCTestCase") != nil
+
+    static func main() {
+        if isUnitTest {
+            UnitTestHost.main()
+        } else {
+            NeverlightMailApp.main()
+        }
+    }
+}
+
+private struct UnitTestHost: App {
+    var body: some Scene {
+        WindowGroup { EmptyView() }
+    }
+}
+
 struct NeverlightMailApp: App {
     // Static so the weak reference from UNUserNotificationCenter survives
     // App struct re-creation by SwiftUI.
