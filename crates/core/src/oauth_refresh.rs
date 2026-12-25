@@ -236,6 +236,8 @@ fn give_up(
     e: OAuthError,
 ) -> ConnectError {
     if revoked(&e) {
+        // First: without the lock it can't be deleted, but isn't sent again.
+        store.never_use(account_id, refused);
         let discarded = store
             .lock(account_id)
             .and_then(|_held_still| store.discard_refused(account_id, refused));

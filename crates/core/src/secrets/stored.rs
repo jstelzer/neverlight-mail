@@ -42,10 +42,16 @@ pub(crate) struct Stored<B: Backing> {
     issued: Mutex<HashMap<String, (String, IssuedTo)>>,
 }
 
+/// `None`: not looked at yet.
 #[derive(Clone, Default)]
 struct Seen {
-    vault: Option<String>,
-    keyring: Option<String>,
+    vault: Option<Option<String>>,
+    keyring: Option<Option<String>>,
+}
+
+/// Whether what a place has `now` was put there since it was last `seen`.
+fn put_since(seen: &Option<Option<String>>, now: &Option<String>) -> bool {
+    now.is_some() && seen.as_ref().is_some_and(|seen| seen != now)
 }
 
 /// Why what's stored couldn't be read.
@@ -119,20 +125,14 @@ impl<B: Backing> Stored<B> {
             read => read.map_err(|e| Unread::Vault(e.to_string()))?,
         };
         let mut seen = locked(&self.seen);
-        seen.entry(key.into())
-            .or_default()
-            .vault
-            .clone_from(&secret);
+        seen.entry(key.into()).or_default().vault = Some(secret.clone());
         Ok(secret)
     }
 
     fn in_keyring(&self, key: &str) -> Result<Option<String>, Unread> {
         let secret = self.backing.keyring_get(key).map_err(Unread::Keyring)?;
         let mut seen = locked(&self.seen);
-        seen.entry(key.into())
-            .or_default()
-            .keyring
-            .clone_from(&secret);
+        seen.entry(key.into()).or_default().keyring = Some(secret.clone());
         Ok(secret)
     }
 
@@ -185,7 +185,8 @@ impl<B: Backing> Stored<B> {
                     log::warn!("Couldn't delete the vault's older copy of {key}: {e}");
                 }
                 self.memory().remove(key);
-                locked(&self.seen).entry(key.into()).or_default().keyring = Some(secret.into());
+                locked(&self.seen).entry(key.into()).or_default().keyring =
+                    Some(Some(secret.into()));
             }
             Err(keyring) => {
                 log::warn!("Keyring unavailable ({keyring})");
@@ -199,7 +200,7 @@ impl<B: Backing> Stored<B> {
         match self.backing.vault_set(key, secret) {
             Ok(()) => {
                 self.memory().remove(key);
-                locked(&self.seen).entry(key.into()).or_default().vault = Some(secret.into());
+                locked(&self.seen).entry(key.into()).or_default().vault = Some(Some(secret.into()));
             }
             Err(vault) => {
                 log::warn!(
@@ -211,23 +212,29 @@ impl<B: Backing> Stored<B> {
         }
     }
 
-    /// Store what only memory has. If a sign-in stored another meanwhile, that
-    /// one is used from now on; if the account was removed, nothing is kept.
+    /// Store what only memory has. If a sign-in was stored meanwhile, that one
+    /// is used from now on; any other secret stays, and ours goes elsewhere.
+    /// If the account was removed, nothing is kept.
     fn store_pending(&self, key: &str) -> Result<(), String> {
         let Some(ours) = self.in_memory(key) else {
             return Ok(());
         };
-        let vault = self.in_vault(key)?;
+        if !self.account_exists(key) {
+            return self.discard(key);
+        }
+        let seen = locked(&self.seen).get(key).cloned().unwrap_or_default();
+        let theirs = |stored| self.alive(key, stored).filter(|s| *s != ours);
+        let vault = theirs(self.in_vault(key)?);
         let keyring = match self.in_keyring(key) {
             Err(e) if self.nowhere_to_look(&e) => None,
-            read => read?,
+            read => theirs(read?),
         };
-        match self.alive(key, vault).or(self.alive(key, keyring)) {
-            Some(theirs) if theirs != ours => {
-                self.memory().remove(key);
-            }
-            _ if self.account_exists(key) => self.put(key, &ours),
-            _ => {}
+        if put_since(&seen.vault, &vault) || put_since(&seen.keyring, &keyring) {
+            self.memory().remove(key);
+        } else if vault.is_none() && keyring.is_none() {
+            self.put(key, &ours);
+        } else if vault.is_none() {
+            self.put_past_keyring(key, &ours);
         }
         // Looked at again after the write, as `store_over` does (#306).
         match self.account_exists(key) {
@@ -305,7 +312,10 @@ impl<B: Backing> SecretStore for Stored<B> {
     fn set(&self, key: &str, secret: &str) -> Result<(), String> {
         self.decided(key);
         let seen = locked(&self.seen).get(key).cloned().unwrap_or_default();
-        self.bury(key, [seen.vault, seen.keyring].into_iter().flatten());
+        self.bury(
+            key,
+            [seen.vault, seen.keyring].into_iter().flatten().flatten(),
+        );
         self.bury(key, self.in_memory(key));
         if let Some(dead) = locked(&self.dead).get_mut(key) {
             dead.remove(secret);
@@ -358,19 +368,25 @@ impl<B: Backing> SecretStore for Stored<B> {
     fn keep_for_now(&self, key: &str, current: &str, new: &str) -> bool {
         self.bury(key, [current.to_owned()]);
         locked(&self.unfinished).insert(key.into());
-        log::warn!("Keeping the renewed credential for {key} in memory for now");
-        self.memory().insert(key.into(), new.into());
-        self.decided(key);
+        // Not over a sign-in only memory has, nor for a removed account.
+        let replaced = self.in_memory(key).is_none_or(|ours| ours == current);
+        if replaced && !locked(&self.in_doubt).contains(key) && self.account_exists(key) {
+            log::warn!("Keeping the renewed credential for {key} in memory for now");
+            self.memory().insert(key.into(), new.into());
+            self.decided(key);
+        }
         true
     }
 
-    fn discard_refused(&self, key: &str, refused: &str) -> Result<(), String> {
-        // Before anything can fail: a try that couldn't delete it must not
-        // lead to another with it.
+    fn never_use(&self, key: &str, refused: &str) {
         self.bury(key, [refused.to_owned()]);
         self.memory()
             .retain(|of, secret| of != key || secret != refused);
         locked(&self.unfinished).insert(key.into());
+    }
+
+    fn discard_refused(&self, key: &str, refused: &str) -> Result<(), String> {
+        self.never_use(key, refused);
         self.delete_dead(key)
     }
 

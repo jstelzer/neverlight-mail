@@ -215,3 +215,77 @@ async fn a_token_replaced_while_the_lock_is_unavailable_isnt_sent_again() {
     assert_eq!(stored.as_deref(), Some("r2"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The keyring has a token from before the vault's, which this process never
+/// read: it isn't taken for a later sign-in once the vault is back.
+#[tokio::test]
+async fn an_older_keyring_token_isnt_taken_for_a_later_sign_in() {
+    let fake = Fake::default();
+    Stored::new(&fake).set("older", "r0").unwrap();
+    fake.open_vault();
+    fake.broken(true);
+    Stored::new(&fake).set("older", "r1").unwrap();
+    fake.broken(false);
+    let store = Stored::new(&fake);
+    assert_eq!(store.get("older").unwrap().as_deref(), Some("r1"));
+
+    fake.vault_reads(false);
+    store_over(&store, "older", "r1", "r2").unwrap();
+    fake.vault_reads(true);
+    store.finish_discard("older").unwrap();
+
+    assert_eq!(store.get("older").unwrap().as_deref(), Some("r2"));
+    assert_eq!(fake.in_vault("older").as_deref(), Some("r2"));
+    let in_keyring = Stored::new(VaultShut(&fake)).get("older").unwrap();
+    assert_eq!(in_keyring.as_deref(), Some("r0"), "not ours to delete");
+}
+
+/// A sign-in only memory has, made while the renewal waited, stays when the
+/// renewal then can't have the lock.
+#[tokio::test]
+async fn a_replacement_kept_for_now_isnt_kept_over_a_sign_in() {
+    let fake = Fake::default();
+    fake.broken(true);
+    let store = Stored::new(&fake);
+    store.set("signed-in", "r1").unwrap();
+    store.set("signed-in", "theirs").unwrap();
+
+    assert!(store.keep_for_now("signed-in", "r1", "r2"));
+
+    let used = store.get("signed-in").unwrap();
+    assert_eq!(used.as_deref(), Some("theirs"));
+}
+
+/// The credential's lock can't be had when the server refuses the token: it
+/// isn't sent again, and is deleted once the lock works.
+#[tokio::test]
+async fn a_token_refused_while_the_lock_is_unavailable_isnt_sent_again() {
+    let (base, mut bodies) = serve_each(vec![tokens("a9", "r9")]).await;
+    let grant = issued(&format!("{base}/token"), "client");
+    let dir = std::env::temp_dir().join(format!("nl-refused-lock-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut fake = Fake::default();
+    Stored::new(&fake).set("refused", "r1").unwrap();
+    // A file, so no lock file can be made in it.
+    let lock_dir = dir.join("file");
+    std::fs::write(&lock_dir, "").unwrap();
+    fake.lock_dir = Some(lock_dir.clone());
+    let store = Stored::new(&fake);
+    let invalid = OAuthError::Token {
+        status: 400,
+        error: Some("invalid_grant".into()),
+        description: None,
+    };
+
+    give_up(&store, "refused", "r1", invalid);
+    let stored = Stored::new(&fake).get("refused").unwrap();
+    assert_eq!(stored.as_deref(), Some("r1"), "couldn't be deleted");
+
+    std::fs::remove_file(&lock_dir).unwrap();
+    std::fs::create_dir(&lock_dir).unwrap();
+    let signed_out = refresh_as(&store, "refused", &grant).await;
+    assert!(matches!(signed_out, Err(ConnectError::SignedOut)));
+    assert_eq!(next(&mut bodies), None);
+    assert_eq!(Stored::new(&fake).get("refused"), Ok(None));
+    let _ = std::fs::remove_dir_all(&dir);
+}

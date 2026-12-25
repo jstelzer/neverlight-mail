@@ -89,6 +89,11 @@ pub(crate) trait SecretStore: Sync {
         false
     }
 
+    /// The server refused `refused` for good: don't use it again, wherever it's
+    /// stored. Needs no `lock`, so it can't fail; `discard_refused` or
+    /// `finish_discard` then deletes it.
+    fn never_use(&self, _key: &str, _refused: &str) {}
+
     /// The server refused `refused` for good: discard it, but nothing another
     /// process may have stored since. Call it under `lock`.
     fn discard_refused(&self, key: &str, refused: &str) -> Result<(), String> {
