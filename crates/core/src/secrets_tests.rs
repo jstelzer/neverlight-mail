@@ -181,7 +181,10 @@ fn a_shut_vault_leaves_it_in_memory_as_before() {
 
     stored.set("a", "r1").unwrap();
 
-    assert_eq!(stored.memory().get("a").map(String::as_str), Some("r1"));
+    assert_eq!(
+        stored.memory().get("a").map(|m| m.secret.as_str()),
+        Some("r1")
+    );
 }
 
 /// A secret is in one place: the keyring taking it again deletes the
@@ -358,4 +361,82 @@ fn a_credential_that_cant_be_locked_isnt_stored() {
 
     assert_eq!(stored.get("a"), Ok(None));
     let _ = std::fs::remove_file(not_a_dir);
+}
+
+/// Ours is in memory from an outage, and another process has stored `theirs`
+/// since (`None`: nobody has, so the keyring still has the one ours replaced).
+fn after_an_outage<'a>(fake: &'a Fake, theirs: Option<&str>) -> Stored<&'a Fake> {
+    let ours = Stored::new(fake);
+    ours.set("a", "r1").unwrap();
+    fake.broken(true);
+    ours.set("a", "r2").unwrap();
+    fake.broken(false);
+    if let Some(theirs) = theirs {
+        Stored::new(fake).set("a", theirs).unwrap();
+    }
+    ours
+}
+
+#[test]
+fn a_renewal_never_replaces_what_another_process_stored() {
+    let fake = Fake::default();
+    let ours = after_an_outage(&fake, Some("theirs"));
+    assert_eq!(ours.rotate("a", "r2", "r3"), Ok(false));
+    assert_eq!(fake.keyring.lock().unwrap()["a"], "theirs");
+    assert_eq!(ours.get("a"), Ok(None), "asks to sign in");
+
+    // Known to be newer than what's stored: it goes there.
+    let fake = Fake::default();
+    let ours = after_an_outage(&fake, None);
+    assert_eq!(ours.rotate("a", "r2", "r3"), Ok(true));
+    assert_eq!(fake.keyring.lock().unwrap()["a"], "r3");
+    assert!(ours.memory().is_empty());
+
+    // Can't be read: nothing says what it holds, so memory only.
+    let fake = Fake::default();
+    let ours = after_an_outage(&fake, None);
+    fake.broken(true);
+    assert_eq!(ours.rotate("a", "r2", "r3"), Ok(true));
+    fake.broken(false);
+    assert_eq!(fake.keyring.lock().unwrap()["a"], "r1");
+    assert_eq!(ours.get("a").unwrap().as_deref(), Some("r3"));
+    assert_eq!(ours.rotate("a", "r3", "r4"), Ok(true));
+    assert_eq!(fake.keyring.lock().unwrap()["a"], "r4");
+}
+
+#[test]
+fn a_refusal_never_discards_what_another_process_stored() {
+    let fake = Fake::default();
+    let ours = after_an_outage(&fake, Some("theirs"));
+    ours.discard_refused("a", "r2").unwrap();
+    assert_eq!(fake.keyring.lock().unwrap()["a"], "theirs");
+    assert_eq!(ours.get("a").unwrap().as_deref(), Some("theirs"));
+
+    let fake = Fake::default();
+    let ours = after_an_outage(&fake, None);
+    ours.discard_refused("a", "r2").unwrap();
+    assert_eq!(ours.get("a"), Ok(None), "nor is the older one tried");
+    assert_eq!(Stored::new(&fake).get("a"), Ok(None));
+}
+
+/// Started during the outage, so it never knew what was stored.
+#[test]
+fn a_secret_from_before_anything_was_read_isnt_taken_for_newer() {
+    let fake = Fake::default();
+    Stored::new(&fake).set("a", "stored").unwrap();
+    fake.broken(true);
+    let ours = Stored::new(&fake);
+    ours.set("a", "r2").unwrap();
+    fake.broken(false);
+    assert_eq!(ours.rotate("a", "r2", "r3"), Ok(false));
+    assert_eq!(fake.keyring.lock().unwrap()["a"], "stored");
+
+    // Nothing stored: nobody's to replace.
+    let fake = Fake::default();
+    fake.broken(true);
+    let ours = Stored::new(&fake);
+    ours.set("a", "r2").unwrap();
+    fake.broken(false);
+    assert_eq!(ours.rotate("a", "r2", "r3"), Ok(true));
+    assert_eq!(fake.keyring.lock().unwrap()["a"], "r3");
 }

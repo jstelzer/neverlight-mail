@@ -258,6 +258,30 @@ final class PushRemovalTests: XCTestCase {
         XCTAssertTrue(state.needsToken, "b's prompt stays")
     }
 
+    /// While the token is stored, the same account is asked about at another
+    /// address, or the user types another token: neither is dismissed.
+    func testAPromptChangedDuringTheSaveStays() async throws {
+        let kept = KeptPush()
+        kept.identity = .success(install)
+        let state = try state(kept)
+        state.tokenStorer = { _, _, _ in }
+        let changes: [@MainActor () -> Void] = [
+            {
+                state.tokenPromptJmapUrl = "https://new.example/jmap"
+                state.tokenInput = "later"
+            },
+            { state.tokenInput = "later" },
+        ]
+        for change in changes {
+            (state.tokenPromptAccountId, state.tokenPromptJmapUrl) = ("a", "https://a.example/jmap")
+            (state.tokenInput, state.needsToken) = ("first", true)
+            state.pushUnsubscriber = { _, _ in change() }
+            _ = try await state.replaceToken()
+            XCTAssertTrue(state.needsToken)
+            XCTAssertEqual(state.tokenInput, "later")
+        }
+    }
+
     // MARK: - Off and reset
 
     func testOffIsntDoneUntilTheKeysAreDeleted() async throws {

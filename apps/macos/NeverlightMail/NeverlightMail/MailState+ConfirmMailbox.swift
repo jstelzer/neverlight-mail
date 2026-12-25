@@ -86,12 +86,14 @@ extension MailState {
     /// subscription is the old token's (#366): what's left of it, if anything.
     func replaceToken() async throws -> String? {
         // Before the first wait: another prompt may replace them.
-        let (accountId, username, url) = (tokenPromptAccountId, tokenPromptUsername, tokenPromptJmapUrl)
+        let asked = (tokenPromptAccountId, tokenPromptUsername, tokenPromptJmapUrl)
+        let (accountId, username, url) = asked
         let token = tokenInput
         let leftBehind = await releasePushSubscription(beforeReplacing: accountId)
         try tokenStorer(username, url, token)
         await newCredentialStored(accountId)
-        if tokenPromptAccountId == accountId {
+        // Another prompt, or a token typed since, stays.
+        if asked == (tokenPromptAccountId, tokenPromptUsername, tokenPromptJmapUrl), tokenInput == token {
             needsToken = false
             tokenInput = ""
         }

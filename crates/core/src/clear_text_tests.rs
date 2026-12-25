@@ -235,6 +235,33 @@ fn a_later_sign_in_elsewhere_isnt_overwritten() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The same, but the file can't be written at first, and the stored one is
+/// discarded before the retry: that doesn't make the file's one good again.
+#[test]
+fn a_retry_after_a_conflict_doesnt_bring_the_file_copy_back() {
+    let dir = old_config("conflict-retry", vec![browser("a", Some("secret-old"))]);
+    let (keyring, tokens) = (Fake::default(), Fake::default());
+    let (ours, theirs) = (Stored::new(&tokens), Stored::new(&tokens));
+    let passwords = Stored::new(&keyring);
+    tokens.broken(true);
+    ours.set("a", "ours").unwrap();
+    tokens.broken(false);
+    theirs.set("a", "theirs").unwrap();
+    let blocked = dir.join("config.tmp");
+    std::fs::create_dir(&blocked).expect("block");
+    move_out_of(&dir, &passwords, &ours).expect_err("not written");
+    assert_eq!(ours.get("a"), Ok(None));
+    theirs.discard("a").unwrap();
+    std::fs::remove_dir(&blocked).expect("unblock");
+
+    move_out_of(&dir, &passwords, &ours).expect("moved");
+
+    assert!(!text(&dir).contains("secret-"));
+    assert_eq!(ours.get("a"), Ok(None), "still asks to sign in");
+    assert_eq!(Stored::new(&tokens).get("a"), Ok(None));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// No keyring when the file was cleared, so only memory has its secret. One
 /// that turns up later may hold a newer one.
 #[test]
@@ -260,6 +287,8 @@ fn a_keyring_that_turns_up_beats_what_came_from_the_file() {
     gone(false);
     keyring.broken(false);
     assert_eq!(stored().as_deref(), Some("newer"));
+    Stored::new(&keyring).discard(&key("a")).unwrap();
+    assert_eq!(stored(), None, "the old one stays replaced");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

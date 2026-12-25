@@ -137,31 +137,27 @@ fn store_over(
     new: &str,
 ) -> Result<(), ConnectError> {
     let _held_still = store.lock(account_id).map_err(ConnectError::TokenStore)?;
-    match store.get(account_id).map_err(ConnectError::TokenStore)? {
-        Some(now) if now == current => {
-            store
-                .set(account_id, new)
-                .map_err(ConnectError::TokenStore)?;
-            // Removed between that look and the write (#306,
-            // `tla/Removal.tla`): a removal takes the account out of the
-            // config before it discards the token, so either its discard is
-            // still to come, or this sees the account gone.
-            if !store.account_exists(account_id) {
-                log::info!("The account was removed while its token was renewed; discarding it");
-                store
-                    .discard(account_id)
-                    .map_err(ConnectError::TokenStore)?;
-            }
-            Ok(())
-        }
-        _ => {
-            log::info!(
-                "The stored refresh token changed while it was renewed (a sign-in, or the \
-                 account removed); not storing over it"
-            );
-            Ok(())
-        }
+    let stored = store
+        .rotate(account_id, current, new)
+        .map_err(ConnectError::TokenStore)?;
+    if !stored {
+        log::info!(
+            "The stored refresh token changed while it was renewed (a sign-in, or the account \
+             removed); not storing over it"
+        );
+        return Ok(());
     }
+    // Removed between that look and the write (#306, `tla/Removal.tla`): a
+    // removal takes the account out of the config before it discards the
+    // token, so either its discard is still to come, or this sees the account
+    // gone.
+    if !store.account_exists(account_id) {
+        log::info!("The account was removed while its token was renewed; discarding it");
+        store
+            .discard(account_id)
+            .map_err(ConnectError::TokenStore)?;
+    }
+    Ok(())
 }
 
 async fn renew(grant: &Grant<'_>, refresh_token: &str) -> Result<TokenSet, OAuthError> {
@@ -205,14 +201,13 @@ fn give_up(
     refused: &str,
     e: OAuthError,
 ) -> ConnectError {
-    let held_still = store.lock(account_id);
-    let still_stored =
-        held_still.is_ok() && matches!(store.get(account_id), Ok(Some(now)) if now == refused);
-    if revoked(&e)
-        && still_stored
-        && let Err(why) = store.discard(account_id)
-    {
-        log::warn!("Couldn't discard the refused refresh token: {why}");
+    if revoked(&e) {
+        let discarded = store
+            .lock(account_id)
+            .and_then(|_held_still| store.discard_refused(account_id, refused));
+        if let Err(why) = discarded {
+            log::warn!("Couldn't discard the refused refresh token: {why}");
+        }
     }
     ConnectError::Refresh(e)
 }
