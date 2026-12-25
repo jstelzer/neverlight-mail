@@ -230,6 +230,34 @@ final class PushRemovalTests: XCTestCase {
         XCTAssertNotEqual(kept.routes["a"]?.key, old)
     }
 
+    /// Another account's prompt comes up while the first one's token is being
+    /// stored: the token must not be left there to send to the other's server.
+    func testATypedTokenDoesntCarryOverToAnotherAccountsPrompt() async throws {
+        func prompt(_ state: MailState, _ id: String) {
+            _ = state.promptForCredential(
+                .TokenNeeded(
+                    account_id: id.intoRustString(), username: id.intoRustString(),
+                    jmap_url: "https://\(id).example/jmap".intoRustString()), opId: "t")
+        }
+        let kept = KeptPush()
+        kept.identity = .success(install)
+        let state = try state(kept)
+        prompt(state, "a")
+        state.tokenInput = "a's"
+        prompt(state, "a")
+        XCTAssertEqual(state.tokenInput, "a's", "the same prompt again")
+
+        state.pushUnsubscriber = { _, _ in prompt(state, "b") }
+        var stored: [String] = []
+        state.tokenStorer = { stored = [$0, $1, $2] }
+        _ = try await state.replaceToken()
+
+        XCTAssertEqual(stored, ["a", "https://a.example/jmap", "a's"])
+        XCTAssertEqual(state.tokenPromptAccountId, "b")
+        XCTAssertEqual(state.tokenInput, "")
+        XCTAssertTrue(state.needsToken, "b's prompt stays")
+    }
+
     // MARK: - Off and reset
 
     func testOffIsntDoneUntilTheKeysAreDeleted() async throws {
