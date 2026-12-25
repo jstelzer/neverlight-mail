@@ -24,6 +24,8 @@ pub(crate) struct Fake {
     /// The host has no keyring at all.
     pub(crate) no_keyring: std::sync::atomic::AtomicBool,
     pub(crate) lock_dir: Option<PathBuf>,
+    /// The config file's grant.
+    pub(crate) saved: Mutex<Option<IssuedTo>>,
 }
 
 impl Fake {
@@ -69,6 +71,9 @@ impl Backing for &Fake {
     }
     fn lock_dir(&self) -> Option<PathBuf> {
         self.lock_dir.clone()
+    }
+    fn saved_grant(&self, _: &str) -> Result<Option<IssuedTo>, String> {
+        Ok(self.saved.lock().unwrap().clone())
     }
     fn keyring_get(&self, id: &str) -> Result<Option<String>, String> {
         self.is_broken()?;
@@ -372,4 +377,4 @@ fn a_credential_that_cant_be_locked_isnt_stored() {
 }
 
 #[path = "secrets_shared_tests.rs"]
-mod shared;
+pub(crate) mod shared;

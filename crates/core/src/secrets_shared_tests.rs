@@ -156,9 +156,12 @@ fn a_refused_vault_secret_doesnt_uncover_the_one_it_replaced() {
 }
 
 /// A process whose user skipped the vault.
-struct VaultShut<'a>(&'a Fake);
+pub(crate) struct VaultShut<'a>(pub(crate) &'a Fake);
 
 impl Backing for VaultShut<'_> {
+    fn saved_grant(&self, key: &str) -> Result<Option<IssuedTo>, String> {
+        self.0.saved_grant(key)
+    }
     fn keyring_get(&self, key: &str) -> Result<Option<String>, String> {
         self.0.keyring_get(key)
     }

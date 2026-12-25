@@ -1,0 +1,172 @@
+//! Refreshing against the real store policy (`Stored`), over a fake keyring
+//! and vault shared by two processes: which token is sent, to whom, and as
+//! which client.
+
+use super::*;
+use crate::engine::secrets::tests::{Fake, shared::VaultShut};
+use crate::engine::secrets::{Backing, Stored};
+use crate::test_http::{Step, serve_each};
+use crate::test_secrets::{answer, tokens};
+
+type Sent = tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>;
+
+/// The refresh token and client id of the next token request.
+fn next(bodies: &mut Sent) -> Option<(String, String)> {
+    let body = String::from_utf8(bodies.try_recv().ok()?).unwrap();
+    let field = |name: &str| {
+        let found = body.split('&').find_map(|p| p.strip_prefix(name));
+        found.unwrap_or_default().to_string()
+    };
+    Some((field("refresh_token="), field("client_id=")))
+}
+
+fn sent(token: &str, client: &str) -> Option<(String, String)> {
+    Some((token.into(), client.into()))
+}
+
+fn refused() -> Vec<Step> {
+    answer("400 Bad Request", r#"{"error":"invalid_grant"}"#)
+}
+
+fn issued(endpoint: &str, client: &str) -> IssuedTo {
+    IssuedTo {
+        token_endpoint: endpoint.into(),
+        client_id: client.into(),
+        resource: "https://mail.example.com".into(),
+        scope: None,
+    }
+}
+
+/// As a running client asks: with the grant it read when it started.
+async fn refresh_as<B: Backing>(
+    store: &Stored<B>,
+    account_id: &str,
+    grant: &IssuedTo,
+) -> Result<Fresh, ConnectError> {
+    let grant = Grant {
+        account_id,
+        token_endpoint: &grant.token_endpoint,
+        client_id: &grant.client_id,
+        resource: &grant.resource,
+        scope: None,
+    };
+    refresh(&grant, store).await
+}
+
+/// Ours is in the vault. Another process, with the vault shut, signed in
+/// again as a new client. Ours goes on as the old client; once it's refused,
+/// the next refresh sends theirs as the new one.
+#[tokio::test]
+async fn each_token_is_sent_as_the_client_it_was_issued_to() {
+    let steps = vec![tokens("a2", "r2"), refused(), tokens("b2", "theirs2")];
+    let (base, mut bodies) = serve_each(steps).await;
+    let old = issued(&format!("{base}/token"), "old");
+    let fake = Fake::default();
+    *fake.saved.lock().unwrap() = Some(old.clone());
+    fake.open_vault();
+    fake.broken(true);
+    let ours = Stored::new(&fake);
+    ours.set("two-clients", "r1").unwrap();
+
+    // Issued before the other sign-in, so it's known to be the old client's.
+    refresh_as(&ours, "two-clients", &old).await.expect("r1");
+    assert_eq!(next(&mut bodies), sent("r1", "old"));
+
+    fake.broken(false);
+    Stored::new(VaultShut(&fake))
+        .set("two-clients", "theirs")
+        .unwrap();
+    *fake.saved.lock().unwrap() = Some(issued(&old.token_endpoint, "new"));
+
+    let refused = refresh_as(&ours, "two-clients", &old).await;
+    assert!(matches!(refused, Err(ConnectError::Refresh(_))));
+    assert_eq!(next(&mut bodies), sent("r2", "old"));
+
+    let fresh = refresh_as(&ours, "two-clients", &old).await;
+    assert_eq!(fresh.expect("theirs works").access_token, "b2");
+    assert_eq!(next(&mut bodies), sent("theirs", "new"));
+    let stored = Stored::new(&fake).get("two-clients").unwrap();
+    assert_eq!(stored.as_deref(), Some("theirs2"));
+}
+
+/// The server moved with the new sign-in: its token never goes to the old
+/// token endpoint.
+#[tokio::test]
+async fn a_newer_sign_ins_token_goes_only_to_its_own_endpoint() {
+    let (old_base, mut at_old) = serve_each(vec![]).await;
+    let (new_base, mut at_new) = serve_each(vec![tokens("b2", "theirs2")]).await;
+    let old = issued(&format!("{old_base}/token"), "old");
+    let fake = Fake::default();
+    let ours = Stored::new(&fake);
+    ours.set("moved", "r1").unwrap();
+    Stored::new(&fake).set("moved", "theirs").unwrap();
+    *fake.saved.lock().unwrap() = Some(issued(&format!("{new_base}/token"), "new"));
+
+    refresh_as(&ours, "moved", &old).await.expect("theirs");
+
+    assert_eq!(next(&mut at_new), sent("theirs", "new"));
+    assert_eq!(next(&mut at_old), None);
+}
+
+/// The store that can't be read once the server has answered.
+#[derive(Clone, Copy, Debug)]
+enum Fails {
+    Keyring,
+    Vault,
+}
+
+/// The server replaced the token, and then the store couldn't be read. The old
+/// token is never sent again, and the new one is stored once it can be.
+#[tokio::test]
+async fn a_token_replaced_during_an_outage_isnt_sent_again() {
+    for fails in [Fails::Keyring, Fails::Vault] {
+        let (base, mut bodies) = serve_each(vec![tokens("a3", "r3")]).await;
+        let grant = issued(&format!("{base}/token"), "client");
+        let id = format!("lost-{fails:?}");
+        let fake = Fake::default();
+        if let Fails::Vault = fails {
+            fake.open_vault();
+            fake.broken(true);
+        }
+        let store = Stored::new(&fake);
+        store.set(&id, "r1").unwrap();
+        fake.broken(false);
+        let works = |works: bool| match fails {
+            Fails::Keyring => fake.broken(!works),
+            Fails::Vault => fake.vault_reads(works),
+        };
+
+        assert_eq!(store.get(&id).unwrap().as_deref(), Some("r1"));
+        works(false);
+        store_over(&store, &id, "r1", "r2").expect("kept in memory");
+        assert_eq!(store.get(&id).unwrap().as_deref(), Some("r2"), "{fails:?}");
+        works(true);
+
+        // A crash from here on loses nothing.
+        store.finish_discard(&id).unwrap();
+        let other = Stored::new(&fake);
+        assert_eq!(other.get(&id).unwrap().as_deref(), Some("r2"), "{fails:?}");
+        assert_eq!(fake.in_vault(&id), None, "the old one is gone");
+
+        refresh_as(&store, &id, &grant).await.expect("r2 works");
+        assert_eq!(next(&mut bodies), sent("r2", "client"), "{fails:?}");
+        assert_eq!(next(&mut bodies), None);
+    }
+}
+
+/// As above, but another process signed in before ours could be stored.
+#[tokio::test]
+async fn a_sign_in_made_before_a_replacement_is_stored_stays() {
+    let fake = Fake::default();
+    let store = Stored::new(&fake);
+    store.set("overtaken", "r1").unwrap();
+    fake.broken(true);
+    store_over(&store, "overtaken", "r1", "r2").unwrap();
+    fake.broken(false);
+    Stored::new(&fake).set("overtaken", "theirs").unwrap();
+
+    store.finish_discard("overtaken").unwrap();
+
+    let stored = Stored::new(&fake).get("overtaken").unwrap();
+    assert_eq!(stored.as_deref(), Some("theirs"));
+}

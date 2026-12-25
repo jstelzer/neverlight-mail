@@ -2,8 +2,8 @@
 
 use std::path::PathBuf;
 
-use super::Backing;
-use crate::engine::config::{MultiAccountFileConfig, config_dir};
+use super::{Backing, IssuedTo};
+use crate::engine::config::{AuthBackend, MultiAccountFileConfig, config_dir};
 use crate::engine::keyring;
 use crate::engine::vault::{VAULT, VaultError};
 
@@ -28,6 +28,26 @@ impl Backing for RefreshTokens {
     }
     fn vault_delete(&self, account_id: &str) -> Result<(), VaultError> {
         VAULT.delete(&keyring::refresh_key(account_id))
+    }
+    fn saved_grant(&self, account_id: &str) -> Result<Option<IssuedTo>, String> {
+        let config = MultiAccountFileConfig::load()?.unwrap_or_default();
+        let account = config.accounts.into_iter().find(|a| a.id == account_id);
+        let Some(AuthBackend::OAuth {
+            client_id,
+            resource,
+            token_endpoint,
+            scope,
+            ..
+        }) = account.map(|a| a.auth)
+        else {
+            return Ok(None);
+        };
+        Ok(Some(IssuedTo {
+            token_endpoint,
+            client_id,
+            resource,
+            scope,
+        }))
     }
     /// In the config file, unless it can't say (none, or unreadable).
     fn account_exists(&self, account_id: &str) -> bool {

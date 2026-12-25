@@ -7,12 +7,14 @@
 //! changes it, and leaves any other secret there.
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use super::{Backing, Held, SecretStore};
+use super::{Backing, Held, IssuedTo, SecretStore};
 use crate::engine::clear_text;
 use crate::engine::vault::VaultError;
+
+mod moving;
 
 pub(crate) struct Stored<B: Backing> {
     backing: B,
@@ -33,8 +35,11 @@ pub(crate) struct Stored<B: Backing> {
     /// Secrets the server refused for good, or that a newer one replaced:
     /// never used here again, wherever one is still stored.
     dead: Mutex<HashMap<String, HashSet<String>>>,
-    /// Keys with a refused secret that couldn't be deleted yet.
-    to_delete: Mutex<HashSet<String>>,
+    /// Keys that may still have a dead secret stored, or whose newest one only
+    /// memory has: `finish_discard`.
+    unfinished: Mutex<HashSet<String>>,
+    /// The secret this process last used, and the grant it was issued to.
+    issued: Mutex<HashMap<String, (String, IssuedTo)>>,
 }
 
 #[derive(Clone, Default)]
@@ -90,7 +95,8 @@ impl<B: Backing> Stored<B> {
             outdated: Mutex::default(),
             in_doubt: Mutex::default(),
             dead: Mutex::default(),
-            to_delete: Mutex::default(),
+            unfinished: Mutex::default(),
+            issued: Mutex::default(),
         }
     }
 
@@ -162,55 +168,6 @@ impl<B: Backing> Stored<B> {
         stored.filter(|secret| !self.is_dead(key, secret))
     }
 
-    /// Store an older version's copy of a secret, unless there's one here, or
-    /// was: that's newer. `Err`: the vault or the keyring can't say (locked:
-    /// one read later would lose to this older one), or wouldn't take it, so
-    /// the file's copy is the only one that outlives this run. Call it under
-    /// `lock`, and undo an `Err` with `put_back`.
-    ///
-    /// One only memory has is newer too, and is stored; unless another process
-    /// may have stored a newer one, which then stays (`in_doubt`).
-    pub(crate) fn move_in(&self, key: &str, secret: &str) -> Result<MovedIn, String> {
-        let stored = match self.look(key) {
-            Err(e) if self.nowhere_to_look(&e) => None,
-            looked => looked?,
-        };
-        if let Some(ours) = self.in_memory(key) {
-            locked(&self.outdated).insert(key.into());
-            match self.alive(key, stored) {
-                Some(stored) if stored != ours => self.doubt(key),
-                Some(_) => {
-                    self.memory().remove(key);
-                }
-                None => {
-                    self.put(key, &ours);
-                    self.took_it(key)?;
-                }
-            }
-            return Ok(MovedIn::HadNewer);
-        }
-        if let Some(stored) = stored {
-            if stored != secret {
-                locked(&self.outdated).insert(key.into());
-            }
-            return Ok(MovedIn::HadNewer);
-        }
-        if locked(&self.outdated).contains(key) || self.is_dead(key, secret) {
-            return Ok(MovedIn::HadNewer);
-        }
-        self.put(key, secret);
-        self.took_it(key)?;
-        if let Some(secret) = self.memory().remove(key) {
-            // A keyring that turns up later may have a newer one.
-            let only_copy = FromFile {
-                secret,
-                still_in: None,
-            };
-            locked(&self.file_copies).insert(key.into(), only_copy);
-        }
-        Ok(MovedIn::Stored)
-    }
-
     /// Another process may have stored a newer one than memory has: that one
     /// stays, and the user is asked to sign in here.
     fn doubt(&self, key: &str) {
@@ -218,33 +175,6 @@ impl<B: Backing> Stored<B> {
         self.memory().remove(key);
         locked(&self.outdated).insert(key.into());
         locked(&self.in_doubt).insert(key.into());
-    }
-
-    /// `Err` if only memory took it, though a keyring or an open vault may
-    /// take it later.
-    fn took_it(&self, key: &str) -> Result<(), String> {
-        let no_vault = || matches!(self.backing.vault_get(key), Err(VaultError::Shut));
-        if !self.memory().contains_key(key) || (self.backing.keyring_missing() && no_vault()) {
-            return Ok(());
-        }
-        Err("Neither the keyring nor the vault took the credential".into())
-    }
-
-    /// Let this run sign in with a secret the config file in `dir` still has,
-    /// unless there's one stored. The next `move_in` doesn't count it as
-    /// stored.
-    pub(crate) fn use_from_file(&self, dir: &Path, key: &str, secret: &str) {
-        let from_file = FromFile {
-            secret: secret.into(),
-            still_in: Some(dir.to_path_buf()),
-        };
-        locked(&self.file_copies).insert(key.into(), from_file);
-    }
-
-    /// The config file has no clear text any more. What only this process
-    /// has of it stays.
-    pub(crate) fn none_in_file(&self) {
-        locked(&self.file_copies).retain(|_, copy| copy.still_in.is_none());
     }
 
     /// The keyring, else the vault if it's open, else memory.
@@ -281,6 +211,26 @@ impl<B: Backing> Stored<B> {
         }
     }
 
+    /// Store what only memory has, unless another process stored one of its own.
+    fn store_pending(&self, key: &str) -> Result<(), String> {
+        let Some(ours) = self.in_memory(key) else {
+            return Ok(());
+        };
+        let vault = self.in_vault(key)?;
+        let keyring = match self.in_keyring(key) {
+            Err(e) if self.nowhere_to_look(&e) => None,
+            read => read?,
+        };
+        if self
+            .alive(key, vault)
+            .or(self.alive(key, keyring))
+            .is_none()
+        {
+            self.put(key, &ours);
+        }
+        Ok(())
+    }
+
     /// Delete a dead secret from each place that has one, and nothing else.
     fn delete_dead(&self, key: &str) -> Result<(), String> {
         let vault = self.in_vault(key).map_err(String::from).and_then(|now| {
@@ -298,7 +248,7 @@ impl<B: Backing> Stored<B> {
             },
         };
         vault.and(keyring)?;
-        locked(&self.to_delete).remove(key);
+        locked(&self.unfinished).remove(key);
         Ok(())
     }
 
@@ -360,8 +310,21 @@ impl<B: Backing> SecretStore for Stored<B> {
     }
 
     fn rotate(&self, key: &str, current: &str, new: &str) -> Result<bool, String> {
-        if self.get(key)?.as_deref() != Some(current) {
-            return Ok(false);
+        let stored = self.get(key);
+        if new != current {
+            // The server has replaced it, whatever becomes of `new` here.
+            self.bury(key, [current.to_owned()]);
+            locked(&self.unfinished).insert(key.into());
+        }
+        match stored {
+            Ok(Some(stored)) if stored == current => {}
+            Ok(_) => return Ok(false),
+            Err(e) => {
+                log::warn!("Keeping the renewed credential for {key} in memory for now: {e}");
+                self.memory().insert(key.into(), new.into());
+                self.decided(key);
+                return Ok(true);
+            }
         }
         let only_ours = self.in_memory(key).is_some();
         // Another process's, which may be newer.
@@ -386,9 +349,6 @@ impl<B: Backing> SecretStore for Stored<B> {
             (Ok(Some(_)), Ok(None)) => return Ok(false),
         }
         self.decided(key);
-        if new != current {
-            self.bury(key, [current.to_owned()]);
-        }
         Ok(true)
     }
 
@@ -398,16 +358,28 @@ impl<B: Backing> SecretStore for Stored<B> {
         self.bury(key, [refused.to_owned()]);
         self.memory()
             .retain(|of, secret| of != key || secret != refused);
-        locked(&self.to_delete).insert(key.into());
+        locked(&self.unfinished).insert(key.into());
         self.delete_dead(key)
     }
 
     fn finish_discard(&self, key: &str) -> Result<(), String> {
-        if !locked(&self.to_delete).contains(key) {
+        if !locked(&self.unfinished).contains(key) {
             return Ok(());
         }
         let _held_still = self.lock(key)?;
+        self.store_pending(key)?;
         self.delete_dead(key)
+    }
+
+    fn issued_to(&self, key: &str, secret: &str) -> Result<Option<IssuedTo>, String> {
+        match locked(&self.issued).get(key) {
+            Some((used, grant)) if used == secret => Ok(Some(grant.clone())),
+            _ => self.backing.saved_grant(key),
+        }
+    }
+
+    fn note_issued(&self, key: &str, secret: &str, grant: IssuedTo) {
+        locked(&self.issued).insert(key.into(), (secret.into(), grant));
     }
 
     fn discard(&self, key: &str) -> Result<(), String> {
@@ -425,7 +397,7 @@ impl<B: Backing> SecretStore for Stored<B> {
         }
         locked(&self.dead).remove(key);
         locked(&self.seen).remove(key);
-        locked(&self.to_delete).remove(key);
+        locked(&self.unfinished).remove(key);
         Ok(())
     }
 

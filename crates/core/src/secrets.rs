@@ -14,9 +14,10 @@
 //! - `REFRESH_TOKENS`: OAuth refresh tokens, by account id;
 //! - `APP_PASSWORDS`: app passwords and API tokens, by `username@server`.
 //!
-//! Memory is read first, then the vault: a secret kept there is newer than
-//! whatever a keyring that failed and came back still holds (for a refresh token,
-//! a superseded one, which a server may answer by revoking the sign-in).
+//! Memory is read first, then the vault, then the keyring. That's only an
+//! order to look in: another process may have the vault shut, so where a
+//! secret is doesn't say which is newer (`stored.rs`). An open vault that
+//! can't be read is an error, never a reason to use the keyring's.
 //! Configs from older versions may hold a secret in clear text
 //! (`refresh_token_plaintext`, the `plaintext` backend); `clear_text` moves
 //! it here before accounts are resolved, and out of the file.
@@ -88,11 +89,22 @@ pub(crate) trait SecretStore: Sync {
         }
     }
 
-    /// Delete what `discard_refused` couldn't, if it can be read now; nothing
-    /// another process stored. Takes `lock` itself, if there's any.
+    /// Finish what `rotate` and `discard_refused` couldn't, if the store can be
+    /// read now: store what only memory has, delete what's dead, and leave
+    /// what another process stored. Takes `lock` itself, if there's any.
     fn finish_discard(&self, _key: &str) -> Result<(), String> {
         Ok(())
     }
+
+    /// The grant `secret` was issued to, if known: the one this process last
+    /// used it with, else the one a sign-in saved with it. Read it under the
+    /// same `lock` as the secret: a sign-in changes both.
+    fn issued_to(&self, _key: &str, _secret: &str) -> Result<Option<IssuedTo>, String> {
+        Ok(None)
+    }
+
+    /// `secret` works with `grant`.
+    fn note_issued(&self, _key: &str, _secret: &str, _grant: IssuedTo) {}
 
     /// Everything kept for `key` now, for `put_back`.
     fn held(&self, key: &str) -> Held {
@@ -110,6 +122,16 @@ pub(crate) trait SecretStore: Sync {
             None => self.discard(key),
         }
     }
+}
+
+/// What a refresh token was issued to: a server refuses it from another
+/// client, just as if it were dead (RFC 6749 §5.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct IssuedTo {
+    pub(crate) token_endpoint: String,
+    pub(crate) client_id: String,
+    pub(crate) resource: String,
+    pub(crate) scope: Option<String>,
 }
 
 /// A secret in each place it can be. `None`: that place couldn't be read.
@@ -237,6 +259,10 @@ pub(crate) trait Backing: Sync {
     fn vault_set(&self, key: &str, secret: &str) -> Result<(), VaultError>;
     /// A shut vault is no error: nothing in it is reachable this run.
     fn vault_delete(&self, key: &str) -> Result<(), VaultError>;
+    /// The grant the config file has for the account, if it's in there.
+    fn saved_grant(&self, _key: &str) -> Result<Option<IssuedTo>, String> {
+        Ok(None)
+    }
     /// As `SecretStore::account_exists`.
     fn account_exists(&self, _key: &str) -> bool {
         true

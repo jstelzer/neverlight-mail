@@ -75,7 +75,7 @@ crates/core/
 │   │                         for a config write and puts back what was there if that write fails; a
 │   │                         keyring that can't be read is an error, not an absent entry, and a credential that can't be
 │   │                         locked isn't stored; what couldn't leave the config file yet is usable this
-│   │                         run (file_copies, while the file has it) but older than anything stored; a secret is known to be old only if this process saw it replaced or refused (secrets/stored.rs, dead), never by where it is: a renewal or refusal compares the vault's and the keyring's before changing either, and leaves another process's sign-in there;
+│   │                         run (file_copies, while the file has it) but older than anything stored; a secret is known to be old only if this process saw it replaced or refused (secrets/stored.rs, dead), never by where it is: a renewal or refusal compares the vault's and the keyring's before changing either, and leaves another process's sign-in there; each refresh token is sent under the grant it was issued to (issued_to: the one it was last used with, else the config file's), never a running client's older client id; a token the server replaced is dead even if its replacement can't be stored yet (kept in memory, stored by finish_discard);
 │   │                         MultiAccountFileConfig::save refuses to write one. storage() tells a
 │   │                         frontend whether to ask for the vault's passphrase (#151)
 │   ├── vault.rs            — A host with no keyring (#151): vault.key (an age key under the

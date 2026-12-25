@@ -33,9 +33,11 @@ use neverlight_mail_oauth::{OAuthError, ScopeRequest, TokenSet};
 use crate::engine::config::open_lock_file;
 use crate::engine::error::ConnectError;
 use crate::engine::oauth_scopes::OAUTH_SCOPE;
-use crate::engine::secrets::SecretStore;
+use crate::engine::secrets::{IssuedTo, SecretStore};
 
-/// What a refresh needs from the account's OAuth config.
+/// What a refresh needs from the account's OAuth config, as the caller read
+/// it. A sign-in since then may have changed all but the id, so a token goes
+/// with the grant the store has for it, if any (`with_grant`).
 pub(crate) struct Grant<'a> {
     pub(crate) account_id: &'a str,
     pub(crate) token_endpoint: &'a str,
@@ -97,19 +99,18 @@ pub(crate) async fn refresh(
     if let Err(e) = store.finish_discard(grant.account_id) {
         log::warn!("Couldn't delete a refused refresh token: {e}");
     }
-    let mut current = store
-        .get(grant.account_id)
+    let (mut current, mut issued) = with_grant(store, grant)
         .map_err(ConnectError::TokenStore)?
         .ok_or(ConnectError::SignedOut)?;
 
     log::info!("Refreshing OAuth token for account {}", grant.account_id);
-    let tokens = match renew(grant, &current).await {
+    let tokens = match renew(&issued, &current).await {
         Ok(tokens) => tokens,
-        Err(e) => match stored_since(store, grant.account_id, &current, &e) {
+        Err(e) => match stored_since(store, grant, &current, &e) {
             Some(newer) => {
                 log::info!("A newer refresh token was stored meanwhile; trying it");
-                current = newer;
-                renew(grant, &current)
+                (current, issued) = newer;
+                renew(&issued, &current)
                     .await
                     .map_err(|e| give_up(store, grant.account_id, &current, e))?
             }
@@ -117,6 +118,8 @@ pub(crate) async fn refresh(
         },
     };
 
+    let now = tokens.refresh_token.as_deref().unwrap_or(&current);
+    store.note_issued(grant.account_id, now, issued);
     if let Some(new) = tokens.refresh_token.as_deref()
         && new != current
     {
@@ -163,16 +166,38 @@ fn store_over(
     Ok(())
 }
 
-async fn renew(grant: &Grant<'_>, refresh_token: &str) -> Result<TokenSet, OAuthError> {
+/// The stored token and the grant it was issued to. Another client's token is
+/// refused as if it were dead, and discarding it for that would cost whoever
+/// signed in with it.
+fn with_grant(
+    store: &(impl SecretStore + ?Sized),
+    grant: &Grant<'_>,
+) -> Result<Option<(String, IssuedTo)>, String> {
+    let _held_still = store.lock(grant.account_id)?;
+    let Some(token) = store.get(grant.account_id)? else {
+        return Ok(None);
+    };
+    let issued = store
+        .issued_to(grant.account_id, &token)?
+        .unwrap_or_else(|| IssuedTo {
+            token_endpoint: grant.token_endpoint.into(),
+            client_id: grant.client_id.into(),
+            resource: grant.resource.into(),
+            scope: grant.scope.map(str::to_owned),
+        });
+    Ok(Some((token, issued)))
+}
+
+async fn renew(grant: &IssuedTo, refresh_token: &str) -> Result<TokenSet, OAuthError> {
     neverlight_mail_oauth::refresh_access_token(
-        grant.token_endpoint,
-        grant.client_id,
+        &grant.token_endpoint,
+        &grant.client_id,
         refresh_token,
         ScopeRequest {
             required: OAUTH_SCOPE,
-            optional: grant.scope.unwrap_or_default(),
+            optional: grant.scope.as_deref().unwrap_or_default(),
         },
-        grant.resource,
+        &grant.resource,
     )
     .await
 }
@@ -181,18 +206,17 @@ async fn renew(grant: &Grant<'_>, refresh_token: &str) -> Result<TokenSet, OAuth
 /// that one (stored since it was read).
 fn stored_since(
     store: &(impl SecretStore + ?Sized),
-    account_id: &str,
+    grant: &Grant<'_>,
     refused: &str,
     e: &OAuthError,
-) -> Option<String> {
+) -> Option<(String, IssuedTo)> {
     if !revoked(e) {
         return None;
     }
-    store
-        .get(account_id)
+    with_grant(store, grant)
         .ok()
         .flatten()
-        .filter(|now| now != refused)
+        .filter(|(now, _)| now != refused)
 }
 
 /// The refresh failed. A dead token is discarded, so the account asks for
@@ -264,3 +288,7 @@ fn revoked(e: &OAuthError) -> bool {
 #[cfg(test)]
 #[path = "oauth_refresh_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "oauth_refresh_store_tests.rs"]
+mod store_tests;
