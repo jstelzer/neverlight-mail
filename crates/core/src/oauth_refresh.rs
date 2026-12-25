@@ -225,9 +225,9 @@ fn to_send(
         }),
         Kept::Bare | Kept::Garbled => None,
     });
-    if with_grant.is_some() {
-        store.set_aside(account_id, &secret);
-        return Ok(with_grant);
+    if let Some(chosen) = with_grant {
+        store.set_aside(account_id, &secret, &chosen.secret);
+        return Ok(Some(chosen));
     }
     let saved = match store.bare_grant(account_id)? {
         BareGrant::Saved(saved) if others.is_empty() => saved,

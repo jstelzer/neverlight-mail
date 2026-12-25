@@ -412,3 +412,41 @@ async fn a_later_sign_in_is_recognised_after_an_undone_one() {
 
     assert_eq!(store.get("later").unwrap().as_deref(), Some("theirs"));
 }
+
+/// The token sent was the keyring's, chosen over an older one without a grant
+/// in the vault. A sign-in made here before the server answers still wins.
+#[tokio::test]
+async fn a_sign_in_here_wins_over_a_renewal_of_the_token_chosen_instead() {
+    for vault_reads in [true, false] {
+        let grant = issued("http://127.0.0.1:9/token", "client");
+        let fake = Fake::default();
+        fake.open_vault();
+        fake.broken(true);
+        Stored::new(&fake).set("chosen", "bare").unwrap();
+        fake.broken(false);
+        let other = Stored::new(VaultShut(&fake));
+        other.set("chosen", &kept("r1", &grant)).unwrap();
+        let store = Stored::new(&fake);
+        let asked = Grant {
+            account_id: "chosen",
+            token_endpoint: &grant.token_endpoint,
+            client_id: &grant.client_id,
+            resource: &grant.resource,
+            scope: None,
+        };
+        let sending = to_send(&store, &asked).unwrap().expect("the keyring's");
+        assert_eq!(sending.issued.token, "r1");
+
+        other.set("chosen", &kept("theirs", &grant)).unwrap();
+        assert_eq!(token_in(&store, "chosen").as_deref(), Some("theirs"));
+        store.set("chosen", &kept("mine", &grant)).unwrap();
+        fake.vault_reads(vault_reads);
+        assert!(store.keep_for_now("chosen", &sending.secret, &kept("r2", &grant)));
+        fake.vault_reads(true);
+
+        assert_eq!(token_in(&store, "chosen").as_deref(), Some("mine"));
+        store.finish_discard("chosen").unwrap();
+        let stored = token_in(&Stored::new(&fake), "chosen");
+        assert_eq!(stored.as_deref(), Some("mine"));
+    }
+}

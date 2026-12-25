@@ -123,8 +123,9 @@ pub(crate) trait SecretStore: Sync {
         Ok(Vec::new())
     }
 
-    /// Don't use `secret` again in this run; it stays where it is.
-    fn set_aside(&self, _key: &str, _secret: &str) {}
+    /// Use `instead`, one of `others`, and not `secret` again in this run; it
+    /// stays where it is.
+    fn set_aside(&self, _key: &str, _secret: &str, _instead: &str) {}
 
     /// Everything kept for `key` now, for `put_back`.
     fn held(&self, key: &str) -> Held {

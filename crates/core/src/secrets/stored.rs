@@ -379,7 +379,11 @@ impl<B: Backing> SecretStore for Stored<B> {
         Ok(stored.into_iter().flatten().filter(other).collect())
     }
 
-    fn set_aside(&self, key: &str, secret: &str) {
+    fn set_aside(&self, key: &str, secret: &str, instead: &str) {
+        // As `get` does for what it returns: a sign-in here replaces it.
+        let mut used = locked(&self.used);
+        used.entry(key.into()).or_default().insert(instead.into());
+        drop(used);
         self.bury(key, [secret.to_owned()]);
         self.memory().retain(|of, ours| of != key || ours != secret);
     }
