@@ -3,9 +3,17 @@
 //! (core `SetupModel`, COSMIC, TUI, the macOS/iOS app) checks with
 //! [`ensure_new`] before it stores a credential.
 
-use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
-use crate::engine::config::{FileAccountConfig, MultiAccountFileConfig};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::engine::config::{
+    AccountId, AuthBackend, FileAccountConfig, MultiAccountFileConfig, config_dir, environment,
+};
+use crate::engine::error::ConnectError;
 use crate::engine::session::JmapSession;
 
 /// Who the server says an account is, from its JMAP session (RFC 8620 §2).
@@ -38,7 +46,7 @@ impl ServerIdentity {
     pub async fn fetch_with_token(
         jmap_url: &str,
         access_token: &str,
-    ) -> Result<Self, crate::engine::error::ConnectError> {
+    ) -> Result<Self, ConnectError> {
         let (session, _client) = JmapSession::connect_with_token(jmap_url, access_token).await?;
         Ok(Self::of(&session))
     }
@@ -91,7 +99,7 @@ fn usernames<'a>(
 }
 
 /// Session URLs that differ only in case, default port or a trailing `/`.
-fn same_server(a: &str, b: &str) -> bool {
+pub(crate) fn same_server(a: &str, b: &str) -> bool {
     fn normal(url: &str) -> String {
         let url = url.trim();
         match reqwest::Url::parse(url) {
@@ -108,111 +116,221 @@ fn same_server(a: &str, b: &str) -> bool {
     normal(a) == normal(b)
 }
 
-/// Save the identity a connect saw, if the config entry doesn't have it.
-/// Fills in entries added before identities were recorded.
-pub(crate) fn record(account_id: &str, identity: &ServerIdentity) {
-    // Usually it does: look before taking the file's lock on every connect.
-    let missing =
-        |a: &FileAccountConfig| a.id == account_id && a.server_identity.as_ref() != Some(identity);
-    match MultiAccountFileConfig::load() {
-        Ok(Some(multi)) if multi.accounts.iter().any(missing) => {}
-        _ => return,
+/// A sign-in that opened a mailbox other than the account's own.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "This sign-in opens {opened}'s mailbox, not {expected}'s. Sign in as {expected}, \
+     or add {opened} as an account of its own"
+)]
+pub struct OtherMailbox {
+    pub opened: String,
+    pub expected: String,
+}
+
+/// What an entry says about the mailbox a sign-in opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Known {
+    /// It's the account's.
+    Same,
+    /// The entry has nothing to tell by: only the user can say.
+    Unconfirmed,
+}
+
+/// Refuse a sign-in to `account` that opens another mailbox: its drafts,
+/// outbox and cache would go to, or mix with, someone else's.
+///
+/// The mail account's id decides; the username may change. An entry saved
+/// before identities were recorded has only its username. A browser one's
+/// came from the server and can't be edited, so another is another mailbox.
+/// A token's was typed and can be edited, so it proves nothing, even if it
+/// matches.
+pub(crate) fn ensure_same(
+    account: &FileAccountConfig,
+    identity: &ServerIdentity,
+) -> Result<Known, OtherMailbox> {
+    let username = account.username.trim();
+    let same_name = username.to_lowercase() == identity.username.trim().to_lowercase();
+    let known = match (&account.server_identity, &account.auth) {
+        (Some(known), _) if known.account_id == identity.account_id => Some(Known::Same),
+        (Some(_), _) => None,
+        (None, _) if username.is_empty() => Some(Known::Unconfirmed),
+        (None, AuthBackend::OAuth { .. }) if same_name => Some(Known::Same),
+        (None, AuthBackend::OAuth { .. }) => None,
+        (None, _) => Some(Known::Unconfirmed),
+    };
+    if let Some(known) = known {
+        return Ok(known);
     }
-    let saved = MultiAccountFileConfig::update(|multi| {
-        multi.account_mut(account_id)?.server_identity = Some(identity.clone());
+    let expected = match &account.server_identity {
+        Some(known) if !known.username.trim().is_empty() => &known.username,
+        _ if !username.is_empty() => &account.username,
+        _ => &account.label,
+    };
+    Err(OtherMailbox {
+        opened: identity.username.clone(),
+        expected: expected.clone(),
+    })
+}
+
+/// A sign-in to an account that has nothing to tell whose mailbox it
+/// should open. Nothing is synced or sent until the user says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unconfirmed {
+    pub account_id: AccountId,
+    label: String,
+    jmap_url: String,
+    identity: ServerIdentity,
+}
+
+impl Unconfirmed {
+    pub(crate) fn new(account: &FileAccountConfig, identity: &ServerIdentity) -> Self {
+        Self {
+            account_id: account.id.clone(),
+            label: account.label.clone(),
+            jmap_url: account.jmap_url.clone(),
+            identity: identity.clone(),
+        }
+    }
+
+    /// What to ask, answered with [`confirm`](Self::confirm) or nothing.
+    pub fn question(&self) -> String {
+        let host = reqwest::Url::parse(&self.jmap_url)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_owned))
+            .unwrap_or_else(|| self.jmap_url.clone());
+        format!(
+            "The sign-in for \u{201c}{}\u{201d} opens {}'s mailbox on {host}. Is that this \
+             account? If you're not sure, cancel and add it as a new account: this one's \
+             drafts and unsent mail would go to that mailbox.",
+            self.label, self.identity.username
+        )
+    }
+
+    /// Which mailbox the question is about: the same for the same one, however
+    /// often it's asked, and another for another, even if the question reads
+    /// the same.
+    pub fn confirmation_id(&self) -> String {
+        let ServerIdentity {
+            username,
+            account_id,
+        } = &self.identity;
+        let mut hash = Sha256::new();
+        for part in [&self.account_id, &self.jmap_url, username, account_id] {
+            hash.update(part.len().to_le_bytes());
+            hash.update(part);
+        }
+        hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// The user says it's the account's: record it, so the next connect
+    /// goes on.
+    pub fn confirm(&self) -> Result<(), String> {
+        self.confirm_in(&config_dir())
+    }
+
+    fn confirm_in(&self, dir: &Path) -> Result<(), String> {
+        MultiAccountFileConfig::update_in(dir, |multi| {
+            let account = multi.account_mut(&self.account_id)?;
+            if account.jmap_url != self.jmap_url {
+                return Err("The account changed since; connect again".into());
+            }
+            ensure_same(account, &self.identity).map_err(|e| e.to_string())?;
+            account.server_identity = Some(self.identity.clone());
+            Ok(())
+        })?;
+        forget_unconfirmed(&self.account_id);
         Ok(())
+    }
+}
+
+/// What the last connect of each account left to ask.
+static UNCONFIRMED: LazyLock<Mutex<HashMap<AccountId, Unconfirmed>>> =
+    LazyLock::new(Mutex::default);
+
+fn unconfirmed() -> MutexGuard<'static, HashMap<AccountId, Unconfirmed>> {
+    UNCONFIRMED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What the account's last connect stopped to ask, if it did.
+pub(crate) fn to_confirm(account_id: &str) -> Option<Unconfirmed> {
+    unconfirmed().get(account_id).cloned()
+}
+
+/// The user said yes to the question with `confirmation_id`, which the
+/// account's last connect left to ask. A later connect may have found another
+/// mailbox: this answer isn't one to that.
+pub fn confirm_mailbox(account_id: &str, confirmation_id: &str) -> Result<(), String> {
+    confirm_mailbox_in(&config_dir(), account_id, confirmation_id)
+}
+
+fn confirm_mailbox_in(dir: &Path, account_id: &str, confirmation_id: &str) -> Result<(), String> {
+    match to_confirm(account_id) {
+        Some(ask) if ask.confirmation_id() == confirmation_id => ask.confirm_in(dir),
+        _ => Err("The account changed since; connect again".into()),
+    }
+}
+
+/// A connect starts: only what it finds counts.
+pub(crate) fn forget_unconfirmed(account_id: &str) {
+    unconfirmed().remove(account_id);
+}
+
+/// Check who a connect to `jmap_url` says the account is, before anything
+/// uses the connection, and record it if the entry doesn't have it. It must
+/// be on record to go on: the next connect would have nothing to check.
+pub(crate) fn settle(
+    dir: &Path,
+    account_id: &str,
+    jmap_url: &str,
+    identity: &ServerIdentity,
+) -> Result<(), ConnectError> {
+    if environment::is_environment(account_id) {
+        return environment::settle(dir, account_id, identity);
+    }
+    let check = |multi: &MultiAccountFileConfig| {
+        let Some(account) = multi.accounts.iter().find(|a| a.id == account_id) else {
+            return Err(ConnectError::Removed);
+        };
+        // Another server can use the same account id.
+        if !same_server(&account.jmap_url, jmap_url) {
+            return Err(ConnectError::Unchecked(
+                "the account's server changed; connect again".into(),
+            ));
+        }
+        if ensure_same(account, identity)? == Known::Unconfirmed {
+            let ask = Unconfirmed::new(account, identity);
+            unconfirmed().insert(account.id.clone(), ask.clone());
+            return Err(ask.into());
+        }
+        Ok(account.server_identity.clone())
+    };
+    // Usually it's recorded: look before taking the file's lock.
+    let multi = MultiAccountFileConfig::load_in(dir)
+        .map_err(ConnectError::Unchecked)?
+        .unwrap_or_default();
+    let before = check(&multi)?;
+    if before.as_ref() == Some(identity) {
+        return Ok(());
+    }
+    let recorded = MultiAccountFileConfig::update_in(dir, |multi| {
+        // Again: another app may have changed it since.
+        if let Err(e) = check(multi) {
+            return Ok(Err(e));
+        }
+        multi.account_mut(account_id)?.server_identity = Some(identity.clone());
+        Ok(Ok(()))
     });
-    if let Err(e) = saved {
-        log::warn!("Failed to record the server identity of account {account_id}: {e}");
+    match (recorded, before) {
+        (Ok(checked), _) => checked,
+        // The same mailbox under a new name, which can wait.
+        (Err(e), Some(_)) => {
+            log::warn!("Failed to record the new username of account {account_id}: {e}");
+            Ok(())
+        }
+        (Err(e), None) => Err(ConnectError::Unchecked(e)),
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::engine::config::{AccountCapabilities, AuthBackend, HistorySync};
-
-    const URL: &str = "https://api.fastmail.com/jmap/session";
-
-    fn existing(username: &str, identity: Option<ServerIdentity>) -> FileAccountConfig {
-        FileAccountConfig {
-            id: "a".into(),
-            label: "Mail".into(),
-            jmap_url: URL.into(),
-            username: username.into(),
-            auth: AuthBackend::Keyring,
-            email_addresses: Vec::new(),
-            capabilities: AccountCapabilities::default(),
-            history_sync: HistorySync::Off,
-            server_identity: identity,
-        }
-    }
-
-    fn identity(username: &str, account_id: &str) -> ServerIdentity {
-        ServerIdentity {
-            username: username.into(),
-            account_id: account_id.into(),
-        }
-    }
-
-    fn new<'a>(url: &'a str, username: &'a str, id: Option<&'a ServerIdentity>) -> NewAccount<'a> {
-        NewAccount {
-            jmap_url: url,
-            username,
-            identity: id,
-        }
-    }
-
-    #[test]
-    fn the_same_jmap_account_is_refused_whatever_was_typed() {
-        let me = identity("me@fastmail.com", "u1");
-        let accounts = [existing("", Some(me.clone()))];
-        let err = ensure_new(&accounts, &new(URL, "someone else", Some(&me))).unwrap_err();
-        assert!(err.contains("\u{201c}Mail\u{201d}"), "{err}");
-    }
-
-    #[test]
-    fn another_jmap_account_on_the_same_server_is_new() {
-        let accounts = [existing(
-            "me@fastmail.com",
-            Some(identity("me@fastmail.com", "u1")),
-        )];
-        let other = identity("me@fastmail.com", "u2");
-        assert!(ensure_new(&accounts, &new(URL, "me@fastmail.com", Some(&other))).is_ok());
-    }
-
-    #[test]
-    fn without_identities_any_known_username_matches_ignoring_case() {
-        // #26: the old entry had no username but a recorded identity.
-        let accounts = [existing("", Some(identity("Me@Fastmail.com", "u1")))];
-        assert!(ensure_new(&accounts, &new(URL, " me@fastmail.com ", None)).is_err());
-
-        let accounts = [existing("me@fastmail.com", None)];
-        assert!(ensure_new(&accounts, &new(URL, "ME@fastmail.com", None)).is_err());
-        let me = identity("me@fastmail.com", "u1");
-        assert!(ensure_new(&accounts, &new(URL, "", Some(&me))).is_err());
-    }
-
-    #[test]
-    fn empty_usernames_never_match() {
-        let accounts = [existing("", None)];
-        assert!(ensure_new(&accounts, &new(URL, "", None)).is_ok());
-    }
-
-    #[test]
-    fn the_server_is_compared_normalized() {
-        let accounts = [existing("me@fastmail.com", None)];
-        for url in [
-            "https://API.fastmail.com/jmap/session/",
-            "https://api.fastmail.com:443/jmap/session",
-            " https://api.fastmail.com/jmap/session ",
-        ] {
-            assert!(
-                ensure_new(&accounts, &new(url, "me@fastmail.com", None)).is_err(),
-                "{url}"
-            );
-        }
-        let elsewhere = "https://mail.example.com/jmap/session";
-        assert!(ensure_new(&accounts, &new(elsewhere, "me@fastmail.com", None)).is_ok());
-    }
-}
+#[path = "account_identity_tests.rs"]
+mod tests;

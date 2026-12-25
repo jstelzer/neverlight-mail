@@ -72,6 +72,24 @@ enum InboxCheck {
         let reason: String
     }
 
+    /// Check the account a new-mail notice is from (`account`, by the app's
+    /// id), and only there: other accounts the notice names are ones shared
+    /// with it. With no account nobody is asked, and `seen` stays as it was.
+    /// `accounts`: every account pushed now.
+    static func check(
+        _ notice: PushNotice, from account: String?, checks: [String: PushCheck], accounts: Set<String>,
+        seen: inout [String: Seen], now: Date, fetch: Fetch
+    ) -> Outcome {
+        guard let account else { return .couldNotCheck("can't tell which account sent it") }
+        // One shared before the account's id on its server changed is no use.
+        let check = checks[account].flatMap { notice.accounts.contains($0.accountId) ? $0 : nil }
+        let (outcome, kept) = run(check, seen: seen[account], now: now, fetch: fetch)
+        if let kept { seen[account] = kept }
+        // Of accounts since removed, or kept by the server's id (up to v0.9.2).
+        seen = seen.filter { accounts.contains($0.key) }
+        return outcome
+    }
+
     /// Check one account; the `Seen` to keep when it was checked.
     static func run(_ check: PushCheck?, seen: Seen?, now: Date, fetch: Fetch) -> (Outcome, Seen?) {
         guard let check else { return (.couldNotCheck("nothing shared for this account"), nil) }
@@ -169,18 +187,5 @@ enum InboxCheck {
         let remember = Array((announced + new.map(\.id)).suffix(remembered))
         let outcome: Outcome = new.isEmpty ? .nothingNew : .newInboxMail(new.count)
         return (outcome, Seen(after: latest, announced: remember))
-    }
-
-    /// Several accounts in one notice: loud if any has new Inbox mail.
-    static func combined(_ outcomes: [Outcome]) -> Outcome {
-        let new = outcomes.reduce(0) { total, outcome in
-            if case .newInboxMail(let count) = outcome { return total + count }
-            return total
-        }
-        if new > 0 { return .newInboxMail(new) }
-        if let failed = outcomes.first(where: { if case .couldNotCheck = $0 { true } else { false } }) {
-            return failed
-        }
-        return .nothingNew
     }
 }

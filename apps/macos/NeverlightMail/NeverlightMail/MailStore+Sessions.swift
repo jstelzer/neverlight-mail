@@ -6,8 +6,11 @@ extension MailStore {
     }
 
     func connectAll() async throws -> MailStoreConnectResult {
+        // Stored mail an earlier removal couldn't delete. What fails is
+        // logged, and tried again by the next connect.
+        _ = try? await ffi_finish_removals()
         let accountList = try ffi_resolve_accounts()
-        accounts = Self.convertAccounts(accountList)
+        accounts = Self.convertAccounts(accountList).filter { !removedAccounts.contains($0.id) }
         let accountIds = Set(accounts.map(\.id))
         sessions = sessions.filter { accountIds.contains($0.key) }
         foldersByAccount = foldersByAccount.filter { accountIds.contains($0.key) }
@@ -24,38 +27,40 @@ extension MailStore {
         }
 
         var errors: [AccountConnectFailure] = []
-        for (index, account) in accounts.enumerated() {
+        for account in accounts {
             do {
                 let sess = try await ffi_connect_account(account.id)
-                sessions[account.id] = sess
+                guard keep(sess, for: account.id) else { continue }
                 // The session's sender: the configured address, else the
                 // server identity it resolved to; plus the From choices, the
                 // last sent from first (#152).
                 let sender = sess.sender_address().toString()
                 let senders = Self.senders(try await sess.ordered_senders())
-                accounts[index] = AccountInfo(
-                    id: account.id,
-                    label: account.label,
-                    jmapUrl: account.jmapUrl,
-                    username: account.username,
-                    email: account.email.isEmpty ? sender : account.email,
-                    senderAddresses: senders
-                )
+                // Looked up now: the list may have changed while connecting.
+                if let index = accounts.firstIndex(where: { $0.id == account.id }) {
+                    accounts[index] = AccountInfo(
+                        id: account.id,
+                        label: account.label,
+                        jmapUrl: account.jmapUrl,
+                        username: account.username,
+                        email: account.email.isEmpty ? sender : account.email,
+                        senderAddresses: senders
+                    )
+                }
 
                 if let cached = try? await sess.load_cached_folders() {
                     let cachedFolders = Self.convertFolders(cached, accountId: account.id)
                     if !cachedFolders.isEmpty {
-                        foldersByAccount[account.id] = cachedFolders
+                        keep(cachedFolders, for: account.id)
                     }
                 }
 
                 let folderList = try await sess.fetch_folders()
                 let liveFolders = Self.convertFolders(folderList, accountId: account.id)
-                foldersByAccount[account.id] = liveFolders
-                // Drafts saved offline or before the app quit go up to Drafts.
-                // A failure leaves them saved here for the next connect.
-                Task { _ = try? await sess.push_pending_drafts() }
+                keep(liveFolders, for: account.id)
+                startDraftUpload(of: account.id) { _ = try? await sess.push_pending_drafts() }
             } catch {
+                guard !removedAccounts.contains(account.id) else { continue }
                 errors.append(
                     AccountConnectFailure(
                         message: "Failed to connect \(account.label): \(storeErrorMessage(error))",
@@ -81,16 +86,31 @@ extension MailStore {
         )
     }
 
+    /// Drafts saved offline or before the app quit go up to Drafts. A failure
+    /// leaves them saved here for the next connect. Never for an account
+    /// removed while it connected; one removed later stops it in the bridge.
+    @discardableResult
+    func startDraftUpload(of accountId: String, _ upload: @escaping @Sendable () async -> Void) -> Bool {
+        guard !removedAccounts.contains(accountId) else { return false }
+        Task { await upload() }
+        return true
+    }
+
     /// Connect the account again. Nil once connected; otherwise why not, for
     /// MailState.handleFailure.
     func reconnectAccount(_ accountId: String) async -> (any Error & Sendable)? {
         do {
             let session = try await ffi_connect_account(accountId)
-            sessions[accountId] = session
+            guard keep(session, for: accountId) else {
+                return MailStoreError.accountSessionMissing(accountId)
+            }
             reconnectAttempts[accountId] = 0
             lastError.removeValue(forKey: accountId)
             return nil
         } catch {
+            guard !removedAccounts.contains(accountId) else {
+                return MailStoreError.accountSessionMissing(accountId)
+            }
             reconnectAttempts[accountId] = (reconnectAttempts[accountId] ?? 0) + 1
             lastError[accountId] = storeErrorMessage(error)
             return (error as? FfiError) ?? MailStoreError.accountSessionMissing(accountId)

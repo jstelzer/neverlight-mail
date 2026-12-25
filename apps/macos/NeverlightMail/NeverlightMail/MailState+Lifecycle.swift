@@ -151,15 +151,15 @@ extension MailState {
 
     func submitToken() async {
         guard !tokenInput.isEmpty else { return }
+        let leftBehind: String?
         do {
-            try ffi_store_token(tokenPromptUsername, tokenPromptJmapUrl, tokenInput)
+            leftBehind = try await replaceToken()
         } catch {
             status = "Failed to store token: \(errorMessage(error))"
             return
         }
-        needsToken = false
-        tokenInput = ""
         await connect()
+        if let leftBehind { status = leftBehind }
     }
 
     func submitOAuthSetup() async {
@@ -260,9 +260,10 @@ extension MailState {
     func promptForCredential(_ error: FfiError?, opId: String) -> Bool {
         switch error {
         case .TokenNeeded(let accountId, let username, let jmapUrl):
-            tokenPromptAccountId = accountId.toString()
-            tokenPromptUsername = username.toString()
-            tokenPromptJmapUrl = jmapUrl.toString()
+            let asked = (accountId.toString(), username.toString(), jmapUrl.toString())
+            // A token typed for another account must not reach this one's server.
+            if asked != (tokenPromptAccountId, tokenPromptUsername, tokenPromptJmapUrl) { tokenInput = "" }
+            (tokenPromptAccountId, tokenPromptUsername, tokenPromptJmapUrl) = asked
             status = "Token required for \(tokenPromptUsername)"
             needsToken = true
             trace(opId, "token-needed", ["accountId": tokenPromptAccountId])
@@ -272,6 +273,14 @@ extension MailState {
             status = "Re-authorization needed for \(reauthLabel)"
             needsOAuthReauth = true
             trace(opId, "oauth-reauth-needed", ["accountId": reauthAccountId])
+            return true
+        case .ConfirmMailbox(let accountId, let confirmationId, let question):
+            ask(
+                MailboxQuestion(
+                    accountId: accountId.toString(), text: question.toString(),
+                    asked: .connecting(confirmationId: confirmationId.toString())))
+            status = "Is this your mailbox?"
+            trace(opId, "mailbox-question", ["accountId": accountId.toString()])
             return true
         default:
             return false
@@ -352,16 +361,19 @@ extension MailState {
             status = "Exchanging authorization code..."
             let tokens = try await completeOAuth(oauthStart, callbackURL: callbackURL, redirectUri: redirectUri)
 
-            // Only once the new sign-in worked: its push subscription is the
-            // old credential's (#366).
-            let leftBehind = await releasePushSubscription(beforeReplacing: accountId)
-            status = "Updating credentials..."
-            try ffi_oauth_reauth_account(accountId, oauthStart, tokens)
-            await newCredentialStored(accountId)
+            // The browser may be signed in as someone else: nothing of the
+            // old sign-in is touched until this one is the account's own.
+            let grant = FfiOAuthGrant(
+                issuer: oauthStart.issuer,
+                client_id: oauthStart.client_id,
+                resource: oauthStart.resource,
+                token_endpoint: oauthStart.token_endpoint,
+                scope: tokens.scope
+            )
+            let reauth = try await ffi_reauth_verify(
+                accountId, grant, tokens.access_token.toString(), tokens.refresh_token.toString())
 
-            needsOAuthReauth = false
-            await connect()
-            if let leftBehind { status = leftBehind }
+            try await finishReauth(reauth, accountId: accountId)
         } catch let error as ASWebAuthenticationSessionError
             where error.code == .canceledLogin
         {

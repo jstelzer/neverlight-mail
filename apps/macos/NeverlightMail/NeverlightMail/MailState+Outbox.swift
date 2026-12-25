@@ -72,7 +72,9 @@ extension MailState {
     }
 
     func refreshOutbox(_ accountId: String) async {
-        guard let items = try? await store.outbox(accountId: accountId) else { return }
+        guard let items = try? await store.outbox(accountId: accountId),
+            !removedAccounts.contains(accountId)
+        else { return }
         outboxByAccount[accountId] = items
         if items.isEmpty && outboxAccount == accountId {
             outboxAccount = nil

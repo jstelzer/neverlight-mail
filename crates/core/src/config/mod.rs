@@ -6,9 +6,11 @@
 mod account;
 mod adopt;
 mod client;
+pub(crate) mod environment;
 mod file;
 mod home;
 mod layout;
+mod removal;
 mod resolve;
 mod view;
 
@@ -17,11 +19,11 @@ pub use adopt::{Adopted, adopt_desktop_accounts};
 pub use client::{Client, ClientPrefs, TerminalNotice};
 pub use file::{
     AccountCapabilities, AuthBackend, FileAccountConfig, HistorySync, MultiAccountFileConfig,
-    remove_account,
 };
 pub(crate) use file::{PasswordBackend, atomic_write, config_dir, open_lock_file};
 pub use home::use_tui_home;
 pub(crate) use home::{current as current_home, databases_dir};
 pub use layout::LayoutConfig;
+pub use removal::{clean_removed, finish_removals, remove_account};
 pub use resolve::{ConfigNeedsInput, Resolved, resolve_accounts, resolve_all_accounts};
 pub use view::{OriginalPlace, ViewConfig};

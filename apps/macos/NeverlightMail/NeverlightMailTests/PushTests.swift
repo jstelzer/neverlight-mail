@@ -100,9 +100,9 @@ final class PushTests: XCTestCase {
                 appAccountId: app, apiUrl: "https://api.example/", accountId: server, inboxId: "inbox",
                 authorization: "Bearer \(token)", validUntil: nil)
         }
-        let previous = ["u1": check("a", "u1", "old"), "u2": check("b", "u2", "old"), "u3": check("c", "u3", "old")]
+        let previous = ["a": check("a", "u1", "old"), "b": check("b", "u2", "old"), "c": check("c", "u3", "old")]
         let merged = PushCheck.merged(previous: previous, fresh: [check("a", "u1", "new")], holding: ["a", "b"])
-        XCTAssertEqual(merged, ["u1": check("a", "u1", "new"), "u2": check("b", "u2", "old")])
+        XCTAssertEqual(merged, ["a": check("a", "u1", "new"), "b": check("b", "u2", "old")])
         XCTAssertEqual(PushCheck.merged(previous: previous, fresh: [], holding: []), [:], "push off: none")
     }
 
@@ -153,17 +153,17 @@ final class PushTests: XCTestCase {
     func testHoldingIsVerifiedAndPendingUntilForgotten() throws {
         let prefs = try preferences()
         prefs.verified = ["a": "s1"]
-        prefs.pending = ["s2": "b", "s3": "a"]
+        prefs.pending = ["b": "s2", "a": "s3"]
         XCTAssertEqual(prefs.holding, ["a", "b"])
         prefs.forget(accountId: "a")
         XCTAssertEqual(prefs.holding, ["b"])
-        XCTAssertEqual(prefs.pending, ["s2": "b"])
+        XCTAssertEqual(prefs.pending, ["b": "s2"])
     }
 
     func testOnlyVerifiedAccountsArePushedAndOnlyWhileOn() throws {
         let prefs = try preferences()
         prefs.verified = ["a": "s1"]
-        prefs.pending = ["s2": "b"]
+        prefs.pending = ["b": "s2"]
         XCTAssertEqual(prefs.pushedAccounts, [], "off")
         prefs.choice = .on
         XCTAssertEqual(prefs.pushedAccounts, ["a"], "b's server pushes nothing until it's verified")
@@ -235,11 +235,25 @@ final class PushTests: XCTestCase {
         XCTAssertNotEqual(new.auth, old.auth)
     }
 
+    /// v0.9.2 kept them by the subscription's id; one of an account's two is
+    /// enough to know it holds one.
+    func testWaitingSubscriptionsFromAnOlderVersionKeepTheirAccountsHeld() throws {
+        let name = "push-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        defaults.set(["s1": "a", "s2": "a", "s3": "b"], forKey: "push.pending")
+        let prefs = PushPreferences(defaults: defaults)
+        XCTAssertEqual(prefs.holding, ["a", "b"])
+        prefs.supersede(accountId: "a")
+        XCTAssertEqual(prefs.pending, ["b": "s3"])
+        XCTAssertEqual(prefs.holding, ["a", "b"])
+    }
+
     func testClearingKeepsTheChoice() throws {
         let prefs = try preferences()
         prefs.choice = .on
         prefs.verified = ["acct": "s1"]
-        prefs.pending = ["s2": "acct"]
+        prefs.pending = ["acct": "s2"]
         prefs.remember(endpoint: "https://apn.example/p/a", for: Data([1]))
         prefs.clear()
         XCTAssertEqual(prefs.choice, .on)
@@ -301,16 +315,10 @@ final class PushVerificationOrderTests: XCTestCase {
         XCTAssertEqual(order, ["subscribe", "unsubscribe"])
     }
 
-    /// Turning off with an account that holds a subscription but isn't
-    /// connected: it isn't done, so the keys must stay.
-    func testAnUnconnectedAccountHoldingASubscriptionFails() async {
-        let failed = await MailStore().pushUnsubscribeAll(deviceClientId: "neverlight-ios-1", holding: ["acct"])
-        XCTAssertEqual(Set(failed.keys), ["acct"])
-    }
-
     func testACodeBeforeItsSubscriptionIsKept() async {
         let state = MailState()
-        await state.verifyPush(id: "sub-early", code: "1234")
-        XCTAssertEqual(state.pushEarlyCodes, ["sub-early": "1234"])
+        let code = PushCode(accountId: "a", subscriptionId: "sub-early", code: "1234")
+        await state.verifyPush(code)
+        XCTAssertEqual(state.pushEarlyCodes, [code])
     }
 }

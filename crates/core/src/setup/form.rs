@@ -1,7 +1,7 @@
 //! The setup form's vocabulary: its fields, the input events frontends map
 //! theirs to, and what the model tells them back.
 
-use super::verify::{OAuthGrant, SignIn, Verified, VerifyError};
+use super::verify::{OAuthGrant, SignIn, Verified, VerifiedReauth, VerifyError};
 use crate::engine::config::{AccountId, HistorySync};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -65,10 +65,12 @@ pub enum SetupInput {
     /// Back from a new account's confirm step to signing in.
     Back,
     /// A browser sign-in finished (the app ran the OAuth flow): sign the
-    /// new account in with it, or save a re-authorization.
+    /// new account in with it, or check a re-authorization.
     OAuthSignedIn(OAuthGrant),
     /// What `setup::verify` returned for the `Verify` transition.
     Verified(Result<Verified, VerifyError>),
+    /// What `setup::verify_reauth` returned for `VerifyReauth`.
+    ReauthVerified(Result<VerifiedReauth, VerifyError>),
     /// Abort setup.
     Cancel,
 }
@@ -81,6 +83,12 @@ pub enum SetupTransition {
     /// Run `setup::verify` with this and send back `SetupInput::Verified`.
     /// The form shows the new account signing in meanwhile.
     Verify(SignIn),
+    /// Run `setup::verify_reauth` with these and send back
+    /// `SetupInput::ReauthVerified`.
+    VerifyReauth {
+        account_id: AccountId,
+        grant: OAuthGrant,
+    },
     /// Setup is done — UI should exit the form.
     Finished(SetupOutcome),
 }

@@ -20,6 +20,9 @@ impl std::fmt::Debug for FfiError {
             FfiError::Resync { message } => write!(f, "Resync({message})"),
             FfiError::Failed { message } => write!(f, "Failed({message})"),
             FfiError::NeedsCredentials { message } => write!(f, "NeedsCredentials({message})"),
+            FfiError::ConfirmMailbox { account_id, .. } => {
+                write!(f, "ConfirmMailbox({account_id})")
+            }
         }
     }
 }
@@ -112,6 +115,11 @@ impl From<ConfigNeedsInput> for FfiError {
             ConfigNeedsInput::OAuthReauth { account_id, .. } => {
                 FfiError::OAuthReauth { account_id }
             }
+            ConfigNeedsInput::ConfirmMailbox(ask) => FfiError::ConfirmMailbox {
+                confirmation_id: ask.confirmation_id(),
+                question: ask.question(),
+                account_id: ask.account_id,
+            },
         }
     }
 }

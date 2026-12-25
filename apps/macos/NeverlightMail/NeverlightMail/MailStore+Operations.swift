@@ -1,20 +1,20 @@
 import Foundation
 
 extension MailStore {
-    func fetchBody(
-        accountHint: String?,
-        emailId: String
-    ) async throws -> MailStoreBodyPayload {
-        guard let session = sessionFor(accountHint: accountHint) else {
-            throw MailStoreError.noSession
-        }
-        let result = try await session.fetch_body(emailId)
+    /// Asked of the message's own account only: another server can have an
+    /// email with the same ID.
+    func fetchBody(accountId: String, emailId: String) async throws -> MailStoreBodyPayload {
+        let result = try await session(of: accountId).fetch_body(emailId)
         return Self.convertBodyPayload(result)
     }
 
     private func session(for message: MessageInfo) throws -> FfiJmapSession {
-        guard let session = sessions[message.accountId] else {
-            throw MailStoreError.accountSessionMissing(message.accountId)
+        try session(of: message.accountId)
+    }
+
+    private func session(of accountId: String) throws -> FfiJmapSession {
+        guard let session = sessions[accountId] else {
+            throw MailStoreError.accountSessionMissing(accountId)
         }
         return session
     }

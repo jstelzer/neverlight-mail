@@ -60,14 +60,20 @@ extension MailState {
     func loadServerSubscriptions() async {
         let thisDevice = try? PushKeychain.load()?.deviceClientId
         for account in accounts {
-            serverSubscriptions[account.id] = .loading
+            show(.loading, of: account.id)
             do {
                 let listed = try await store.serverSubscriptions(accountId: account.id, thisDevice: thisDevice)
-                serverSubscriptions[account.id] = .listed(listed)
+                show(.listed(listed), of: account.id)
             } catch {
-                serverSubscriptions[account.id] = .failed(errorMessage(error))
+                show(.failed(errorMessage(error)), of: account.id)
             }
         }
+    }
+
+    /// Keep what an account's server listed, unless it was removed meanwhile.
+    func show(_ listed: ServerSubscriptions, of accountId: String) {
+        guard !removedAccounts.contains(accountId) else { return }
+        serverSubscriptions[accountId] = listed
     }
 
     /// Remove one subscription from an account's server, then list it again.

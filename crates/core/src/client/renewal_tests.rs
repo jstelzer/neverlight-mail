@@ -14,18 +14,11 @@ fn a_token_is_renewed_in_the_last_tenth_of_its_life_at_most_five_minutes_early()
     assert_eq!(due_at(now, 0), now);
 }
 
-/// A client signed in as `account`, renewing through `endpoint`.
-fn renewing_client(endpoint: &str, store: &'static Memory, expires_in: u64) -> JmapClient {
-    let grant = Grant {
-        account_id: "acct",
-        token_endpoint: endpoint,
-        client_id: "client",
-        resource: "https://mail.example.com",
-        scope: None,
-    };
+/// A client signed in as `acct`, whose token `store` has.
+fn renewing_client(store: &'static Memory, expires_in: u64) -> JmapClient {
     let base = "http://127.0.0.1:9";
     test_http::client(base, JmapSession::for_test(base))
-        .with_renewal(Renewal::after(&grant, store, expires_in))
+        .with_renewal(Renewal::after("acct", store, expires_in))
 }
 
 fn leak(store: Memory) -> &'static Memory {
@@ -36,8 +29,7 @@ fn leak(store: Memory) -> &'static Memory {
 async fn a_token_with_life_left_is_used_as_is() {
     let (base, mut bodies) = serve_each(vec![]).await;
     let client = renewing_client(
-        &format!("{base}/token"),
-        leak(Memory::holding("acct", "r1")),
+        leak(Memory::signed_in("acct", &format!("{base}/token"), "r1")),
         3600,
     );
 
@@ -48,8 +40,8 @@ async fn a_token_with_life_left_is_used_as_is() {
 #[tokio::test]
 async fn a_token_about_to_expire_is_renewed_before_the_request() {
     let (base, mut bodies) = serve_each(vec![tokens("a2", "r2")]).await;
-    let store = leak(Memory::holding("acct", "r1"));
-    let client = renewing_client(&format!("{base}/token"), store, 3600);
+    let store = leak(Memory::signed_in("acct", &format!("{base}/token"), "r1"));
+    let client = renewing_client(store, 3600);
     client.renewal.as_ref().unwrap().make_due();
 
     assert_eq!(client.auth_header().await, "Bearer a2");
@@ -64,8 +56,8 @@ async fn a_token_about_to_expire_is_renewed_before_the_request() {
 #[tokio::test]
 async fn requests_that_find_it_due_together_renew_once() {
     let (base, mut bodies) = serve_each(vec![tokens("a2", "r2"), tokens("a3", "r3")]).await;
-    let store = leak(Memory::holding("acct", "r1"));
-    let client = renewing_client(&format!("{base}/token"), store, 3600);
+    let store = leak(Memory::signed_in("acct", &format!("{base}/token"), "r1"));
+    let client = renewing_client(store, 3600);
     client.renewal.as_ref().unwrap().make_due();
 
     let other = client.clone();
@@ -79,8 +71,8 @@ async fn requests_that_find_it_due_together_renew_once() {
 #[tokio::test]
 async fn a_failed_renewal_keeps_the_current_token_and_waits_to_retry() {
     let (base, _bodies) = serve_each(vec![answer("503 Service Unavailable", "{}")]).await;
-    let store = leak(Memory::holding("acct", "r1"));
-    let client = renewing_client(&format!("{base}/token"), store, 3600);
+    let store = leak(Memory::signed_in("acct", &format!("{base}/token"), "r1"));
+    let client = renewing_client(store, 3600);
     client.renewal.as_ref().unwrap().make_due();
 
     assert_eq!(client.auth_header().await, "Bearer t");
@@ -97,8 +89,7 @@ async fn a_failed_renewal_keeps_the_current_token_and_waits_to_retry() {
 async fn access_is_the_current_token_until_it_would_be_renewed() {
     let (base, mut bodies) = serve_each(vec![]).await;
     let client = renewing_client(
-        &format!("{base}/token"),
-        leak(Memory::holding("acct", "r1")),
+        leak(Memory::signed_in("acct", &format!("{base}/token"), "r1")),
         3600,
     );
     let before = jiff::Timestamp::now();

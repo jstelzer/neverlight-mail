@@ -29,7 +29,7 @@ pub(super) use rules::*;
 pub(super) use search::{
     FfiFound, FfiSearchOrder, FfiSearchRow, FfiServerState, FfiSnippetKind, FfiSnippetPart,
 };
-pub(super) use setup::{FfiOAuthGrant, FfiSavedAccount};
+pub(super) use setup::{FfiOAuthGrant, FfiRemoval, FfiSavedAccount};
 pub(super) use vacation::{FfiAutoReply, FfiVacationForm};
 
 #[swift_bridge::bridge]
@@ -270,6 +270,12 @@ pub(super) mod ffi {
         NeedsCredentials {
             message: String,
         },
+        // Nothing says the mailbox is the account's: ask (ffi_confirm_mailbox).
+        ConfirmMailbox {
+            account_id: String,
+            confirmation_id: String,
+            question: String,
+        },
     }
 
     extern "Rust" {
@@ -288,7 +294,6 @@ pub(super) mod ffi {
             settings: FfiAccountSettings,
             token: String,
         ) -> Result<(), FfiError>;
-        async fn ffi_remove_account(account_id: String) -> Result<(), FfiError>;
         fn ffi_oauth_reauth_info(account_id: String) -> Result<FfiOAuthReauthInfo, FfiError>;
         async fn ffi_load_cached_folders(account_id: String) -> Result<FfiFolderList, FfiError>;
         fn ffi_thread_page_size() -> u32;
@@ -300,12 +305,6 @@ pub(super) mod ffi {
 
         async fn ffi_oauth_complete(response: FfiOAuthCallback)
         -> Result<FfiTokenResult, FfiError>;
-
-        fn ffi_oauth_reauth_account(
-            account_id: String,
-            start: FfiOAuthStartResult,
-            tokens: FfiTokenResult,
-        ) -> Result<(), FfiError>;
 
         async fn fetch_folders(&self) -> Result<FfiFolderList, FfiError>;
         async fn sync_email_changes(&self) -> Result<(), FfiError>;

@@ -86,6 +86,19 @@ struct ContentView: View {
         } message: {
             Text("Enter token for \(state.tokenPromptUsername) at \(state.tokenPromptJmapUrl)")
         }
+        .alert(
+            "Is This Your Mailbox?",
+            isPresented: Binding(
+                get: { state.mailboxQuestion != nil },
+                set: { shown in if !shown { state.mailboxQuestion = nil } }),
+            presenting: state.mailboxQuestion
+        ) { question in
+            Button("Yes, It's Mine") { state.requestConfirmMailbox(question) }
+            Button("Add as a New Account…") { state.declineMailbox(addingInstead: true) }
+            Button("Cancel", role: .cancel) { state.declineMailbox(addingInstead: false) }
+        } message: { question in
+            Text(question.text)
+        }
         .alert("Re-Authorization Required", isPresented: $state.needsOAuthReauth) {
             Button("Sign In Again") {
                 state.requestOAuthReauth()

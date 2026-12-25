@@ -14,6 +14,7 @@ mod engine {
     pub(crate) mod backfill;
     pub(crate) mod blob;
     pub(crate) mod capabilities;
+    pub(crate) mod clear_text;
     pub(crate) mod client;
     pub(crate) mod config;
     pub(crate) mod contacts;
@@ -60,7 +61,9 @@ mod test_http;
 mod test_secrets;
 
 pub mod account_identity {
-    pub use crate::engine::account_identity::{NewAccount, ServerIdentity, ensure_new};
+    pub use crate::engine::account_identity::{
+        NewAccount, ServerIdentity, Unconfirmed, confirm_mailbox, ensure_new,
+    };
 }
 
 pub mod attachment {
@@ -83,8 +86,8 @@ pub mod config {
         AccountCapabilities, AccountConfig, AccountId, Adopted, AuthBackend, AuthMethod, Client,
         ClientPrefs, ConfigNeedsInput, DEFAULT_JMAP_SESSION_URL, FileAccountConfig, HistorySync,
         LayoutConfig, MultiAccountFileConfig, OriginalPlace, Resolved, TerminalNotice, ViewConfig,
-        adopt_desktop_accounts, new_account_id, remove_account, resolve_accounts,
-        resolve_all_accounts, use_tui_home,
+        adopt_desktop_accounts, clean_removed, finish_removals, new_account_id, remove_account,
+        resolve_accounts, resolve_all_accounts, use_tui_home,
     };
 }
 
@@ -207,9 +210,9 @@ pub mod setup {
     pub use crate::engine::setup::{
         AccountChoices, Credential, FieldId, GrantReceiver, OAuthGrant, Received, SetupFields,
         SetupInput, SetupModel, SetupOutcome, SetupRequest, SetupStep, SetupTransition, SignIn,
-        SignsIn, TransferError, Verified, VerifyError, key_fingerprint,
+        SignsIn, TransferError, Verified, VerifiedReauth, VerifyError, key_fingerprint,
         needs_input_after_connect_error, parse_email_list, save_new_account, save_reauth,
-        seal_grant, store_token, verify,
+        seal_grant, verify, verify_reauth,
     };
 }
 

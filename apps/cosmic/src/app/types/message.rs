@@ -13,7 +13,7 @@ use neverlight_mail_core::models::{
 };
 use neverlight_mail_core::policy::{RefreshTicket, RetryTicket, Urgency};
 use neverlight_mail_core::search::Suggestion;
-use neverlight_mail_core::setup::{OAuthGrant, Verified, VerifyError};
+use neverlight_mail_core::setup::{OAuthGrant, Verified, VerifiedReauth, VerifyError};
 
 use crate::dnd_models::DraggedFiles;
 
@@ -241,6 +241,7 @@ pub enum Message {
     SetupCancel,
     /// What core's `setup::verify` said about a new account.
     SetupVerified(Result<Verified, VerifyError>),
+    SetupReauthVerified(Result<VerifiedReauth, VerifyError>),
 
     // Browser sign-in (OAuth): discover, register, browser, exchange
     SetupOAuthStart,

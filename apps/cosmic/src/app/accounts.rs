@@ -1,7 +1,7 @@
 use cosmic::app::Task;
 
 use neverlight_mail_core::client::JmapClient;
-use neverlight_mail_core::config::ConfigNeedsInput;
+use neverlight_mail_core::config::{self, ConfigNeedsInput};
 use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::models::Folder;
 use neverlight_mail_core::policy::{self, Doing, Response, Urgency};
@@ -127,7 +127,8 @@ impl AppModel {
         if let Some(cache) = &self.cache {
             let cache = cache.clone();
             tasks.push(cosmic::task::future(async move {
-                if let Err(e) = cache.remove_account(removed_id).await {
+                if let Err(e) = config::clean_removed(&cache, &removed_id).await {
+                    // The next start tries again.
                     log::warn!("Failed to clean cache for removed account: {}", e);
                 }
                 Message::Noop
@@ -263,7 +264,9 @@ impl AppModel {
                         )
                 {
                     let mut model = SetupModel::from_config_needs(&needs);
-                    model.error = Some(format!("Sign-in rejected: {failure}"));
+                    if model.question().is_none() {
+                        model.error = Some(format!("Sign-in rejected: {failure}"));
+                    }
                     self.setup_model = Some(model);
                 }
                 Task::none()

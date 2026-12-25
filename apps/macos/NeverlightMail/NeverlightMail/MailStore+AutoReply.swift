@@ -37,7 +37,7 @@ extension MailStore {
     func autoReply(accountId: String) async throws -> AutoReplyStatus {
         guard let session = sessions[accountId] else { throw MailStoreError.noSession }
         let read = try await session.vacation()
-        vacations[accountId] = read
+        if !removedAccounts.contains(accountId) { vacations[accountId] = read }
         return Self.autoReplyStatus(read)
     }
 

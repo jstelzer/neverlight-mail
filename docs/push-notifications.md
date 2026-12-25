@@ -8,16 +8,16 @@ gives it background time), and talks to no server but your mail server.
 
 ## How it works
 
-1. When you turn it on, the app makes a key pair and a secret that exist
-   only on this device (kept in its keychain, never backed up or synced),
-   and asks Apple for a device token.
+1. When you turn it on, the app makes a key pair and a secret for each
+   account that exist only on this device (kept in its keychain, never
+   backed up or synced), and asks Apple for a device token.
 2. It sends the device token to the relay, `apn.neverlight.com`, which gives
    back a URL with the token sealed inside it. The relay keeps nothing.
 3. It asks each of your mail servers to push to that URL when new mail
    arrives (a JMAP `PushSubscription`, RFC 8620 §7.2), with the public half
-   of the key. The server confirms it by pushing a code, which the app sends
+   of that account's key. The server confirms it by pushing a code, which the app sends
    back.
-4. When mail arrives, your server encrypts a short notice to the device's key
+4. When mail arrives, your server encrypts a short notice to that key
    (Web Push, RFC 8291) and posts it to the URL. The relay opens the URL to
    find the device, and hands the encrypted notice to Apple, which delivers
    it.
@@ -29,11 +29,11 @@ two banners for one message. Accounts without push are announced as before,
 when the app finds their new mail.
 
 Turning it off deletes every subscription this device made on your servers,
-and the key.
+and the keys.
 
 **Reset Notifications…** (under the switch) starts over: it deletes this
 device's subscriptions from every server it can reach and forgets everything
-kept for push on the device (the key, the account names, the relay URL). If
+kept for push on the device (the keys, the account names, the relay URL). If
 notifications are on, each account subscribes again with a new key and its
 server confirms it again. A server that can't be reached keeps the old
 subscription until it can be; it's replaced or deleted then.
@@ -65,6 +65,13 @@ data changed (JMAP's `StateChange`): no sender, no subject, no message.
 The banner names the account and says it has new mail. The relay's push
 carries only a generic banner; a notification extension in the app decrypts
 the notice on the device and puts the account's name in.
+
+A notice doesn't say which account it's from in a way that can be relied on:
+two servers can use the same id. The key does: each server was given only its
+own account's, so the one that opens a notice names the account, and only
+that account's server is asked about it. Up to v0.9.2 all accounts shared one
+key. A notice sent to that one gets a banner without a name, and no server is
+asked, until the app has been opened and has subscribed the account again.
 
 ## Signing in again
 

@@ -1,6 +1,5 @@
 use super::error::guarded;
 use neverlight_mail_core::session::{OAUTH_SCOPE, SIGN_IN_SCOPES};
-use neverlight_mail_core::setup::{OAuthGrant, save_reauth};
 use neverlight_mail_oauth::{
     AppInfo, ExpectedRedirect, IssuerParameter, OAuthFlow, Redirect, ScopeRequest, TokenSet,
     accept_redirect, exchange_code,
@@ -117,27 +116,6 @@ fn token_result(token_set: TokenSet) -> Result<ffi::FfiTokenResult, FfiError> {
         refresh_token,
         scope: token_set.scope,
     })
-}
-
-/// Save a browser re-authorization. It starts like a new sign-in
-/// (`ffi_oauth_start`): the old client id isn't reused, since -08 §4.5 has
-/// the client register again whenever it signs in again. So the account
-/// keeps everything but its grant, which is replaced whole.
-pub fn ffi_oauth_reauth_account(
-    account_id: String,
-    start: ffi::FfiOAuthStartResult,
-    tokens: ffi::FfiTokenResult,
-) -> Result<(), FfiError> {
-    let grant = OAuthGrant {
-        issuer: start.issuer,
-        client_id: start.client_id,
-        resource: start.resource,
-        token_endpoint: start.token_endpoint,
-        access_token: tokens.access_token,
-        refresh_token: tokens.refresh_token,
-        scope: tokens.scope,
-    };
-    save_reauth(&account_id, grant).map_err(FfiError::from)
 }
 
 #[cfg(test)]

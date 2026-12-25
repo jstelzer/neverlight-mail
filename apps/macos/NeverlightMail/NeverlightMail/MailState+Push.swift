@@ -25,52 +25,6 @@ extension MailState {
         }
     }
 
-    /// Start over: destroy this install's subscriptions on every account
-    /// that can be reached, forget everything kept on this device (keys,
-    /// account names, codes, subscription ids, the relay endpoint), and, if
-    /// push is on, subscribe again with new keys. An account that can't be
-    /// reached keeps its old subscription until it's next told: the install
-    /// id is kept for that, so the next subscribe there replaces it.
-    func resetPush() async {
-        let choice = pushPreferences.choice
-        pushPhase = .resetting
-        var unreached: [String: String] = [:]
-        var keyFailure: String?
-        await inPushLane {
-            let old = try? PushKeychain.load()
-            if let old {
-                unreached = await self.store.pushUnsubscribeAll(
-                    deviceClientId: old.deviceClientId, holding: self.pushPreferences.holding)
-            }
-            PushKeychain.delete()
-            self.pushPreferences.clear()
-            self.pushEarlyCodes = [:]
-            self.pushAccounts = unreached.mapValues { .failed($0) }
-            guard let old, choice == .on || !unreached.isEmpty else { return }
-            self.pushPreferences.leftover = Set(unreached.keys)
-            do {
-                try PushKeychain.store(PushKeys.generate(installId: old.installId))
-            } catch {
-                keyFailure = String(describing: error)
-            }
-        }
-        if let keyFailure {
-            pushPhase = .failed("Reset, but new push keys couldn't be stored: \(keyFailure)")
-            return
-        }
-        switch choice {
-        case .on:
-            pushPhase = .starting
-            Self.registerForRemotePushes()
-        case .off:
-            pushPhase =
-                unreached.isEmpty
-                ? .off
-                : .failed(
-                    "Reset, but some accounts couldn't be told yet; they'll be told after the next connect.")
-        }
-    }
-
     func requestPushReset() {
         Task { await resetPush() }
     }
@@ -99,6 +53,7 @@ extension MailState {
 
     func turnPushOff() async {
         pushPreferences.choice = .off
+        pushPreferences.wiping = true
         pushPhase = .stopping
         Self.unregisterForRemotePushes()
         await inPushLane { await self.removePushSubscriptions() }
@@ -113,10 +68,6 @@ extension MailState {
             if pushPhase == .off { pushPhase = .starting }
             Self.registerForRemotePushes()
         case .off:
-            guard (try? PushKeychain.load()) != nil else {
-                pushPhase = .off
-                return
-            }
             await inPushLane { await self.removePushSubscriptions() }
         }
     }
@@ -130,7 +81,7 @@ extension MailState {
     private func subscribeAll(token: Data) async {
         guard pushPreferences.choice == .on else { return }
         do {
-            let keys = try PushKeychain.loadOrCreate()
+            let install = try PushKeychain.loadOrCreate()
             let endpoint: String
             if let known = pushPreferences.endpoint(for: token) {
                 endpoint = known
@@ -138,12 +89,22 @@ extension MailState {
                 endpoint = try await PushRelay.endpoint(deviceToken: token)
                 pushPreferences.remember(endpoint: endpoint, for: token)
             }
-            let states = await store.pushSubscribeAll(
+            // What can't be deleted now keeps its account out of this pass.
+            try? finishPushCleanup()
+            let connected = await store.connectedIds()
+            let keys = try pushKeysForSubscribing(connected, installId: install.installId)
+            var states = await store.pushSubscribeAll(
                 endpoint: endpoint, keys: keys, verified: pushPreferences.verified)
+            for id in pushPreferences.cleanup.intersection(connected) { states[id] = Self.pushPaused }
             record(states)
             pushPhase = .on
-            await nameAccountsForBanners()
-            pushEarlyCodes.merge(PushKeychain.takeVerificationCodes()) { early, _ in early }
+            await publishPushRoutes()
+            do {
+                for code in try PushKeychain.codes.take() { keepEarly(code) }
+            } catch {
+                pushPhase = .failed(
+                    "Codes that finish subscribing couldn't be read; the next connect tries again: \(error)")
+            }
             await verifyEarlyCodes()
         } catch {
             pushPhase = .failed(String(describing: error))
@@ -159,160 +120,40 @@ extension MailState {
     /// is sent back; new mail is the app's own to show while it runs, so
     /// nothing from the relay is shown over it.
     func remotePushArrived(carried: String?) async {
-        guard let keys = try? PushKeychain.load(),
-            case .verification(let id, let code) = PushNotice(carried: carried, keys: keys)
+        guard let opened = try? PushKeychain.keyring()?.open(carried),
+            let code = opened.code
         else { return }
-        await inPushLane { await self.verifyPush(id: id, code: code) }
+        await inPushLane { await self.verifyPush(code) }
     }
 
-    func verifyPush(id: String, code: String) async {
-        let waiting = pushAccounts.first { $0.value == .awaitingVerification(id: id) }?.key
-        guard let accountId = pushPreferences.pending[id] ?? waiting else {
+    /// Send a code back to the server it came from, if that account waits
+    /// for it.
+    func verifyPush(_ code: PushCode) async {
+        guard pushPreferences.awaits(code) else {
             // The server can push the code before its subscription's id is
             // back from the call that made it: kept until it is.
-            pushEarlyCodes[id] = code
+            keepEarly(code)
             return
         }
+        let (accountId, id) = (code.accountId, code.subscriptionId)
         do {
-            pushAccounts[accountId] = try await store.pushVerify(accountId: accountId, id: id, code: code)
+            pushAccounts[accountId] = try await store.pushVerify(accountId: accountId, id: id, code: code.code)
             pushPreferences.verified[accountId] = id
-            pushPreferences.pending[id] = nil
+            pushPreferences.pending[accountId] = nil
         } catch {
             pushAccounts[accountId] = .failed(errorMessage(error))
         }
     }
 
-    /// Before an account is removed: its subscription goes first, or its
-    /// server would keep pushing for it after its credentials are gone. A
-    /// failure stops the removal; nil when there was nothing to destroy or
-    /// it's destroyed.
-    func removePushSubscription(accountId: String) async -> String? {
-        var failure: String?
-        await inPushLane {
-            guard let keys = try? PushKeychain.load() else { return }
-            do {
-                try await self.store.pushUnsubscribe(accountId: accountId, deviceClientId: keys.deviceClientId)
-            } catch MailStoreError.noSession where !self.pushPreferences.holding.contains(accountId) {
-                // Never connected here, and nothing recorded: nothing to destroy.
-            } catch {
-                failure = errorMessage(error)
-                return
-            }
-            self.pushPreferences.forget(accountId: accountId)
-            self.pushAccounts[accountId] = nil
-            await self.nameAccountsForBanners()
-        }
-        return failure
-    }
-
-    /// Before an account's credential is replaced (#366). A subscription
-    /// belongs to the credential that made it (RFC 8620 §7.2): the new one
-    /// can't see or destroy it, and it would push to this device until the
-    /// old sign-in is revoked at the provider. So it's destroyed with the old
-    /// credential while that still works. This never stops the sign-in (a
-    /// rejected credential is a common reason for one): a failure is returned
-    /// to be shown, and nothing is forgotten until the new credential is
-    /// stored (`newCredentialStored`), so a save that fails leaves the old
-    /// one's subscription still known here.
-    func releasePushSubscription(beforeReplacing accountId: String) async -> String? {
-        guard let failure = await removePushSubscription(accountId: accountId) else { return nil }
-        return Self.oldSubscriptionLeft(failure)
-    }
-
-    /// The new credential is stored: what the old one's subscription left
-    /// here is forgotten, since the new one can't reach it.
-    func newCredentialStored(_ accountId: String) async {
-        await inPushLane {
-            self.pushPreferences.forget(accountId: accountId)
-            self.pushAccounts[accountId] = nil
-        }
-    }
-
-    nonisolated static func oldSubscriptionLeft(_ failure: String) -> String {
-        "The old sign-in's push subscription couldn't be removed (\(failure)). It may push to this device "
-            + "alongside the new one until you revoke the old sign-in at your mail provider."
-    }
-
-    /// Tell the notification extension each subscribed account's name, by
-    /// the id its server's notices use. A failure is shown: banners would
-    /// say only "Neverlight Mail".
-    private func nameAccountsForBanners() async {
-        let serverIds = await store.pushServerAccountIds()
-        var names: [String: String] = [:]
-        for account in accounts where pushPreferences.holding.contains(account.id) {
-            guard let serverId = serverIds[account.id] else { continue }
-            names[serverId] = account.label
-        }
-        do {
-            try PushKeychain.setAccountNames(names)
-        } catch {
-            pushPhase = .failed("Banners can't name the account: \(error)")
-        }
-        await shareInboxChecks()
-    }
-
-    /// Give the notification extension what it needs to ask each account's
-    /// server where new mail went (#365): only while push is on, for accounts
-    /// holding a subscription; rewritten only when it changed (a renewed
-    /// token, a new account); deleted while push is off. Runs in the push
-    /// lane, so turning push off, which deletes it, can't be undone by a
-    /// write under way.
-    func shareInboxChecks() async {
-        guard pushPreferences.choice == .on else {
-            PushKeychain.deleteInboxChecks()
-            return
-        }
-        let accesses = await store.pushAccesses()
-        let holding = pushPreferences.holding
-        let fresh: [PushCheck] = accounts.compactMap { account in
-            guard holding.contains(account.id), let access = accesses[account.id],
-                let inbox = foldersByAccount[account.id]?.first(where: { $0.role == "inbox" })
-            else { return nil }
-            return PushCheck(
-                appAccountId: account.id,
-                apiUrl: access.apiUrl,
-                accountId: access.accountId,
-                inboxId: inbox.mailboxId,
-                authorization: access.authorization,
-                validUntil: access.validUntil
-            )
-        }
-        if PushKeychain.whenUnchecked() != pushPreferences.whenUnchecked {
-            do {
-                try PushKeychain.setWhenUnchecked(pushPreferences.whenUnchecked)
-            } catch {
-                pushPhase = .failed("Notifications can't keep your choice for mail they couldn't check: \(error)")
-            }
-        }
-        let previous = PushKeychain.inboxChecks()
-        let checks = PushCheck.merged(previous: previous, fresh: fresh, holding: holding)
-        guard checks != previous else { return }
-        do {
-            try PushKeychain.setInboxChecks(checks)
-        } catch {
-            pushPhase = .failed("Notifications can't tell new Inbox mail from mail filed elsewhere: \(error)")
-        }
-    }
-
-    /// The user's choice for a check that couldn't be made; reaches the
-    /// extension with the checks.
-    func requestWhenUnchecked(_ choice: InboxCheck.WhenUnchecked) {
-        guard choice != pushPreferences.whenUnchecked else { return }
-        pushPreferences.whenUnchecked = choice
-        requestShareInboxChecks()
-    }
-
-    func requestShareInboxChecks() {
-        Task { await inPushLane { await self.shareInboxChecks() } }
+    private func keepEarly(_ code: PushCode) {
+        pushEarlyCodes = PushCode.adding(code, to: pushEarlyCodes)
     }
 
     /// Codes that came before their subscription's id did.
-    private func verifyEarlyCodes() async {
+    func verifyEarlyCodes() async {
         let early = pushEarlyCodes
-        pushEarlyCodes = [:]
-        for (id, code) in early where pushPreferences.pending[id] != nil {
-            await verifyPush(id: id, code: code)
-        }
+        pushEarlyCodes = []
+        for code in early where pushPreferences.awaits(code) { await verifyPush(code) }
     }
 
     private func record(_ states: [String: PushAccountState]) {
@@ -320,36 +161,7 @@ extension MailState {
         pushPreferences.record(states)
     }
 
-    /// Destroy this install's subscriptions everywhere. Keys and bookkeeping
-    /// are forgotten only once every account is done: one that can't be
-    /// reached is tried again after the next connect.
-    private func removePushSubscriptions() async {
-        // The credentials shared with the extension (#365) go first, whatever
-        // the unsubscribe below manages.
-        PushKeychain.deleteInboxChecks()
-        guard let keys = try? PushKeychain.load() else {
-            pushPreferences.clear()
-            pushAccounts = [:]
-            pushPhase = .off
-            return
-        }
-        let failed = await store.pushUnsubscribeAll(
-            deviceClientId: keys.deviceClientId, holding: pushPreferences.holding)
-        pushAccounts = failed.mapValues { .failed($0) }
-        for accountId in pushPreferences.holding where failed[accountId] == nil {
-            pushPreferences.forget(accountId: accountId)
-        }
-        guard failed.isEmpty else {
-            pushPhase = .failed(
-                "Push is off, but some accounts couldn't be told yet; they'll be told after the next connect.")
-            return
-        }
-        PushKeychain.delete()
-        pushPreferences.clear()
-        pushPhase = .off
-    }
-
-    private static func registerForRemotePushes() {
+    static func registerForRemotePushes() {
         #if os(macOS)
         NSApplication.shared.registerForRemoteNotifications()
         #else

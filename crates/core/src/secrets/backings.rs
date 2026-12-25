@@ -1,0 +1,71 @@
+//! The keyring and the vault, as each kind of credential is kept in them.
+
+use std::path::PathBuf;
+
+use super::Backing;
+use crate::engine::config::{MultiAccountFileConfig, config_dir};
+use crate::engine::keyring;
+use crate::engine::vault::{VAULT, VaultError};
+
+/// OAuth refresh tokens: keyring entries by account id.
+pub(crate) struct RefreshTokens;
+
+impl Backing for RefreshTokens {
+    fn keyring_get(&self, account_id: &str) -> Result<Option<String>, String> {
+        keyring::find(&keyring::refresh_key(account_id))
+    }
+    fn keyring_set(&self, account_id: &str, token: &str) -> Result<(), String> {
+        keyring::set(&keyring::refresh_key(account_id), token)
+    }
+    fn keyring_delete(&self, account_id: &str) -> Result<(), String> {
+        keyring::delete(&keyring::refresh_key(account_id))
+    }
+    fn vault_get(&self, account_id: &str) -> Result<Option<String>, VaultError> {
+        VAULT.get(&keyring::refresh_key(account_id))
+    }
+    fn vault_set(&self, account_id: &str, token: &str) -> Result<(), VaultError> {
+        VAULT.set(&keyring::refresh_key(account_id), token)
+    }
+    fn vault_delete(&self, account_id: &str) -> Result<(), VaultError> {
+        VAULT.delete(&keyring::refresh_key(account_id))
+    }
+    /// In the config file, unless it can't say (none, or unreadable).
+    fn account_exists(&self, account_id: &str) -> bool {
+        match MultiAccountFileConfig::load() {
+            Ok(Some(config)) => config.accounts.iter().any(|a| a.id == account_id),
+            Ok(None) | Err(_) => true,
+        }
+    }
+    /// Every copy of this app on this machine reads the same keyring entry.
+    fn lock_dir(&self) -> Option<PathBuf> {
+        Some(config_dir())
+    }
+}
+
+/// App passwords and API tokens: keyring entries by `username@server`.
+pub(crate) struct AppPasswords;
+
+impl Backing for AppPasswords {
+    fn keyring_get(&self, key: &str) -> Result<Option<String>, String> {
+        keyring::find(key)
+    }
+    fn keyring_set(&self, key: &str, secret: &str) -> Result<(), String> {
+        keyring::set(key, secret)
+    }
+    fn keyring_delete(&self, key: &str) -> Result<(), String> {
+        keyring::delete(key)
+    }
+    fn vault_get(&self, key: &str) -> Result<Option<String>, VaultError> {
+        VAULT.get(key)
+    }
+    fn vault_set(&self, key: &str, secret: &str) -> Result<(), VaultError> {
+        VAULT.set(key, secret)
+    }
+    fn vault_delete(&self, key: &str) -> Result<(), VaultError> {
+        VAULT.delete(key)
+    }
+    /// Every copy of this app on this machine reads the same keyring entry.
+    fn lock_dir(&self) -> Option<PathBuf> {
+        Some(config_dir())
+    }
+}

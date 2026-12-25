@@ -174,7 +174,7 @@ pub fn ffi_fixture_resumed_draft() -> FfiResumedDraft {
 
 /// How many error cases `ffi_fixture_error` has.
 pub fn ffi_fixture_error_count() -> u32 {
-    8
+    9
 }
 
 /// Fail with error case `index`, in FfiError's declaration order; past the
@@ -196,6 +196,11 @@ pub fn ffi_fixture_error(index: u32) -> Result<(), FfiError> {
         5 => FfiError::Resync { message },
         6 => FfiError::Failed { message },
         7 => FfiError::NeedsCredentials { message },
+        8 => FfiError::ConfirmMailbox {
+            account_id: "acct".to_owned(),
+            confirmation_id: "confirm-1".to_owned(),
+            question: message,
+        },
         _ => return Ok(()),
     })
 }

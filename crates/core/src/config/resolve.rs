@@ -2,14 +2,15 @@
 //! first, then the config file with its credentials, and what to ask the user
 //! when that fails.
 
-use super::account::{
-    AccountConfig, AccountId, AuthMethod, DEFAULT_JMAP_SESSION_URL, ENV_ACCOUNT_ID,
-};
+use super::account::{AccountConfig, AccountId, AuthMethod, DEFAULT_JMAP_SESSION_URL};
+use super::environment;
 use super::file::{
     AccountCapabilities, AuthBackend, FileAccountConfig, HistorySync, MultiAccountFileConfig,
 };
+use crate::engine::account_identity::Unconfirmed;
+use crate::engine::clear_text;
 use crate::engine::keyring::password_key;
-use crate::engine::secrets::{APP_PASSWORDS, REFRESH_TOKENS, SecretStore};
+use crate::engine::secrets::{APP_PASSWORDS, Issued, REFRESH_TOKENS, SecretStore};
 
 /// What the dialog needs to show when credentials can't be resolved automatically.
 #[derive(Debug, Clone)]
@@ -33,6 +34,9 @@ pub enum ConfigNeedsInput {
         username: String,
         error: String,
     },
+    /// The sign-in works, but nothing says the mailbox it opens is this
+    /// account's: ask, before anything of the account's goes there.
+    ConfirmMailbox(Unconfirmed),
 }
 
 /// Per-account resolution failure — enough context for the UI to guide the fix.
@@ -131,7 +135,10 @@ pub(crate) fn resolve_all_accounts_detailed() -> AccountResolution {
         };
     }
 
-    // 2. Config file
+    // 2. Config file, once no older version's secret is left in it
+    if let Err(e) = clear_text::move_out() {
+        log::warn!("Clear-text credentials are still in the config file: {e}");
+    }
     match MultiAccountFileConfig::load() {
         Ok(Some(multi)) => {
             let mut accounts = Vec::new();
@@ -183,7 +190,7 @@ fn account_from_env() -> Option<AccountConfig> {
         .unwrap_or_else(|_| DEFAULT_JMAP_SESSION_URL.into());
 
     Some(AccountConfig {
-        id: ENV_ACCOUNT_ID.to_string(),
+        id: environment::account_id(&jmap_url, &username),
         label: username.clone(),
         jmap_url,
         username,
@@ -205,8 +212,8 @@ fn auth_backend_name(backend: &AuthBackend) -> String {
 /// Resolve a FileAccountConfig into a runtime AccountConfig.
 fn resolve_account(fac: &FileAccountConfig) -> Result<AccountConfig, String> {
     match &fac.auth {
-        // Memory, the keyring, or (`plaintext`, from older versions) the
-        // config file, which this moves the token out of (`secrets`).
+        // `plaintext`: from an older version, and still in the file
+        // (`clear_text`).
         AuthBackend::Plaintext { .. } | AuthBackend::Keyring => {
             let token = APP_PASSWORDS
                 .get(&password_key(&fac.username, &fac.jmap_url))?
@@ -221,8 +228,10 @@ fn resolve_account(fac: &FileAccountConfig) -> Result<AccountConfig, String> {
             scope,
             ..
         } => {
-            // Memory, the keyring, or a leftover plaintext copy, which this
-            // moves out of the config file (`secrets`).
+            // Signed out, it may never get to a refresh, which does this too.
+            if let Err(e) = REFRESH_TOKENS.finish_discard(&fac.id) {
+                log::warn!("Couldn't delete a refused refresh token: {e}");
+            }
             let refresh_token = REFRESH_TOKENS
                 .get(&fac.id)?
                 .ok_or_else(|| "Signed out: no refresh token is stored".to_string())?;
@@ -231,7 +240,7 @@ fn resolve_account(fac: &FileAccountConfig) -> Result<AccountConfig, String> {
                 issuer.clone(),
                 client_id.clone(),
                 token_endpoint.clone(),
-                refresh_token,
+                Issued::token_in(&refresh_token),
                 resource.clone(),
                 scope.clone(),
             ))

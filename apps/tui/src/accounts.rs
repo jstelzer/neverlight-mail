@@ -8,7 +8,10 @@ use neverlight_mail_core::config::{
     MultiAccountFileConfig,
 };
 use neverlight_mail_core::drafts::{DraftSync, outbox};
+use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::secrets::{self, Storage};
+use neverlight_mail_core::session::JmapSession;
+use neverlight_mail_core::setup::needs_input_after_connect_error;
 use neverlight_mail_core::store::CacheHandle;
 
 use crate::setup::{self, SetupResult};
@@ -38,6 +41,7 @@ pub fn at_start() -> anyhow::Result<Option<Vec<AccountConfig>>> {
         setup::run_setup(ConfigNeedsInput::FullSetup)?;
         return Ok(some_of(config::resolve_accounts().accounts));
     }
+    confirm_mailboxes(&resolved.accounts)?;
     if resolved.needs_input.is_empty() {
         return Ok(Some(resolved.accounts));
     }
@@ -61,6 +65,31 @@ pub fn at_start() -> anyhow::Result<Option<Vec<AccountConfig>>> {
     Ok(accounts)
 }
 
+/// An account from before the app kept whose mailbox it is may have nothing
+/// to tell by. Core won't connect it until the user says, and the running
+/// TUI has nowhere to ask, so it's asked here.
+fn confirm_mailboxes(accounts: &[AccountConfig]) -> anyhow::Result<()> {
+    let unknown: Vec<String> = saved()?
+        .into_iter()
+        .filter(|a| a.server_identity.is_none())
+        .map(|a| a.id)
+        .collect();
+    for account in accounts.iter().filter(|a| unknown.contains(&a.id)) {
+        let handle = tokio::runtime::Handle::current();
+        let connected =
+            tokio::task::block_in_place(|| handle.block_on(JmapSession::connect(account)));
+        let Err(e) = connected else { continue };
+        // Any other failure: the running TUI tries again and shows it.
+        if let Some(needs @ ConfigNeedsInput::ConfirmMailbox(_)) =
+            needs_input_after_connect_error(account, &Failure::from(e))
+            && let SetupResult::Cancelled = setup::run_setup(needs)?
+        {
+            eprintln!("{} stays disconnected until you confirm it.", account.label);
+        }
+    }
+    Ok(())
+}
+
 fn some_of(accounts: Vec<AccountConfig>) -> Option<Vec<AccountConfig>> {
     (!accounts.is_empty()).then_some(accounts)
 }
@@ -79,6 +108,7 @@ fn name_of(needs: &ConfigNeedsInput) -> String {
         } if !label.is_empty() && label != username => format!("{label} ({username})"),
         ConfigNeedsInput::OAuthReauth { username, .. }
         | ConfigNeedsInput::TokenOnly { username, .. } => username.clone(),
+        ConfigNeedsInput::ConfirmMailbox(_) => "The account".into(),
     }
 }
 
@@ -152,10 +182,13 @@ pub async fn remove(number: &str) -> anyhow::Result<()> {
     {
         eprintln!("Couldn't forget its trusted senders: {e}");
     }
-    cache
-        .remove_account(account.id.clone())
+    config::clean_removed(&cache, &account.id)
         .await
-        .map_err(|e| anyhow::anyhow!("The account is removed, but its mail here isn't: {e}"))?;
+        .map_err(|e| {
+            anyhow::anyhow!(
+                "The account is removed, but its mail here isn't yet: {e}. The next start tries again."
+            )
+        })?;
     println!("Removed. Restart any neverlight-mail-tui that's running.");
     Ok(())
 }

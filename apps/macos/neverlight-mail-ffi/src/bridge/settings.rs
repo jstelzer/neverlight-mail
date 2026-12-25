@@ -7,6 +7,7 @@ use neverlight_mail_core::setup::{
     FieldId, SetupFields, SetupInput, SetupModel, SetupOutcome, SetupTransition, SignsIn,
 };
 
+use super::declarations::FfiRemoval;
 use super::ffi::FfiError;
 use super::ffi::{FfiAccountSettings, FfiAuthKind, FfiHistorySyncMode, FfiOAuthReauthInfo};
 
@@ -87,7 +88,9 @@ pub fn ffi_save_account_settings(
         SetupTransition::Finished(SetupOutcome::Configured { .. }) => Ok(()),
         SetupTransition::Finished(SetupOutcome::Cancelled) => Err("Edit cancelled".into()),
         // An edit saves in one step; it never signs in (only a new account does).
-        SetupTransition::Continue | SetupTransition::Verify(_) => {
+        SetupTransition::Continue
+        | SetupTransition::Verify(_)
+        | SetupTransition::VerifyReauth { .. } => {
             Err(model.error.unwrap_or_else(|| "Save failed".into()).into())
         }
     }
@@ -124,14 +127,54 @@ pub fn ffi_oauth_reauth_info(account_id: String) -> Result<FfiOAuthReauthInfo, F
 }
 
 /// Remove an account: its config entry, stored credential, and cached mail.
-pub async fn ffi_remove_account(account_id: String) -> Result<(), FfiError> {
+/// Once the entry is gone the account is removed, whatever happens to the
+/// rest: that's an answer, not an error, so Swift always drops it.
+pub async fn ffi_remove_account(account_id: String) -> Result<FfiRemoval, FfiError> {
     guarded(async move {
-        config::remove_account(&account_id)?;
-        let cache =
-            super::connect::shared_cache().map_err(|e| format!("Cache not available: {e}"))?;
-        Ok(cache.remove_account(account_id).await?)
+        if let Err(e) = config::remove_account(&account_id)
+            && is_configured(&account_id)
+        {
+            return Err(e.into());
+        }
+        super::removed::mark(&account_id);
+        let cleaned = match super::connect::shared_cache() {
+            Ok(cache) => config::clean_removed(&cache, &account_id).await,
+            Err(e) => Err(format!("Cache not available: {e}")),
+        };
+        Ok(match cleaned {
+            Ok(()) => FfiRemoval::Done,
+            Err(_logged) => FfiRemoval::CleanupPending,
+        })
     })
     .await
+}
+
+/// Whether the account is still in the config file; yes, if that can't be
+/// read. Another app may have removed it already.
+fn is_configured(account_id: &str) -> bool {
+    match config::MultiAccountFileConfig::load() {
+        Ok(Some(multi)) => multi.accounts.iter().any(|a| a.id == account_id),
+        Ok(None) => false,
+        Err(_) => true,
+    }
+}
+
+/// Clean what earlier removals couldn't.
+pub async fn ffi_finish_removals() -> Result<FfiRemoval, FfiError> {
+    guarded(async move {
+        let cache =
+            super::connect::shared_cache().map_err(|e| format!("Cache not available: {e}"))?;
+        Ok(match config::finish_removals(&cache).await {
+            0 => FfiRemoval::Done,
+            _ => FfiRemoval::CleanupPending,
+        })
+    })
+    .await
+}
+
+/// Boundary test (#33).
+pub fn ffi_fixture_echo_removal(value: FfiRemoval) -> FfiRemoval {
+    value
 }
 
 #[cfg(test)]

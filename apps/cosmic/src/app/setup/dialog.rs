@@ -14,12 +14,17 @@ use crate::app::{AppModel, MaskedEmails, MaskedMsg, Message, OAuthSetupPhase};
 impl AppModel {
     pub(in crate::app) fn setup_dialog(&self) -> Element<'_, Message> {
         let model = self.setup();
+        if let Some(question) = model.question() {
+            return question_dialog(model, question);
+        }
         let controls = match (&model.request, &model.step) {
             (SetupRequest::Reauth { .. }, _) => self.reauth_controls(model),
             (SetupRequest::Full, SetupStep::Confirm(verified)) => {
                 confirm_controls(model, &verified.username)
             }
             (SetupRequest::Full, _) => self.sign_in_controls(model),
+            // Asked above.
+            (SetupRequest::ConfirmMailbox(_), _) => widget::Column::new().into(),
             (SetupRequest::TokenOnly { .. }, _) => widget::Column::new()
                 .spacing(12)
                 .push(self.token_input(model))
@@ -29,7 +34,7 @@ impl AppModel {
 
         let mut dialog = widget::dialog().title(model.title()).control(controls);
         dialog = match (&model.request, &model.step) {
-            (SetupRequest::Reauth { .. }, _) => dialog,
+            (SetupRequest::Reauth { .. } | SetupRequest::ConfirmMailbox(_), _) => dialog,
             // The browser is the easy path; a token signs in from its own button.
             (SetupRequest::Full, SetupStep::SignIn) => match self.oauth_phase {
                 OAuthSetupPhase::Inactive => dialog.primary_action(
@@ -40,7 +45,7 @@ impl AppModel {
                     dialog.primary_action(widget::button::suggested("Signing in…"))
                 }
             },
-            (SetupRequest::Full, SetupStep::Verifying) => {
+            (SetupRequest::Full, SetupStep::Verifying | SetupStep::ConfirmReauth(_)) => {
                 dialog.primary_action(widget::button::suggested("Signing in…"))
             }
             (SetupRequest::Full, SetupStep::Confirm(_)) => dialog
@@ -190,6 +195,23 @@ impl AppModel {
             )
             .into()
     }
+}
+
+/// Whether the mailbox a sign-in opened is the account's: nothing is synced
+/// or sent until the user says yes.
+fn question_dialog(model: &SetupModel, question: String) -> Element<'_, Message> {
+    let mut column = widget::Column::new()
+        .spacing(12)
+        .push(widget::text::body(question));
+    if let Some(error) = model.error.as_deref() {
+        column = column.push(widget::text::body(error));
+    }
+    widget::dialog()
+        .title(model.title())
+        .control(column)
+        .primary_action(widget::button::suggested("Yes, It's Mine").on_press(Message::SetupSubmit))
+        .secondary_action(widget::button::standard("Cancel").on_press(Message::SetupCancel))
+        .into()
 }
 
 /// Step two: what the server said, to confirm.

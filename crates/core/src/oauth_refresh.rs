@@ -10,9 +10,9 @@
 //! - the refresh token read from where it's stored now, not from the copy
 //!   loaded at startup, which a refresh since may have superseded;
 //! - a new refresh token stored before the access token is used, and only
-//!   over the token it replaces: a sign-in stores its token without the
-//!   lock, and one made while a renewal waited stays (#277,
-//!   `tla/Auth.tla`);
+//!   over the token it replaces: a sign-in doesn't wait for a renewal, and
+//!   one made while a renewal waited stays (#277, `tla/Auth.tla`). The look
+//!   and the store are one step (`SecretStore::lock`);
 //! - a refresh token the server refused (`invalid_grant`, `invalid_client`)
 //!   discarded, so the account asks for a new sign-in instead of trying it
 //!   again; but only if it's still the stored one. If another was stored
@@ -33,18 +33,7 @@ use neverlight_mail_oauth::{OAuthError, ScopeRequest, TokenSet};
 use crate::engine::config::open_lock_file;
 use crate::engine::error::ConnectError;
 use crate::engine::oauth_scopes::OAUTH_SCOPE;
-use crate::engine::secrets::SecretStore;
-
-/// What a refresh needs from the account's OAuth config.
-pub(crate) struct Grant<'a> {
-    pub(crate) account_id: &'a str,
-    pub(crate) token_endpoint: &'a str,
-    pub(crate) client_id: &'a str,
-    pub(crate) resource: &'a str,
-    /// What the sign-in was granted (#176): asked for again, so a renewal
-    /// keeps it. `None`: mail only.
-    pub(crate) scope: Option<&'a str>,
-}
+use crate::engine::secrets::{Issued, Kept, SecretStore};
 
 /// One lock per account, held for the whole read, refresh and store.
 static IN_FLIGHT: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
@@ -83,41 +72,47 @@ const OTHER_PROCESS_POLL: Duration = Duration::from_millis(50);
 /// Refresh the account's access token and return it, once its new refresh
 /// token, if any, is stored.
 pub(crate) async fn refresh(
-    grant: &Grant<'_>,
+    account_id: &str,
     store: &(impl SecretStore + ?Sized),
 ) -> Result<Fresh, ConnectError> {
-    let lock = account_lock(grant.account_id);
+    let lock = account_lock(account_id);
     let _one_at_a_time = lock.lock().await;
     // After this process's lock, so this process never waits on itself.
     let _other_processes = match store.lock_dir() {
-        Some(dir) => Some(other_processes(&dir, grant.account_id).await?),
+        Some(dir) => Some(other_processes(&dir, account_id).await?),
         None => None,
     };
 
-    let mut current = store
-        .get(grant.account_id)
+    if let Err(e) = store.finish_discard(account_id) {
+        log::warn!("Couldn't delete a refused refresh token: {e}");
+    }
+    let mut current = to_send(store, account_id)
         .map_err(ConnectError::TokenStore)?
         .ok_or(ConnectError::SignedOut)?;
 
-    log::info!("Refreshing OAuth token for account {}", grant.account_id);
-    let tokens = match renew(grant, &current).await {
+    log::info!("Refreshing OAuth token for account {}", account_id);
+    let tokens = match renew(&current.issued).await {
         Ok(tokens) => tokens,
-        Err(e) => match stored_since(store, grant.account_id, &current, &e) {
+        Err(e) => match stored_since(store, account_id, &current, &e) {
             Some(newer) => {
                 log::info!("A newer refresh token was stored meanwhile; trying it");
                 current = newer;
-                renew(grant, &current)
+                renew(&current.issued)
                     .await
-                    .map_err(|e| give_up(store, grant.account_id, &current, e))?
+                    .map_err(|e| give_up(store, account_id, &current.secret, e))?
             }
-            None => return Err(give_up(store, grant.account_id, &current, e)),
+            None => return Err(give_up(store, account_id, &current.secret, e)),
         },
     };
 
-    if let Some(new) = tokens.refresh_token.as_deref()
-        && new != current
-    {
-        store_over(store, grant.account_id, &current, new)?;
+    let ToSend { secret, issued } = current;
+    let renewed = Issued {
+        token: tokens.refresh_token.unwrap_or(issued.token),
+        grant: issued.grant,
+    };
+    let new = renewed.secret().map_err(ConnectError::TokenStore)?;
+    if new != secret {
+        store_over(store, account_id, &secret, &new)?;
     }
     Ok(Fresh {
         access_token: tokens.access_token,
@@ -136,43 +131,92 @@ fn store_over(
     current: &str,
     new: &str,
 ) -> Result<(), ConnectError> {
-    match store.get(account_id).map_err(ConnectError::TokenStore)? {
-        Some(now) if now == current => {
-            store
-                .set(account_id, new)
-                .map_err(ConnectError::TokenStore)?;
-            // Removed between that look and the write (#306,
-            // `tla/Removal.tla`): a removal takes the account out of the
-            // config before it discards the token, so either its discard is
-            // still to come, or this sees the account gone.
-            if !store.account_exists(account_id) {
-                log::info!("The account was removed while its token was renewed; discarding it");
-                store
-                    .discard(account_id)
-                    .map_err(ConnectError::TokenStore)?;
-            }
-            Ok(())
+    let _held_still = match store.lock(account_id) {
+        Ok(held) => held,
+        Err(e) if store.keep_for_now(account_id, current, new) => {
+            log::warn!("Couldn't store the new refresh token yet: {e}");
+            return Ok(());
         }
-        _ => {
-            log::info!(
-                "The stored refresh token changed while it was renewed (a sign-in, or the \
-                 account removed); not storing over it"
-            );
-            Ok(())
-        }
+        Err(e) => return Err(ConnectError::TokenStore(e)),
+    };
+    let stored = store
+        .rotate(account_id, current, new)
+        .map_err(ConnectError::TokenStore)?;
+    if !stored {
+        log::info!(
+            "The stored refresh token changed while it was renewed (a sign-in, or the account \
+             removed); not storing over it"
+        );
+        return Ok(());
     }
+    // Removed between that look and the write (#306, `tla/Removal.tla`): a
+    // removal takes the account out of the config before it discards the
+    // token, so either its discard is still to come, or this sees the account
+    // gone.
+    if !store.account_exists(account_id) {
+        log::info!("The account was removed while its token was renewed; discarding it");
+        store
+            .discard(account_id)
+            .map_err(ConnectError::TokenStore)?;
+    }
+    Ok(())
 }
 
-async fn renew(grant: &Grant<'_>, refresh_token: &str) -> Result<TokenSet, OAuthError> {
+/// The token a refresh sends, and what's stored for it.
+struct ToSend {
+    secret: String,
+    issued: Issued,
+}
+
+/// The stored token with the grant it was issued to, which decides where it's
+/// sent and as which client. `None`: there's none, or only one from an older
+/// version, which nothing says the grant of. That one is never sent: it stays
+/// where it is, and the user signs in once.
+fn to_send(
+    store: &(impl SecretStore + ?Sized),
+    account_id: &str,
+) -> Result<Option<ToSend>, String> {
+    let _held_still = store.lock(account_id)?;
+    let Some(secret) = store.get(account_id)? else {
+        return Ok(None);
+    };
+    match Issued::read(&secret) {
+        Kept::WithGrant(issued) => return Ok(Some(ToSend { secret, issued })),
+        Kept::Garbled => {
+            log::warn!("The refresh token stored for {account_id} can't be read; sign in again");
+            return Ok(None);
+        }
+        Kept::Bare => {}
+    }
+    // A sign-in since may be in the other place.
+    let others = store.others(account_id, &secret).unwrap_or_else(|e| {
+        log::warn!("Couldn't look for a newer sign-in to {account_id}: {e}");
+        Vec::new()
+    });
+    let chosen = others
+        .into_iter()
+        .find_map(|secret| match Issued::read(&secret) {
+            Kept::WithGrant(issued) => Some(ToSend { secret, issued }),
+            Kept::Bare | Kept::Garbled => None,
+        });
+    match &chosen {
+        Some(chosen) => store.set_aside(account_id, &secret, &chosen.secret),
+        None => log::warn!("{account_id}'s token is from an older version; sign in again"),
+    }
+    Ok(chosen)
+}
+
+async fn renew(issued: &Issued) -> Result<TokenSet, OAuthError> {
+    let grant = &issued.grant;
     neverlight_mail_oauth::refresh_access_token(
-        grant.token_endpoint,
-        grant.client_id,
-        refresh_token,
+        &grant.token_endpoint,
+        &grant.client_id,
+        &issued.token,
         ScopeRequest {
             required: OAUTH_SCOPE,
-            optional: grant.scope.unwrap_or_default(),
+            optional: grant.scope.as_deref().unwrap_or_default(),
         },
-        grant.resource,
+        &grant.resource,
     )
     .await
 }
@@ -182,17 +226,16 @@ async fn renew(grant: &Grant<'_>, refresh_token: &str) -> Result<TokenSet, OAuth
 fn stored_since(
     store: &(impl SecretStore + ?Sized),
     account_id: &str,
-    refused: &str,
+    refused: &ToSend,
     e: &OAuthError,
-) -> Option<String> {
+) -> Option<ToSend> {
     if !revoked(e) {
         return None;
     }
-    store
-        .get(account_id)
+    to_send(store, account_id)
         .ok()
         .flatten()
-        .filter(|now| now != refused)
+        .filter(|now| now.issued.token != refused.issued.token)
 }
 
 /// The refresh failed. A dead token is discarded, so the account asks for
@@ -204,12 +247,15 @@ fn give_up(
     refused: &str,
     e: OAuthError,
 ) -> ConnectError {
-    let still_stored = matches!(store.get(account_id), Ok(Some(now)) if now == refused);
-    if revoked(&e)
-        && still_stored
-        && let Err(why) = store.discard(account_id)
-    {
-        log::warn!("Couldn't discard the refused refresh token: {why}");
+    if revoked(&e) {
+        // First: without the lock it can't be deleted, but isn't sent again.
+        store.never_use(account_id, refused);
+        let discarded = store
+            .lock(account_id)
+            .and_then(|_held_still| store.discard_refused(account_id, refused));
+        if let Err(why) = discarded {
+            log::warn!("Couldn't discard the refused refresh token: {why}");
+        }
     }
     ConnectError::Refresh(e)
 }
@@ -263,3 +309,7 @@ fn revoked(e: &OAuthError) -> bool {
 #[cfg(test)]
 #[path = "oauth_refresh_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "oauth_refresh_store_tests.rs"]
+mod store_tests;

@@ -17,7 +17,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::JmapClient;
-use crate::engine::oauth_refresh::{Grant, refresh};
+use crate::engine::oauth_refresh::refresh;
 use crate::engine::secrets::SecretStore;
 
 /// The most a token is renewed before it expires.
@@ -25,14 +25,10 @@ const MARGIN: Duration = Duration::from_secs(300);
 /// After a failed renewal, how long until the next try.
 const RETRY_AFTER: Duration = Duration::from_secs(60);
 
-/// What renewing needs: the account's OAuth grant, where its refresh token
-/// is kept, and when to renew.
+/// What renewing needs: the account, where its refresh token is kept (with
+/// the grant it was issued to), and when to renew.
 pub(crate) struct Renewal {
     account_id: String,
-    token_endpoint: String,
-    client_id: String,
-    resource: String,
-    scope: Option<String>,
     store: &'static (dyn SecretStore + 'static),
     /// When the next request should renew first.
     due_at: Mutex<Instant>,
@@ -55,16 +51,12 @@ pub(crate) fn due_at(now: Instant, expires_in: u64) -> Instant {
 impl Renewal {
     /// For a token just issued, lasting `expires_in` seconds.
     pub(crate) fn after(
-        grant: &Grant<'_>,
+        account_id: &str,
         store: &'static (dyn SecretStore + 'static),
         expires_in: u64,
     ) -> Self {
         Self {
-            account_id: grant.account_id.into(),
-            token_endpoint: grant.token_endpoint.into(),
-            client_id: grant.client_id.into(),
-            resource: grant.resource.into(),
-            scope: grant.scope.map(str::to_owned),
+            account_id: account_id.into(),
             store,
             due_at: Mutex::new(due_at(Instant::now(), expires_in)),
             renewing: tokio::sync::Mutex::new(()),
@@ -116,14 +108,7 @@ impl JmapClient {
         if !renewal.due() {
             return; // Another request just renewed it.
         }
-        let grant = Grant {
-            account_id: &renewal.account_id,
-            token_endpoint: &renewal.token_endpoint,
-            client_id: &renewal.client_id,
-            resource: &renewal.resource,
-            scope: renewal.scope.as_deref(),
-        };
-        match refresh(&grant, renewal.store).await {
+        match refresh(&renewal.account_id, renewal.store).await {
             Ok(fresh) => {
                 self.set_auth(format!("Bearer {}", fresh.access_token))
                     .await;

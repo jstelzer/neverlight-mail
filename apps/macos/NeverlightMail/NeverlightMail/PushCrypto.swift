@@ -2,15 +2,27 @@ import CryptoKit
 import Foundation
 import Security
 
-/// This install's Web Push identity (RFC 8291, #311): the P-256 key a mail
-/// server encrypts each push to, and the auth secret mixed into it. Only
-/// this device holds them, so the relay that forwards a push (and Apple)
-/// sees ciphertext. One identity per install, for every account.
+/// A Web Push identity (RFC 8291, #311): the P-256 key a mail server
+/// encrypts each push to, and the auth secret mixed into it. Only this device
+/// holds them, so the relay that forwards a push (and Apple) sees ciphertext.
+/// Each account has its own (`PushRoute`), all with the install's id.
 struct PushKeys: Sendable {
     let privateKey: P256.KeyAgreement.PrivateKey
     let authSecret: Data
     /// The install's own id, in every subscription it makes.
     let installId: String
+
+    init(privateKey: P256.KeyAgreement.PrivateKey, authSecret: Data, installId: String) {
+        self.privateKey = privateKey
+        self.authSecret = authSecret
+        self.installId = installId
+    }
+
+    /// As stored; nil if it's no key.
+    init?(rawKey: Data, authSecret: Data, installId: String) {
+        guard let key = try? P256.KeyAgreement.PrivateKey(rawRepresentation: rawKey) else { return nil }
+        self.init(privateKey: key, authSecret: authSecret, installId: installId)
+    }
 
     /// The public key a subscription sends (`p256dh`): the uncompressed
     /// point, base64url.
@@ -43,14 +55,18 @@ struct PushKeys: Sendable {
 /// What the app and its notification extension share (#311), in the app's
 /// keychain group: readable after the first unlock (a push often arrives
 /// while the device is locked), never backed up or moved to another device.
-/// - the identity: the keys a push is encrypted to;
-/// - the account names: what a banner says, by the server's account id;
+/// - the identity: the install's id, and the key subscriptions up to v0.9.2
+///   used;
+/// - the routes: each account's key and what its banner says, by the app's
+///   account id;
 /// - the verification codes the extension received, for the app to send back.
 enum PushKeychain {
     private static let service = "neverlight-mail-push"
 
     private enum Item: String {
         case identity = "web-push-identity"
+        case routes = "account-routes"
+        /// Up to v0.9.2: labels by the server's account id. Only deleted.
         case accountNames = "account-names"
         case verificationCodes = "verification-codes"
         case inboxChecks = "inbox-checks"
@@ -109,13 +125,20 @@ enum PushKeychain {
         guard status == errSecSuccess else { throw Failure.keychain(status) }
     }
 
+    /// Delete every one of `items` that can be; one already gone is deleted.
+    private static func remove(_ items: [Item]) throws {
+        let refused = items.map { SecItemDelete(query($0) as CFDictionary) }
+            .first { $0 != errSecSuccess && $0 != errSecItemNotFound }
+        if let refused { throw Failure.keychain(refused) }
+    }
+
     /// The stored identity; nil if there is none.
     static func load() throws -> PushKeys? {
         guard let data = try read(.identity) else { return nil }
         guard let stored = try? JSONDecoder().decode(Stored.self, from: data),
-            let key = try? P256.KeyAgreement.PrivateKey(rawRepresentation: stored.key)
+            let keys = PushKeys(rawKey: stored.key, authSecret: stored.auth, installId: stored.install)
         else { throw Failure.unreadable }
-        return PushKeys(privateKey: key, authSecret: stored.auth, installId: stored.install)
+        return keys
     }
 
     /// The stored identity, made and stored first if there is none.
@@ -131,28 +154,51 @@ enum PushKeychain {
         try write(.identity, JSONEncoder().encode(stored))
     }
 
-    /// Account names by the server's account id, for the banner.
-    static func accountNames() -> [String: String] {
-        guard let data = try? read(.accountNames) else { return [:] }
-        return (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
+    /// What opens a push; nil: this install has no push keys. Routes that
+    /// can't be read name nobody.
+    static func keyring() throws -> PushKeyring? {
+        try load().map { PushKeyring(shared: $0, routes: (try? routes()) ?? [:]) }
     }
 
-    static func setAccountNames(_ names: [String: String]) throws {
-        try write(.accountNames, JSONEncoder().encode(names))
+    /// Every account's key and name; none stored: none.
+    static func routes() throws -> PushRoutes {
+        guard let data = try read(.routes) else { return [:] }
+        guard let routes = try? JSONDecoder().decode(PushRoutes.self, from: data) else { throw Failure.unreadable }
+        return routes
     }
+
+    static func setRoutes(_ routes: PushRoutes) throws {
+        try write(.routes, JSONEncoder().encode(routes))
+        try? remove([.accountNames])
+    }
+
+    static func deleteRoutes() throws { try remove([.routes, .accountNames, .inboxChecks]) }
 
     /// What the extension needs to ask each account's server where new mail
-    /// went (#365), by the server's account id.
-    static func inboxChecks() -> [String: PushCheck] {
-        guard let data = try? read(.inboxChecks) else { return [:] }
-        return (try? JSONDecoder().decode([String: PushCheck].self, from: data)) ?? [:]
+    /// went (#365), by the app's account id.
+    static func inboxChecks() -> [String: PushCheck] { (try? storedInboxChecks()) ?? [:] }
+
+    private static func storedInboxChecks() throws -> [String: PushCheck] {
+        guard let data = try read(.inboxChecks) else { return [:] }
+        guard let checks = try? JSONDecoder().decode([String: PushCheck].self, from: data) else {
+            throw Failure.unreadable
+        }
+        // Up to v0.9.2 they were kept by the server's.
+        return Dictionary(checks.values.map { ($0.appAccountId, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
     static func setInboxChecks(_ checks: [String: PushCheck]) throws {
         try write(.inboxChecks, JSONEncoder().encode(checks))
     }
 
-    /// What the extension's last checks found, by the server's account id:
+    /// Forget what's shared to ask these accounts' servers.
+    static func dropInboxChecks(_ accounts: Set<String>) throws {
+        let checks = try storedInboxChecks()
+        let kept = checks.filter { !accounts.contains($0.key) }
+        if kept != checks { try setInboxChecks(kept) }
+    }
+
+    /// What the extension's last checks found, by the app's account id:
     /// its own, never written by the app.
     static func inboxSeen() -> [String: InboxCheck.Seen] {
         guard let data = try? read(.inboxSeen) else { return [:] }
@@ -174,36 +220,20 @@ enum PushKeychain {
         try write(.whenUnchecked, Data(choice.rawValue.utf8))
     }
 
-    /// The shared credentials go as soon as push is turned off, before any
-    /// unsubscribe: a retry needs only the identity.
-    static func deleteInboxChecks() {
-        SecItemDelete(query(.inboxChecks) as CFDictionary)
-    }
+    static func deleteInboxChecks() throws { try remove([.inboxChecks]) }
 
-    /// Keep a verification code the extension received, by subscription id.
-    static func stashVerification(id: String, code: String) throws {
-        var codes = verificationCodes()
-        codes[id] = code
-        try write(.verificationCodes, JSONEncoder().encode(codes))
-    }
+    /// The verification codes the extension received, for the app to send back.
+    static let codes = PushCodeStash(
+        read: { try read(.verificationCodes) },
+        write: { try write(.verificationCodes, $0) },
+        delete: { try remove([.verificationCodes]) })
 
-    /// The codes the extension kept, now the app's to send back.
-    static func takeVerificationCodes() -> [String: String] {
-        let codes = verificationCodes()
-        SecItemDelete(query(.verificationCodes) as CFDictionary)
-        return codes
-    }
-
-    private static func verificationCodes() -> [String: String] {
-        guard let data = try? read(.verificationCodes) else { return [:] }
-        return (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
-    }
-
-    /// Forget everything (push turned off): the next identity is new.
-    static func delete() {
-        for item in [Item.identity, .accountNames, .verificationCodes, .inboxChecks, .inboxSeen, .whenUnchecked] {
-            SecItemDelete(query(item) as CFDictionary)
-        }
+    /// Forget everything (push turned off, or reset); the identity last, and
+    /// replaced if there's a `replacement`: another try needs its install id.
+    static func wipe(_ replacement: PushKeys?) throws {
+        try remove([.routes, .accountNames, .verificationCodes, .inboxChecks, .inboxSeen, .whenUnchecked])
+        guard let replacement else { return try remove([.identity]) }
+        try store(replacement)
     }
 }
 
@@ -232,9 +262,9 @@ struct PushCheck: Codable, Equatable, Sendable {
         var checks: [String: PushCheck] = [:]
         for check in previous.values where holding.contains(check.appAccountId) && !reached.contains(check.appAccountId)
         {
-            checks[check.accountId] = check
+            checks[check.appAccountId] = check
         }
-        for check in fresh { checks[check.accountId] = check }
+        for check in fresh { checks[check.appAccountId] = check }
         return checks
     }
 }

@@ -18,6 +18,7 @@ extension FfiContactList: @unchecked Sendable {}
 extension FfiSubscriptionList: @unchecked Sendable {}
 extension FfiOriginal: @unchecked Sendable {}
 extension FfiVerifiedAccount: @unchecked Sendable {}
+extension FfiVerifiedReauth: @unchecked Sendable {}
 extension FfiSearch: @unchecked Sendable {}
 // Read only on the Rust side (#339).
 extension FfiRules: @unchecked Sendable {}
@@ -59,6 +60,7 @@ extension FfiDrained: @unchecked Sendable {}
 extension FfiUnqueued: @unchecked Sendable {}
 extension FfiAutoReply: @unchecked Sendable {}
 extension FfiMaskedAccess: @unchecked Sendable {}
+extension FfiRemoval: @unchecked Sendable {}
 extension FfiMaskedState: @unchecked Sendable {}
 extension FfiContactsSync: @unchecked Sendable {}
 extension FfiSearchOrder: @unchecked Sendable {}
@@ -76,6 +78,8 @@ extension FfiError: LocalizedError {
             return "Token required for \(username.toString())"
         case .OAuthReauth:
             return "Sign in again to continue"
+        case .ConfirmMailbox(_, _, let question):
+            return question.toString()
         case .Reconnect(let message), .RetryLater(let message), .Resync(let message),
             .Failed(let message), .NeedsCredentials(let message):
             return message.toString()
@@ -87,7 +91,7 @@ extension FfiError {
     /// What kind of failure this is, for core's policy (ffi_respond, #17).
     var recovery: FfiRecovery {
         switch self {
-        case .NeedsSetup, .TokenNeeded, .OAuthReauth, .NeedsCredentials:
+        case .NeedsSetup, .TokenNeeded, .OAuthReauth, .NeedsCredentials, .ConfirmMailbox:
             return .NeedsCredentials
         case .Reconnect:
             return .Reconnect

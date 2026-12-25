@@ -1,11 +1,13 @@
 //! What a failed connect asks of the user, if anything.
 
+use crate::engine::account_identity::to_confirm;
 use crate::engine::config::{AccountConfig, AuthMethod, ConfigNeedsInput};
 use crate::engine::error::{Failure, Recovery};
 
 /// What a failed connect needs from the user when the server rejected the
 /// account's credential: browser sign-in again for an OAuth account, a new
-/// token for the rest. `None` for any other failure (network, server error),
+/// token for the rest; or, when it's accepted but nothing says the mailbox is
+/// this account's, whether it is. `None` for any other failure (network, server error),
 /// which a retry may fix.
 ///
 /// Decided by [`Recovery::NeedsCredentials`]: a refresh the token endpoint
@@ -16,6 +18,9 @@ pub fn needs_input_after_connect_error(
 ) -> Option<ConfigNeedsInput> {
     if failure.recovery != Recovery::NeedsCredentials {
         return None;
+    }
+    if let Some(ask) = to_confirm(&account.id) {
+        return Some(ConfigNeedsInput::ConfirmMailbox(ask));
     }
     let error = &failure.message;
     Some(match account.auth {

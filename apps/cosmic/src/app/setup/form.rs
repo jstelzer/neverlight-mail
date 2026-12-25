@@ -34,6 +34,7 @@ impl AppModel {
             Message::SetupSubmit => SetupInput::Submit,
             Message::SetupBack => SetupInput::Back,
             Message::SetupVerified(result) => SetupInput::Verified(result),
+            Message::SetupReauthVerified(result) => SetupInput::ReauthVerified(result),
             Message::SetupCancel => SetupInput::Cancel,
             Message::SetupOAuthStart => return self.handle_oauth_start(),
             Message::SetupOAuthSignedIn(result) => {
@@ -65,6 +66,12 @@ impl AppModel {
                 cosmic::task::future(
                     async move { Message::SetupVerified(setup::verify(sign_in).await) },
                 )
+            }
+            SetupTransition::VerifyReauth { account_id, grant } => {
+                cosmic::task::future(async move {
+                    let result = setup::verify_reauth(&account_id, grant).await;
+                    Message::SetupReauthVerified(result)
+                })
             }
             SetupTransition::Finished(SetupOutcome::Cancelled) => {
                 self.setup_model = None;

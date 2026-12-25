@@ -99,9 +99,6 @@ mod ffi_push_subscription {
         ) -> Result<FfiUnsubscribed, FfiError>;
         // The current credential, renewed first if due (#365).
         async fn push_access(self: &FfiJmapSession) -> Result<FfiPushAccess, FfiError>;
-        // The server's own id for this account: what its notices name, so
-        // the notification extension can tell which account has new mail.
-        fn push_account_id(self: &FfiJmapSession) -> String;
     }
 
     extern "Rust" {

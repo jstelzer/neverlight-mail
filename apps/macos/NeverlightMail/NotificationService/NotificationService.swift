@@ -3,7 +3,9 @@ import os
 
 /// Rewrites a push from the relay (#311) before it's shown. The relay sends
 /// a generic banner and the notice encrypted to this install (`nl.c`); this
-/// decrypts it with the keys in the shared keychain and names the account.
+/// decrypts it with the keys in the shared keychain, and names the account
+/// whose key opened it. Opened with the key every account shared up to v0.9.2,
+/// it's nobody's: a plain banner, and no server is asked.
 /// A verification code is kept for the app to send back. A push that can't
 /// be read keeps the relay's banner. Every push is logged (#366: category
 /// push), with its APNs id, so a banner shown twice can be traced.
@@ -18,29 +20,33 @@ final class NotificationService: UNNotificationServiceExtension {
         withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
     ) {
         let push = request.identifier
-        let reading = PushReading(request.content.userInfo, keys: PushKeychain.load)
+        let keyring = try? PushKeychain.keyring()
+        let reading = PushReading(request.content.userInfo, keyring: { keyring })
         PushReading.log.notice("push \(push, privacy: .public): \(reading.logText, privacy: .public)")
-        guard case .read(let notice) = reading,
+        guard case .read(let notice, let account) = reading,
             let content = request.content.mutableCopy() as? UNMutableNotificationContent
         else {
             contentHandler(request.content)
             return
         }
-        if case .verification(let id, let code) = notice {
+        if let code = PushKeyring.Opened(notice: notice, account: account).code {
             // Nowhere to show a failure here. A code not kept leaves the
             // subscription unverified, and the app's next subscribe replaces it.
-            try? PushKeychain.stashVerification(id: id, code: code)
+            try? PushKeychain.codes.stash(code)
         }
-        let banner = PushBanner(notice, names: PushKeychain.accountNames())
+        let routes = keyring?.routes ?? [:]
+        let banner = PushBanner(notice, account: account, label: account.flatMap { routes[$0]?.label })
         content.title = banner.title
         content.body = banner.body
         content.threadIdentifier = banner.thread
-        guard case .newMail(let states) = notice else {
+        guard case .newMail = notice else {
             contentHandler(content)
             return
         }
         var level: InboxCheck.Level?
-        if let delivery = PushRepeat.delivery(notice) {
+        // Every new-mail banner is marked, so opening the app can clear it.
+        content.userInfo[PushRepeat.key] = ""
+        if let delivery = PushRepeat.delivery(notice, account: account) {
             content.userInfo[PushRepeat.key] = delivery
             let repeats = Self.shown(delivery)
             if !repeats.isEmpty {
@@ -50,27 +56,24 @@ final class NotificationService: UNNotificationServiceExtension {
                     "push \(push, privacy: .public): a repeat; \(repeats.count) banner(s) replaced")
             }
         }
-        let decided = level ?? Self.check(Array(states.keys), push: push)
+        let decided = level ?? Self.check(notice, from: account, accounts: Set(routes.keys), push: push)
         content.interruptionLevel = decided == .active ? .active : .passive
         contentHandler(content)
     }
 
-    /// Check each account the notice names; remember what was found.
-    private static func check(_ accounts: [String], push: String) -> InboxCheck.Level {
-        let checks = PushKeychain.inboxChecks()
-        var seen = PushKeychain.inboxSeen()
-        var outcomes: [InboxCheck.Outcome] = []
-        for account in accounts.sorted() {
-            let (outcome, kept) = InboxCheck.run(checks[account], seen: seen[account], now: Date(), fetch: fetch)
-            if let kept { seen[account] = kept }
-            outcomes.append(outcome)
-            PushReading.log.notice(
-                "push \(push, privacy: .public): \(PushReading.tag(account), privacy: .public) \(outcome.logText, privacy: .public)"
-            )
-        }
+    /// Check the account the notice is from; remember what was found.
+    private static func check(_ notice: PushNotice, from account: String?, accounts: Set<String>, push: String)
+        -> InboxCheck.Level
+    {
+        let before = PushKeychain.inboxSeen()
+        var seen = before
+        let outcome = InboxCheck.check(
+            notice, from: account, checks: PushKeychain.inboxChecks(), accounts: accounts, seen: &seen, now: Date(),
+            fetch: fetch)
+        PushReading.log.notice("push \(push, privacy: .public): \(outcome.logText, privacy: .public)")
         // Not kept: the next check looks again from the last one kept.
-        try? PushKeychain.setInboxSeen(seen)
-        return InboxCheck.combined(outcomes).level(PushKeychain.whenUnchecked())
+        if seen != before { try? PushKeychain.setInboxSeen(seen) }
+        return outcome.level(PushKeychain.whenUnchecked())
     }
 
     /// One request, waited on at most 12 s; no redirects followed (a

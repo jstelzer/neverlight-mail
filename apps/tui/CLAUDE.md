@@ -232,7 +232,8 @@ masked_email::create(&client, &NewMaskedEmail::for_site(site, note)?)   // `n`; 
 masked_email::edit(&client, &id, &Purpose::typed(site, note)?)          // Enter; then with_purpose
 masked_email::sent_to(&list, &to, &cc) -> Option<&MaskedEmail>
 cache.masked_emails(account_id) / cache.save_masked_emails(account_id, list)
-setup::save_reauth(&account_id, grant)   // M's sign-in offer
+setup::verify_reauth(&account_id, grant) // M's sign-in offer: only the account's own mailbox
+setup::save_reauth(reauth)
 
 // Contacts (#179): nothing sent where not offered
 contacts::sync(&client, &cache, &account_id)   // when folders load
@@ -284,5 +285,5 @@ Or its own `~/.config/neverlight-mail-tui/config.json` and keyring entries
 (service `neverlight-mail-tui`): nothing is shared with the desktop app
 (#377). `config::use_tui_home` comes first in `main`; `accounts.rs` copies
 the accounts it used to share (once), asks at start about each account that
-can't sign in, and has the `accounts`, `accounts add` and `accounts remove`
+can't sign in or whose mailbox it can't tell (core `ConfirmMailbox`), and has the `accounts`, `accounts add` and `accounts remove`
 commands. All signed-in accounts connect on startup.

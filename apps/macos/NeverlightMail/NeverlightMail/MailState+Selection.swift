@@ -183,7 +183,7 @@ extension MailState {
                 trace(op, "discard-cached-conversation-stale")
                 return
             }
-            await showConversation(cached, accountId: message.accountId, ticket: ticket, opId: op)
+            await showConversation(cached, of: message, ticket: ticket, opId: op)
         }
 
         do {
@@ -192,7 +192,7 @@ extension MailState {
                 trace(op, "discard-conversation-stale")
                 return
             }
-            await showConversation(fresh, accountId: message.accountId, ticket: ticket, opId: op)
+            await showConversation(fresh, of: message, ticket: ticket, opId: op)
             if fresh.isEmpty {
                 status = "Conversation is empty"
             }
@@ -220,13 +220,13 @@ extension MailState {
     /// same emails, and load the rest.
     private func showConversation(
         _ messages: [MessageInfo],
-        accountId: String,
+        of row: MessageInfo,
         ticket: MailStoreMessageSelectionTicket,
         opId: String
     ) async {
         let senderEmails =
             accounts
-            .filter { $0.id == accountId }
+            .filter { $0.id == row.accountId }
             .map { $0.email.lowercased() }
             .filter { !$0.isEmpty }
         let previous = Dictionary(conversation.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -251,11 +251,7 @@ extension MailState {
         await withTaskGroup(of: (String, MessageBody?).self) { group in
             for emailId in toLoad {
                 group.addTask {
-                    guard
-                        let payload = try? await self.store.fetchBody(
-                            accountHint: accountId,
-                            emailId: emailId
-                        )
+                    guard let payload = try? await self.store.fetchBody(accountId: row.accountId, emailId: emailId)
                     else {
                         return (emailId, nil)
                     }
@@ -263,7 +259,7 @@ extension MailState {
                 }
             }
             for await (emailId, body) in group {
-                guard await store.isCurrentMessageSelectionTicket(ticket) else {
+                guard await isCurrentSelection(ticket, row) else {
                     trace(opId, "discard-conversation-body-stale")
                     return
                 }

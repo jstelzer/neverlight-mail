@@ -410,6 +410,7 @@ impl App {
 
     pub async fn with_accounts(accounts: Vec<AccountConfig>) -> anyhow::Result<Self> {
         let cache = CacheHandle::open("tui").map_err(|e| anyhow::anyhow!("{e}"))?;
+        neverlight_mail_core::config::finish_removals(&cache).await;
 
         let mut account_states = Vec::new();
         for config in accounts {

@@ -137,6 +137,7 @@ extension MailState {
     }
 
     func scheduleReconnect(accountId: String) {
+        guard !removedAccounts.contains(accountId) else { return }
         reconnectTasks[accountId]?.cancel()
         reconnectTasks[accountId] = Task { [weak self] in
             guard let self else { return }
@@ -177,6 +178,7 @@ extension MailState {
     /// Do what core's policy (#17) says a failure calls for. The caller has
     /// already shown it and rolled back what it changed.
     func handleFailure(_ error: any Error, accountId: String, doing: FfiDoing, reason: String) async {
+        guard !removedAccounts.contains(accountId) else { return }
         switch ffi_respond(failureRecovery(error), doing) {
         case .Reconnect:
             await dropSessionAndScheduleReconnect(accountId, reason: reason)

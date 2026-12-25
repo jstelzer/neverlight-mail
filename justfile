@@ -229,10 +229,12 @@ check-architecture:
     # Refresh tokens are written only where a decision was made (#279, #277):
     # a sign-in's (setup/save.rs), an account's removal (config/file.rs),
     # the TUI's move to a config of its own (config/adopt.rs, #377);
+    # an older version's token leaving the config file (clear_text.rs), never
+    # over one stored already;
     # oauth_refresh.rs renews them, with the store it's given. Anything else
     # stores over a sign-in or brings a removed account back.
-    token_refs='crates/core/src/secrets.rs crates/core/src/session.rs crates/core/src/config/file.rs crates/core/src/config/adopt.rs crates/core/src/config/resolve.rs crates/core/src/setup/save.rs'
-    token_writes='crates/core/src/config/file.rs crates/core/src/setup/save.rs'
+    token_refs='crates/core/src/secrets.rs crates/core/src/session.rs crates/core/src/config/removal.rs crates/core/src/config/adopt.rs crates/core/src/config/resolve.rs crates/core/src/setup/save.rs crates/core/src/clear_text.rs'
+    token_writes='crates/core/src/config/removal.rs crates/core/src/setup/save.rs'
     for f in $(git ls-files '*.rs' | grep -v '_tests\.rs$'); do
         grep -vE '^[[:space:]]*//' "$f" | grep -q 'REFRESH_TOKENS' || continue
         [[ " $token_refs " == *" $f "* ]] || fail "$f uses REFRESH_TOKENS: only $token_refs do; renew through oauth_refresh (#279)"

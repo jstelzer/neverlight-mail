@@ -2,6 +2,7 @@
 //! to the Drafts mailbox now and then, and sends or discards through core.
 
 use super::error::guarded;
+use super::removed::unless_removed;
 use neverlight_mail_core::drafts::{self, Discarded, Draft, DraftId, RespondsTo};
 use neverlight_mail_core::models::AttachmentData;
 
@@ -133,13 +134,17 @@ impl FfiJmapSession {
 
     /// Push every draft of this account the server doesn't have as it is
     /// here: ones saved offline, or before the app quit. Returns how many.
+    /// Stops when the account is removed.
     pub async fn push_pending_drafts(&self) -> Result<u32, FfiError> {
         guarded(async move {
-            let mailbox = self.drafts_mailbox()?;
-            let pushed =
-                drafts::push_pending(&self.client, self.cache()?, &self.account_id, mailbox)
-                    .await?;
-            Ok(u32::try_from(pushed).unwrap_or(u32::MAX))
+            unless_removed(&self.account_id, async {
+                let mailbox = self.drafts_mailbox()?;
+                let pushed =
+                    drafts::push_pending(&self.client, self.cache()?, &self.account_id, mailbox)
+                        .await?;
+                Ok(u32::try_from(pushed).unwrap_or(u32::MAX))
+            })
+            .await
         })
         .await
     }

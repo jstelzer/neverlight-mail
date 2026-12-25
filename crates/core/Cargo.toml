@@ -76,6 +76,11 @@ jiff = "1.1"
 log = "0.4"
 thiserror = "2.0.18"
 
+# Telling a host with no Secret Service from one that failed: `keyring` wraps
+# both as one error. The version it uses.
+[target.'cfg(target_os = "linux")'.dependencies]
+dbus = "0.9"
+
 [dev-dependencies]
 # #[tokio::test], the store tests' tokio::spawn, and the client tests'
 # local HTTP server (net).

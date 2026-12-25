@@ -121,3 +121,13 @@ fn zero_history_sync_limit_is_refused() {
     };
     assert!(model.validate_edit(&existing, URL, "me").is_some());
 }
+
+/// Its drafts and outbox are the old server's mailbox's, even if the new
+/// one uses the same account id.
+#[test]
+fn a_token_account_refuses_a_new_server() {
+    let existing = stored(PasswordBackend::Keyring, "me");
+    let other = "https://other.example/jmap/session";
+    let refused = edit("me", "fmu1-x").validate_edit(&existing, other, "me");
+    assert_eq!(refused.as_deref(), Some(OTHER_SERVER));
+}

@@ -1,6 +1,7 @@
 //! What prompted setup, and which fields that leaves editable.
 
 use super::form::{FieldId, SignsIn};
+use crate::engine::account_identity::Unconfirmed;
 use crate::engine::config::{AccountId, ConfigNeedsInput};
 
 /// What prompted the setup — drives which fields are editable.
@@ -29,6 +30,9 @@ pub enum SetupRequest {
         username: String,
         reason: String,
     },
+    /// The sign-in works; is the mailbox it opens the account's?
+    /// `SetupModel::question` asks, Submit is yes.
+    ConfirmMailbox(Unconfirmed),
 }
 
 impl SetupRequest {
@@ -59,6 +63,7 @@ impl SetupRequest {
                 username: username.clone(),
                 reason: error.clone(),
             },
+            ConfigNeedsInput::ConfirmMailbox(ask) => Self::ConfirmMailbox(ask.clone()),
         }
     }
 
@@ -75,6 +80,7 @@ impl SetupRequest {
                 ..
             } => FieldId::BROWSER_EDIT,
             Self::TokenOnly { .. } => FieldId::TOKEN_ONLY,
+            Self::ConfirmMailbox(_) => &[],
             Self::Reauth { .. } => &[], // No editable fields — OAuth browser flow only
         }
     }

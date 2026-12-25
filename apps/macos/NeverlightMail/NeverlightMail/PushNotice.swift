@@ -58,22 +58,23 @@ enum PushReading: Equatable, Sendable {
     /// Not encrypted to these keys (another install's subscription), or not
     /// a notice we know.
     case unreadable
-    case read(PushNotice)
+    /// `account`: whose key opened it, by the app's id; nil: can't be told.
+    case read(PushNotice, account: String?)
 
-    init(_ userInfo: [AnyHashable: Any], keys: () throws -> PushKeys?) {
+    init(_ userInfo: [AnyHashable: Any], keyring: () throws -> PushKeyring?) {
         guard let carried = PushNotice.carried(in: userInfo) else {
             self = .notCarried
             return
         }
-        guard let found = try? keys() else {
+        guard let found = try? keyring() else {
             self = .noKeys
             return
         }
-        guard let notice = PushNotice(carried: carried, keys: found) else {
+        guard let opened = found.open(carried) else {
             self = .unreadable
             return
         }
-        self = .read(notice)
+        self = .read(opened.notice, account: opened.account)
     }
 
     /// One line, never a name or an address. Account and subscription ids
@@ -85,9 +86,9 @@ enum PushReading: Equatable, Sendable {
         case .notCarried: return "not carried"
         case .noKeys: return "no keys"
         case .unreadable: return "unreadable"
-        case .read(.verification(let id, _)): return "verification for \(Self.tag(id))"
-        case .read(.newMail(let states)):
-            return "new mail "
+        case .read(.verification(let id, _), _): return "verification for \(Self.tag(id))"
+        case .read(.newMail(let states), let account):
+            return "new mail for \(account.map(Self.tag) ?? "an unknown account"): "
                 + states.keys.sorted().map { "\(Self.tag($0))@\(states[$0] ?? "")" }.joined(separator: " ")
         }
     }
@@ -112,11 +113,14 @@ enum PushRepeat {
     /// Where a banner keeps its delivery.
     static let key = "nl.delivery"
 
-    /// The delivery a notice tells of; none for a verification, or when an
-    /// account's state is missing (two such can't be told apart).
-    static func delivery(_ notice: PushNotice) -> String? {
-        guard case .newMail(let states) = notice, !states.values.contains("") else { return nil }
-        return states.sorted { $0.key < $1.key }.map { "\($0.key)@\($0.value)" }.joined(separator: " ")
+    /// The delivery a notice from `account` tells of; none for a
+    /// verification, when an account's state is missing (two such can't be
+    /// told apart), or when it isn't sure whose server sent it (another's
+    /// delivery can look the same).
+    static func delivery(_ notice: PushNotice, account: String?) -> String? {
+        guard let account, case .newMail(let states) = notice, !states.values.contains("") else { return nil }
+        let delivered = states.sorted { $0.key < $1.key }.map { "\($0.key)@\($0.value)" }
+        return ([account] + delivered).joined(separator: " ")
     }
 
     /// The banners already shown for `delivery`, by notification id.
@@ -140,14 +144,13 @@ struct PushBanner: Equatable, Sendable {
     /// Groups an account's banners.
     let thread: String
 
-    init(_ notice: PushNotice, names: [String: String]) {
+    /// `account`: whose notice it is, and what it's called; nil: can't be told.
+    init(_ notice: PushNotice, account: String?, label: String?) {
         switch notice {
         case .newMail:
-            let accounts = notice.accounts
-            let known = accounts.compactMap { names[$0] }
-            title = known.isEmpty ? "Neverlight Mail" : known.joined(separator: ", ")
+            title = label ?? "Neverlight Mail"
             body = "New mail"
-            thread = accounts.joined(separator: ",")
+            thread = account ?? "new-mail"
         case .verification:
             title = "Neverlight Mail"
             body = "Notifications of new mail are on."

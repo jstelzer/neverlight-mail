@@ -1,8 +1,10 @@
+use neverlight_mail_core::config::ConfigNeedsInput;
 use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::policy::{self, Doing, Response, Urgency};
 use neverlight_mail_core::policy::{POLL_INTERVAL, PUSH_REPROBE_AFTER};
 use neverlight_mail_core::push::{self, EventSourceConfig};
 use neverlight_mail_core::session::JmapSession;
+use neverlight_mail_core::setup::needs_input_after_connect_error;
 
 use super::{App, BgResult};
 
@@ -90,10 +92,16 @@ impl App {
                 if let Some(handle) = self.reconnect_tasks.remove(&account_idx) {
                     handle.abort();
                 }
-                self.status = format!(
-                    "{}: sign-in rejected ({failure}). Restart to sign in again.",
-                    self.accounts[account_idx].config.label
-                );
+                let config = &self.accounts[account_idx].config;
+                let label = &config.label;
+                self.status = match needs_input_after_connect_error(config, failure) {
+                    Some(ConfigNeedsInput::ConfirmMailbox(_)) => {
+                        format!("{label}: restart to confirm whose mailbox this is.")
+                    }
+                    _ => {
+                        format!("{label}: sign-in rejected ({failure}). Restart to sign in again.")
+                    }
+                };
             }
             Response::Resync => {
                 if account_idx == self.active_account {

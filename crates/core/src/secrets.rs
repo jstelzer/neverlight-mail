@@ -11,23 +11,38 @@
 //! deleted from the vault, and one the vault takes from memory.
 //!
 //! Two stores, one policy (`Stored`):
-//! - `REFRESH_TOKENS`: OAuth refresh tokens, by account id;
+//! - `REFRESH_TOKENS`: OAuth refresh tokens, by account id, each with the
+//!   grant it was issued to (`issued.rs`);
 //! - `APP_PASSWORDS`: app passwords and API tokens, by `username@server`.
 //!
-//! Memory is read first, then the vault: a secret kept there is newer than
-//! whatever a keyring that failed and came back still holds (for a refresh token,
-//! a superseded one, which a server may answer by revoking the sign-in).
+//! Memory is read first, then the vault, then the keyring. That's only an
+//! order to look in: another process may have the vault shut, so where a
+//! secret is doesn't say which is newer (`stored.rs`). An open vault that
+//! can't be read is an error, never a reason to use the keyring's.
 //! Configs from older versions may hold a secret in clear text
-//! (`refresh_token_plaintext`, the `plaintext` backend); the first read
-//! moves it to the keyring or memory and deletes it from the file.
+//! (`refresh_token_plaintext`, the `plaintext` backend); `clear_text` moves
+//! it here before accounts are resolved, and out of the file.
 
-use std::collections::HashMap;
+use std::collections::HashSet;
+use std::fs::{File, TryLockError};
 use std::path::PathBuf;
-use std::sync::{LazyLock, Mutex, PoisonError};
+use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
-use crate::engine::config::{AuthBackend, FileAccountConfig, MultiAccountFileConfig, config_dir};
+use sha2::{Digest, Sha256};
+
+use crate::engine::config::open_lock_file;
 use crate::engine::keyring;
 use crate::engine::vault::{VAULT, VaultError};
+
+mod backings;
+mod issued;
+mod stored;
+
+pub(crate) use backings::{AppPasswords, RefreshTokens};
+pub(crate) use issued::{Issued, IssuedTo, Kept};
+use stored::{FromFile, Seen};
+pub(crate) use stored::{MovedIn, Stored};
 
 /// A place secrets are kept, by key.
 pub(crate) trait SecretStore: Sync {
@@ -47,6 +62,140 @@ pub(crate) trait SecretStore: Sync {
     fn lock_dir(&self) -> Option<PathBuf> {
         None
     }
+
+    /// Hold `key`'s secret still while it's read and then changed: a
+    /// sign-in, a renewal's store, a removal and the move out of the config
+    /// file each take this. Never held over a network request (the renewal's
+    /// own lock is, `oauth_refresh`). Taken before the config file's lock,
+    /// never inside it, and never twice.
+    fn lock(&self, key: &str) -> Result<Option<File>, String> {
+        self.lock_dir().map(|dir| lock_secret(dir, key)).transpose()
+    }
+
+    /// A renewal replaced `current` with `new`: store it, unless `current`
+    /// isn't what's stored any more, or another process may have stored a
+    /// newer one. `false`: nothing was stored. Call it under `lock`.
+    fn rotate(&self, key: &str, current: &str, new: &str) -> Result<bool, String> {
+        if self.get(key)?.as_deref() != Some(current) {
+            return Ok(false);
+        }
+        self.set(key, new)?;
+        Ok(true)
+    }
+
+    /// As `rotate`, when `lock` can't be had: nothing stored is read or
+    /// changed. `current` is never used again, and `new` is kept in memory
+    /// for `finish_discard` to store. `false`: this store can't.
+    fn keep_for_now(&self, _key: &str, _current: &str, _new: &str) -> bool {
+        false
+    }
+
+    /// The server refused `refused` for good: don't use it again, wherever it's
+    /// stored. Needs no `lock`, so it can't fail; `discard_refused` or
+    /// `finish_discard` then deletes it.
+    fn never_use(&self, _key: &str, _refused: &str) {}
+
+    /// The server refused `refused` for good: discard it, but nothing another
+    /// process may have stored since. Call it under `lock`.
+    fn discard_refused(&self, key: &str, refused: &str) -> Result<(), String> {
+        match self.get(key)?.as_deref() == Some(refused) {
+            true => self.discard(key),
+            false => Ok(()),
+        }
+    }
+
+    /// Finish what `rotate` and `discard_refused` couldn't, if the store can be
+    /// read now: store what only memory has, delete what's dead, and leave
+    /// what another process stored. Takes `lock` itself, if there's any.
+    fn finish_discard(&self, _key: &str) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// The secrets stored for `key` besides `secret`, still usable.
+    fn others(&self, _key: &str, _secret: &str) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+
+    /// Use `instead`, one of `others`, and not `secret` again in this run; it
+    /// stays where it is.
+    fn set_aside(&self, _key: &str, _secret: &str, _instead: &str) {}
+
+    /// Everything kept for `key` now, for `put_back`.
+    fn held(&self, key: &str) -> Held {
+        Held {
+            keyring: self.get(key).ok(),
+            ..Held::default()
+        }
+    }
+
+    /// Undo storing `stored` for `key`, under the same `lock`: what was
+    /// `held` before is back, where it was.
+    fn put_back(&self, key: &str, _stored: &str, held: Held) -> Result<(), String> {
+        match held.keyring.flatten() {
+            Some(secret) => self.set(key, &secret),
+            None => self.discard(key),
+        }
+    }
+}
+
+/// A secret in each place it can be. `None`: that place couldn't be read.
+#[derive(Default)]
+pub(crate) struct Held {
+    memory: Option<String>,
+    from_file: Option<FromFile>,
+    outdated: bool,
+    in_doubt: bool,
+    dead: Option<HashSet<String>>,
+    seen: Option<Seen>,
+    vault: Option<Option<String>>,
+    keyring: Option<Option<String>>,
+}
+
+/// A keyring may be asking the user something in the process holding it.
+const LOCK_WAIT: Duration = Duration::from_secs(30);
+
+fn lock_secret(dir: PathBuf, key: &str) -> Result<File, String> {
+    let fail = |e: std::io::Error| format!("Couldn't lock the credential: {e}");
+    // Hashed: a key can hold a username and a server.
+    let name: String = Sha256::digest(key.as_bytes())[..8]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let file = open_lock_file(&dir.join(format!("credential-{name}.lock"))).map_err(fail)?;
+    let give_up_at = Instant::now() + LOCK_WAIT;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) if Instant::now() < give_up_at => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(TryLockError::WouldBlock) => {
+                return Err(
+                    "Another copy of the app is changing this credential; try again".into(),
+                );
+            }
+            Err(TryLockError::Error(e)) => return Err(fail(e)),
+        }
+    }
+}
+
+/// Store `secret`, then run `save`, which puts it to use in the config
+/// file. If that fails, what was stored before is back, exactly: nobody
+/// else can have changed it meanwhile.
+pub(crate) fn store_for<T>(
+    store: &dyn SecretStore,
+    key: &str,
+    secret: &str,
+    save: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let _held_still = store.lock(key)?;
+    let before = store.held(key);
+    store.set(key, secret)?;
+    save().inspect_err(|_| {
+        if let Err(e) = store.put_back(key, secret, before) {
+            log::warn!("Couldn't put the credential back as it was: {e}");
+        }
+    })
 }
 
 /// OAuth refresh tokens, by account id.
@@ -58,9 +207,11 @@ pub(crate) static APP_PASSWORDS: LazyLock<Stored<AppPasswords>> =
     LazyLock::new(|| Stored::new(AppPasswords));
 
 /// Store an app password or API token: the keyring, else memory for this
-/// run. Never fails, never writes a file.
-pub fn store_app_password(username: &str, server: &str, secret: &str) {
-    let _ = APP_PASSWORDS.set(&keyring::password_key(username, server), secret);
+/// run; never a file. `Err`, with nothing stored, if another copy of the app
+/// is changing it: storing anyway could be undone by it, or undo it.
+pub fn store_app_password(username: &str, server: &str, secret: &str) -> Result<(), String> {
+    let key = keyring::password_key(username, server);
+    store_for(&*APP_PASSWORDS, &key, secret, || Ok(()))
 }
 
 /// Where this host can keep credentials, which decides what a frontend
@@ -97,27 +248,22 @@ pub fn create_vault(passphrase: String) -> Result<(), VaultError> {
     VAULT.create(passphrase.into())
 }
 
-/// The policy above, over a keyring and a config file (`Backing`).
-pub(crate) struct Stored<B: Backing> {
-    backing: B,
-    memory: Mutex<HashMap<String, String>>,
-}
-
-/// The OS keyring, the vault and the config file, behind a trait so the
-/// policy can be tested without them.
+/// The OS keyring and the vault, behind a trait so the policy can be tested
+/// without them.
 pub(crate) trait Backing: Sync {
     fn keyring_get(&self, key: &str) -> Result<Option<String>, String>;
     fn keyring_set(&self, key: &str, secret: &str) -> Result<(), String>;
     fn keyring_delete(&self, key: &str) -> Result<(), String>;
+    /// Whether there's no keyring at all, rather than one that can't be
+    /// read now.
+    fn keyring_missing(&self) -> bool {
+        keyring::missing()
+    }
     /// `Err(VaultError::Shut)` when this run hasn't opened the vault.
     fn vault_get(&self, key: &str) -> Result<Option<String>, VaultError>;
     fn vault_set(&self, key: &str, secret: &str) -> Result<(), VaultError>;
     /// A shut vault is no error: nothing in it is reachable this run.
     fn vault_delete(&self, key: &str) -> Result<(), VaultError>;
-    /// A clear-text copy an older version left in the config file, if any.
-    fn legacy_get(&self, key: &str) -> Result<Option<String>, String>;
-    /// Delete that copy from the config file.
-    fn legacy_clear(&self, key: &str) -> Result<(), String>;
     /// As `SecretStore::account_exists`.
     fn account_exists(&self, _key: &str) -> bool {
         true
@@ -128,241 +274,6 @@ pub(crate) trait Backing: Sync {
     }
 }
 
-impl<B: Backing> Stored<B> {
-    pub(crate) fn new(backing: B) -> Self {
-        Self {
-            backing,
-            memory: Mutex::default(),
-        }
-    }
-
-    fn memory(&self) -> std::sync::MutexGuard<'_, HashMap<String, String>> {
-        self.memory.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-impl<B: Backing> SecretStore for Stored<B> {
-    fn get(&self, key: &str) -> Result<Option<String>, String> {
-        if let Some(token) = self.memory().get(key) {
-            return Ok(Some(token.clone()));
-        }
-        // An open vault that can't be read is an error, not a reason to
-        // ask the keyring: it may hold an older secret the vault's replaced
-        // (#241), and an old refresh token can cost the sign-in.
-        match self.backing.vault_get(key) {
-            Ok(Some(token)) => return Ok(Some(token)),
-            Ok(None) | Err(VaultError::Shut) => {}
-            Err(e) => return Err(format!("The vault couldn't be read: {e}")),
-        }
-        let keyring = self.backing.keyring_get(key);
-        if let Ok(Some(token)) = keyring {
-            return Ok(Some(token));
-        }
-        match self.backing.legacy_get(key) {
-            Ok(Some(token)) => {
-                self.set(key, &token)?;
-                Ok(Some(token))
-            }
-            // Nothing anywhere: signed out, unless the keyring couldn't say.
-            _ => keyring,
-        }
-    }
-
-    /// Always succeeds: the keyring, else the vault if it's open, else
-    /// memory. A clear-text copy left in the config file is deleted either
-    /// way.
-    fn set(&self, key: &str, secret: &str) -> Result<(), String> {
-        match self.backing.keyring_set(key, secret) {
-            Ok(()) => {
-                self.memory().remove(key);
-                if let Err(e) = self.backing.vault_delete(key) {
-                    log::warn!("Couldn't delete the vault's older copy of {key}: {e}");
-                }
-            }
-            Err(keyring) => match self.backing.vault_set(key, secret) {
-                Ok(()) => {
-                    self.memory().remove(key);
-                }
-                Err(vault) => {
-                    log::warn!(
-                        "Keyring unavailable ({keyring}), and {vault}; the credential for \
-                         {key} is kept in memory only, and will be asked for again after \
-                         a restart"
-                    );
-                    self.memory().insert(key.into(), secret.into());
-                }
-            },
-        }
-        if let Err(e) = self.backing.legacy_clear(key) {
-            log::warn!("Couldn't delete a clear-text credential from the config file: {e}");
-        }
-        Ok(())
-    }
-
-    fn discard(&self, key: &str) -> Result<(), String> {
-        self.memory().remove(key);
-        let failed: Vec<String> = [
-            self.backing.keyring_delete(key),
-            self.backing.vault_delete(key).map_err(|e| e.to_string()),
-            self.backing.legacy_clear(key),
-        ]
-        .into_iter()
-        .filter_map(Result::err)
-        .collect();
-        match failed.is_empty() {
-            true => Ok(()),
-            false => Err(failed.join("; ")),
-        }
-    }
-
-    fn account_exists(&self, key: &str) -> bool {
-        self.backing.account_exists(key)
-    }
-
-    fn lock_dir(&self) -> Option<PathBuf> {
-        self.backing.lock_dir()
-    }
-}
-
-/// OAuth refresh tokens: keyring entries by account id; the old clear-text
-/// copy was `refresh_token_plaintext`.
-pub(crate) struct RefreshTokens;
-
-impl Backing for RefreshTokens {
-    fn keyring_get(&self, account_id: &str) -> Result<Option<String>, String> {
-        keyring::find(&keyring::refresh_key(account_id))
-    }
-    fn keyring_set(&self, account_id: &str, token: &str) -> Result<(), String> {
-        keyring::set(&keyring::refresh_key(account_id), token)
-    }
-    fn keyring_delete(&self, account_id: &str) -> Result<(), String> {
-        keyring::delete(&keyring::refresh_key(account_id))
-    }
-    fn vault_get(&self, account_id: &str) -> Result<Option<String>, VaultError> {
-        VAULT.get(&keyring::refresh_key(account_id))
-    }
-    fn vault_set(&self, account_id: &str, token: &str) -> Result<(), VaultError> {
-        VAULT.set(&keyring::refresh_key(account_id), token)
-    }
-    fn vault_delete(&self, account_id: &str) -> Result<(), VaultError> {
-        VAULT.delete(&keyring::refresh_key(account_id))
-    }
-    fn legacy_get(&self, account_id: &str) -> Result<Option<String>, String> {
-        Ok(load()?.and_then(|m| {
-            m.accounts
-                .iter()
-                .find_map(|a| clear_refresh_token(a, account_id))
-        }))
-    }
-    fn legacy_clear(&self, account_id: &str) -> Result<(), String> {
-        rewrite(|a| {
-            forget_clear_refresh_token(a, account_id);
-        })
-    }
-    /// In the config file, unless it can't say (none, or unreadable).
-    fn account_exists(&self, account_id: &str) -> bool {
-        match load() {
-            Ok(Some(config)) => config.accounts.iter().any(|a| a.id == account_id),
-            Ok(None) | Err(_) => true,
-        }
-    }
-    /// Every copy of this app on this machine reads the same keyring entry.
-    fn lock_dir(&self) -> Option<PathBuf> {
-        Some(config_dir())
-    }
-}
-
-/// The account's refresh token in clear text, if it's `account_id`'s.
-fn clear_refresh_token(a: &FileAccountConfig, account_id: &str) -> Option<String> {
-    match &a.auth {
-        AuthBackend::OAuth {
-            refresh_token_plaintext,
-            ..
-        } if a.id == account_id => refresh_token_plaintext.clone(),
-        _ => None,
-    }
-}
-
-/// Drop it; whether there was one.
-fn forget_clear_refresh_token(a: &mut FileAccountConfig, account_id: &str) -> bool {
-    match &mut a.auth {
-        AuthBackend::OAuth {
-            refresh_token_plaintext: plaintext @ Some(_),
-            ..
-        } if a.id == account_id => {
-            *plaintext = None;
-            true
-        }
-        _ => false,
-    }
-}
-
-/// App passwords and API tokens: keyring entries by `username@server`; the
-/// old clear-text copy was the `plaintext` backend, which becomes `keyring`.
-pub(crate) struct AppPasswords;
-
-impl Backing for AppPasswords {
-    fn keyring_get(&self, key: &str) -> Result<Option<String>, String> {
-        keyring::find(key)
-    }
-    fn keyring_set(&self, key: &str, secret: &str) -> Result<(), String> {
-        keyring::set(key, secret)
-    }
-    fn keyring_delete(&self, key: &str) -> Result<(), String> {
-        keyring::delete(key)
-    }
-    fn vault_get(&self, key: &str) -> Result<Option<String>, VaultError> {
-        VAULT.get(key)
-    }
-    fn vault_set(&self, key: &str, secret: &str) -> Result<(), VaultError> {
-        VAULT.set(key, secret)
-    }
-    fn vault_delete(&self, key: &str) -> Result<(), VaultError> {
-        VAULT.delete(key)
-    }
-    fn legacy_get(&self, key: &str) -> Result<Option<String>, String> {
-        Ok(load()?.and_then(|m| m.accounts.iter().find_map(|a| clear_app_password(a, key))))
-    }
-    fn legacy_clear(&self, key: &str) -> Result<(), String> {
-        rewrite(|a| {
-            forget_clear_app_password(a, key);
-        })
-    }
-}
-
-/// The account's app password in clear text, if its key is `key`.
-fn clear_app_password(a: &FileAccountConfig, key: &str) -> Option<String> {
-    match &a.auth {
-        AuthBackend::Plaintext { value }
-            if keyring::password_key(&a.username, &a.jmap_url) == key =>
-        {
-            Some(value.clone())
-        }
-        _ => None,
-    }
-}
-
-/// Make it a `keyring` account; whether it was a clear-text one.
-fn forget_clear_app_password(a: &mut FileAccountConfig, key: &str) -> bool {
-    let clear = clear_app_password(a, key).is_some();
-    if clear {
-        a.auth = AuthBackend::Keyring;
-    }
-    clear
-}
-
-fn load() -> Result<Option<MultiAccountFileConfig>, String> {
-    MultiAccountFileConfig::load()
-}
-
-/// Apply `change` to every account.
-fn rewrite(change: impl FnMut(&mut FileAccountConfig)) -> Result<(), String> {
-    MultiAccountFileConfig::update(|multi| {
-        multi.accounts.iter_mut().for_each(change);
-        Ok(())
-    })
-}
-
 #[cfg(test)]
 #[path = "secrets_tests.rs"]
-mod tests;
+pub(crate) mod tests;

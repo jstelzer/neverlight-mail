@@ -9,8 +9,11 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 use neverlight_mail_core::config::ConfigNeedsInput;
 use neverlight_mail_core::setup::{
     self, FieldId, OAuthGrant, SetupInput, SetupModel, SetupRequest, SetupStep, SetupTransition,
+    VerifiedReauth, VerifyError,
 };
 use neverlight_mail_oauth::{AppInfo, OAuthRedirectHandler};
+
+use crate::transfer::ask_line;
 
 pub use neverlight_mail_core::setup::SetupOutcome as SetupResult;
 
@@ -63,14 +66,19 @@ fn run_form(
             && matches!(model.step, SetupStep::SignIn)
             && model.username.is_empty()
             && model.token.is_empty();
-        if ctrl_o || (key.code == KeyCode::Enter && (model.is_reauth() || no_token)) {
+        let asking = model.question().is_some();
+        let by_browser = ctrl_o || (key.code == KeyCode::Enter && (model.is_reauth() || no_token));
+        if by_browser && !asking {
             if let Some(outcome) = sign_in_with_browser(terminal, model)? {
                 return Ok(outcome);
             }
             continue;
         }
 
-        let confirming = matches!(model.step, SetupStep::Confirm(_));
+        let confirming = matches!(
+            model.step,
+            SetupStep::Confirm(_) | SetupStep::ConfirmReauth(_)
+        );
         let input = match key.code {
             // Esc goes back a step; from the first it quits.
             KeyCode::Esc if confirming => SetupInput::Back,
@@ -109,12 +117,23 @@ fn follow(
                     tokio::task::block_in_place(|| handle.block_on(setup::verify(sign_in)));
                 transition = model.update(SetupInput::Verified(result));
             }
+            SetupTransition::VerifyReauth { account_id, grant } => {
+                terminal.draw(|frame| render(frame, model))?;
+                let result = verify_reauth(&account_id, grant);
+                transition = model.update(SetupInput::ReauthVerified(result));
+            }
         }
     }
 }
 
+/// Core's `verify_reauth`, run on this runtime (we're inside #[tokio::main]).
+fn verify_reauth(account_id: &str, grant: OAuthGrant) -> Result<VerifiedReauth, VerifyError> {
+    let handle = tokio::runtime::Handle::current();
+    tokio::task::block_in_place(|| handle.block_on(setup::verify_reauth(account_id, grant)))
+}
+
 /// Sign in through the browser, then hand the grant to the model: a new
-/// account signs in with it, a re-authorization is saved. A failed sign-in
+/// account signs in with it, a re-authorization is checked and saved. A failed sign-in
 /// shows on the form.
 fn sign_in_with_browser(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
@@ -145,7 +164,8 @@ fn sign_in_with_browser(
 }
 
 /// From inside the running TUI (#177): leave its screen, sign `account_id`
-/// in again with the browser, save the grant (core `save_reauth`: the
+/// in again with the browser, check that it opens the account's own mailbox,
+/// save the grant (core `save_reauth`: the
 /// refresh token to the keyring, else memory; the granted scope to the
 /// config), and come back.
 pub(crate) fn sign_in_again(
@@ -158,7 +178,17 @@ pub(crate) fn sign_in_again(
     terminal::disable_raw_mode()?;
     let result = browser_grant(jmap_url)
         .map_err(|e| e.to_string())
-        .and_then(|grant| setup::save_reauth(account_id, grant.clone()).map(|()| grant));
+        .and_then(|grant| {
+            let mut reauth = verify_reauth(account_id, grant.clone()).map_err(|e| e.to_string())?;
+            if let Some(question) = reauth.question() {
+                let answer = ask_line(&format!("{question} [y/N] ")).map_err(|e| e.to_string())?;
+                if !matches!(answer.as_str(), "y" | "Y" | "yes") {
+                    return Err("Nothing changed: that isn't this account's mailbox".into());
+                }
+                reauth = reauth.confirmed();
+            }
+            setup::save_reauth(reauth).map(|()| grant)
+        });
     terminal::enable_raw_mode()?;
     io::stdout().execute(EnterAlternateScreen)?;
     io::stdout().execute(crossterm::event::EnableMouseCapture)?;
@@ -240,7 +270,10 @@ fn render(frame: &mut Frame, model: &SetupModel) {
     let field_w = inner.width.saturating_sub(16) as usize;
     let new_account = matches!(model.request, SetupRequest::Full);
 
-    let help = if is_reauth {
+    let help = if let Some(question) = model.question() {
+        lines.push(Line::from(question));
+        "  Enter: yes, this account's  Esc: no"
+    } else if is_reauth {
         lines.push(Line::from(format!("  Account:  {}", model.label)));
         lines.push(Line::styled(format!("  Server:   {}", model.jmap_url), dim));
         lines.push(Line::styled(format!("  Username: {}", model.username), dim));

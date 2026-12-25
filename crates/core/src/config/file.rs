@@ -1,6 +1,5 @@
 //! The config file (`config.json` in the app's `home`): what is stored
-//! per account, how credentials are stored, and loading, saving and removing
-//! accounts.
+//! per account, how credentials are stored, and loading and saving accounts.
 
 use serde::{Deserialize, Serialize};
 use std::fs::{self, TryLockError};
@@ -11,7 +10,6 @@ use std::time::{Duration, Instant};
 use super::account::AccountId;
 use super::home;
 use crate::engine::account_identity::ServerIdentity;
-use crate::engine::secrets::{APP_PASSWORDS, REFRESH_TOKENS, SecretStore};
 
 /// Capabilities discovered during account setup.
 /// Stored alongside the account so we don't need to re-probe on every launch.
@@ -84,8 +82,8 @@ pub enum AuthBackend {
     #[serde(rename = "keyring")]
     Keyring,
     /// An app password in clear text, from older versions. Only ever read:
-    /// the first read moves it to the keyring (or memory) and rewrites the
-    /// account as `keyring` (`secrets`). Nothing writes it.
+    /// `clear_text` moves it to the keyring (or memory) and rewrites the
+    /// account as `keyring`. Nothing writes it.
     #[serde(rename = "plaintext")]
     Plaintext { value: String },
     /// OAuth 2.0 credentials. Refresh token in keyring, client_id in config.
@@ -101,7 +99,7 @@ pub enum AuthBackend {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         scope: Option<String>,
         /// A refresh token in clear text, from older versions. Only ever
-        /// read, then moved out (`secrets`). Nothing writes it.
+        /// read, then moved out (`clear_text`). Nothing writes it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         refresh_token_plaintext: Option<String>,
     },
@@ -132,7 +130,11 @@ pub struct MultiAccountFileConfig {
 
 impl MultiAccountFileConfig {
     pub fn load() -> Result<Option<Self>, String> {
-        Self::read(&config_path())
+        Self::load_in(&config_dir())
+    }
+
+    pub(crate) fn load_in(dir: &Path) -> Result<Option<Self>, String> {
+        Self::read(&dir.join(CONFIG_FILE))
     }
 
     pub(super) fn read(path: &Path) -> Result<Option<Self>, String> {
@@ -163,7 +165,7 @@ impl MultiAccountFileConfig {
         Self::update_in(&config_dir(), change)
     }
 
-    pub(super) fn update_in<T>(
+    pub(crate) fn update_in<T>(
         dir: &Path,
         change: impl FnOnce(&mut Self) -> Result<T, String>,
     ) -> Result<T, String> {
@@ -175,8 +177,7 @@ impl MultiAccountFileConfig {
         let after = multi.to_json()?;
         if after != before {
             // A credential never reaches the disk unencrypted (`secrets`).
-            // Reading moves old clear-text secrets out first, so this only
-            // stops a bug.
+            // `clear_text` moves an older version's out first.
             multi.check_no_clear_text()?;
             atomic_write(&path, after.as_bytes())
                 .map_err(|e| format!("Failed to save config: {e}"))?;
@@ -186,7 +187,7 @@ impl MultiAccountFileConfig {
 
     /// Write the file in `dir` for the first time, even with no accounts in
     /// it. One that's there already stays as it is.
-    pub(super) fn create_in(&self, dir: &Path) -> Result<(), String> {
+    pub(crate) fn create_in(&self, dir: &Path) -> Result<(), String> {
         let _one_at_a_time = lock_config(dir)?;
         let path = dir.join(CONFIG_FILE);
         if path.exists() {
@@ -230,36 +231,9 @@ impl MultiAccountFileConfig {
     }
 }
 
-/// Remove an account from the config file and delete its stored credential
-/// (app password or OAuth refresh token), both this app's own (`home`). The
-/// cache is separate: callers
-/// clear it with `CacheHandle::remove_account`. A credential that can't be
-/// deleted is logged, not an error: the account is already gone.
-pub fn remove_account(account_id: &str) -> Result<FileAccountConfig, String> {
-    let removed = MultiAccountFileConfig::update(|multi| {
-        multi
-            .remove(account_id)
-            .ok_or_else(|| format!("Account '{account_id}' not found"))
-    })?;
-    let forgotten = match &removed.auth {
-        AuthBackend::Keyring | AuthBackend::Plaintext { .. } => APP_PASSWORDS.discard(
-            &crate::engine::keyring::password_key(&removed.username, &removed.jmap_url),
-        ),
-        AuthBackend::OAuth { .. } => REFRESH_TOKENS.discard(&removed.id),
-    };
-    if let Err(e) = forgotten {
-        log::warn!("Removed account {account_id}; its credential stays: {e}");
-    }
-    Ok(removed)
-}
-
 /// This app's config directory (`home`).
 pub(crate) fn config_dir() -> PathBuf {
     home::current().config_dir()
-}
-
-fn config_path() -> PathBuf {
-    config_dir().join(CONFIG_FILE)
 }
 
 pub(super) const CONFIG_FILE: &str = "config.json";
@@ -273,7 +247,7 @@ const OTHER_UPDATE_POLL: Duration = Duration::from_millis(5);
 
 /// The config file's lock, held for a whole update. A file of its own: each
 /// save replaces `config.json`, and a lock on the old one holds nobody back.
-fn lock_config(dir: &Path) -> Result<fs::File, String> {
+pub(super) fn lock_config(dir: &Path) -> Result<fs::File, String> {
     let fail = |e: io::Error| format!("lock config: {e}");
     let file = open_lock_file(&dir.join("config.lock")).map_err(fail)?;
     let give_up_at = Instant::now() + OTHER_UPDATE_WAIT;

@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use crate::engine::secrets::SecretStore;
+use crate::engine::secrets::{Issued, IssuedTo, SecretStore};
 use crate::test_http::Step;
 
 /// Whether writes to the store work.
@@ -12,6 +12,20 @@ use crate::test_http::Step;
 pub(crate) enum Writes {
     Work,
     Fail,
+}
+
+/// `token` as a sign-in stores it, issued to `client` by `endpoint`.
+pub(crate) fn issued_by(endpoint: &str, token: &str) -> String {
+    let issued = Issued {
+        token: token.into(),
+        grant: IssuedTo {
+            token_endpoint: endpoint.into(),
+            client_id: "client".into(),
+            resource: "https://mail.example.com".into(),
+            scope: None,
+        },
+    };
+    issued.secret().expect("a secret")
 }
 
 pub(crate) struct Memory {
@@ -32,8 +46,17 @@ impl Memory {
         }
     }
 
+    /// Signed in, with a token `endpoint` issued.
+    pub(crate) fn signed_in(account_id: &str, endpoint: &str, token: &str) -> Self {
+        Self::holding(account_id, &issued_by(endpoint, token))
+    }
+
+    /// The stored token, without its grant.
     pub(crate) fn stored(&self, account_id: &str) -> Option<String> {
-        self.tokens.lock().unwrap().get(account_id).cloned()
+        let tokens = self.tokens.lock().unwrap();
+        tokens
+            .get(account_id)
+            .map(|secret| Issued::token_in(secret))
     }
 }
 
@@ -42,7 +65,7 @@ impl SecretStore for Memory {
         if self.reads_fail {
             return Err("keychain locked".into());
         }
-        Ok(self.stored(account_id))
+        Ok(self.tokens.lock().unwrap().get(account_id).cloned())
     }
     fn set(&self, account_id: &str, token: &str) -> Result<(), String> {
         match self.writes {

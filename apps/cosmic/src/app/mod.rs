@@ -149,6 +149,7 @@ impl AppModel {
             | Message::SetupBack
             | Message::SetupCancel
             | Message::SetupVerified(_)
+            | Message::SetupReauthVerified(_)
             | Message::SetupOAuthStart
             | Message::SetupOAuthSignedIn(_) => self.handle_setup(message),
 
