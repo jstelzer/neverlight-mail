@@ -21,7 +21,7 @@
 //! (`refresh_token_plaintext`, the `plaintext` backend); `clear_text` moves
 //! it here before accounts are resolved, and out of the file.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -88,7 +88,8 @@ pub(crate) trait SecretStore: Sync {
 #[derive(Default)]
 pub(crate) struct Held {
     memory: Option<String>,
-    still_in_file: Option<FromFile>,
+    from_file: Option<FromFile>,
+    in_doubt: bool,
     vault: Option<Option<String>>,
     keyring: Option<Option<String>>,
 }
@@ -194,17 +195,22 @@ pub fn create_vault(passphrase: String) -> Result<(), VaultError> {
 pub(crate) struct Stored<B: Backing> {
     backing: B,
     memory: Mutex<HashMap<String, String>>,
-    /// Copies of what the config file still has in clear text, because it
-    /// couldn't be moved out yet: older than anything stored anywhere, and
-    /// used only while the file has them (another process may move them).
-    still_in_file: Mutex<HashMap<String, FromFile>>,
+    /// Copies of what the config file has or had in clear text: older than
+    /// anything stored anywhere.
+    file_copies: Mutex<HashMap<String, FromFile>>,
+    /// Keys with two secrets, one here and one another process stored, and
+    /// nothing to say which is newer: neither is used here (`move_in`).
+    in_doubt: Mutex<HashSet<String>>,
 }
 
-/// A secret the config file in `dir` has in clear text.
+/// A secret from the config file.
 #[derive(Clone)]
 struct FromFile {
-    dir: PathBuf,
     secret: String,
+    /// The config file that still has it, and may stop having it when another
+    /// process moves it: used only until then. `None`: this process moved it,
+    /// on a host with no keyring, so this is the only copy.
+    still_in: Option<PathBuf>,
 }
 
 /// The OS keyring and the vault, behind a trait so the policy can be tested
@@ -238,18 +244,23 @@ impl<B: Backing> Stored<B> {
         Self {
             backing,
             memory: Mutex::default(),
-            still_in_file: Mutex::default(),
+            file_copies: Mutex::default(),
+            in_doubt: Mutex::default(),
         }
     }
 
-    fn still_in_file(&self) -> std::sync::MutexGuard<'_, HashMap<String, FromFile>> {
-        self.still_in_file
+    fn file_copies(&self) -> std::sync::MutexGuard<'_, HashMap<String, FromFile>> {
+        self.file_copies
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }
 
     fn memory(&self) -> std::sync::MutexGuard<'_, HashMap<String, String>> {
         self.memory.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn in_doubt(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+        self.in_doubt.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// What memory or the vault holds: newer than the keyring's.
@@ -269,34 +280,67 @@ impl<B: Backing> Stored<B> {
     }
 
     /// Store an older version's copy of a secret, unless there's one here:
-    /// that's newer. `Err` if the vault or the keyring can't say (locked):
-    /// one read later would lose to this older one; or if only memory took
-    /// it on a host with a keyring: the file's copy is then the only one that
-    /// outlives this run. A newer one only memory has is stored first, on the
-    /// same terms. Call it under `lock`, and undo an `Err` with `put_back`.
+    /// that's newer. `Err`: the vault or the keyring can't say (locked: one
+    /// read later would lose to this older one), or wouldn't take it, so the
+    /// file's copy is the only one that outlives this run. Call it under
+    /// `lock`, and undo an `Err` with `put_back`.
+    ///
+    /// One only memory has is newer too, and is stored. But if another
+    /// process stored a different one meanwhile, nothing says which of those
+    /// two is newer: the stored one stays, and this run uses neither, so the
+    /// user is asked to sign in.
     pub(crate) fn move_in(&self, key: &str, secret: &str) -> Result<MovedIn, String> {
         let in_memory = self.memory().get(key).cloned();
-        if let Some(newer) = in_memory {
-            self.set_to_last(key, &newer)?;
-            return Ok(MovedIn::HadNewer);
+        match (self.stored_to_last(key)?, in_memory) {
+            (Some(stored), Some(ours)) if stored != ours => {
+                log::warn!(
+                    "Another copy of the app changed the credential for {key}: sign in again"
+                );
+                self.memory().remove(key);
+                self.in_doubt().insert(key.into());
+                Ok(MovedIn::HadNewer)
+            }
+            (Some(_), _) => {
+                self.memory().remove(key);
+                Ok(MovedIn::HadNewer)
+            }
+            (None, Some(ours)) => {
+                self.set(key, &ours)?;
+                self.took_it(key)?;
+                Ok(MovedIn::HadNewer)
+            }
+            (None, None) => {
+                self.set(key, secret)?;
+                self.took_it(key)?;
+                if let Some(secret) = self.memory().remove(key) {
+                    // A keyring that turns up later may have a newer one.
+                    let only_copy = FromFile {
+                        secret,
+                        still_in: None,
+                    };
+                    self.file_copies().insert(key.into(), only_copy);
+                }
+                Ok(MovedIn::Stored)
+            }
         }
-        if self.newer_than_keyring(key)?.is_some() {
-            return Ok(MovedIn::HadNewer);
-        }
-        match self.backing.keyring_get(key) {
-            Ok(Some(_)) => return Ok(MovedIn::HadNewer),
-            Ok(None) => {}
-            Err(_) if self.backing.keyring_missing() => {}
-            Err(e) => return Err(e),
-        }
-        self.set_to_last(key, secret)?;
-        Ok(MovedIn::Stored)
     }
 
-    /// Store it where it outlives this run, or in memory if this host has no
-    /// keyring. `Err`: only memory has it, and a keyring may take it later.
-    fn set_to_last(&self, key: &str, secret: &str) -> Result<(), String> {
-        self.set(key, secret)?;
+    /// What outlives this run: the vault's, else the keyring's. `None` also
+    /// on a host with no keyring.
+    fn stored_to_last(&self, key: &str) -> Result<Option<String>, String> {
+        match self.backing.vault_get(key) {
+            Ok(Some(secret)) => return Ok(Some(secret)),
+            Ok(None) | Err(VaultError::Shut) => {}
+            Err(e) => return Err(format!("The vault couldn't be read: {e}")),
+        }
+        match self.backing.keyring_get(key) {
+            Err(_) if self.backing.keyring_missing() => Ok(None),
+            stored => stored,
+        }
+    }
+
+    /// `Err` if only memory took it, though a keyring may take it later.
+    fn took_it(&self, key: &str) -> Result<(), String> {
         if self.memory().contains_key(key) && !self.backing.keyring_missing() {
             return Err("The keyring didn't take the credential".into());
         }
@@ -308,15 +352,16 @@ impl<B: Backing> Stored<B> {
     /// stored.
     pub(crate) fn use_from_file(&self, dir: &Path, key: &str, secret: &str) {
         let from_file = FromFile {
-            dir: dir.to_path_buf(),
             secret: secret.into(),
+            still_in: Some(dir.to_path_buf()),
         };
-        self.still_in_file().insert(key.into(), from_file);
+        self.file_copies().insert(key.into(), from_file);
     }
 
-    /// The config file has no clear text any more.
+    /// The config file has no clear text any more. What only this process
+    /// has of it stays.
     pub(crate) fn none_in_file(&self) {
-        self.still_in_file().clear();
+        self.file_copies().retain(|_, copy| copy.still_in.is_none());
     }
 }
 
@@ -329,11 +374,14 @@ pub(crate) enum MovedIn {
 
 impl<B: Backing> SecretStore for Stored<B> {
     fn get(&self, key: &str) -> Result<Option<String>, String> {
+        if self.in_doubt().contains(key) {
+            return Ok(None);
+        }
         if let Some(secret) = self.newer_than_keyring(key)? {
             return Ok(Some(secret));
         }
         let stored = self.backing.keyring_get(key);
-        let Some(copy) = self.still_in_file().get(key).cloned() else {
+        let Some(copy) = self.file_copies().get(key).cloned() else {
             return stored;
         };
         match &stored {
@@ -341,7 +389,8 @@ impl<B: Backing> SecretStore for Stored<B> {
             Err(_) if self.backing.keyring_missing() => {}
             _ => return stored,
         }
-        if clear_text::still_has(&copy.dir, key, &copy.secret) {
+        let still_there = |dir: &PathBuf| clear_text::still_has(dir, key, &copy.secret);
+        if copy.still_in.as_ref().is_none_or(still_there) {
             return Ok(Some(copy.secret));
         }
         // Another process moved it, perhaps since the look above.
@@ -351,7 +400,8 @@ impl<B: Backing> SecretStore for Stored<B> {
     /// Always succeeds: the keyring, else the vault if it's open, else
     /// memory.
     fn set(&self, key: &str, secret: &str) -> Result<(), String> {
-        self.still_in_file().remove(key);
+        self.file_copies().remove(key);
+        self.in_doubt().remove(key);
         match self.backing.keyring_set(key, secret) {
             Ok(()) => {
                 self.memory().remove(key);
@@ -378,7 +428,8 @@ impl<B: Backing> SecretStore for Stored<B> {
 
     fn discard(&self, key: &str) -> Result<(), String> {
         self.memory().remove(key);
-        self.still_in_file().remove(key);
+        self.file_copies().remove(key);
+        self.in_doubt().remove(key);
         let failed: Vec<String> = [
             self.backing.keyring_delete(key),
             self.backing.vault_delete(key).map_err(|e| e.to_string()),
@@ -403,7 +454,8 @@ impl<B: Backing> SecretStore for Stored<B> {
     fn held(&self, key: &str) -> Held {
         Held {
             memory: self.memory().get(key).cloned(),
-            still_in_file: self.still_in_file().get(key).cloned(),
+            from_file: self.file_copies().get(key).cloned(),
+            in_doubt: self.in_doubt().contains(key),
             vault: self.backing.vault_get(key).ok(),
             keyring: self.backing.keyring_get(key).ok(),
         }
@@ -431,10 +483,13 @@ impl<B: Backing> SecretStore for Stored<B> {
             Some(before) => self.memory().insert(key.into(), before),
             None => self.memory().remove(key),
         };
-        match held.still_in_file {
-            Some(before) => self.still_in_file().insert(key.into(), before),
-            None => self.still_in_file().remove(key),
+        match held.from_file {
+            Some(before) => self.file_copies().insert(key.into(), before),
+            None => self.file_copies().remove(key),
         };
+        if held.in_doubt {
+            self.in_doubt().insert(key.into());
+        }
         keyring.and(vault.map_err(|e| e.to_string()))
     }
 }

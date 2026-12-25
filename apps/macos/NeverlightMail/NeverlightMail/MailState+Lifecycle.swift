@@ -151,15 +151,31 @@ extension MailState {
 
     func submitToken() async {
         guard !tokenInput.isEmpty else { return }
+        let leftBehind: String?
         do {
-            try ffi_store_token(tokenPromptUsername, tokenPromptJmapUrl, tokenInput)
+            leftBehind = try await replaceToken()
         } catch {
             status = "Failed to store token: \(errorMessage(error))"
             return
         }
-        needsToken = false
-        tokenInput = ""
         await connect()
+        if let leftBehind { status = leftBehind }
+    }
+
+    /// Store the token typed for the account asked about. Its push
+    /// subscription is the old token's (#366): what's left of it, if anything.
+    func replaceToken() async throws -> String? {
+        // Before the first wait: another prompt may replace them.
+        let (accountId, username, url) = (tokenPromptAccountId, tokenPromptUsername, tokenPromptJmapUrl)
+        let token = tokenInput
+        let leftBehind = await releasePushSubscription(beforeReplacing: accountId)
+        try tokenStorer(username, url, token)
+        await newCredentialStored(accountId)
+        if tokenPromptAccountId == accountId {
+            needsToken = false
+            tokenInput = ""
+        }
+        return leftBehind
     }
 
     func submitOAuthSetup() async {

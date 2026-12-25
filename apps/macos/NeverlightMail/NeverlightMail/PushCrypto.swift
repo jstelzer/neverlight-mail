@@ -180,7 +180,9 @@ enum PushKeychain {
 
     private static func storedInboxChecks() throws -> [String: PushCheck] {
         guard let data = try read(.inboxChecks) else { return [:] }
-        let checks = (try? JSONDecoder().decode([String: PushCheck].self, from: data)) ?? [:]
+        guard let checks = try? JSONDecoder().decode([String: PushCheck].self, from: data) else {
+            throw Failure.unreadable
+        }
         // Up to v0.9.2 they were kept by the server's.
         return Dictionary(checks.values.map { ($0.appAccountId, $0) }, uniquingKeysWith: { first, _ in first })
     }

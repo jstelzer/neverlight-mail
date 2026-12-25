@@ -10,7 +10,8 @@ import Foundation
 /// read or refuses to delete is a failure, never an empty one.
 extension MailState {
     nonisolated static let pushPaused = PushAccountState.failed(
-        "Paused: the keychain won't delete the account's old push key. The next connect tries again.")
+        "Paused: the keychain won't delete the account's old push key. Notifications from its old sign-in may "
+            + "continue until that works. The next connect tries again.")
 
     /// Before an account is removed: its subscription goes first, or its
     /// server would keep pushing for it after its credentials are gone. A

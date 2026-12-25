@@ -148,6 +148,10 @@ final class MailState {
     var serverSubscriptions: [String: ServerSubscriptions] = [:]
     @ObservationIgnored var pushPreferences = PushPreferences()
     @ObservationIgnored var pushRoutes = PushRouteStore.keychain
+    /// Stores a token by username and server; a test's own there.
+    @ObservationIgnored var tokenStorer: (_ username: String, _ url: String, _ token: String) throws -> Void = {
+        _ = try ffi_store_token($0, $1, $2)
+    }
     /// Destroys an account's subscription; a test's own there, else the store.
     @ObservationIgnored var pushUnsubscriber: ((_ accountId: String, _ deviceClientId: String) async throws -> Void)?
     /// Verification codes pushed before their subscription's id came back.

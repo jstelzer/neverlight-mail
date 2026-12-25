@@ -204,6 +204,65 @@ fn a_newer_credential_in_memory_is_stored_before_the_file_is_cleared() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// This process has a password only in memory; another stored a different one
+/// since. Nothing says which is newer: the stored one is kept, and this run
+/// asks for a sign-in rather than use either.
+#[test]
+fn a_later_sign_in_elsewhere_isnt_overwritten() {
+    let dir = old_config("conflict", vec![password("a", "secret-old")]);
+    let (keyring, tokens) = (Fake::default(), Fake::default());
+    let (ours, theirs) = (Stored::new(&keyring), Stored::new(&keyring));
+    let refresh = Stored::new(&tokens);
+    keyring.broken(true);
+    ours.set(&key("a"), "ours").unwrap();
+    keyring.broken(false);
+    theirs.set(&key("a"), "theirs").unwrap();
+
+    move_out_of(&dir, &ours, &refresh).expect("moved");
+
+    assert!(!text(&dir).contains("secret-"));
+    let restarted = Stored::new(&keyring);
+    let stored = |s: &Stored<&Fake>| s.get(&key("a")).unwrap();
+    assert_eq!(stored(&restarted).as_deref(), Some("theirs"));
+    assert_eq!(stored(&ours), None, "asks to sign in");
+
+    // A save that fails still leaves it asking; one that works ends it.
+    store_for(&ours, &key("a"), "new", || Err::<(), _>("disk full".into())).unwrap_err();
+    assert_eq!(stored(&ours), None);
+    assert_eq!(stored(&restarted).as_deref(), Some("theirs"));
+    ours.set(&key("a"), "new").unwrap();
+    assert_eq!(stored(&ours).as_deref(), Some("new"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// No keyring when the file was cleared, so only memory has its secret. One
+/// that turns up later may hold a newer one.
+#[test]
+fn a_keyring_that_turns_up_beats_what_came_from_the_file() {
+    let dir = old_config("turns-up", vec![password("a", "secret-old")]);
+    let (keyring, tokens) = (Fake::default(), Fake::default());
+    Stored::new(&keyring).set(&key("a"), "newer").unwrap();
+    keyring.broken(true);
+    let gone = |gone| {
+        keyring
+            .no_keyring
+            .store(gone, std::sync::atomic::Ordering::SeqCst)
+    };
+    gone(true);
+    let passwords = Stored::new(&keyring);
+    let refresh = Stored::new(&tokens);
+    move_out_of(&dir, &passwords, &refresh).expect("moved");
+    let stored = || passwords.get(&key("a")).unwrap();
+    assert_eq!(stored().as_deref(), Some("secret-old"));
+    move_out_of(&dir, &passwords, &refresh).expect("nothing left");
+    assert_eq!(stored().as_deref(), Some("secret-old"), "the only copy");
+
+    gone(false);
+    keyring.broken(false);
+    assert_eq!(stored().as_deref(), Some("newer"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Once it has left the file, by this process or another, the file's copy is
 /// no credential: one discarded since doesn't come back as it.
 #[test]

@@ -75,7 +75,7 @@ crates/core/
 │   │                         for a config write and puts back what was there if that write fails; a
 │   │                         keyring that can't be read is an error, not an absent entry, and a credential that can't be
 │   │                         locked isn't stored; what couldn't leave the config file yet is usable this
-│   │                         run (still_in_file, while the file has it) but older than anything stored;
+│   │                         run (file_copies, while the file has it) but older than anything stored; two secrets with no telling which is newer: neither is used, the user signs in;
 │   │                         MultiAccountFileConfig::save refuses to write one. storage() tells a
 │   │                         frontend whether to ask for the vault's passphrase (#151)
 │   ├── vault.rs            — A host with no keyring (#151): vault.key (an age key under the

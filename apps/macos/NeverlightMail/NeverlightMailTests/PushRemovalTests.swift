@@ -190,6 +190,46 @@ final class PushRemovalTests: XCTestCase {
         XCTAssertNotEqual(kept.routes["a"]?.key, old)
     }
 
+    /// The server rejected the token, so there's no session to unsubscribe
+    /// with: the token typed instead must not go on with the old key.
+    func testATokenTypedAtThePromptGetsANewKey() async throws {
+        let kept = KeptPush()
+        kept.routes = ["a": route("Home")]
+        kept.identity = .success(install)
+        let old = kept.routes["a"]?.key
+        let state = try state(kept)
+        state.pushPreferences.choice = .on
+        state.pushPreferences.verified = ["a": "s1"]
+        var asked: [String] = []
+        state.pushUnsubscriber = { id, _ in
+            asked.append(id)
+            throw MailStoreError.noSession
+        }
+        (state.tokenPromptAccountId, state.tokenPromptUsername, state.tokenInput) = ("a", "me", "new")
+        state.needsToken = true
+
+        state.tokenStorer = { _, _, _ in throw CocoaError(.fileWriteUnknown) }
+        do {
+            _ = try await state.replaceToken()
+            XCTFail("not stored")
+        } catch {}
+        XCTAssertTrue(state.needsToken)
+        XCTAssertEqual(state.tokenInput, "new")
+        XCTAssertEqual(state.pushPreferences.holding, ["a"], "still the old token's")
+
+        var stored: [String] = []
+        state.tokenStorer = { username, _, token in stored = [username, token] }
+        let left = try await state.replaceToken()
+        XCTAssertNotNil(left, "says the old sign-in may still push")
+        XCTAssertEqual(stored, ["me", "new"])
+        XCTAssertEqual(asked, ["a", "a"])
+        XCTAssertFalse(state.needsToken)
+        XCTAssertEqual(state.pushPreferences.holding, [])
+        XCTAssertEqual(kept.routes, [:])
+        _ = try state.pushKeysForSubscribing(["a"], installId: install.installId)
+        XCTAssertNotEqual(kept.routes["a"]?.key, old)
+    }
+
     // MARK: - Off and reset
 
     func testOffIsntDoneUntilTheKeysAreDeleted() async throws {
