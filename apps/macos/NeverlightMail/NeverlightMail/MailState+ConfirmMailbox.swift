@@ -4,8 +4,9 @@ import Foundation
 /// anything is synced, sent or saved.
 struct MailboxQuestion: Identifiable {
     enum Asked {
-        /// By a connect, which stopped.
-        case connecting
+        /// By a connect, which stopped. The id is of the mailbox it opened:
+        /// an answer counts only for that one (core `confirmation_id`).
+        case connecting(confirmationId: String)
         /// By a new sign-in, not saved yet.
         case signingInAgain(FfiVerifiedReauth)
     }
@@ -38,8 +39,8 @@ extension MailState {
     func confirmMailbox(_ question: MailboxQuestion) async {
         do {
             switch question.asked {
-            case .connecting:
-                _ = try ffi_confirm_mailbox(question.accountId, question.text)
+            case .connecting(let confirmationId):
+                _ = try ffi_confirm_mailbox(question.accountId, confirmationId)
                 await connect()
             case .signingInAgain(let reauth):
                 try await saveReauth(ffi_reauth_confirm(reauth), accountId: question.accountId)

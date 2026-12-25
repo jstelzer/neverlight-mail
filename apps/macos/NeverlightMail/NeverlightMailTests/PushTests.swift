@@ -153,17 +153,17 @@ final class PushTests: XCTestCase {
     func testHoldingIsVerifiedAndPendingUntilForgotten() throws {
         let prefs = try preferences()
         prefs.verified = ["a": "s1"]
-        prefs.pending = ["s2": "b", "s3": "a"]
+        prefs.pending = ["b": "s2", "a": "s3"]
         XCTAssertEqual(prefs.holding, ["a", "b"])
         prefs.forget(accountId: "a")
         XCTAssertEqual(prefs.holding, ["b"])
-        XCTAssertEqual(prefs.pending, ["s2": "b"])
+        XCTAssertEqual(prefs.pending, ["b": "s2"])
     }
 
     func testOnlyVerifiedAccountsArePushedAndOnlyWhileOn() throws {
         let prefs = try preferences()
         prefs.verified = ["a": "s1"]
-        prefs.pending = ["s2": "b"]
+        prefs.pending = ["b": "s2"]
         XCTAssertEqual(prefs.pushedAccounts, [], "off")
         prefs.choice = .on
         XCTAssertEqual(prefs.pushedAccounts, ["a"], "b's server pushes nothing until it's verified")
@@ -239,7 +239,7 @@ final class PushTests: XCTestCase {
         let prefs = try preferences()
         prefs.choice = .on
         prefs.verified = ["acct": "s1"]
-        prefs.pending = ["s2": "acct"]
+        prefs.pending = ["acct": "s2"]
         prefs.remember(endpoint: "https://apn.example/p/a", for: Data([1]))
         prefs.clear()
         XCTAssertEqual(prefs.choice, .on)
@@ -310,7 +310,8 @@ final class PushVerificationOrderTests: XCTestCase {
 
     func testACodeBeforeItsSubscriptionIsKept() async {
         let state = MailState()
-        await state.verifyPush(id: "sub-early", code: "1234")
-        XCTAssertEqual(state.pushEarlyCodes, ["sub-early": "1234"])
+        let code = PushCode(accountId: "a", subscriptionId: "sub-early", code: "1234")
+        await state.verifyPush(code)
+        XCTAssertEqual(state.pushEarlyCodes, [code])
     }
 }

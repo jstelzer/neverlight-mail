@@ -210,23 +210,22 @@ enum PushKeychain {
         SecItemDelete(query(.inboxChecks) as CFDictionary)
     }
 
-    /// Keep a verification code the extension received, by subscription id.
-    static func stashVerification(id: String, code: String) throws {
-        var codes = verificationCodes()
-        codes[id] = code
-        try write(.verificationCodes, JSONEncoder().encode(codes))
+    /// Keep a verification code the extension received.
+    static func stashVerification(_ code: PushCode) throws {
+        try write(.verificationCodes, JSONEncoder().encode(PushCode.adding(code, to: verificationCodes())))
     }
 
     /// The codes the extension kept, now the app's to send back.
-    static func takeVerificationCodes() -> [String: String] {
+    static func takeVerificationCodes() -> [PushCode] {
         let codes = verificationCodes()
         SecItemDelete(query(.verificationCodes) as CFDictionary)
         return codes
     }
 
-    private static func verificationCodes() -> [String: String] {
-        guard let data = try? read(.verificationCodes) else { return [:] }
-        return (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
+    /// Up to v0.9.2 they had no account: those aren't read.
+    private static func verificationCodes() -> [PushCode] {
+        guard let data = try? read(.verificationCodes) else { return [] }
+        return (try? JSONDecoder().decode([PushCode].self, from: data)) ?? []
     }
 
     /// Forget everything (push turned off): the next identity is new.

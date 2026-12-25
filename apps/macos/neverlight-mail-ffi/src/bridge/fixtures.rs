@@ -198,6 +198,7 @@ pub fn ffi_fixture_error(index: u32) -> Result<(), FfiError> {
         7 => FfiError::NeedsCredentials { message },
         8 => FfiError::ConfirmMailbox {
             account_id: "acct".to_owned(),
+            confirmation_id: "confirm-1".to_owned(),
             question: message,
         },
         _ => return Ok(()),

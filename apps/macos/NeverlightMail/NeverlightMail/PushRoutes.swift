@@ -46,6 +46,20 @@ extension PushRoutes {
     }
 }
 
+/// A server's code for a new subscription, to send back to that server only:
+/// the account's whose key opened it.
+struct PushCode: Codable, Equatable, Sendable {
+    let accountId: String
+    /// Unique only on the account's server.
+    let subscriptionId: String
+    let code: String
+
+    /// `codes` with `new`, which replaces an earlier one for its subscription.
+    static func adding(_ new: PushCode, to codes: [PushCode]) -> [PushCode] {
+        codes.filter { ($0.accountId, $0.subscriptionId) != (new.accountId, new.subscriptionId) } + [new]
+    }
+}
+
 /// What opens a push.
 struct PushKeyring: Sendable {
     /// The install's id and the key every account's subscription shared up to
@@ -58,6 +72,12 @@ struct PushKeyring: Sendable {
         let notice: PushNotice
         /// The account it's from, by the app's id; nil: can't be told.
         let account: String?
+
+        /// The verification code it brings; none if it can't be told whose.
+        var code: PushCode? {
+            guard let account, case .verification(let id, let code) = notice else { return nil }
+            return PushCode(accountId: account, subscriptionId: id, code: code)
+        }
     }
 
     func open(_ carried: String?) -> Opened? {
@@ -74,6 +94,8 @@ struct PushKeyring: Sendable {
 /// Where the routes are kept, and the credentials that go with them: the
 /// keychain, or a test's own.
 struct PushRouteStore: Sendable {
+    /// The install's keys; nil: it has none. An error isn't "none".
+    var identity: @Sendable () throws -> PushKeys?
     var read: @Sendable () throws -> PushRoutes
     var write: @Sendable (PushRoutes) throws -> Void
     /// Forget the routes and the credentials shared for checks: no notice is
@@ -81,6 +103,7 @@ struct PushRouteStore: Sendable {
     var invalidate: @Sendable () -> Void
 
     static let keychain = PushRouteStore(
+        identity: { try PushKeychain.load() },
         read: { try PushKeychain.routes() },
         write: { try PushKeychain.setRoutes($0) },
         invalidate: { PushKeychain.deleteRoutes() })

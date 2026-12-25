@@ -273,10 +273,11 @@ extension MailState {
             needsOAuthReauth = true
             trace(opId, "oauth-reauth-needed", ["accountId": reauthAccountId])
             return true
-        case .ConfirmMailbox(let accountId, let question):
+        case .ConfirmMailbox(let accountId, let confirmationId, let question):
             ask(
                 MailboxQuestion(
-                    accountId: accountId.toString(), text: question.toString(), asked: .connecting))
+                    accountId: accountId.toString(), text: question.toString(),
+                    asked: .connecting(confirmationId: confirmationId.toString())))
             status = "Is this your mailbox?"
             trace(opId, "mailbox-question", ["accountId": accountId.toString()])
             return true

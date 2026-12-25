@@ -78,7 +78,7 @@ extension FfiError: LocalizedError {
             return "Token required for \(username.toString())"
         case .OAuthReauth:
             return "Sign in again to continue"
-        case .ConfirmMailbox(_, let question):
+        case .ConfirmMailbox(_, _, let question):
             return question.toString()
         case .Reconnect(let message), .RetryLater(let message), .Resync(let message),
             .Failed(let message), .NeedsCredentials(let message):

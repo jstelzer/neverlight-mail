@@ -150,6 +150,34 @@ fn the_next_run_finishes_what_one_couldnt() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The same, but tried again before any restart: what the first try let this
+/// run use isn't a newer credential, so it's stored before the file is cleared.
+#[test]
+fn a_retry_in_the_same_run_stores_what_it_clears() {
+    let accounts = vec![password("a", "secret-1"), browser("b", Some("secret-2"))];
+    let dir = old_config("retry", accounts);
+    let (keyring, tokens) = (Fake::default(), Fake::default());
+    let (passwords, refresh) = (Stored::new(&keyring), Stored::new(&tokens));
+    let blocked = dir.join("config.tmp");
+    std::fs::create_dir(&blocked).expect("block");
+    for _ in 0..2 {
+        move_out_of(&dir, &passwords, &refresh).expect_err("not written");
+        assert_eq!(refresh.get("b").unwrap().as_deref(), Some("secret-2"));
+    }
+    std::fs::remove_dir(&blocked).expect("unblock");
+
+    move_out_of(&dir, &passwords, &refresh).expect("moved");
+
+    assert!(!text(&dir).contains("secret-"));
+    let restarted = (Stored::new(&keyring), Stored::new(&tokens));
+    assert_eq!(
+        restarted.0.get(&key("a")).unwrap().as_deref(),
+        Some("secret-1")
+    );
+    assert_eq!(restarted.1.get("b").unwrap().as_deref(), Some("secret-2"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn without_a_keyring_memory_has_it_and_the_file_doesnt() {
     let accounts = vec![password("a", "secret-1"), password("b", "secret-2")];

@@ -81,10 +81,11 @@ mod ffi_setup {
         // Clean what earlier removals couldn't.
         async fn ffi_finish_removals() -> Result<FfiRemoval, FfiError>;
 
-        // The user said yes to FfiError.ConfirmMailbox's question.
+        // The user said yes to FfiError.ConfirmMailbox's question, which had this
+        // confirmation_id. Fails if a later connect found another mailbox.
         fn ffi_confirm_mailbox(
             account_id: String,
-            question: String,
+            confirmation_id: String,
         ) -> Result<FfiSavedAccount, FfiError>;
 
         // Boundary test (#33).

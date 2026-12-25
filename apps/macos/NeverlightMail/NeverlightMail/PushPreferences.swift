@@ -36,6 +36,8 @@ struct PushPreferences {
     private enum Key {
         static let choice = "push.choice"
         static let verified = "push.verified"
+        static let awaiting = "push.awaiting"
+        /// Up to v0.9.2: subscription id → account.
         static let pending = "push.pending"
         static let leftover = "push.leftover"
         static let endpointToken = "push.endpoint.token"
@@ -61,11 +63,22 @@ struct PushPreferences {
         nonmutating set { defaults.set(newValue, forKey: Key.verified) }
     }
 
-    /// Subscription id → its account, until its code is sent back.
+    /// Account id → its subscription waiting for its code. Never by the
+    /// subscription's id alone: two servers can use the same one.
     var pending: [String: String] {
-        get { defaults.dictionary(forKey: Key.pending) as? [String: String] ?? [:] }
-        nonmutating set { defaults.set(newValue, forKey: Key.pending) }
+        get {
+            if let kept = defaults.dictionary(forKey: Key.awaiting) as? [String: String] { return kept }
+            let old = defaults.dictionary(forKey: Key.pending) as? [String: String] ?? [:]
+            return Dictionary(old.map { ($0.value, $0.key) }, uniquingKeysWith: { first, _ in first })
+        }
+        nonmutating set {
+            defaults.set(newValue, forKey: Key.awaiting)
+            defaults.removeObject(forKey: Key.pending)
+        }
     }
+
+    /// Whether `code` is for the subscription its own account waits on.
+    func awaits(_ code: PushCode) -> Bool { pending[code.accountId] == code.subscriptionId }
 
     /// The accounts whose server pushes new mail: verified subscriptions.
     /// Their banners come from the push, not the app's refresh (#311).
@@ -84,7 +97,7 @@ struct PushPreferences {
     /// The accounts this install made a subscription on, verified or not,
     /// and those a reset left one on.
     var holding: Set<String> {
-        Set(verified.keys).union(pending.values).union(leftover)
+        Set(verified.keys).union(pending.keys).union(leftover)
     }
 
     /// An account's subscription was made with another key: its server still
@@ -98,7 +111,7 @@ struct PushPreferences {
     /// An account's subscription is gone.
     func forget(accountId: String) {
         verified[accountId] = nil
-        pending = pending.filter { $0.value != accountId }
+        pending[accountId] = nil
         leftover.remove(accountId)
     }
 
@@ -113,11 +126,11 @@ struct PushPreferences {
         for (accountId, state) in states {
             switch state {
             case .subscribed(let id): verified[accountId] = id
-            case .awaitingVerification(let id): pending[id] = accountId
+            case .awaitingVerification(let id): pending[accountId] = id
             case .failed: break
             }
         }
-        let subscribed = Set(verified.keys).union(pending.values)
+        let subscribed = Set(verified.keys).union(pending.keys)
         self.verified = verified
         self.pending = pending
         // A subscribe replaces what was left: same install id.
@@ -137,7 +150,7 @@ struct PushPreferences {
 
     /// Forget everything but the choice.
     func clear() {
-        for key in [Key.verified, Key.pending, Key.leftover, Key.endpointToken, Key.endpointURL] {
+        for key in [Key.verified, Key.awaiting, Key.pending, Key.leftover, Key.endpointToken, Key.endpointURL] {
             defaults.removeObject(forKey: key)
         }
     }

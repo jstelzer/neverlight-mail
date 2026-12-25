@@ -273,6 +273,7 @@ pub(super) mod ffi {
         // Nothing says the mailbox is the account's: ask (ffi_confirm_mailbox).
         ConfirmMailbox {
             account_id: String,
+            confirmation_id: String,
             question: String,
         },
     }

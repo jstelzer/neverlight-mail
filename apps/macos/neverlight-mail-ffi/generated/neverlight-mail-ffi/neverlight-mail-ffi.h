@@ -110,7 +110,7 @@ typedef struct __swift_bridge__$FfiError$FieldOfRetryLater {void* message;} __sw
 typedef struct __swift_bridge__$FfiError$FieldOfResync {void* message;} __swift_bridge__$FfiError$FieldOfResync;
 typedef struct __swift_bridge__$FfiError$FieldOfFailed {void* message;} __swift_bridge__$FfiError$FieldOfFailed;
 typedef struct __swift_bridge__$FfiError$FieldOfNeedsCredentials {void* message;} __swift_bridge__$FfiError$FieldOfNeedsCredentials;
-typedef struct __swift_bridge__$FfiError$FieldOfConfirmMailbox {void* account_id; void* question;} __swift_bridge__$FfiError$FieldOfConfirmMailbox;
+typedef struct __swift_bridge__$FfiError$FieldOfConfirmMailbox {void* account_id; void* confirmation_id; void* question;} __swift_bridge__$FfiError$FieldOfConfirmMailbox;
 union __swift_bridge__$FfiErrorFields { __swift_bridge__$FfiError$FieldOfTokenNeeded TokenNeeded; __swift_bridge__$FfiError$FieldOfOAuthReauth OAuthReauth; __swift_bridge__$FfiError$FieldOfReconnect Reconnect; __swift_bridge__$FfiError$FieldOfRetryLater RetryLater; __swift_bridge__$FfiError$FieldOfResync Resync; __swift_bridge__$FfiError$FieldOfFailed Failed; __swift_bridge__$FfiError$FieldOfNeedsCredentials NeedsCredentials; __swift_bridge__$FfiError$FieldOfConfirmMailbox ConfirmMailbox;};
 typedef enum __swift_bridge__$FfiErrorTag { __swift_bridge__$FfiError$NeedsSetup, __swift_bridge__$FfiError$TokenNeeded, __swift_bridge__$FfiError$OAuthReauth, __swift_bridge__$FfiError$Reconnect, __swift_bridge__$FfiError$RetryLater, __swift_bridge__$FfiError$Resync, __swift_bridge__$FfiError$Failed, __swift_bridge__$FfiError$NeedsCredentials, __swift_bridge__$FfiError$ConfirmMailbox, } __swift_bridge__$FfiErrorTag;
 typedef struct __swift_bridge__$FfiError { __swift_bridge__$FfiErrorTag tag; union __swift_bridge__$FfiErrorFields payload;} __swift_bridge__$FfiError;
@@ -1193,7 +1193,7 @@ struct __swift_bridge__$ResultFfiSavedAccountAndFfiError __swift_bridge__$ffi_se
 struct __swift_bridge__$FfiOAuthGrant __swift_bridge__$ffi_fixture_echo_oauth_grant(struct __swift_bridge__$FfiOAuthGrant value);
 void __swift_bridge__$ffi_remove_account(void* callback_wrapper, void __swift_bridge__$ffi_remove_account$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiRemovalAndFfiError ret), void* account_id);
 void __swift_bridge__$ffi_finish_removals(void* callback_wrapper, void __swift_bridge__$ffi_finish_removals$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiRemovalAndFfiError ret));
-struct __swift_bridge__$ResultFfiSavedAccountAndFfiError __swift_bridge__$ffi_confirm_mailbox(void* account_id, void* question);
+struct __swift_bridge__$ResultFfiSavedAccountAndFfiError __swift_bridge__$ffi_confirm_mailbox(void* account_id, void* confirmation_id);
 struct __swift_bridge__$FfiRemoval __swift_bridge__$ffi_fixture_echo_removal(struct __swift_bridge__$FfiRemoval value);
 void __swift_bridge__$ffi_reauth_verify(void* callback_wrapper, void __swift_bridge__$ffi_reauth_verify$async(void* callback_wrapper, struct __swift_bridge__$ResultFfiVerifiedReauthAndFfiError ret), void* account_id, struct __swift_bridge__$FfiOAuthGrant grant, void* access_token, void* refresh_token);
 void* __swift_bridge__$FfiVerifiedReauth$question(void* self);

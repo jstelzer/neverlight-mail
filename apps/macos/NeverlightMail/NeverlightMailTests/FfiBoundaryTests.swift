@@ -167,7 +167,8 @@ final class FfiBoundaryTests: XCTestCase {
         case (3, .Reconnect(let text)), (4, .RetryLater(let text)), (5, .Resync(let text)),
             (6, .Failed(let text)), (7, .NeedsCredentials(let text)):
             XCTAssertEqual(text.toString(), message)
-        case (8, .ConfirmMailbox(let accountId, let question)):
+        case (8, .ConfirmMailbox(let accountId, let confirmationId, let question)):
+            XCTAssertEqual(confirmationId.toString(), "confirm-1")
             XCTAssertEqual(accountId.toString(), "acct")
             XCTAssertEqual(question.toString(), message)
         default:

@@ -63,3 +63,46 @@ async fn the_next_start_cleans_what_a_removal_couldnt() {
     assert!(!dir.join(FILE).exists(), "nothing left to do");
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// Every environment login shared one id up to v0.9.2: whose its data is
+/// can't be told, so nothing touches it.
+#[tokio::test]
+async fn the_old_environment_logins_data_is_left_alone() {
+    use crate::engine::account_identity::ServerIdentity;
+    use crate::engine::config::environment;
+    use crate::engine::drafts::{Draft, DraftId};
+
+    let dir = std::env::temp_dir().join(format!("nlm-old-env-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("dir");
+    let cache = CacheHandle::open_in_memory().expect("cache");
+    let draft = Draft {
+        id: DraftId("d1".into()),
+        account_id: "env-account".into(),
+        from: String::new(),
+        to: "someone@example.com".into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Unsent".into(),
+        body: String::new(),
+        in_reply_to: None,
+        references: None,
+        responds_to: None,
+    };
+    cache.save_draft(draft.clone()).await.expect("saved");
+
+    for (user, mailbox) in [("alice", "u1"), ("bob", "u2")] {
+        let id = environment::account_id("https://mail.example/jmap/session", user);
+        let who = ServerIdentity {
+            username: user.into(),
+            account_id: mailbox.into(),
+        };
+        environment::settle(&dir, &id, &who).expect("settled");
+        assert!(cache.list_drafts(id).await.expect("list").is_empty());
+    }
+    assert_eq!(finish_removals_in(&dir, &cache).await, 0);
+
+    let left = cache.list_drafts("env-account".into()).await.expect("list");
+    assert_eq!(left.iter().map(|d| &d.id).collect::<Vec<_>>(), [&draft.id]);
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -205,10 +205,15 @@ final class AccountIsolationTests: XCTestCase {
     func testAConnectThatCantTellAsks() async {
         let state = await connected(["b"])
         let asked = state.promptForCredential(
-            .ConfirmMailbox(account_id: "a".intoRustString(), question: "Yours?".intoRustString()), opId: "t")
+            .ConfirmMailbox(
+                account_id: "a".intoRustString(), confirmation_id: "c1".intoRustString(),
+                question: "Yours?".intoRustString()), opId: "t")
         XCTAssertTrue(asked)
         XCTAssertEqual(state.mailboxQuestion?.accountId, "a")
         XCTAssertEqual(state.mailboxQuestion?.text, "Yours?")
+        guard case .connecting("c1") = state.mailboxQuestion?.asked else {
+            return XCTFail("the answer must say which mailbox it's about")
+        }
 
         state.declineMailbox(addingInstead: false)
         XCTAssertNil(state.mailboxQuestion)

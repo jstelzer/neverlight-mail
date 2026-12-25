@@ -116,6 +116,7 @@ impl From<ConfigNeedsInput> for FfiError {
                 FfiError::OAuthReauth { account_id }
             }
             ConfigNeedsInput::ConfirmMailbox(ask) => FfiError::ConfirmMailbox {
+                confirmation_id: ask.confirmation_id(),
                 question: ask.question(),
                 account_id: ask.account_id,
             },

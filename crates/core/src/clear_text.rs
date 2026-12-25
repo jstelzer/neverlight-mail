@@ -157,6 +157,18 @@ fn try_move_out(
             }
         }
     };
+    // They're still in the file, so not kept anywhere a later try would take
+    // for newer; this run can still sign in.
+    let leave_in_file = |stored: Vec<(&ClearText, Held)>| {
+        put_back(stored);
+        for credential in &to_store {
+            let (key, secret) = (credential.key(), credential.secret());
+            match credential {
+                ClearText::AppPassword { .. } => passwords.use_from_file(key, secret),
+                ClearText::RefreshToken { .. } => refresh_tokens.use_from_file(key, secret),
+            }
+        }
+    };
     for credential in &to_store {
         let (key, secret) = (credential.key(), credential.secret());
         let before = store(credential).held(key);
@@ -168,7 +180,8 @@ fn try_move_out(
             Ok(MovedIn::Stored) => stored.push((credential, before)),
             Ok(MovedIn::HadNewer) => {}
             Err(e) => {
-                put_back(stored);
+                stored.push((credential, before));
+                leave_in_file(stored);
                 return Err(e);
             }
         }
@@ -196,17 +209,7 @@ fn try_move_out(
             Ok(Moved::ChangedMeanwhile)
         }
         Err(e) => {
-            // Still in the file, so not kept anywhere a later run would
-            // take for newer; this run can still sign in.
-            let moved: Vec<ClearText> = stored.iter().map(|(c, _)| (*c).clone()).collect();
-            put_back(stored);
-            for credential in moved {
-                let (key, secret) = (credential.key(), credential.secret());
-                match credential {
-                    ClearText::AppPassword { .. } => passwords.remember(key, secret),
-                    ClearText::RefreshToken { .. } => refresh_tokens.remember(key, secret),
-                }
-            }
+            leave_in_file(stored);
             Err(e)
         }
     }

@@ -140,9 +140,9 @@ pub fn ffi_reauth_confirm(reauth: &FfiVerifiedReauth) -> FfiVerifiedReauth {
 /// The user said yes to the question a connect stopped to ask.
 pub fn ffi_confirm_mailbox(
     account_id: String,
-    question: String,
+    confirmation_id: String,
 ) -> Result<FfiSavedAccount, FfiError> {
-    confirm_mailbox(&account_id, &question)?;
+    confirm_mailbox(&account_id, &confirmation_id)?;
     Ok(FfiSavedAccount { account_id })
 }
 

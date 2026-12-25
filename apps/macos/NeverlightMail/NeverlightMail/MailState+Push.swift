@@ -36,15 +36,22 @@ extension MailState {
         pushPhase = .resetting
         var unreached: [String: String] = [:]
         var keyFailure: String?
+        var unread: String?
         await inPushLane {
-            let old = try? PushKeychain.load()
+            let old: PushKeys?
+            do {
+                old = try self.identityToRetire()
+            } catch {
+                unread = String(describing: error)
+                return
+            }
             if let old {
                 unreached = await self.store.pushUnsubscribeAll(
                     deviceClientId: old.deviceClientId, holding: self.pushPreferences.holding)
             }
             PushKeychain.delete()
             self.pushPreferences.clear()
-            self.pushEarlyCodes = [:]
+            self.pushEarlyCodes = []
             self.pushAccounts = unreached.mapValues { .failed($0) }
             guard let old, choice == .on || !unreached.isEmpty else { return }
             self.pushPreferences.leftover = Set(unreached.keys)
@@ -53,6 +60,10 @@ extension MailState {
             } catch {
                 keyFailure = String(describing: error)
             }
+        }
+        if let unread {
+            pushPhase = .failed("Nothing was reset: the push keys couldn't be read: \(unread)")
+            return
         }
         if let keyFailure {
             pushPhase = .failed("Reset, but new push keys couldn't be stored: \(keyFailure)")
@@ -113,10 +124,6 @@ extension MailState {
             if pushPhase == .off { pushPhase = .starting }
             Self.registerForRemotePushes()
         case .off:
-            guard (try? PushKeychain.load()) != nil else {
-                pushPhase = .off
-                return
-            }
             await inPushLane { await self.removePushSubscriptions() }
         }
     }
@@ -144,7 +151,7 @@ extension MailState {
             record(states)
             pushPhase = .on
             await publishPushRoutes()
-            pushEarlyCodes.merge(PushKeychain.takeVerificationCodes()) { early, _ in early }
+            for code in PushKeychain.takeVerificationCodes() { keepEarly(code) }
             await verifyEarlyCodes()
         } catch {
             pushPhase = .failed(String(describing: error))
@@ -161,26 +168,32 @@ extension MailState {
     /// nothing from the relay is shown over it.
     func remotePushArrived(carried: String?) async {
         guard let opened = try? PushKeychain.keyring()?.open(carried),
-            case .verification(let id, let code) = opened.notice
+            let code = opened.code
         else { return }
-        await inPushLane { await self.verifyPush(id: id, code: code) }
+        await inPushLane { await self.verifyPush(code) }
     }
 
-    func verifyPush(id: String, code: String) async {
-        let waiting = pushAccounts.first { $0.value == .awaitingVerification(id: id) }?.key
-        guard let accountId = pushPreferences.pending[id] ?? waiting else {
+    /// Send a code back to the server it came from, if that account waits
+    /// for it.
+    func verifyPush(_ code: PushCode) async {
+        guard pushPreferences.awaits(code) else {
             // The server can push the code before its subscription's id is
             // back from the call that made it: kept until it is.
-            pushEarlyCodes[id] = code
+            keepEarly(code)
             return
         }
+        let (accountId, id) = (code.accountId, code.subscriptionId)
         do {
-            pushAccounts[accountId] = try await store.pushVerify(accountId: accountId, id: id, code: code)
+            pushAccounts[accountId] = try await store.pushVerify(accountId: accountId, id: id, code: code.code)
             pushPreferences.verified[accountId] = id
-            pushPreferences.pending[id] = nil
+            pushPreferences.pending[accountId] = nil
         } catch {
             pushAccounts[accountId] = .failed(errorMessage(error))
         }
+    }
+
+    private func keepEarly(_ code: PushCode) {
+        pushEarlyCodes = PushCode.adding(code, to: pushEarlyCodes)
     }
 
     /// Before an account is removed: its subscription goes first, or its
@@ -190,20 +203,56 @@ extension MailState {
     func removePushSubscription(accountId: String) async -> String? {
         var failure: String?
         await inPushLane {
-            guard let keys = try? PushKeychain.load() else { return }
             do {
-                try await self.store.pushUnsubscribe(accountId: accountId, deviceClientId: keys.deviceClientId)
-            } catch MailStoreError.noSession where !self.pushPreferences.holding.contains(accountId) {
-                // Never connected here, and nothing recorded: nothing to destroy.
+                try await self.retirePush(of: accountId)
             } catch {
                 failure = errorMessage(error)
-                return
             }
-            self.pushPreferences.forget(accountId: accountId)
-            self.pushAccounts[accountId] = nil
-            await self.publishPushRoutes()
         }
         return failure
+    }
+
+    private func retirePush(of accountId: String) async throws {
+        let held = pushPreferences.holding.contains(accountId)
+        let keys: PushKeys?
+        do {
+            keys = try pushRoutes.identity()
+        } catch  where !held {
+            return  // Nothing recorded: nothing to destroy.
+        }
+        if let keys {
+            do {
+                if let pushUnsubscriber {
+                    try await pushUnsubscriber(accountId, keys.deviceClientId)
+                } else {
+                    try await store.pushUnsubscribe(accountId: accountId, deviceClientId: keys.deviceClientId)
+                }
+            } catch MailStoreError.noSession where !held {
+                // Never connected here, and nothing recorded: nothing to destroy.
+            }
+        }
+        pushPreferences.forget(accountId: accountId)
+        pushAccounts[accountId] = nil
+        await publishPushRoutes()
+        // Its key and name must be gone too, or the extension goes on using
+        // them. Held until they are, so another try comes back here.
+        guard held else { return }
+        do {
+            guard try pushRoutes.read()[accountId] == nil else { throw PushKeychain.Failure.unreadable }
+        } catch {
+            pushPreferences.leftover.insert(accountId)
+            throw error
+        }
+    }
+
+    /// The install's push keys; nil: there are none, and so no subscription.
+    /// Unreadable keys are an error while any account holds one.
+    private func identityToRetire() throws -> PushKeys? {
+        do {
+            return try pushRoutes.identity()
+        } catch  where pushPreferences.holding.isEmpty {
+            return nil
+        }
     }
 
     /// Before an account's credential is replaced (#366). A subscription
@@ -237,12 +286,10 @@ extension MailState {
     }
 
     /// Codes that came before their subscription's id did.
-    private func verifyEarlyCodes() async {
+    func verifyEarlyCodes() async {
         let early = pushEarlyCodes
-        pushEarlyCodes = [:]
-        for (id, code) in early where pushPreferences.pending[id] != nil {
-            await verifyPush(id: id, code: code)
-        }
+        pushEarlyCodes = []
+        for code in early where pushPreferences.awaits(code) { await verifyPush(code) }
     }
 
     private func record(_ states: [String: PushAccountState]) {
@@ -257,7 +304,14 @@ extension MailState {
         // The credentials shared with the extension (#365) go first, whatever
         // the unsubscribe below manages.
         PushKeychain.deleteInboxChecks()
-        guard let keys = try? PushKeychain.load() else {
+        let found: PushKeys?
+        do {
+            found = try identityToRetire()
+        } catch {
+            pushPhase = .failed("Push is off, but its keys couldn't be read; the next connect tries again: \(error)")
+            return
+        }
+        guard let keys = found else {
             pushPreferences.clear()
             pushAccounts = [:]
             pushPhase = .off

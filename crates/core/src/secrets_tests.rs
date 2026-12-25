@@ -341,3 +341,20 @@ fn a_failed_save_puts_back_exactly_what_was_stored() {
     failed(&stored, "a");
     assert_eq!(stored.get("a").unwrap().as_deref(), Some("old"));
 }
+
+/// Another copy of the app may be moving or replacing it: nothing is stored.
+#[test]
+fn a_credential_that_cant_be_locked_isnt_stored() {
+    let not_a_dir = std::env::temp_dir().join(format!("nlm-lock-{}", std::process::id()));
+    std::fs::write(&not_a_dir, "").expect("file");
+    let fake = Fake {
+        lock_dir: Some(not_a_dir.clone()),
+        ..Fake::default()
+    };
+    let stored = Stored::new(&fake);
+
+    store_for(&stored, "a", "new", || Ok(())).expect_err("not locked");
+
+    assert_eq!(stored.get("a"), Ok(None));
+    let _ = std::fs::remove_file(not_a_dir);
+}

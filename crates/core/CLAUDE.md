@@ -73,7 +73,9 @@ crates/core/
 │   │                         refresh, move and removal of one can't overlap; taken before the config
 │   │                         lock, never held over a network request. store_for stores a credential
 │   │                         for a config write and puts back what was there if that write fails; a
-│   │                         keyring that can't be read is an error, not an absent entry;
+│   │                         keyring that can't be read is an error, not an absent entry, and a credential that can't be
+│   │                         locked isn't stored; what couldn't leave the config file yet is usable this
+│   │                         run (still_in_file) but older than anything stored;
 │   │                         MultiAccountFileConfig::save refuses to write one. storage() tells a
 │   │                         frontend whether to ask for the vault's passphrase (#151)
 │   ├── vault.rs            — A host with no keyring (#151): vault.key (an age key under the
@@ -318,7 +320,8 @@ crates/core/
 │   │                         the grant opens, and only a VerifiedReauth can be saved; every
 │   │                         connect checks too, account_identity::settle, and refuses another
 │   │                         mailbox as ConnectError::OtherMailbox; one it can't tell, an entry with
-│   │                         no identity and no matching username, is ConnectError::Unconfirmed: the
+│   │                         no identity (a browser one: and no username; a token's was typed, so even a
+│   │                         match proves nothing), is ConnectError::Unconfirmed: the
 │   │                         user is asked, ConfigNeedsInput::ConfirmMailbox, before anything is
 │   │                         synced or sent; an identity that can't be recorded stops the connect; a
 │   │                         token account's server can't change under its id: add it again). mod.rs re-exports; form.rs (fields, input/output events),

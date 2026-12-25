@@ -1294,7 +1294,7 @@ public enum FfiError {
     case Resync(message: RustString)
     case Failed(message: RustString)
     case NeedsCredentials(message: RustString)
-    case ConfirmMailbox(account_id: RustString, question: RustString)
+    case ConfirmMailbox(account_id: RustString, confirmation_id: RustString, question: RustString)
 }
 extension FfiError {
     func intoFfiRepr() -> __swift_bridge__$FfiError {
@@ -1315,8 +1315,8 @@ extension FfiError {
                 return __swift_bridge__$FfiError(tag: __swift_bridge__$FfiError$Failed, payload: __swift_bridge__$FfiErrorFields(Failed: __swift_bridge__$FfiError$FieldOfFailed(message: { let rustString = message.intoRustString(); rustString.isOwned = false; return rustString.ptr }())))
             case FfiError.NeedsCredentials(let message):
                 return __swift_bridge__$FfiError(tag: __swift_bridge__$FfiError$NeedsCredentials, payload: __swift_bridge__$FfiErrorFields(NeedsCredentials: __swift_bridge__$FfiError$FieldOfNeedsCredentials(message: { let rustString = message.intoRustString(); rustString.isOwned = false; return rustString.ptr }())))
-            case FfiError.ConfirmMailbox(let account_id, let question):
-                return __swift_bridge__$FfiError(tag: __swift_bridge__$FfiError$ConfirmMailbox, payload: __swift_bridge__$FfiErrorFields(ConfirmMailbox: __swift_bridge__$FfiError$FieldOfConfirmMailbox(account_id: { let rustString = account_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), question: { let rustString = question.intoRustString(); rustString.isOwned = false; return rustString.ptr }())))
+            case FfiError.ConfirmMailbox(let account_id, let confirmation_id, let question):
+                return __swift_bridge__$FfiError(tag: __swift_bridge__$FfiError$ConfirmMailbox, payload: __swift_bridge__$FfiErrorFields(ConfirmMailbox: __swift_bridge__$FfiError$FieldOfConfirmMailbox(account_id: { let rustString = account_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), confirmation_id: { let rustString = confirmation_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), question: { let rustString = question.intoRustString(); rustString.isOwned = false; return rustString.ptr }())))
         }
     }
 }
@@ -1340,7 +1340,7 @@ extension __swift_bridge__$FfiError {
             case __swift_bridge__$FfiError$NeedsCredentials:
                 return FfiError.NeedsCredentials(message: RustString(ptr: self.payload.NeedsCredentials.message))
             case __swift_bridge__$FfiError$ConfirmMailbox:
-                return FfiError.ConfirmMailbox(account_id: RustString(ptr: self.payload.ConfirmMailbox.account_id), question: RustString(ptr: self.payload.ConfirmMailbox.question))
+                return FfiError.ConfirmMailbox(account_id: RustString(ptr: self.payload.ConfirmMailbox.account_id), confirmation_id: RustString(ptr: self.payload.ConfirmMailbox.confirmation_id), question: RustString(ptr: self.payload.ConfirmMailbox.question))
             default:
                 fatalError("Unreachable")
         }
@@ -7958,8 +7958,8 @@ class CbWrapper$ffi_finish_removals {
         self.cb = cb
     }
 }
-public func ffi_confirm_mailbox<GenericIntoRustString: IntoRustString>(_ account_id: GenericIntoRustString, _ question: GenericIntoRustString) throws -> FfiSavedAccount {
-    try { let val = __swift_bridge__$ffi_confirm_mailbox({ let rustString = account_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { let rustString = question.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); switch val.tag { case __swift_bridge__$ResultFfiSavedAccountAndFfiError$ResultOk: return val.payload.ok.intoSwiftRepr() case __swift_bridge__$ResultFfiSavedAccountAndFfiError$ResultErr: throw val.payload.err.intoSwiftRepr() default: fatalError() } }()
+public func ffi_confirm_mailbox<GenericIntoRustString: IntoRustString>(_ account_id: GenericIntoRustString, _ confirmation_id: GenericIntoRustString) throws -> FfiSavedAccount {
+    try { let val = __swift_bridge__$ffi_confirm_mailbox({ let rustString = account_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }(), { let rustString = confirmation_id.intoRustString(); rustString.isOwned = false; return rustString.ptr }()); switch val.tag { case __swift_bridge__$ResultFfiSavedAccountAndFfiError$ResultOk: return val.payload.ok.intoSwiftRepr() case __swift_bridge__$ResultFfiSavedAccountAndFfiError$ResultErr: throw val.payload.err.intoSwiftRepr() default: fatalError() } }()
 }
 public func ffi_fixture_echo_removal(_ value: FfiRemoval) -> FfiRemoval {
     __swift_bridge__$ffi_fixture_echo_removal(value.intoFfiRepr()).intoSwiftRepr()

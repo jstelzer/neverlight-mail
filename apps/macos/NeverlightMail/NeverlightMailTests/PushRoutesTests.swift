@@ -105,10 +105,12 @@ final class PushRoutesTests: XCTestCase {
     private final class Kept: @unchecked Sendable {
         var routes: PushRoutes = [:]
         var refuses = false
+        var identity: Result<PushKeys?, any Error> = .success(nil)
         var invalidated = 0
 
         var store: PushRouteStore {
             PushRouteStore(
+                identity: { try self.identity.get() },
                 read: { self.routes },
                 write: { routes in
                     if self.refuses { throw CocoaError(.fileWriteUnknown) }
@@ -186,5 +188,73 @@ final class PushRoutesTests: XCTestCase {
         XCTAssertEqual(kept.routes, [:])
         _ = try state.pushKeysForSubscribing(["a"], installId: "i")
         XCTAssertNotEqual(kept.routes["a"]?.key, old)
+    }
+
+    // MARK: - Verification codes
+
+    /// Both servers call the new subscription "1". Neither account is
+    /// connected here, so a code sent on shows as its account's failure.
+    func testACodeGoesOnlyToTheServerItCameFrom() async throws {
+        let codes = ["a", "b"].map { PushCode(accountId: $0, subscriptionId: "1", code: "code-\($0)") }
+        for (first, second) in [(codes[0], codes[1]), (codes[1], codes[0])] {
+            let state = try state(Kept())
+            // The first comes before the subscribes have returned.
+            await state.verifyPush(first)
+            XCTAssertEqual(state.pushEarlyCodes, [first])
+            XCTAssertTrue(state.pushAccounts.isEmpty)
+
+            state.pushPreferences.record(["a": .awaitingVerification(id: "1"), "b": .awaitingVerification(id: "1")])
+            XCTAssertEqual(state.pushPreferences.pending, ["a": "1", "b": "1"])
+            XCTAssertEqual(state.pushPreferences.holding, ["a", "b"])
+            await state.verifyPush(second)
+            XCTAssertEqual(Set(state.pushAccounts.keys), [second.accountId])
+            XCTAssertEqual(state.pushEarlyCodes, [first], "still its own account's")
+
+            await state.verifyEarlyCodes()
+            XCTAssertEqual(Set(state.pushAccounts.keys), ["a", "b"])
+            XCTAssertEqual(state.pushEarlyCodes, [])
+        }
+    }
+
+    func testACodeNobodyCanBeToldForIsDropped() throws {
+        let sent = #"{"@type":"PushVerification","pushSubscriptionId":"1","verificationCode":"c"}"#
+        let keyring = PushKeyring(shared: install, routes: ["a": route("Home")])
+        XCTAssertNil(keyring.open(try send(sent, to: install))?.code)
+        let own = keyring.open(try send(sent, to: keyring.routes["a"]?.keys(installId: install.installId)))
+        XCTAssertEqual(own?.code, PushCode(accountId: "a", subscriptionId: "1", code: "c"))
+    }
+
+    // MARK: - Removing an account
+
+    /// Keys that can't be read now may be readable later: the account's
+    /// subscription, key and name would still be in use.
+    func testAnUnreadableKeychainStopsARemovalUntilItRecovers() async throws {
+        let kept = Kept()
+        kept.routes = ["a": route("Home")]
+        kept.identity = .failure(CocoaError(.fileReadUnknown))
+        let state = try state(kept)
+        state.pushPreferences.verified = ["a": "s1"]
+        var destroyed: [String] = []
+        state.pushUnsubscriber = { account, _ in destroyed.append(account) }
+
+        let failure = await state.removePushSubscription(accountId: "a")
+        XCTAssertNotNil(failure)
+        XCTAssertEqual(state.pushPreferences.holding, ["a"])
+        XCTAssertNotNil(kept.routes["a"])
+        XCTAssertEqual(destroyed, [])
+
+        kept.identity = .success(install)
+        let again = await state.removePushSubscription(accountId: "a")
+        XCTAssertNil(again)
+        XCTAssertEqual(destroyed, ["a"])
+        XCTAssertEqual(state.pushPreferences.holding, [])
+        XCTAssertEqual(kept.routes, [:])
+    }
+
+    func testAnUnreadableKeychainStopsNoRemovalOfAnAccountWithoutPush() async throws {
+        let kept = Kept()
+        kept.identity = .failure(CocoaError(.fileReadUnknown))
+        let failure = try await state(kept).removePushSubscription(accountId: "a")
+        XCTAssertNil(failure)
     }
 }

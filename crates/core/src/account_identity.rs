@@ -8,6 +8,7 @@ use std::path::Path;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::engine::config::{
     AccountId, AuthBackend, FileAccountConfig, MultiAccountFileConfig, config_dir, environment,
@@ -140,8 +141,9 @@ pub(crate) enum Known {
 ///
 /// The mail account's id decides; the username may change. An entry saved
 /// before identities were recorded has only its username. A browser one's
-/// came from the server, so another is another mailbox; a token's was typed,
-/// and may not be how the server spells it.
+/// came from the server and can't be edited, so another is another mailbox.
+/// A token's was typed and can be edited, so it proves nothing, even if it
+/// matches.
 pub(crate) fn ensure_same(
     account: &FileAccountConfig,
     identity: &ServerIdentity,
@@ -152,7 +154,7 @@ pub(crate) fn ensure_same(
         (Some(known), _) if known.account_id == identity.account_id => Some(Known::Same),
         (Some(_), _) => None,
         (None, _) if username.is_empty() => Some(Known::Unconfirmed),
-        (None, _) if same_name => Some(Known::Same),
+        (None, AuthBackend::OAuth { .. }) if same_name => Some(Known::Same),
         (None, AuthBackend::OAuth { .. }) => None,
         (None, _) => Some(Known::Unconfirmed),
     };
@@ -204,6 +206,22 @@ impl Unconfirmed {
         )
     }
 
+    /// Which mailbox the question is about: the same for the same one, however
+    /// often it's asked, and another for another, even if the question reads
+    /// the same.
+    pub fn confirmation_id(&self) -> String {
+        let ServerIdentity {
+            username,
+            account_id,
+        } = &self.identity;
+        let mut hash = Sha256::new();
+        for part in [&self.account_id, &self.jmap_url, username, account_id] {
+            hash.update(part.len().to_le_bytes());
+            hash.update(part);
+        }
+        hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
+    }
+
     /// The user says it's the account's: record it, so the next connect
     /// goes on.
     pub fn confirm(&self) -> Result<(), String> {
@@ -238,12 +256,16 @@ pub(crate) fn to_confirm(account_id: &str) -> Option<Unconfirmed> {
     unconfirmed().get(account_id).cloned()
 }
 
-/// The user said yes to `question`, which the account's last connect left
-/// to ask. A later connect may have found another mailbox: then it's another
-/// question, and this answer isn't one to it.
-pub fn confirm_mailbox(account_id: &str, question: &str) -> Result<(), String> {
+/// The user said yes to the question with `confirmation_id`, which the
+/// account's last connect left to ask. A later connect may have found another
+/// mailbox: this answer isn't one to that.
+pub fn confirm_mailbox(account_id: &str, confirmation_id: &str) -> Result<(), String> {
+    confirm_mailbox_in(&config_dir(), account_id, confirmation_id)
+}
+
+fn confirm_mailbox_in(dir: &Path, account_id: &str, confirmation_id: &str) -> Result<(), String> {
     match to_confirm(account_id) {
-        Some(ask) if ask.question() == question => ask.confirm(),
+        Some(ask) if ask.confirmation_id() == confirmation_id => ask.confirm_in(dir),
         _ => Err("The account changed since; connect again".into()),
     }
 }

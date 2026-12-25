@@ -29,10 +29,10 @@ final class NotificationService: UNNotificationServiceExtension {
             contentHandler(request.content)
             return
         }
-        if case .verification(let id, let code) = notice {
+        if let code = PushKeyring.Opened(notice: notice, account: account).code {
             // Nowhere to show a failure here. A code not kept leaves the
             // subscription unverified, and the app's next subscribe replaces it.
-            try? PushKeychain.stashVerification(id: id, code: code)
+            try? PushKeychain.stashVerification(code)
         }
         let routes = keyring?.routes ?? [:]
         let banner = PushBanner(notice, account: account, label: account.flatMap { routes[$0]?.label })

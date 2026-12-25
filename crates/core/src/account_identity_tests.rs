@@ -121,10 +121,13 @@ fn a_sign_in_must_open_the_accounts_own_mailbox() {
 fn an_entry_without_an_identity_goes_by_what_the_server_called_it() {
     let bob = identity("bob@x", "u2");
     assert_eq!(ensure_same(&browser("Bob@x", None), &bob), Ok(Known::Same));
-    assert_eq!(ensure_same(&existing("bob@x", None), &bob), Ok(Known::Same));
     assert!(ensure_same(&browser("alice@x", None), &bob).is_err());
-    // Nothing to compare, or typed: "bob" may be how bob@x signs in.
-    for account in [browser("", None), existing("bob", None)] {
+    // Nothing to compare, or typed, which can be edited to match.
+    for account in [
+        browser("", None),
+        existing("bob", None),
+        existing("bob@x", None),
+    ] {
         assert_eq!(ensure_same(&account, &bob), Ok(Known::Unconfirmed));
     }
 }
@@ -147,7 +150,7 @@ fn saved(dir: &Path) -> Option<ServerIdentity> {
 
 #[test]
 fn a_connect_records_an_identity_but_never_replaces_the_mailbox() {
-    let dir = config_with("record", existing("alice@x", None));
+    let dir = config_with("record", browser("alice@x", None));
     let alice = identity("alice@x", "u1");
 
     settle(&dir, "a", URL, &alice).expect("first connect");
@@ -187,7 +190,7 @@ fn a_late_connect_of_a_removed_or_moved_account_is_refused() {
 /// With nothing on record, the next connect would have nothing to check.
 #[test]
 fn a_first_identity_that_cant_be_recorded_stops_the_connect() {
-    let dir = config_with("unwritten", existing("alice@x", None));
+    let dir = config_with("unwritten", browser("alice@x", None));
     std::fs::create_dir(dir.join("config.tmp")).expect("block");
     let alice = identity("alice@x", "u1");
     let unrecorded = settle(&dir, "a", URL, &alice).unwrap_err();
@@ -221,5 +224,34 @@ fn a_mailbox_nothing_can_tell_by_waits_for_the_user() {
 
     assert_eq!(to_confirm("to-confirm"), None);
     settle(&dir, "to-confirm", URL, &bob).expect("goes on");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Two mailboxes the server calls the same: the question reads the same, and
+/// a yes to the first is no answer about the second.
+#[test]
+fn an_answer_counts_only_for_the_mailbox_it_was_about() {
+    let account = FileAccountConfig {
+        id: "to-confirm-twice".into(),
+        ..existing("bob@x", None)
+    };
+    let dir = config_with("confirm-twice", account);
+    let (first, second) = (identity("bob@x", "u2"), identity("bob@x", "u3"));
+    let ask = |who: &ServerIdentity| {
+        settle(&dir, "to-confirm-twice", URL, who).unwrap_err();
+        to_confirm("to-confirm-twice").expect("asked")
+    };
+    let shown = ask(&first);
+    let again = ask(&first);
+    assert_eq!(shown.confirmation_id(), again.confirmation_id());
+    let later = ask(&second);
+    assert_eq!(shown.question(), later.question());
+
+    let confirm =
+        |ask: &Unconfirmed| confirm_mailbox_in(&dir, "to-confirm-twice", &ask.confirmation_id());
+    confirm(&shown).expect_err("superseded");
+    assert_eq!(saved(&dir), None);
+    confirm(&later).expect("the one asked now");
+    assert_eq!(saved(&dir), Some(second));
     let _ = std::fs::remove_dir_all(&dir);
 }

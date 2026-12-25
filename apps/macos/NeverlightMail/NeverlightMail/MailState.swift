@@ -148,8 +148,10 @@ final class MailState {
     var serverSubscriptions: [String: ServerSubscriptions] = [:]
     @ObservationIgnored var pushPreferences = PushPreferences()
     @ObservationIgnored var pushRoutes = PushRouteStore.keychain
+    /// Destroys an account's subscription; a test's own there.
+    @ObservationIgnored var pushUnsubscriber: ((_ accountId: String, _ deviceClientId: String) async throws -> Void)?
     /// Verification codes pushed before their subscription's id came back.
-    @ObservationIgnored var pushEarlyCodes: [String: String] = [:]
+    @ObservationIgnored var pushEarlyCodes: [PushCode] = []
     /// The last push step asked for (`inPushLane`).
     @ObservationIgnored var pushLane: Task<Void, Never>?
     var needsToken: Bool = false
