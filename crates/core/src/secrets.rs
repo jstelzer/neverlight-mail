@@ -40,7 +40,7 @@ mod stored;
 #[cfg(test)]
 pub(crate) use backings::saved_grant_in;
 pub(crate) use backings::{AppPasswords, RefreshTokens};
-use stored::FromFile;
+use stored::{FromFile, Seen};
 pub(crate) use stored::{MovedIn, Stored};
 
 /// A place secrets are kept, by key.
@@ -156,6 +156,7 @@ pub(crate) struct Held {
     outdated: bool,
     in_doubt: bool,
     dead: Option<HashSet<String>>,
+    seen: Option<Seen>,
     vault: Option<Option<String>>,
     keyring: Option<Option<String>>,
 }

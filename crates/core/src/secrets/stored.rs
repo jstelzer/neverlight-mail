@@ -39,15 +39,13 @@ pub(crate) struct Stored<B: Backing> {
     /// Keys that may still have a dead secret stored, or whose newest one only
     /// memory has: `finish_discard`.
     unfinished: Mutex<HashSet<String>>,
-    /// The last sign-in stored here.
-    signed_in: Mutex<HashMap<String, String>>,
     /// The secret this process last used, and the grant it was issued to.
     issued: Mutex<HashMap<String, (String, IssuedTo)>>,
 }
 
 /// `None`: not looked at yet.
 #[derive(Clone, Default)]
-struct Seen {
+pub(super) struct Seen {
     vault: Option<Option<String>>,
     keyring: Option<Option<String>>,
 }
@@ -100,7 +98,6 @@ impl<B: Backing> Stored<B> {
             in_doubt: Mutex::default(),
             dead: Mutex::default(),
             unfinished: Mutex::default(),
-            signed_in: Mutex::default(),
             issued: Mutex::default(),
         }
     }
@@ -257,6 +254,8 @@ impl<B: Backing> SecretStore for Stored<B> {
     /// Always succeeds, in memory if nowhere else. It replaces whatever this
     /// process has seen, which may still be stored where it can't be reached.
     fn set(&self, key: &str, secret: &str) -> Result<(), String> {
+        let from_file = locked(&self.file_copies).get(key).cloned();
+        self.bury(key, from_file.map(|copy| copy.secret));
         self.decided(key);
         let seen = locked(&self.seen).get(key).cloned().unwrap_or_default();
         self.bury(
@@ -267,25 +266,25 @@ impl<B: Backing> SecretStore for Stored<B> {
         if let Some(dead) = locked(&self.dead).get_mut(key) {
             dead.remove(secret);
         }
-        locked(&self.signed_in).insert(key.into(), secret.into());
         self.put(key, secret);
         Ok(())
     }
 
     fn rotate(&self, key: &str, current: &str, new: &str) -> Result<bool, String> {
-        let stored = self.get(key);
+        let stored = match self.get(key) {
+            Ok(stored) => stored,
+            Err(e) => {
+                log::warn!("Couldn't read what's stored for {key}: {e}");
+                return Ok(self.keep_for_now(key, current, new));
+            }
+        };
         if new != current {
             // The server has replaced it, whatever becomes of `new` here.
             self.bury(key, [current.to_owned()]);
             locked(&self.unfinished).insert(key.into());
         }
-        match stored {
-            Ok(Some(stored)) if stored == current => {}
-            Ok(_) => return Ok(false),
-            Err(e) => {
-                log::warn!("Couldn't read what's stored for {key}: {e}");
-                return Ok(self.keep_for_now(key, current, new));
-            }
+        if stored.as_deref() != Some(current) {
+            return Ok(false);
         }
         let only_ours = self.in_memory(key).is_some();
         // Another process's, which may be newer.
@@ -314,18 +313,15 @@ impl<B: Backing> SecretStore for Stored<B> {
     }
 
     fn keep_for_now(&self, key: &str, current: &str, new: &str) -> bool {
-        self.bury(key, [current.to_owned()]);
+        // A sign-in made here meanwhile replaced it (`set`), and stays.
+        let overtaken = self.is_dead(key, current)
+            || self.in_memory(key).is_some_and(|ours| ours != current)
+            || locked(&self.in_doubt).contains(key);
+        if new != current {
+            self.bury(key, [current.to_owned()]);
+        }
         locked(&self.unfinished).insert(key.into());
-        // Not over a sign-in made here meanwhile, nor for a removed account.
-        let signed_in = self.alive(key, locked(&self.signed_in).get(key).cloned());
-        let seen = locked(&self.seen).get(key).cloned().unwrap_or_default();
-        let has = [
-            self.in_memory(key),
-            seen.vault.flatten(),
-            seen.keyring.flatten(),
-        ];
-        let newer = signed_in.is_some() && has.contains(&signed_in);
-        if !newer && !locked(&self.in_doubt).contains(key) && self.account_exists(key) {
+        if !overtaken && self.account_exists(key) {
             log::warn!("Keeping the renewed credential for {key} in memory for now");
             self.memory().insert(key.into(), new.into());
             self.decided(key);
@@ -399,6 +395,7 @@ impl<B: Backing> SecretStore for Stored<B> {
             outdated: locked(&self.outdated).contains(key),
             in_doubt: locked(&self.in_doubt).contains(key),
             dead: locked(&self.dead).get(key).cloned(),
+            seen: locked(&self.seen).get(key).cloned(),
             vault: self.backing.vault_get(key).ok(),
             keyring: self.backing.keyring_get(key).ok(),
         }
@@ -437,6 +434,7 @@ impl<B: Backing> SecretStore for Stored<B> {
         restore(&self.memory, key, held.memory);
         restore(&self.file_copies, key, held.from_file);
         restore(&self.dead, key, held.dead);
+        restore(&self.seen, key, held.seen);
         mark(&self.outdated, key, held.outdated);
         mark(&self.in_doubt, key, held.in_doubt);
         // Not what was undone; as it is now, if it can be read.

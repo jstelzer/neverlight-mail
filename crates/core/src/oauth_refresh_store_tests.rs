@@ -295,3 +295,70 @@ async fn a_token_refused_while_the_lock_is_unavailable_isnt_sent_again() {
     assert_eq!(Stored::new(&fake).get("refused"), Ok(None));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A sign-in made here and undone (the config couldn't be saved), or older
+/// than the token being renewed, is no reason to drop the renewed one.
+#[tokio::test]
+async fn an_undone_or_older_sign_in_doesnt_cost_the_renewed_token() {
+    let fake = Fake::default();
+    let store = Stored::new(&fake);
+    store.set("undone", "r1").unwrap();
+    assert_eq!(store.get("undone").unwrap().as_deref(), Some("r1"));
+    let failed: Result<(), String> =
+        crate::engine::secrets::store_for(&store, "undone", "undone", || Err("disk full".into()));
+    failed.unwrap_err();
+    assert!(store.keep_for_now("undone", "r1", "r2"));
+    assert_eq!(store.get("undone").unwrap().as_deref(), Some("r2"));
+
+    let fake = Fake::default();
+    fake.open_vault();
+    let store = Stored::new(&fake);
+    store.set("older", "mine").unwrap();
+    fake.broken(true);
+    Stored::new(&fake).set("older", "r1").unwrap();
+    fake.broken(false);
+    assert_eq!(store.get("older").unwrap().as_deref(), Some("r1"));
+    assert!(store.keep_for_now("older", "r1", "r2"));
+    assert_eq!(store.get("older").unwrap().as_deref(), Some("r2"));
+}
+
+/// A sign-in only memory has, then one that failed and was undone: the first
+/// is still newer than the renewal.
+#[tokio::test]
+async fn an_undone_sign_in_leaves_the_one_before_it() {
+    let fake = Fake::default();
+    fake.broken(true);
+    let store = Stored::new(&fake);
+    store.set("before", "r1").unwrap();
+    store.set("before", "theirs").unwrap();
+    let failed: Result<(), String> =
+        crate::engine::secrets::store_for(&store, "before", "undone", || Err("disk full".into()));
+    failed.unwrap_err();
+
+    assert!(store.keep_for_now("before", "r1", "r2"));
+
+    assert_eq!(store.get("before").unwrap().as_deref(), Some("theirs"));
+}
+
+/// Undoing a sign-in puts an older secret back in the keyring: that isn't a
+/// later sign-in either.
+#[tokio::test]
+async fn what_an_undone_sign_in_put_back_isnt_a_later_one() {
+    let fake = Fake::default();
+    fake.open_vault();
+    let store = Stored::new(&fake);
+    Stored::new(&fake).set("put-back", "r0").unwrap();
+    fake.broken(true);
+    Stored::new(&fake).set("put-back", "r1").unwrap();
+    fake.broken(false);
+    assert_eq!(store.get("put-back").unwrap().as_deref(), Some("r1"));
+    let failed: Result<(), String> =
+        crate::engine::secrets::store_for(&store, "put-back", "undone", || Err("disk full".into()));
+    failed.unwrap_err();
+    assert!(store.keep_for_now("put-back", "r1", "r2"));
+
+    store.finish_discard("put-back").unwrap();
+
+    assert_eq!(store.get("put-back").unwrap().as_deref(), Some("r2"));
+    assert_eq!(fake.in_vault("put-back").as_deref(), Some("r2"));
+}
