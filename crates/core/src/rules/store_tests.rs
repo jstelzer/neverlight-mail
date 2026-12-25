@@ -12,9 +12,12 @@ fn version(ids: &[&str]) -> Version {
 fn fake_listing(fake: &FakeJmap, ids: &'static [&'static str], folder: &'static str) {
     let reads = Arc::new(Mutex::new(0));
     fake.on("Email/query", move |_| json!({ "ids": ids }))
-        .on("Email/get", move |_| {
+        .on("Email/get", move |args| {
             let mut n = reads.lock().expect("reads");
-            *n += 1;
+            if args["ids"] == json!([]) {
+                *n += 1;
+                return json!({ "state": format!("s{n}"), "list": [] });
+            }
             // Listed out of order: the query's order counts.
             let list: Vec<Value> = ids
                 .iter()
@@ -46,7 +49,7 @@ fn fake_folders(fake: &FakeJmap) {
 }
 
 fn created(id: &str) -> Value {
-    json!({ "created": { "r": { "id": id } } })
+    json!({ "created": { "r": { "id": id } }, "newState": "after-create" })
 }
 
 #[tokio::test]
@@ -130,7 +133,7 @@ async fn a_first_save_makes_an_unsubscribed_folder() {
     );
     let set = &fake.args("Email/set")[0];
     assert_eq!(set["ifInState"], "s1");
-    assert_eq!(set["destroy"], json!([]));
+    assert!(set.get("destroy").is_none());
     let made = &set["create"]["r"];
     assert_eq!(made["mailboxIds"], json!({ "made": true }));
     assert_eq!(made["keywords"]["$neverlight-rules"], true);
@@ -143,16 +146,20 @@ async fn a_save_replaces_every_copy_in_their_folder() {
     let fake = FakeJmap::start().await;
     fake_listing(&fake, &["new", "old"], "rules");
     fake_folders(&fake);
-    fake.on(
-        "Email/set",
-        |_| json!({ "created": { "r": { "id": "e3" } }, "destroyed": ["new", "old"] }),
-    );
+    fake.on("Email/set", |args| match args.get("destroy") {
+        Some(ids) => json!({ "destroyed": ids }),
+        None => created("e3"),
+    });
 
     let saved = commit(&fake.client(), &version(&["new", "old"]), "blob").await;
 
     assert_eq!(saved.expect("saved"), version(&["e3"]));
     let set = &fake.args("Email/set")[0];
-    assert_eq!(set["destroy"], json!(["new", "old"]));
+    assert!(set.get("destroy").is_none());
+    let cleanup = &fake.args("Email/set")[1];
+    assert_eq!(cleanup["destroy"], json!(["new", "old"]));
+    assert_eq!(cleanup["ifInState"], "after-create");
+    assert!(cleanup.get("create").is_none());
     assert_eq!(
         set["create"]["r"]["mailboxIds"],
         json!({ "rules": true }),
@@ -184,7 +191,10 @@ async fn a_changed_state_is_read_again() {
     fake_listing(&fake, &["old"], "rules");
     fake_folders(&fake);
     let tries = Arc::new(Mutex::new(0));
-    fake.on_result("Email/set", move |_| {
+    fake.on_result("Email/set", move |args| {
+        if let Some(ids) = args.get("destroy") {
+            return Ok(json!({"destroyed":ids}));
+        }
         let mut n = tries.lock().expect("tries");
         *n += 1;
         match *n {
@@ -203,7 +213,7 @@ async fn a_changed_state_is_read_again() {
         .collect();
     assert_eq!(
         states,
-        [json!("s1"), json!("s2")],
+        [json!("s1"), json!("s2"), json!("after-create")],
         "the second in the state read again"
     );
 }
@@ -235,9 +245,11 @@ async fn a_copy_left_behind_stays_in_the_version() {
     let fake = FakeJmap::start().await;
     fake_listing(&fake, &["a", "b"], "rules");
     fake_folders(&fake);
-    fake.on("Email/set", |_| {
+    fake.on("Email/set", |args| {
+        if args.get("create").is_some() {
+            return created("c");
+        }
         json!({
-            "created": { "r": { "id": "c" } },
             "destroyed": [],
             "notDestroyed": {
                 "a": { "type": "notFound" },
@@ -262,7 +274,12 @@ async fn a_refused_create_is_the_servers_reason() {
     );
 
     let saved = commit(&fake.client(), &version(&["old"]), "blob").await;
-
+    assert!(
+        fake.args("Email/set")
+            .iter()
+            .all(|args| args.get("destroy").is_none()),
+        "a refused create must leave the old rules alone"
+    );
     assert!(
         matches!(saved, Err(SaveError::Jmap(JmapError::SetFailed { .. }))),
         "{saved:?}"
@@ -331,4 +348,18 @@ fn only_a_top_level_plain_neverlight_is_the_rules_folder() {
     assert!(!is_rules_folder("Neverlight", None, Some("archive")));
     assert!(!is_rules_folder("neverlight", None, None));
     assert!(!is_rules_folder("Rules", None, None));
+}
+
+#[tokio::test]
+async fn a_cleanup_conflict_does_not_repeat_a_successful_create() {
+    let fake = FakeJmap::start().await;
+    fake_listing(&fake, &["old"], "rules");
+    fake_folders(&fake);
+    fake.on_result("Email/set", |args| match args.get("create") {
+        Some(_) => Ok(created("new")),
+        None => Err(json!({"type": "stateMismatch"})),
+    });
+    let saved = commit(&fake.client(), &version(&["old"]), "blob").await;
+    assert_eq!(saved.expect("saved"), version(&["new", "old"]));
+    assert_eq!(fake.args("Email/set").len(), 2);
 }

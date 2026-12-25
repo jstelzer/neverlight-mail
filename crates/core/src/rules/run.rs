@@ -141,7 +141,11 @@ pub async fn sort_new(run: &Run<'_>, created: &[String]) -> Result<Sorted, JmapE
         .into_iter()
         .map(|c| c.email.trim().to_lowercase())
         .collect();
-    let chunk = run.client.limits().max_objects_in_get.max(1);
+    let limits = run.client.limits();
+    let chunk = limits
+        .max_objects_in_get
+        .min(limits.max_objects_in_set)
+        .max(1);
     for ids in created.chunks(chunk) {
         let part = sort_some(run, &contacts, ids).await?;
         sorted.done.extend(part.done);

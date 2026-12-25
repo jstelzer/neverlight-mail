@@ -4,9 +4,9 @@
 //! (`docs/interop.md`), and the folder's name can be changed; James's
 //! search also returns messages without the keyword, so each is checked.
 //!
-//! A message's content can't change, so a save creates a new one and
-//! destroys the ones it replaces, in one `Email/set` with `ifInState`: made
-//! only if nothing changed since the read. Before that it checks the rules
+//! A save creates the replacement first, then destroys the previous copies
+//! only after the server confirms creation. Each write is conditional on
+//! the state from the previous step. Before that it checks the rules
 //! messages are still the ones the client loaded (`Version`): if another
 //! client saved meanwhile, the save stops (`SaveError::Changed`), and the
 //! client shows the newer rules and says so. The newer save wins; nothing is
@@ -151,7 +151,7 @@ pub(super) struct Stored {
     id: String,
 }
 
-/// The rules messages, newest first, and the Email state they were read in.
+/// The rules messages, newest first, and the Email state before the query.
 pub(super) struct Listing {
     state: String,
     pub(super) messages: Vec<Stored>,
@@ -164,25 +164,28 @@ impl Listing {
 }
 
 pub(super) async fn list(client: &JmapClient) -> Result<Listing, JmapError> {
-    let resp = client
-        .call(vec![
-            client.method(
-                "Email/query",
-                json!({
-                    "filter": { "hasKeyword": KEYWORD },
-                    "sort": [{ "property": "receivedAt", "isAscending": false }],
-                }),
-                "q",
-            ),
-            client.method(
-                "Email/get",
-                json!({
-                    "#ids": { "resultOf": "q", "name": "Email/query", "path": "/ids" },
-                    "properties": ["mailboxIds", "keywords", "attachments"],
-                }),
-                "g",
-            ),
-        ])
+    let (state, resp) = client
+        .call_from_state(
+            "Email/get",
+            vec![
+                client.method(
+                    "Email/query",
+                    json!({
+                        "filter": { "hasKeyword": KEYWORD },
+                        "sort": [{ "property": "receivedAt", "isAscending": false }],
+                    }),
+                    "q",
+                ),
+                client.method(
+                    "Email/get",
+                    json!({
+                        "#ids": { "resultOf": "q", "name": "Email/query", "path": "/ids" },
+                        "properties": ["mailboxIds", "keywords", "attachments"],
+                    }),
+                    "g",
+                ),
+            ],
+        )
         .await?;
     let order = response(&resp, "q", "Email/query")?["ids"].clone();
     let got = response(&resp, "g", "Email/get")?;
@@ -197,10 +200,7 @@ pub(super) async fn list(client: &JmapClient) -> Result<Listing, JmapError> {
         .filter(|e| e["keywords"][KEYWORD] == true)
         .filter_map(stored)
         .collect();
-    Ok(Listing {
-        state: got["state"].as_str().unwrap_or_default().to_owned(),
-        messages,
-    })
+    Ok(Listing { state, messages })
 }
 
 fn stored(email: &Value) -> Option<Stored> {
@@ -279,8 +279,8 @@ fn choose_folder(mailboxes: &[Value], current: &[String]) -> Option<String> {
     in_current.or_else(named)?["id"].as_str().map(str::to_owned)
 }
 
-/// Create the new message and destroy `old`, if the Email state is still
-/// `state`.
+/// A set may refuse creation but still destroy every old message (RFC
+/// 8620 §5.3). Only a confirmed create authorizes cleanup (#385).
 async fn replace(
     client: &JmapClient,
     state: &str,
@@ -294,26 +294,51 @@ async fn replace(
             json!({
                 "ifInState": state,
                 "create": { "r": message(folder, blob) },
-                "destroy": old,
             }),
             "s",
         )])
         .await?;
     let set = response(&resp, "s", "Email/set")?;
-    check_set(&json!({ "notCreated": set["notCreated"] }), "Email/set")?;
+    check_set(set, "Email/set")?;
     let made = set["created"]["r"]["id"]
         .as_str()
         .ok_or_else(|| JmapError::Protocol("Email/set created no rules message".into()))?;
-    // One left behind is older: the next save replaces it.
-    let left = set["notDestroyed"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter(|(_, err)| err["type"] != "notFound")
-        .map(|(id, _)| id.clone());
-    Ok(Version::of(
-        std::iter::once(made.to_owned()).chain(left).collect(),
-    ))
+    let mut ids = vec![made.to_owned()];
+    // Once created, a cleanup failure must never retry the create. Keep
+    // any unconfirmed IDs in the version for the next save.
+    let mut state = set["newState"].as_str().map(str::to_owned);
+    for chunk in old.chunks(client.limits().max_objects_in_set.max(1)) {
+        let Some(base) = state.take() else {
+            ids.extend_from_slice(chunk);
+            continue;
+        };
+        let destroy = client.method(
+            "Email/set",
+            json!({ "ifInState": base, "destroy": chunk }),
+            "d",
+        );
+        match client.call(vec![destroy]).await {
+            Ok(reply) => {
+                let result = response(&reply, "d", "Email/set").ok();
+                let destroyed = result.and_then(|r| r["destroyed"].as_array());
+                for id in chunk {
+                    if !destroyed.is_some_and(|list| list.iter().any(|v| v == id))
+                        && !result.is_some_and(|r| r["notDestroyed"][id]["type"] == "notFound")
+                    {
+                        ids.push(id.clone());
+                    }
+                }
+                state = result
+                    .and_then(|r| r["newState"].as_str())
+                    .map(str::to_owned);
+            }
+            Err(error) => {
+                log::warn!("Saved rules, but could not remove older copies: {error}");
+                ids.extend_from_slice(chunk);
+            }
+        }
+    }
+    Ok(Version::of(ids))
 }
 
 /// The rules message: created as drafts attach files, since James drops a
