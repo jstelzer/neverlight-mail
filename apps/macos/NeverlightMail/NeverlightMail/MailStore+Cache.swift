@@ -16,8 +16,7 @@ extension MailStore {
             return []
         }
         let rows = Self.convertThreads(cached)
-        messagesByMailbox[key] = rows
-        hasMoreByMailbox[key] = cached.has_more()
+        keep(rows, hasMore: cached.has_more(), accountId: accountId, mailboxId: mailboxId)
         return rows
     }
 
@@ -31,8 +30,7 @@ extension MailStore {
         try await session.sync_email_changes()
         let page = try await session.threads_first_page(mailboxId, firstPageLimit(key: key))
         let rows = Self.convertThreads(page)
-        messagesByMailbox[key] = rows
-        hasMoreByMailbox[key] = page.has_more()
+        keep(rows, hasMore: page.has_more(), accountId: accountId, mailboxId: mailboxId)
         return rows
     }
 
@@ -76,6 +74,7 @@ extension MailStore {
     }
 
     func upsertMessageInMailbox(accountId: String, mailboxId: String, message: MessageInfo) {
+        guard !removedAccounts.contains(accountId) else { return }
         let key = mailboxKey(accountId: accountId, mailboxId: mailboxId)
         var current = messagesByMailbox[key] ?? []
         if let idx = current.firstIndex(where: { $0.id == message.id }) {
@@ -90,7 +89,7 @@ extension MailStore {
         for account in accounts {
             guard let session = sessions[account.id] else { continue }
             if let folderList = try? await session.fetch_folders() {
-                foldersByAccount[account.id] = Self.convertFolders(folderList, accountId: account.id)
+                keep(Self.convertFolders(folderList, accountId: account.id), for: account.id)
             }
         }
         return foldersByAccount
@@ -131,10 +130,10 @@ extension MailStore {
         for one in fetched {
             // A session made meanwhile (a reconnect) wins over this one.
             if let connected = one.connected, sessions[one.accountId] == nil {
-                sessions[one.accountId] = connected
+                _ = keep(connected, for: one.accountId)
             }
             if let folders = one.folders {
-                foldersByAccount[one.accountId] = folders
+                keep(folders, for: one.accountId)
             }
         }
         return foldersByAccount

@@ -3,14 +3,15 @@ import OSLog
 
 extension MailState {
     func apply(snapshot: MailboxSnapshot) {
-        accounts = snapshot.accounts
-        foldersByAccount = snapshot.foldersByAccount
+        // A connect begun before an account was removed ends after it.
+        accounts = snapshot.accounts.filter { !removedAccounts.contains($0.id) }
+        foldersByAccount = snapshot.foldersByAccount.filter { !removedAccounts.contains($0.key) }
         messages = snapshot.messages
         // An emptied list has nothing to continue.
         if snapshot.messages.isEmpty {
             hasMoreThreads = false
         }
-        selectedFolder = snapshot.selectedFolder
+        selectedFolder = snapshot.selectedFolder.flatMap { removedAccounts.contains($0.accountId) ? nil : $0 }
         selectedMessage = snapshot.selectedMessage
         mailboxPhase = snapshot.phase
         status = snapshot.status

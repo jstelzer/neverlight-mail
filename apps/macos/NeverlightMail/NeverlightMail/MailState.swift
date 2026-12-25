@@ -29,6 +29,8 @@ enum MessageActionRetry: Sendable {
 final class MailState {
     var accounts: [AccountInfo] = []
     var foldersByAccount: [String: [FolderInfo]] = [:]
+    /// Accounts removed in this run (`forgetAccount`).
+    @ObservationIgnored var removedAccounts: Set<String> = []
     /// The list: thread rows of the selected folder, or search hits.
     var messages: [MessageInfo] = [] {
         didSet { dropSelectedNotListed() }

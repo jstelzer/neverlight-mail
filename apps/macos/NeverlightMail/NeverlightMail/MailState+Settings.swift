@@ -73,18 +73,31 @@ extension MailState {
             )
             return
         }
+        var leftBehind: String?
         do {
             try await ffi_remove_account(accountId)
         } catch {
-            settingsStatus = .failed(errorMessage(error))
-            return
+            // Its entry goes first, then its cached mail: once the entry is
+            // gone the account is removed, whatever happened to the rest.
+            guard let left = try? ffi_account_settings(), !Self.lists(left, accountId) else {
+                settingsStatus = .failed(errorMessage(error))
+                return
+            }
+            leftBehind = "The account was removed, but not its mail stored on this device: \(errorMessage(error))"
         }
         // Its trusted senders (#215) go with it.
         trustPreferences.remove(accountId)
         trustLists[accountId] = nil
+        // Before connecting: with no account left, or another that can't be
+        // resolved, a connect stops early and would leave this one's mail.
+        await forgetAccount(accountId)
         loadAccountSettings()
-        settingsStatus = .idle
+        settingsStatus = leftBehind.map { .failed($0) } ?? .idle
         await connect()
+    }
+
+    private static func lists(_ accounts: FfiAccountSettingsList, _ accountId: String) -> Bool {
+        (0..<accounts.settings_count()).contains { accounts.settings_at($0)?.id.toString() == accountId }
     }
 
     /// Sign an OAuth account in again from Settings, without waiting for its

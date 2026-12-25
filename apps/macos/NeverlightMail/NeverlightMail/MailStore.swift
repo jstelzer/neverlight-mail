@@ -9,6 +9,9 @@ actor MailStore {
     var sessions: [String: FfiJmapSession] = [:]
     var accounts: [AccountInfo] = []
     var foldersByAccount: [String: [FolderInfo]] = [:]
+    /// Accounts removed in this run: work begun before keeps nothing of
+    /// them. Their ids are never used again.
+    var removedAccounts: Set<String> = []
     var messagesByMailbox: [String: [MessageInfo]] = [:]
     var hasMoreByMailbox: [String: Bool] = [:]
     var unreadBaseline: [String: UInt32] = [:]
@@ -68,6 +71,45 @@ actor MailStore {
         vacations = [:]
         loadedRules = nil
         rulesHome = nil
+    }
+
+    /// Drop a removed account's session and everything read through it.
+    func forget(_ accountId: String) {
+        removedAccounts.insert(accountId)
+        sessions[accountId] = nil
+        accounts.removeAll { $0.id == accountId }
+        foldersByAccount[accountId] = nil
+        let itsMailboxes = mailboxKey(accountId: accountId, mailboxId: "")
+        messagesByMailbox = messagesByMailbox.filter { !$0.key.hasPrefix(itsMailboxes) }
+        hasMoreByMailbox = hasMoreByMailbox.filter { !$0.key.hasPrefix(itsMailboxes) }
+        unreadBaseline = unreadBaseline.filter { !$0.key.hasSuffix("-\(accountId)") }
+        reconnectAttempts[accountId] = nil
+        lastError[accountId] = nil
+        backfillTasks.removeValue(forKey: accountId)?.cancel()
+        vacations[accountId] = nil
+        if rulesHome == accountId {
+            rulesHome = nil
+            loadedRules = nil
+        }
+    }
+
+    /// Keep a session just connected, unless its account was removed meanwhile.
+    func keep(_ session: FfiJmapSession, for accountId: String) -> Bool {
+        guard !removedAccounts.contains(accountId) else { return false }
+        sessions[accountId] = session
+        return true
+    }
+
+    func keep(_ folders: [FolderInfo], for accountId: String) {
+        guard !removedAccounts.contains(accountId) else { return }
+        foldersByAccount[accountId] = folders
+    }
+
+    func keep(_ rows: [MessageInfo], hasMore: Bool, accountId: String, mailboxId: String) {
+        guard !removedAccounts.contains(accountId) else { return }
+        let key = mailboxKey(accountId: accountId, mailboxId: mailboxId)
+        messagesByMailbox[key] = rows
+        hasMoreByMailbox[key] = hasMore
     }
 
     // MARK: - Private Helpers
