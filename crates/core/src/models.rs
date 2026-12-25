@@ -238,7 +238,7 @@ pub(crate) struct FetchedThreadPage {
     /// `None` when the page is empty.
     pub oldest: Option<CoverageMark>,
     pub end: CoverageEnd,
-    /// `Email/get` state, for seeding `Email/changes` on first sync.
+    /// Pre-query `Email/get` state, for seeding `Email/changes` on first sync.
     pub email_state: Option<State>,
 }
 

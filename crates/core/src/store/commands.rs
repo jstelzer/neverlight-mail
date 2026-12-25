@@ -5,6 +5,7 @@ use super::drafts::DraftCmd;
 use super::error::CacheError;
 use super::masked_emails::MaskedEmailCmd;
 use super::outbox::OutboxCmd;
+use super::pending_sort::{BatchCreated, BatchSaved};
 use super::sent_from::SentFromCmd;
 use super::state_base::{Saved, StateBase};
 use std::time::Instant;
@@ -184,12 +185,13 @@ pub(super) enum CacheCmd {
     },
     /// Atomic: remove destroyed + save created/updated + set state in one tx.
     DeltaEmailBatch {
+        created: BatchCreated,
         account_id: String,
         remove_ids: Vec<String>,
         messages: Vec<MessageSummary>,
         since: StateBase,
         state: String,
-        reply: oneshot::Sender<Result<Saved, CacheError>>,
+        reply: oneshot::Sender<Result<BatchSaved, CacheError>>,
     },
     /// Expire pending ops older than max_age_secs by reverting to server flags.
     ExpirePendingOps {

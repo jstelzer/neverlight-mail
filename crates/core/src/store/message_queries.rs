@@ -169,7 +169,6 @@ pub(super) fn do_save_messages(
     Ok(())
 }
 
-/// Atomic: remove destroyed emails + save created/updated + set state.
 /// Which of `email_ids` are cached for `account_id`.
 pub(super) fn do_cached_email_ids(
     conn: &Connection,
@@ -191,6 +190,7 @@ pub(super) fn do_cached_email_ids(
     Ok(cached)
 }
 
+/// Advance the cursor, messages and sorting work in one transaction.
 pub(super) fn do_delta_email_batch(
     conn: &Connection,
     account_id: &str,
@@ -198,13 +198,14 @@ pub(super) fn do_delta_email_batch(
     messages: &[MessageSummary],
     since: &StateBase,
     state: &str,
-) -> Result<Saved, CacheError> {
+    created: super::BatchCreated,
+) -> Result<super::BatchSaved, CacheError> {
     let tx = conn
         .unchecked_transaction()
         .map_err(sqlite("Cache tx error"))?;
     // Another sync moved the state since this batch's sinceState (#269).
     let Some(current) = check(&tx, account_id, "Email", since)? else {
-        return Ok(Saved::Stale);
+        return Ok(super::BatchSaved::Stale);
     };
 
     // Remove destroyed emails
@@ -230,8 +231,9 @@ pub(super) fn do_delta_email_batch(
 
     set_state(&current, account_id, state)?;
 
+    let saved = super::pending_sort::save(&current, account_id, remove_ids, created)?;
     tx.commit().map_err(sqlite("Cache commit error"))?;
-    Ok(Saved::Written)
+    Ok(saved)
 }
 
 #[cfg(test)]

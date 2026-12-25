@@ -7,7 +7,8 @@ use super::error::{ACCOUNT_REMOVED, CacheError, sqlite};
 /// Every table that holds an account's rows: children before parents (a
 /// draft's attachments cascade). A table with an `account_id` column must be
 /// here (`every_account_table_is_cleared_and_guarded`).
-pub(super) const ACCOUNT_TABLES: [&str; 13] = [
+pub(super) const ACCOUNT_TABLES: [&str; 14] = [
+    "pending_sort",
     "mailbox_coverage",
     "mailbox_threads",
     "message_mailboxes",
@@ -55,7 +56,7 @@ pub(super) fn mark_in_drafts(tx: &Transaction) -> rusqlite::Result<()> {
 /// process sharing it, now or later. A step that rebuilds one of the tables
 /// drops its trigger and must call this again
 /// (`every_account_table_is_cleared_and_guarded`).
-fn refuse_removed(tx: &Transaction, db: &str, tables: &[&str]) -> rusqlite::Result<()> {
+pub(super) fn refuse_removed(tx: &Transaction, db: &str, tables: &[&str]) -> rusqlite::Result<()> {
     tx.execute_batch(&format!(
         "CREATE TABLE IF NOT EXISTS {db}.removed_accounts (id TEXT PRIMARY KEY)"
     ))?;

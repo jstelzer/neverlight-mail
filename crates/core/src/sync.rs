@@ -9,7 +9,7 @@ use crate::engine::client::{JmapClient, JmapError};
 use crate::engine::email;
 use crate::engine::mailbox;
 use crate::engine::models::{Folder, MessageSummary};
-use crate::engine::store::{CacheHandle, Saved, StateBase};
+use crate::engine::store::{BatchCreated, BatchSaved, CacheHandle, Saved, StateBase};
 use crate::engine::types::State;
 
 /// Result of a delta sync operation.
@@ -212,8 +212,8 @@ pub async fn sync_email_changes(
 
     let mut changed = 0;
     let mut destroyed = 0;
-    let mut created = Vec::new();
-    for iteration in 0..50 {
+    const BATCHES: usize = 50;
+    for iteration in 1..=BATCHES {
         // At most one Email/get's worth of changes per round (#98): the
         // server pages the rest with hasMoreChanges.
         let call = client.method(
@@ -239,7 +239,6 @@ pub async fn sync_email_changes(
             .ok_or_else(|| JmapError::Protocol("Missing Email/changes response".into()))?;
         let changes = parse_changes_response(&mc.1)?;
 
-        let batch_created = changes.created.clone();
         let fetch_ids: Vec<String> = changes
             .created
             .iter()
@@ -262,9 +261,14 @@ pub async fn sync_email_changes(
                 fetched,
                 StateBase(Some(since_state)),
                 changes.new_state.0.clone(),
+                if changes.has_more_changes && iteration < BATCHES {
+                    BatchCreated::More(changes.created)
+                } else {
+                    BatchCreated::Last(changes.created)
+                },
             )
             .await?;
-        if saved == Saved::Stale {
+        let BatchSaved::Written(created) = saved else {
             // Another sync moved the state since this batch was asked for
             // (#269): its emails may be older than the cache's. Carry on
             // from where that one left the cache.
@@ -277,12 +281,14 @@ pub async fn sync_email_changes(
             };
             since_state = stored;
             continue;
-        }
+        };
         changed += batch_changed;
         destroyed += batch_destroyed;
-        created.extend(batch_created);
 
-        if !changes.has_more_changes {
+        if !changes.has_more_changes || iteration == BATCHES {
+            if changes.has_more_changes {
+                log::warn!("Email/changes for {account_id}: still more after {BATCHES} batches");
+            }
             return Ok(EmailChanges::Applied {
                 changed,
                 destroyed,
@@ -293,11 +299,12 @@ pub async fn sync_email_changes(
         since_state = changes.new_state.0;
     }
 
-    log::warn!("Email/changes for {account_id}: still more after 50 batches; resuming next sync");
+    // Another sync won the last batch. Its transaction will hand off
+    // the pending IDs when it reaches the end of its run.
     Ok(EmailChanges::Applied {
         changed,
         destroyed,
-        created,
+        created: Vec::new(),
     })
 }
 

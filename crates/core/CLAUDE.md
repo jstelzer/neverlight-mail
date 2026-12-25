@@ -101,6 +101,7 @@ crates/core/
 │   │                         message starts on the last one used
 │   ├── sync.rs             — Delta sync loop: Email/changes + Mailbox/changes; a new email's
 │   │                         thread comes with it, the uncached emails only (#13);
+│   │                         pending_sort.rs keeps created IDs across interrupted pages (#385)
 │   │                         sync_failure_tests.rs: each failure against fake_jmap;
 │   │                         sync_race_tests.rs: syncs and fetches overtaking each other (#269, #271)
 │   ├── fake_jmap.rs        — (tests) A fake JMAP API that fails on cue (#16): a status, a drop,
@@ -147,8 +148,9 @@ crates/core/
 │   │                         found by keyword $neverlight-rules (checked on each message: James's
 │   │                         search finds others); load → Found (Nothing, Rules, Unreadable, Newer:
 │   │                         no Version, never replaced) with a Version (every copy's id); save
-│   │                         uploads, then one Email/set with ifInState creates the new copy and
-│   │                         destroys the Version's, only if the copies are still those
+│   │                         uploads, then an Email/set with ifInState creates the new copy.
+│   │                         Only after confirmation does a guarded set remove the old ones (#385).
+│   │                         The create requires the same Version
 │   │                         (SaveError::Changed: another app saved first; the newer wins, no
 │   │                         merge); a moved state is read again (3 tries). Folder: the copy's,
 │   │                         unless a system one, else a top-level Neverlight, made unsubscribed
@@ -284,7 +286,9 @@ crates/core/
 │   │                         before sending a pushed copy again, its state, then EmailSubmission/query
 │   │                         (#155: a lost reply's submission is found, the copy moved to Sent;
 │   │                         #240: canceled ones only fail it, kept as seen so a retry sends);
-│   │                         submitted with ifInState, the state read with its last check (#266)
+│   │                         submitted with ifInState from before its last check (#266, #385);
+│   │                         a copy moved, or sent without the last edits, fails it and is let go,
+│   │                         so a retry uploads a new one (SendError::CopyChanged, #385)
 │   ├── drafts/reconcile.rs — the server checks before sending: already_sent (copy, submissions) and
 │   │                         guard (the copy's submissions and the EmailSubmission state, #266)
 │   ├── drafts/send.rs      — send a draft (SendError; the server's refusals named, SendRefusal,

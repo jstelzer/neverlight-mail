@@ -378,21 +378,14 @@ extension MailState {
     #endif
 
     func inboxFolder(preferredAccountId: String? = nil) -> FolderInfo? {
-        if let preferredAccountId,
-            let inbox = foldersByAccount[preferredAccountId]?.first(where: { $0.name.uppercased() == "INBOX" })
+        if let preferredAccountId {
+            return foldersByAccount[preferredAccountId].flatMap(FolderInfo.inbox)
+        }
+        if let selectedFolder,
+            let inbox = foldersByAccount[selectedFolder.accountId].flatMap(FolderInfo.inbox)
         {
             return inbox
         }
-        if let selectedAccountId = selectedFolder?.accountId,
-            let inbox = foldersByAccount[selectedAccountId]?.first(where: { $0.name.uppercased() == "INBOX" })
-        {
-            return inbox
-        }
-        for folders in foldersByAccount.values {
-            if let inbox = folders.first(where: { $0.name.uppercased() == "INBOX" }) {
-                return inbox
-            }
-        }
-        return nil
+        return foldersByAccount.values.lazy.compactMap(FolderInfo.inbox).first
     }
 }

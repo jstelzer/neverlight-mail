@@ -86,6 +86,13 @@ struct FolderInfo: Identifiable, Hashable, Sendable {
     /// them to the store's refusal checks, don't read them.
     var rights: UInt16 = ffi_all_rights()
 
+    /// JMAP role wins, including when the display name is localized.
+    /// Older cached folder lists may have no roles.
+    static func inbox(in folders: [FolderInfo]) -> FolderInfo? {
+        folders.first { $0.role == "inbox" }
+            ?? folders.first { $0.role == nil && $0.name.uppercased() == "INBOX" }
+    }
+
     static func == (lhs: FolderInfo, rhs: FolderInfo) -> Bool {
         lhs.accountId == rhs.accountId && lhs.mailboxId == rhs.mailboxId
     }

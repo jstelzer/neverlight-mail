@@ -372,3 +372,53 @@ fn the_home_is_the_one_account_holding_rules() {
     );
     assert_eq!(Settled::<&str>::Several(vec!["a", "c"]).runs(), None);
 }
+
+#[tokio::test]
+async fn sort_respects_set_limit() {
+    use crate::engine::session::JmapSession;
+    let fake = FakeJmap::start().await;
+    let session = JmapSession {
+        max_objects_in_get: 5,
+        max_objects_in_set: 2,
+        ..JmapSession::for_test(fake.base())
+    };
+    let client = crate::test_http::client(fake.base(), session);
+    fake.on("Mailbox/query", |_| json!({"ids":["inbox"]}))
+        .on("Email/get", |args| {
+            let rows: Vec<_> = args["ids"]
+                .as_array()
+                .expect("fixture")
+                .iter()
+                .map(|id| {
+                    email(
+                        id.as_str().expect("fixture"),
+                        "me@bank.example",
+                        "inbox",
+                        json!({}),
+                    )
+                })
+                .collect();
+            json!({"state":"s","list":rows})
+        })
+        .on("Email/set", |args| json!({"updated":args["update"]}));
+    let cache = cache().await;
+    let identity = me();
+    let set = rules(vec![rule("x", vec![from_bank()], vec![Action::Star])]);
+    let run = Run {
+        client: &client,
+        cache: &cache,
+        account_id: ACCOUNT,
+        identity: &identity,
+        rules: &set,
+    };
+    let sorted = sort_new(&run, &["M1".into(), "M2".into(), "M3".into()])
+        .await
+        .expect("fixture");
+    assert_eq!(sorted.done.len(), 3);
+    let sizes: Vec<_> = fake
+        .args("Email/set")
+        .iter()
+        .map(|a| a["update"].as_object().expect("fixture").len())
+        .collect();
+    assert_eq!(sizes, [2, 1], "maxObjectsInSet is two");
+}

@@ -181,9 +181,13 @@ async fn a_failure_in_a_later_batch_keeps_the_batches_before_it() {
     );
     assert_eq!(in_inbox(&cache).await, 1);
 
-    sync_email_changes(&client, &cache, ACCOUNT)
+    let EmailChanges::Applied { created, .. } = sync_email_changes(&client, &cache, ACCOUNT)
         .await
-        .expect("resumes from e2");
+        .expect("resumes from e2")
+    else {
+        panic!("not applied")
+    };
+    assert_eq!(created, ["M1", "M2"], "both pages reach the sorting rules");
     assert_eq!(email_state(&cache).await.as_deref(), Some("e3"));
     assert_eq!(in_inbox(&cache).await, 2);
     let since: Vec<_> = fake
@@ -409,4 +413,42 @@ async fn a_sync_that_lands_after_its_account_is_removed_writes_nothing() {
         .await
         .expect("state");
     assert_eq!(state, None);
+}
+
+#[tokio::test]
+async fn first_page_cannot_skip_a_concurrent_delivery() {
+    use crate::engine::threads::threads_page;
+    let fake = FakeJmap::start().await;
+    let cache = CacheHandle::open_in_memory().expect("open");
+    cache
+        .save_folders(ACCOUNT.into(), vec![folder("inbox")])
+        .await
+        .expect("folders");
+    // Empty mailbox at query time. M1 arrives before either dependent
+    // get, so their lists are empty but their states include M1.
+    fake.on(
+        "Email/query",
+        |_| json!({ "queryState": "q", "ids": [], "position": 0 }),
+    )
+    .on("Email/get", |args| {
+        let state = if args["ids"] == json!([]) { "e1" } else { "e2" };
+        json!({ "state": state, "list": [], "notFound": [] })
+    })
+    .on("Thread/get", |_| json!({ "state": "t", "list": [] }));
+    let client = fake.client();
+    let first = threads_page(&client, &cache, ACCOUNT, "inbox", None, 50)
+        .await
+        .expect("first page");
+    assert!(first.threads.is_empty());
+    assert_eq!(email_state(&cache).await.as_deref(), Some("e1"));
+    changes(&fake, &[("e1", "e2", &["M1"], false)]);
+    emails(&fake);
+    sync_email_changes(&client, &cache, ACCOUNT)
+        .await
+        .expect("refresh");
+    let page = threads_page(&client, &cache, ACCOUNT, "inbox", None, 50)
+        .await
+        .expect("refreshed page");
+    assert_eq!(page.threads.len(), 1);
+    assert_eq!(page.threads[0].latest.email_id, "M1");
 }

@@ -3,12 +3,11 @@
 //! Handles batched method calls and error classification; blobs are `blob.rs`.
 //! All JMAP operations go through `JmapClient`.
 
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 use tokio::sync::{Mutex, RwLock};
-
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 /// Capabilities URN constants.
 pub(crate) const CAP_CORE: &str = "urn:ietf:params:jmap:core";
@@ -133,6 +132,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// (sleep and wake, a network change) on a transfer with nothing to read.
 const TCP_KEEPALIVE: Duration = Duration::from_secs(30);
 
+mod baseline;
 pub(crate) mod renewal;
 mod resend;
 pub(crate) use renewal::Renewal;

@@ -50,6 +50,7 @@ pub(super) const STEPS: &[Step] = &[
     // which bodies had any can't be told: every one is rendered again.
     ("re-render bodies: hidden elements", invalidate_bodies),
     ("removed_accounts", super::accounts::mark_in_cache),
+    ("pending_sort", super::pending_sort::create_table),
 ];
 
 /// The drafts database's migrations (#10), attached as `drafts`. Same rule:

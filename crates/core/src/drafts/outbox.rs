@@ -186,6 +186,14 @@ async fn drain_at(
                     .await?;
                 drained.failed.push((id, error));
             }
+            Err(SendError::CopyChanged(copy)) => {
+                let error = SendError::CopyChanged(String::new()).to_string();
+                log::warn!("Send of {}: its copy {copy} changed", id.as_str());
+                cache
+                    .outbox_fail_copy_changed(id.clone(), claim.at(), error.clone(), copy)
+                    .await?;
+                drained.failed.push((id, error));
+            }
             Err(e) if retries(&e) => {
                 let tried = attempts.iter().find(|(i, _)| *i == id).map_or(0, |a| a.1) + 1;
                 let next_at = now_ms() + backoff(tried);
@@ -241,6 +249,10 @@ async fn send_one(
         &saved.sync
         && already_sent(client, cache, id, server_email_id, mailboxes).await?
     {
+        // A previous version may have gone out while local edits were pending.
+        if matches!(saved.sync, DraftSync::Behind { .. }) {
+            return Err(SendError::CopyChanged(server_email_id.clone()));
+        }
         log::info!("{} was already sent (copy {server_email_id})", id.as_str());
         cache.discard_draft(id.clone()).await?;
         return Ok(Sent::Sent);
@@ -257,8 +269,8 @@ async fn send_one(
         cache.save_draft(draft).await?;
     }
     let pushed = push_for_sending(client, cache, id, identities, mailboxes).await?;
-    // The copy's submissions and the server's EmailSubmission state, read
-    // before renewing; the submission is made only in that state (#266).
+    // Read the state before checking submissions. The guarded set then
+    // catches even a submission that landed during that check (#266, #385).
     // Two sends of it can race: one stalled past its claim (an app
     // suspended after renewing) and the drain that took the claim over.
     // Whichever lands second is refused (stateMismatch), and requeued; the

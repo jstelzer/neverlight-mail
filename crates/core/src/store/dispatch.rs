@@ -351,6 +351,7 @@ fn run(conn: &Connection, cmd: CacheCmd) {
             ));
         }
         CacheCmd::DeltaEmailBatch {
+            created,
             account_id,
             remove_ids,
             messages,
@@ -365,6 +366,7 @@ fn run(conn: &Connection, cmd: CacheCmd) {
                 &messages,
                 &since,
                 &state,
+                created,
             ));
         }
         CacheCmd::ExpirePendingOps {

@@ -154,3 +154,48 @@ fn a_cache_that_cant_take_a_step_is_set_aside() {
     assert!(aside, "the damaged cache is set aside");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn unfinished_sorting_survives_reopening_until_the_last_page() {
+    use crate::engine::store::{BatchCreated, BatchSaved, StateBase};
+    let dir = temp_dir();
+    {
+        let cache = CacheHandle::open_in(&dir, "t").expect("open");
+        cache
+            .delta_email_batch(
+                ACCOUNT.into(),
+                vec![],
+                vec![],
+                StateBase(None),
+                "e1".into(),
+                BatchCreated::More(vec!["keep".into(), "gone".into()]),
+            )
+            .await
+            .expect("first page");
+    }
+    let cache = CacheHandle::open_in(&dir, "t").expect("reopen");
+    let last = |since: &str, state: &str| {
+        cache.delta_email_batch(
+            ACCOUNT.into(),
+            vec!["gone".into()],
+            vec![],
+            StateBase(Some(since.into())),
+            state.into(),
+            BatchCreated::Last(vec![]),
+        )
+    };
+    assert!(matches!(
+        last("stale", "e2").await.expect("stale"),
+        BatchSaved::Stale
+    ));
+    let BatchSaved::Written(ids) = last("e1", "e2").await.expect("last page") else {
+        panic!("stale last page");
+    };
+    assert_eq!(ids, ["keep"]);
+    let BatchSaved::Written(ids) = last("e2", "e3").await.expect("next sync") else {
+        panic!("stale next sync");
+    };
+    assert!(ids.is_empty(), "already handed off");
+    drop(cache);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -8,6 +8,7 @@ use neverlight_mail_core::error::Failure;
 use neverlight_mail_core::models::Folder;
 use neverlight_mail_core::policy::{Doing, Finish, REFRESH_STUCK_AFTER, RefreshDecision, Urgency};
 
+use crate::app::accounts::inbox_index;
 use crate::app::sync::mark_refresh_account_complete;
 use crate::app::{AppModel, ConnectionState, Message, Phase};
 
@@ -36,11 +37,7 @@ impl AppModel {
         if self.active_account.is_some() {
             return Task::none();
         }
-        let Some(fi) = self.accounts[idx]
-            .folders
-            .iter()
-            .position(|f| f.path == "INBOX")
-        else {
+        let Some(fi) = inbox_index(&self.accounts[idx].folders) else {
             return Task::none();
         };
         self.active_account = Some(idx);
@@ -105,10 +102,7 @@ impl AppModel {
         // Auto-select INBOX if this is the active account and no folder selected
         if self.active_account == Some(idx)
             && self.selected_folder.is_none()
-            && let Some(fi) = self.accounts[idx]
-                .folders
-                .iter()
-                .position(|f| f.path == "INBOX")
+            && let Some(fi) = inbox_index(&self.accounts[idx].folders)
         {
             self.selected_folder = Some(fi);
             self.selected_mailbox_id = Some(self.accounts[idx].folders[fi].mailbox_id.clone());
@@ -116,11 +110,7 @@ impl AppModel {
         }
         if self.active_account.is_none() {
             self.active_account = Some(idx);
-            if let Some(fi) = self.accounts[idx]
-                .folders
-                .iter()
-                .position(|f| f.path == "INBOX")
-            {
+            if let Some(fi) = inbox_index(&self.accounts[idx].folders) {
                 self.selected_folder = Some(fi);
                 self.selected_mailbox_id = Some(self.accounts[idx].folders[fi].mailbox_id.clone());
                 self.selected_folder_evicted = false;

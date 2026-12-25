@@ -102,8 +102,7 @@ extension MailState {
     }
 
     func totalInboxUnread() -> Int {
-        foldersByAccount.values.flatMap { $0 }
-            .filter { $0.name.uppercased() == "INBOX" }
+        foldersByAccount.values.compactMap(FolderInfo.inbox)
             .reduce(0) { $0 + Int($1.unreadCount) }
     }
 
