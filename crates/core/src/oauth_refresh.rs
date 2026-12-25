@@ -10,9 +10,9 @@
 //! - the refresh token read from where it's stored now, not from the copy
 //!   loaded at startup, which a refresh since may have superseded;
 //! - a new refresh token stored before the access token is used, and only
-//!   over the token it replaces: a sign-in stores its token without the
-//!   lock, and one made while a renewal waited stays (#277,
-//!   `tla/Auth.tla`);
+//!   over the token it replaces: a sign-in doesn't wait for a renewal, and
+//!   one made while a renewal waited stays (#277, `tla/Auth.tla`). The look
+//!   and the store are one step (`SecretStore::lock`);
 //! - a refresh token the server refused (`invalid_grant`, `invalid_client`)
 //!   discarded, so the account asks for a new sign-in instead of trying it
 //!   again; but only if it's still the stored one. If another was stored
@@ -136,6 +136,7 @@ fn store_over(
     current: &str,
     new: &str,
 ) -> Result<(), ConnectError> {
+    let _held_still = store.lock(account_id).map_err(ConnectError::TokenStore)?;
     match store.get(account_id).map_err(ConnectError::TokenStore)? {
         Some(now) if now == current => {
             store
@@ -204,7 +205,9 @@ fn give_up(
     refused: &str,
     e: OAuthError,
 ) -> ConnectError {
-    let still_stored = matches!(store.get(account_id), Ok(Some(now)) if now == refused);
+    let held_still = store.lock(account_id);
+    let still_stored =
+        held_still.is_ok() && matches!(store.get(account_id), Ok(Some(now)) if now == refused);
     if revoked(&e)
         && still_stored
         && let Err(why) = store.discard(account_id)

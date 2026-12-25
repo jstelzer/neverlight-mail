@@ -2,7 +2,12 @@
 //! account as stored.
 
 use super::model::SetupModel;
+use crate::engine::account_identity::same_server;
 use crate::engine::config::{FileAccountConfig, HistorySync, PasswordBackend};
+
+/// An account never moves to another server.
+pub(super) const OTHER_SERVER: &str =
+    "An account stays on its server; add the one on the other server as a new account";
 
 impl SetupModel {
     /// Validate the current fields. Returns `None` if valid, `Some(error)` if not.
@@ -61,6 +66,11 @@ impl SetupModel {
             PasswordBackend::Keyring | PasswordBackend::Plaintext { .. } => {
                 if username.is_empty() {
                     return Some("Username is required".into());
+                }
+                // Its drafts and outbox belong to the mailbox it has now, and
+                // another server can use the same account id for another.
+                if !same_server(&existing.jmap_url, jmap_url) {
+                    return Some(OTHER_SERVER.into());
                 }
                 let creds_changed = existing.jmap_url != jmap_url || existing.username != username;
                 if creds_changed && self.token.is_empty() {

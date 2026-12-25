@@ -3,6 +3,7 @@
 //! the user confirmed. Declared in `declarations/setup.rs`.
 
 use super::error::guarded;
+use neverlight_mail_core::account_identity::confirm_mailbox;
 use neverlight_mail_core::setup::{
     self, AccountChoices, Credential, OAuthGrant, SignIn, Verified, VerifiedReauth,
     parse_email_list,
@@ -121,6 +122,28 @@ pub async fn ffi_reauth_verify(
         }
     })
     .await
+}
+
+impl FfiVerifiedReauth {
+    pub fn question(&self) -> Option<String> {
+        self.reauth.question()
+    }
+}
+
+pub fn ffi_reauth_confirm(reauth: &FfiVerifiedReauth) -> FfiVerifiedReauth {
+    FfiVerifiedReauth {
+        account_id: reauth.account_id.clone(),
+        reauth: reauth.reauth.clone().confirmed(),
+    }
+}
+
+/// The user said yes to the question a connect stopped to ask.
+pub fn ffi_confirm_mailbox(
+    account_id: String,
+    question: String,
+) -> Result<FfiSavedAccount, FfiError> {
+    confirm_mailbox(&account_id, &question)?;
+    Ok(FfiSavedAccount { account_id })
 }
 
 pub fn ffi_reauth_save(reauth: &FfiVerifiedReauth) -> Result<FfiSavedAccount, FfiError> {

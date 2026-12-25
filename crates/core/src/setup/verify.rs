@@ -8,7 +8,9 @@ use std::fmt;
 use std::path::Path;
 
 use super::validate::validate_jmap_url;
-use crate::engine::account_identity::{NewAccount, ServerIdentity, ensure_new, ensure_same};
+use crate::engine::account_identity::{
+    Known, NewAccount, ServerIdentity, Unconfirmed, ensure_new, ensure_same,
+};
 use crate::engine::config::{AuthBackend, FileAccountConfig, MultiAccountFileConfig, config_dir};
 use crate::engine::error::Failure;
 use crate::engine::session::JmapSession;
@@ -175,6 +177,15 @@ pub struct VerifiedReauth {
     pub(super) jmap_url: String,
     pub(super) identity: ServerIdentity,
     pub(super) grant: OAuthGrant,
+    asked: Asked,
+}
+
+/// Whether the user must say that the mailbox is the account's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Asked {
+    NoNeed,
+    ToAsk(Unconfirmed),
+    Confirmed,
 }
 
 impl fmt::Debug for VerifiedReauth {
@@ -184,13 +195,35 @@ impl fmt::Debug for VerifiedReauth {
 }
 
 impl VerifiedReauth {
+    /// What to ask before saving, when the account has nothing to tell
+    /// whose mailbox it should open.
+    pub fn question(&self) -> Option<String> {
+        match &self.asked {
+            Asked::ToAsk(ask) => Some(ask.question()),
+            Asked::NoNeed | Asked::Confirmed => None,
+        }
+    }
+
+    /// The user said yes to [`question`](Self::question).
+    pub fn confirmed(self) -> Self {
+        Self {
+            asked: Asked::Confirmed,
+            ..self
+        }
+    }
+
     /// Whether it's still for `account` as the config file has it.
     pub(super) fn check(&self, account: &FileAccountConfig) -> Result<(), String> {
         let browser = matches!(account.auth, AuthBackend::OAuth { .. });
         if !browser || account.jmap_url != self.jmap_url {
             return Err("The account changed during the sign-in; sign in again".into());
         }
-        ensure_same(account, &self.identity).map_err(|e| e.to_string())
+        match ensure_same(account, &self.identity).map_err(|e| e.to_string())? {
+            Known::Unconfirmed if self.asked != Asked::Confirmed => {
+                Err("Nobody confirmed that this is the account's mailbox".into())
+            }
+            Known::Unconfirmed | Known::Same => Ok(()),
+        }
     }
 }
 
@@ -216,12 +249,16 @@ pub(super) async fn verify_reauth_in(
     let identity = ServerIdentity::fetch_with_token(&account.jmap_url, &grant.access_token)
         .await
         .map_err(|e| VerifyError::SignIn(Failure::from(e)))?;
-    let reauth = VerifiedReauth {
+    let asked = match ensure_same(account, &identity) {
+        Ok(Known::Same) => Asked::NoNeed,
+        Ok(Known::Unconfirmed) => Asked::ToAsk(Unconfirmed::new(account, &identity)),
+        Err(e) => return Err(VerifyError::Invalid(e.to_string())),
+    };
+    Ok(VerifiedReauth {
         account_id: account_id.to_owned(),
         jmap_url: account.jmap_url.clone(),
         identity,
         grant,
-    };
-    reauth.check(account).map_err(VerifyError::Invalid)?;
-    Ok(reauth)
+        asked,
+    })
 }

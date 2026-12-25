@@ -20,13 +20,18 @@ struct PushAccess: Equatable, Sendable {
 }
 
 extension MailStore {
-    /// Subscribe every connected account to `endpoint`, keeping each one's
-    /// subscription that `verified` names where it still fits.
-    func pushSubscribeAll(endpoint: String, keys: PushKeys, verified: [String: String]) async -> [String:
+    func connectedIds() -> Set<String> { Set(sessions.keys) }
+
+    /// Subscribe every connected account to `endpoint` with its own key,
+    /// keeping each one's subscription that `verified` names where it still
+    /// fits.
+    func pushSubscribeAll(endpoint: String, keys: [String: PushKeys], verified: [String: String]) async -> [String:
         PushAccountState]
     {
         var states: [String: PushAccountState] = [:]
         for (accountId, session) in sessions {
+            // Connected since the keys were made: the next pass has it.
+            guard let keys = keys[accountId] else { continue }
             let target = FfiPushTarget(
                 device_client_id: RustString(keys.deviceClientId),
                 url: RustString(endpoint),
@@ -92,11 +97,6 @@ extension MailStore {
             authorization: access.authorization.toString(),
             validUntil: access.valid_until.flatMap { try? Date($0.toString(), strategy: .iso8601) }
         )
-    }
-
-    /// Each connected account's id on its server, which its notices name.
-    func pushServerAccountIds() -> [String: String] {
-        sessions.mapValues { $0.push_account_id().toString() }
     }
 
     nonisolated static func pushState(_ subscribed: FfiSubscribed) -> PushAccountState {

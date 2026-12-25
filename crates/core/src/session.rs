@@ -66,6 +66,7 @@ impl JmapSession {
         config: &AccountConfig,
     ) -> Result<(Self, JmapClient), ConnectError> {
         use crate::engine::config::AuthMethod;
+        crate::engine::account_identity::forget_unconfirmed(&config.id);
         let result = match &config.auth {
             AuthMethod::AppPassword { token } => {
                 Self::connect_with_app_password(&config.jmap_url, &config.username, token).await
@@ -117,14 +118,20 @@ impl JmapSession {
 
     /// Compare discovered capabilities against config; update the file if
     /// stale. First checks who the server says the account is, and records
-    /// it (#26): another mailbox is refused.
+    /// it (#26): another mailbox is refused, and one nothing can tell by
+    /// waits for the user.
     fn maybe_heal_capabilities(
         dir: &Path,
         config: &AccountConfig,
         pair: (Self, JmapClient),
     ) -> Result<(Self, JmapClient), ConnectError> {
         let (ref session, _) = pair;
-        crate::engine::account_identity::settle(dir, &config.id, &ServerIdentity::of(session))?;
+        crate::engine::account_identity::settle(
+            dir,
+            &config.id,
+            &config.jmap_url,
+            &ServerIdentity::of(session),
+        )?;
         let stale_push = config.capabilities.supports_push != session.supports_push;
         let stale_submission =
             config.capabilities.supports_submission != session.supports_submission;

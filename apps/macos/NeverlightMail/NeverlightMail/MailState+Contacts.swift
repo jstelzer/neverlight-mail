@@ -45,19 +45,25 @@ extension MailState {
         contactsSyncing.insert(accountId)
         defer { contactsSyncing.remove(accountId) }
         do {
-            switch try await store.syncContacts(accountId: accountId) {
-            case .Synced: contactsOffered.insert(accountId)
-            case .NotOffered: contactsOffered.remove(accountId)
-            }
+            setContactsOffered(try await store.syncContacts(accountId: accountId) == .Synced, accountId)
         } catch MailStoreError.noSession {
             // Connecting syncs them.
         } catch {
             // The cached contacts stay, and the book with them where offered.
             if (try? await store.contactsOffered(accountId: accountId)) == true {
-                contactsOffered.insert(accountId)
+                setContactsOffered(true, accountId)
             }
             Self.logger.warning(
                 "Syncing contacts for \(accountId, privacy: .public) failed: \(errorMessage(error))")
+        }
+    }
+
+    /// What a sync found, unless the account was removed meanwhile.
+    func setContactsOffered(_ offered: Bool, _ accountId: String) {
+        if offered, !removedAccounts.contains(accountId) {
+            contactsOffered.insert(accountId)
+        } else {
+            contactsOffered.remove(accountId)
         }
     }
 

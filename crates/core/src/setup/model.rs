@@ -14,6 +14,10 @@ pub enum SetupStep {
     SignIn,
     Verifying,
     Confirm(Box<Verified>),
+    /// A re-authorization of an account with nothing to tell whose mailbox
+    /// it should open: `SetupModel::question` asks, Submit is yes, Back is
+    /// another sign-in.
+    ConfirmReauth(Box<VerifiedReauth>),
 }
 
 /// UI-agnostic setup state. Frontends read fields for rendering and call
@@ -85,6 +89,18 @@ impl SetupModel {
                 active_field: FieldId::Token, // no editable fields, but need a default
                 error: Some(error.clone()),
             },
+            ConfigNeedsInput::ConfirmMailbox(_) => Self {
+                request,
+                step: SetupStep::SignIn,
+                label: String::new(),
+                jmap_url: String::new(),
+                username: String::new(),
+                token: String::new(),
+                email: String::new(),
+                history_sync: HistorySync::Off,
+                active_field: FieldId::Label, // no editable fields
+                error: None,
+            },
         }
     }
 
@@ -121,7 +137,18 @@ impl SetupModel {
             SetupRequest::Reauth { account_id, .. }
             | SetupRequest::TokenOnly { account_id, .. }
             | SetupRequest::Edit { account_id, .. } => Some(account_id),
+            SetupRequest::ConfirmMailbox(ask) => Some(&ask.account_id),
             SetupRequest::Full => None,
+        }
+    }
+
+    /// The yes-or-no question to show instead of fields: whether the
+    /// mailbox a sign-in opened is the account's. Submit is yes.
+    pub fn question(&self) -> Option<String> {
+        match (&self.request, &self.step) {
+            (SetupRequest::ConfirmMailbox(ask), _) => Some(ask.question()),
+            (_, SetupStep::ConfirmReauth(reauth)) => reauth.question(),
+            _ => None,
         }
     }
 
@@ -131,6 +158,7 @@ impl SetupModel {
             (SetupRequest::Full, SetupStep::SignIn) => "Add Account",
             (SetupRequest::Full, SetupStep::Verifying) => "Signing In…",
             (SetupRequest::Full, SetupStep::Confirm(_)) => "Confirm Account",
+            (_, SetupStep::ConfirmReauth(_)) => "Is This Your Mailbox?",
             (request, _) => request.title(),
         }
     }
@@ -141,6 +169,7 @@ impl SetupModel {
             (SetupRequest::Full, SetupStep::SignIn) => FieldId::SIGN_IN,
             (SetupRequest::Full, SetupStep::Verifying) => &[],
             (SetupRequest::Full, SetupStep::Confirm(_)) => FieldId::CONFIRM,
+            (_, SetupStep::ConfirmReauth(_)) => &[],
             (request, _) => request.editable_fields(),
         }
     }
@@ -223,7 +252,7 @@ impl SetupModel {
                 return SetupTransition::Finished(SetupOutcome::Cancelled);
             }
             SetupInput::Back => {
-                if let SetupStep::Confirm(_) = self.step {
+                if let SetupStep::Confirm(_) | SetupStep::ConfirmReauth(_) = self.step {
                     self.step = SetupStep::SignIn;
                     self.active_field = FieldId::JmapUrl;
                     self.error = None;
@@ -252,7 +281,9 @@ impl SetupModel {
                 self.error = None;
                 SetupTransition::VerifyReauth { account_id, grant }
             }
-            SetupRequest::TokenOnly { .. } | SetupRequest::Edit { .. } => SetupTransition::Continue,
+            SetupRequest::TokenOnly { .. }
+            | SetupRequest::Edit { .. }
+            | SetupRequest::ConfirmMailbox(_) => SetupTransition::Continue,
         }
     }
 
@@ -264,14 +295,25 @@ impl SetupModel {
         else {
             return SetupTransition::Continue;
         };
-        let account_id = account_id.clone();
-        let saved = match result {
-            Ok(reauth) if reauth.account_id != account_id => return SetupTransition::Continue,
-            Ok(reauth) => save_reauth(reauth),
-            Err(e) => Err(e.to_string()),
-        };
+        match result {
+            Ok(reauth) if reauth.account_id != *account_id => SetupTransition::Continue,
+            Ok(reauth) if reauth.question().is_some() => {
+                self.step = SetupStep::ConfirmReauth(Box::new(reauth));
+                SetupTransition::Continue
+            }
+            Ok(reauth) => self.save_checked_reauth(reauth),
+            Err(e) => {
+                self.step = SetupStep::SignIn;
+                self.error = Some(e.to_string());
+                SetupTransition::Continue
+            }
+        }
+    }
+
+    pub(super) fn save_checked_reauth(&mut self, reauth: VerifiedReauth) -> SetupTransition {
+        let account_id = reauth.account_id.clone();
         self.step = SetupStep::SignIn;
-        match saved {
+        match save_reauth(reauth) {
             Ok(()) => SetupTransition::Finished(SetupOutcome::Configured { account_id }),
             Err(e) => {
                 self.error = Some(e);
@@ -326,6 +368,7 @@ impl SetupRequest {
             SetupRequest::TokenOnly { .. } => "Enter API Token",
             SetupRequest::Edit { .. } => "Edit Account",
             SetupRequest::Reauth { .. } => "Re-authorize Account",
+            SetupRequest::ConfirmMailbox(_) => "Is This Your Mailbox?",
         }
     }
 }

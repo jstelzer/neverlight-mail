@@ -273,6 +273,13 @@ extension MailState {
             needsOAuthReauth = true
             trace(opId, "oauth-reauth-needed", ["accountId": reauthAccountId])
             return true
+        case .ConfirmMailbox(let accountId, let question):
+            ask(
+                MailboxQuestion(
+                    accountId: accountId.toString(), text: question.toString(), asked: .connecting))
+            status = "Is this your mailbox?"
+            trace(opId, "mailbox-question", ["accountId": accountId.toString()])
+            return true
         default:
             return false
         }
@@ -364,16 +371,7 @@ extension MailState {
             let reauth = try await ffi_reauth_verify(
                 accountId, grant, tokens.access_token.toString(), tokens.refresh_token.toString())
 
-            // Only once the new sign-in worked: its push subscription is the
-            // old credential's (#366).
-            let leftBehind = await releasePushSubscription(beforeReplacing: accountId)
-            status = "Updating credentials..."
-            _ = try ffi_reauth_save(reauth)
-            await newCredentialStored(accountId)
-
-            needsOAuthReauth = false
-            await connect()
-            if let leftBehind { status = leftBehind }
+            try await finishReauth(reauth, accountId: accountId)
         } catch let error as ASWebAuthenticationSessionError
             where error.code == .canceledLogin
         {

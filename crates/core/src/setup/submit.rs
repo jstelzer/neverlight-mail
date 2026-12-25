@@ -4,11 +4,12 @@
 use super::form::{SetupOutcome, SetupTransition};
 use super::model::{SetupModel, SetupStep};
 use super::request::SetupRequest;
-use super::save::{AccountChoices, keep_or_forget, save_new_account};
-use super::validate::parse_email_list;
+use super::save::{AccountChoices, save_new_account};
+use super::validate::{OTHER_SERVER, parse_email_list};
+use crate::engine::account_identity::same_server;
 use crate::engine::config::{FileAccountConfig, MultiAccountFileConfig, PasswordBackend};
 use crate::engine::keyring::password_key;
-use crate::engine::secrets::{APP_PASSWORDS, SecretStore, store_app_password};
+use crate::engine::secrets::{APP_PASSWORDS, SecretStore, store_for};
 
 impl SetupModel {
     pub(super) fn try_submit(&mut self) -> SetupTransition {
@@ -24,24 +25,25 @@ impl SetupModel {
                     return SetupTransition::Continue;
                 }
 
-                let Ok(Some(mut multi)) = MultiAccountFileConfig::load() else {
-                    self.error = Some("Could not load existing config".into());
-                    return SetupTransition::Continue;
-                };
-                let mut account = match multi.account_mut(account_id) {
-                    Ok(account) => account.clone(),
-                    Err(e) => {
-                        self.error = Some(e);
-                        return SetupTransition::Continue;
+                let current = |multi: &mut MultiAccountFileConfig| {
+                    let account = multi.account_mut(account_id)?;
+                    if account.jmap_url != *jmap_url || account.username != *username {
+                        return Err("The account changed; try again".to_string());
                     }
-                };
-                account.jmap_url = jmap_url.clone();
-                account.username = username.clone();
-                account.auth = store_token(username, jmap_url, &self.token);
-                let saved = keep_or_forget(&account, |multi| {
-                    multi.account_mut(account_id)?.auth = account.auth.clone();
                     Ok(())
-                });
+                };
+                let key = password_key(username, jmap_url);
+                let saved = MultiAccountFileConfig::load()
+                    .and_then(|multi| current(&mut multi.unwrap_or_default()))
+                    .and_then(|()| {
+                        store_for(&*APP_PASSWORDS, &key, &self.token, || {
+                            MultiAccountFileConfig::update(|multi| {
+                                current(multi)?;
+                                multi.account_mut(account_id)?.auth = PasswordBackend::Keyring;
+                                Ok(())
+                            })
+                        })
+                    });
                 if let Err(e) = saved {
                     self.error = Some(e);
                     return SetupTransition::Continue;
@@ -62,7 +64,7 @@ impl SetupModel {
                     self.error = None;
                     SetupTransition::Verify(sign_in)
                 }
-                SetupStep::Verifying => SetupTransition::Continue,
+                SetupStep::Verifying | SetupStep::ConfirmReauth(_) => SetupTransition::Continue,
                 SetupStep::Confirm(verified) => {
                     let choices = AccountChoices {
                         label: self.label.clone(),
@@ -113,8 +115,7 @@ impl SetupModel {
                 .find(|l| !l.is_empty())
                 .unwrap_or_default()
                 .to_string();
-                let new_token = (!self.token.is_empty())
-                    .then(|| store_token(&username, &jmap_url, &self.token));
+                let key = password_key(&username, &jmap_url);
                 let edited = FileAccountConfig {
                     label,
                     jmap_url,
@@ -124,16 +125,15 @@ impl SetupModel {
                     ..existing.clone()
                 };
 
-                let saved = match new_token {
-                    Some(auth) => {
-                        let edited = FileAccountConfig { auth, ..edited };
-                        keep_or_forget(&edited, |multi| {
+                let saved = match self.token.is_empty() {
+                    false => store_for(&*APP_PASSWORDS, &key, &self.token, || {
+                        MultiAccountFileConfig::update(|multi| {
                             let before = apply_edit(multi, &edited)?;
-                            multi.account_mut(&edited.id)?.auth = edited.auth.clone();
+                            multi.account_mut(&edited.id)?.auth = PasswordBackend::Keyring;
                             Ok((before, multi.accounts.clone()))
                         })
-                    }
-                    None => MultiAccountFileConfig::update(|multi| {
+                    }),
+                    true => MultiAccountFileConfig::update(|multi| {
                         let before = apply_edit(multi, &edited)?;
                         Ok((before, multi.accounts.clone()))
                     }),
@@ -151,7 +151,21 @@ impl SetupModel {
                 })
             }
 
+            SetupRequest::ConfirmMailbox(ask) => match ask.confirm() {
+                Ok(()) => SetupTransition::Finished(SetupOutcome::Configured {
+                    account_id: ask.account_id.clone(),
+                }),
+                Err(e) => {
+                    self.error = Some(e);
+                    SetupTransition::Continue
+                }
+            },
+
             SetupRequest::Reauth { .. } => {
+                if let SetupStep::ConfirmReauth(reauth) = &self.step {
+                    let reauth = (**reauth).clone().confirmed();
+                    return self.save_checked_reauth(reauth);
+                }
                 // Reauth is driven by the frontend's OAuth flow, not the form.
                 // Submit is a no-op; the frontend should trigger OAuth and call
                 // `complete_reauth()` with the new tokens.
@@ -170,6 +184,9 @@ fn apply_edit(
     edited: &FileAccountConfig,
 ) -> Result<FileAccountConfig, String> {
     let account = multi.account_mut(&edited.id)?;
+    if !same_server(&account.jmap_url, &edited.jmap_url) {
+        return Err(OTHER_SERVER.into());
+    }
     let before = account.clone();
     account.label.clone_from(&edited.label);
     account.jmap_url.clone_from(&edited.jmap_url);
@@ -179,7 +196,7 @@ fn apply_edit(
     Ok(before)
 }
 
-/// After an edit moved a token account to a new server or username (with
+/// After an edit gave a token account a new username (with
 /// a new token, stored under the new key), discard the token stored under
 /// the old one (#154), unless another account still signs in with it.
 /// `accounts` are as saved; `before` is the edited account as it was.
@@ -200,16 +217,10 @@ pub(super) fn retire_old_token(
     if accounts.iter().any(|a| key(a).as_ref() == Some(&old)) {
         return; // Unchanged, or another account's too.
     }
-    if let Err(e) = store.discard(&old) {
+    let discarded = store.lock(&old).and_then(|_held_still| store.discard(&old));
+    if let Err(e) = discarded {
         log::warn!("Couldn't delete the token the account used before its edit: {e}");
     }
-}
-
-/// Store a token: the keyring, else memory for this run, never the config
-/// file (`secrets`). The account's backend is `keyring` either way.
-pub fn store_token(username: &str, jmap_url: &str, token: &str) -> PasswordBackend {
-    store_app_password(username, jmap_url, token);
-    PasswordBackend::Keyring
 }
 
 #[cfg(test)]

@@ -141,7 +141,7 @@ final class FfiBoundaryTests: XCTestCase {
     }
 
     func testEveryErrorCaseArrivesWithItsFields() {
-        XCTAssertEqual(ffi_fixture_error_count(), 8)
+        XCTAssertEqual(ffi_fixture_error_count(), 9)
         for index in 0..<ffi_fixture_error_count() {
             XCTAssertThrowsError(try ffi_fixture_error(index), "case \(index)") { error in
                 guard let ffi = error as? FfiError else {
@@ -167,6 +167,9 @@ final class FfiBoundaryTests: XCTestCase {
         case (3, .Reconnect(let text)), (4, .RetryLater(let text)), (5, .Resync(let text)),
             (6, .Failed(let text)), (7, .NeedsCredentials(let text)):
             XCTAssertEqual(text.toString(), message)
+        case (8, .ConfirmMailbox(let accountId, let question)):
+            XCTAssertEqual(accountId.toString(), "acct")
+            XCTAssertEqual(question.toString(), message)
         default:
             XCTFail("case \(index) arrived as \(error)")
         }

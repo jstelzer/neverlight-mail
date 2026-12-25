@@ -136,10 +136,4 @@ final class InboxCheckTests: XCTestCase {
         }
         XCTAssertEqual(outcome, .newInboxMail(1))
     }
-
-    func testSeveralAccountsSoundIfAnyHasNewInboxMail() {
-        XCTAssertEqual(InboxCheck.combined([.nothingNew, .newInboxMail(2), .couldNotCheck("x")]), .newInboxMail(2))
-        XCTAssertEqual(InboxCheck.combined([.nothingNew, .couldNotCheck("x")]), .couldNotCheck("x"))
-        XCTAssertEqual(InboxCheck.combined([.nothingNew, .nothingNew]), .nothingNew)
-    }
 }

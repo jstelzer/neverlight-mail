@@ -6,6 +6,9 @@ extension MailStore {
     }
 
     func connectAll() async throws -> MailStoreConnectResult {
+        // Stored mail an earlier removal couldn't delete. What fails is
+        // logged, and tried again by the next connect.
+        _ = try? await ffi_finish_removals()
         let accountList = try ffi_resolve_accounts()
         accounts = Self.convertAccounts(accountList).filter { !removedAccounts.contains($0.id) }
         let accountIds = Set(accounts.map(\.id))
@@ -55,9 +58,7 @@ extension MailStore {
                 let folderList = try await sess.fetch_folders()
                 let liveFolders = Self.convertFolders(folderList, accountId: account.id)
                 keep(liveFolders, for: account.id)
-                // Drafts saved offline or before the app quit go up to Drafts.
-                // A failure leaves them saved here for the next connect.
-                Task { _ = try? await sess.push_pending_drafts() }
+                startDraftUpload(of: account.id) { _ = try? await sess.push_pending_drafts() }
             } catch {
                 guard !removedAccounts.contains(account.id) else { continue }
                 errors.append(
@@ -83,6 +84,16 @@ extension MailStore {
             selectedFolder: selectedFolder,
             errors: errors
         )
+    }
+
+    /// Drafts saved offline or before the app quit go up to Drafts. A failure
+    /// leaves them saved here for the next connect. Never for an account
+    /// removed while it connected; one removed later stops it in the bridge.
+    @discardableResult
+    func startDraftUpload(of accountId: String, _ upload: @escaping @Sendable () async -> Void) -> Bool {
+        guard !removedAccounts.contains(accountId) else { return false }
+        Task { await upload() }
+        return true
     }
 
     /// Connect the account again. Nil once connected; otherwise why not, for

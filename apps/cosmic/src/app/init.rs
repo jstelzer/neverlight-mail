@@ -52,6 +52,12 @@ impl AppModel {
         );
         let title_task = app.set_window_title("Nevermail".into());
         let mut tasks = vec![title_task];
+        if let Some(cache) = cache.clone() {
+            tasks.push(cosmic::task::future(async move {
+                neverlight_mail_core::config::finish_removals(&cache).await;
+                Message::Noop
+            }));
+        }
 
         // Resolve config: env → file+keyring → show dialog
         match neverlight_mail_core::config::resolve_all_accounts() {
@@ -90,6 +96,7 @@ impl AppModel {
                     ConfigNeedsInput::OAuthReauth { .. } => {
                         "Authorization expired — re-authorize to reconnect"
                     }
+                    ConfigNeedsInput::ConfirmMailbox(_) => "Is this your mailbox?",
                 };
                 app.setup_model = Some(SetupModel::from_config_needs(needs));
                 app.status_message = status.into();

@@ -19,6 +19,9 @@ pub(crate) struct Fake {
     vault: Mutex<Option<HashMap<String, String>>>,
     vault_unreadable: std::sync::atomic::AtomicBool,
     when_stored: Mutex<Option<WhenStored>>,
+    /// The host has no keyring at all.
+    pub(crate) no_keyring: std::sync::atomic::AtomicBool,
+    pub(crate) lock_dir: Option<PathBuf>,
 }
 
 impl Fake {
@@ -52,6 +55,12 @@ impl Fake {
 }
 
 impl Backing for &Fake {
+    fn keyring_missing(&self) -> bool {
+        self.no_keyring.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    fn lock_dir(&self) -> Option<PathBuf> {
+        self.lock_dir.clone()
+    }
     fn keyring_get(&self, id: &str) -> Result<Option<String>, String> {
         self.is_broken()?;
         Ok(self.keyring.lock().unwrap().get(id).cloned())
@@ -300,4 +309,35 @@ fn a_shut_vault_leaves_it_to_the_keyring() {
     let stored = Stored::new(&fake);
     stored.set("a", "r1").unwrap();
     assert_eq!(stored.get("a").unwrap().as_deref(), Some("r1"));
+}
+
+/// Wherever it was, a save that fails leaves the credential as it was.
+#[test]
+fn a_failed_save_puts_back_exactly_what_was_stored() {
+    let failed = |stored: &Stored<&Fake>, key: &str| {
+        store_for(stored, key, "new", || Err::<(), _>("disk full".to_string())).unwrap_err();
+    };
+    let fake = Fake::default();
+    fake.open_vault();
+    let stored = Stored::new(&fake);
+    stored.set("a", "in-keyring").unwrap();
+    fake.broken(true);
+    stored.set("b", "in-vault").unwrap();
+    fake.broken(false);
+
+    for key in ["a", "b", "none"] {
+        failed(&stored, key);
+    }
+    let restarted = Stored::new(&fake);
+    assert_eq!(restarted.get("a").unwrap().as_deref(), Some("in-keyring"));
+    assert_eq!(fake.in_vault("b").as_deref(), Some("in-vault"));
+    assert_eq!(restarted.get("none"), Ok(None));
+
+    // No keyring: only memory.
+    let bare = Fake::default();
+    bare.broken(true);
+    let stored = Stored::new(&bare);
+    stored.set("a", "old").unwrap();
+    failed(&stored, "a");
+    assert_eq!(stored.get("a").unwrap().as_deref(), Some("old"));
 }

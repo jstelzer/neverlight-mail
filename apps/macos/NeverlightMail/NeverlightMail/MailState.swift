@@ -31,6 +31,8 @@ final class MailState {
     var foldersByAccount: [String: [FolderInfo]] = [:]
     /// Accounts removed in this run (`forgetAccount`).
     @ObservationIgnored var removedAccounts: Set<String> = []
+    /// Deletes an account from the config and the cache; a test's own there.
+    @ObservationIgnored var accountRemover: (String) async throws -> FfiRemoval = { try await ffi_remove_account($0) }
     /// The list: thread rows of the selected folder, or search hits.
     var messages: [MessageInfo] = [] {
         didSet { dropSelectedNotListed() }
@@ -144,7 +146,8 @@ final class MailState {
     /// Each account's subscriptions as its server lists them (#366): the
     /// Notifications pane's "On the server".
     var serverSubscriptions: [String: ServerSubscriptions] = [:]
-    @ObservationIgnored let pushPreferences = PushPreferences()
+    @ObservationIgnored var pushPreferences = PushPreferences()
+    @ObservationIgnored var pushRoutes = PushRouteStore.keychain
     /// Verification codes pushed before their subscription's id came back.
     @ObservationIgnored var pushEarlyCodes: [String: String] = [:]
     /// The last push step asked for (`inPushLane`).
@@ -167,6 +170,9 @@ final class MailState {
     var isOAuthInProgress: Bool = false
     var oauthSessionRef: AnyObject?
     var oauthContextRef: AnyObject?
+
+    /// Whether a sign-in opened the account's own mailbox, to ask.
+    var mailboxQuestion: MailboxQuestion?
 
     // OAuth re-auth state
     var needsOAuthReauth: Bool = false

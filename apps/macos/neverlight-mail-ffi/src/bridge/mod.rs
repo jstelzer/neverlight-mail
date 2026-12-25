@@ -12,6 +12,7 @@ mod outbox;
 mod policy;
 mod push;
 mod push_subscription;
+mod removed;
 mod rules;
 mod search;
 mod session;

@@ -1,6 +1,5 @@
 //! The config file (`config.json` in the app's `home`): what is stored
-//! per account, how credentials are stored, and loading, saving and removing
-//! accounts.
+//! per account, how credentials are stored, and loading and saving accounts.
 
 use serde::{Deserialize, Serialize};
 use std::fs::{self, TryLockError};
@@ -11,7 +10,6 @@ use std::time::{Duration, Instant};
 use super::account::AccountId;
 use super::home;
 use crate::engine::account_identity::ServerIdentity;
-use crate::engine::secrets::{APP_PASSWORDS, REFRESH_TOKENS, SecretStore};
 
 /// Capabilities discovered during account setup.
 /// Stored alongside the account so we don't need to re-probe on every launch.
@@ -233,29 +231,6 @@ impl MultiAccountFileConfig {
     }
 }
 
-/// Remove an account from the config file and delete its stored credential
-/// (app password or OAuth refresh token), both this app's own (`home`). The
-/// cache is separate: callers
-/// clear it with `CacheHandle::remove_account`. A credential that can't be
-/// deleted is logged, not an error: the account is already gone.
-pub fn remove_account(account_id: &str) -> Result<FileAccountConfig, String> {
-    let removed = MultiAccountFileConfig::update(|multi| {
-        multi
-            .remove(account_id)
-            .ok_or_else(|| format!("Account '{account_id}' not found"))
-    })?;
-    let forgotten = match &removed.auth {
-        AuthBackend::Keyring | AuthBackend::Plaintext { .. } => APP_PASSWORDS.discard(
-            &crate::engine::keyring::password_key(&removed.username, &removed.jmap_url),
-        ),
-        AuthBackend::OAuth { .. } => REFRESH_TOKENS.discard(&removed.id),
-    };
-    if let Err(e) = forgotten {
-        log::warn!("Removed account {account_id}; its credential stays: {e}");
-    }
-    Ok(removed)
-}
-
 /// This app's config directory (`home`).
 pub(crate) fn config_dir() -> PathBuf {
     home::current().config_dir()
@@ -272,7 +247,7 @@ const OTHER_UPDATE_POLL: Duration = Duration::from_millis(5);
 
 /// The config file's lock, held for a whole update. A file of its own: each
 /// save replaces `config.json`, and a lock on the old one holds nobody back.
-fn lock_config(dir: &Path) -> Result<fs::File, String> {
+pub(super) fn lock_config(dir: &Path) -> Result<fs::File, String> {
     let fail = |e: io::Error| format!("lock config: {e}");
     let file = open_lock_file(&dir.join("config.lock")).map_err(fail)?;
     let give_up_at = Instant::now() + OTHER_UPDATE_WAIT;

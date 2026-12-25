@@ -289,6 +289,7 @@ targets:
       - NotificationService
       - path: NeverlightMail/PushCrypto.swift
       - path: NeverlightMail/PushNotice.swift
+      - path: NeverlightMail/PushRoutes.swift
       - path: NeverlightMail/InboxCheck.swift
     settings:
       base: &nse_settings

@@ -148,6 +148,73 @@ final class AccountIsolationTests: XCTestCase {
         XCTAssertNil(state.selectedFolder)
         XCTAssertTrue(state.reconnectTasks.isEmpty, "never connected again")
     }
+
+    /// The removal went through but its stored mail couldn't be deleted: it's
+    /// removed all the same.
+    func testARemovalThatLeavesMailBehindStillTakesItOffTheScreen() async throws {
+        for removal in [FfiRemoval.Done, .CleanupPending] {
+            let state = await connected(["a"])
+            state.accountRemover = { _ in removal }
+            let result = try await state.removeStored("a")
+            XCTAssertEqual(result, removal)
+            XCTAssertTrue(state.accounts.isEmpty)
+            XCTAssertTrue(state.conversation.isEmpty)
+            let sessions = await state.store.sessionCount()
+            XCTAssertEqual(sessions, 0)
+        }
+    }
+
+    func testARemovalThatFailedKeepsTheAccount() async {
+        let state = await connected(["a"])
+        state.accountRemover = { _ in throw MailStoreError.noSession }
+        do {
+            _ = try await state.removeStored("a")
+            XCTFail("it's still configured")
+        } catch {}
+        XCTAssertEqual(state.accounts.map(\.id), ["a"])
+        let sessions = await state.store.sessionCount()
+        XCTAssertEqual(sessions, 1)
+    }
+
+    /// Its folders came back only after it was removed.
+    func testNoDraftUploadStartsForARemovedAccount() async {
+        let state = await connected(["a"])
+        await state.forgetAccount("a")
+        let started = await state.store.startDraftUpload(of: "a") { XCTFail("uploaded to a removed account") }
+        XCTAssertFalse(started)
+    }
+
+    /// Answers that come after the removal.
+    func testLateAnswersAreDropped() async {
+        let state = await connected(["a"])
+        let read = state.maskedReadGuard("a").reading()
+        await state.forgetAccount("a")
+
+        state.applyMaskedRead("a", read: read, list: [])
+        state.maskedChanged("a", to: [])
+        state.setContactsOffered(true, "a")
+        state.show(.loading, of: "a")
+
+        XCTAssertNil(state.maskedByAccount["a"])
+        XCTAssertFalse(state.contactsOffered.contains("a"))
+        XCTAssertNil(state.serverSubscriptions["a"])
+    }
+
+    // MARK: - Whose mailbox it is
+
+    func testAConnectThatCantTellAsks() async {
+        let state = await connected(["b"])
+        let asked = state.promptForCredential(
+            .ConfirmMailbox(account_id: "a".intoRustString(), question: "Yours?".intoRustString()), opId: "t")
+        XCTAssertTrue(asked)
+        XCTAssertEqual(state.mailboxQuestion?.accountId, "a")
+        XCTAssertEqual(state.mailboxQuestion?.text, "Yours?")
+
+        state.declineMailbox(addingInstead: false)
+        XCTAssertNil(state.mailboxQuestion)
+        XCTAssertFalse(state.needsSetup)
+        XCTAssertEqual(state.accounts.map(\.id), ["b"], "nothing else changed")
+    }
 }
 
 extension MailStore {

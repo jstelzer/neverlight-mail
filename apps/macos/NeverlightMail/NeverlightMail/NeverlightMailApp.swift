@@ -55,8 +55,8 @@ enum PushRouter {
     /// A server's verification code: nothing to show. A push that can't be
     /// read shows as it came.
     static func isVerification(_ userInfo: [AnyHashable: Any]) -> Bool {
-        guard let keys = try? PushKeychain.load(),
-            case .verification = PushNotice(carried: PushNotice.carried(in: userInfo), keys: keys)
+        guard let opened = try? PushKeychain.keyring()?.open(PushNotice.carried(in: userInfo)),
+            case .verification = opened.notice
         else { return false }
         return true
     }

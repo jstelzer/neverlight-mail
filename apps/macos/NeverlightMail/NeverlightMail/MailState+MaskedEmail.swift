@@ -20,7 +20,9 @@ extension MailState {
 
     func checkMaskedEmail(_ accountId: String) async {
         do {
-            switch try await store.maskedAccess(accountId: accountId) {
+            let access = try await store.maskedAccess(accountId: accountId)
+            guard !removedAccounts.contains(accountId) else { return }
+            switch access {
             case .NotOffered:
                 maskedByAccount[accountId] = .notOffered
                 return
@@ -33,6 +35,7 @@ extension MailState {
             if maskedByAccount[accountId] == nil {
                 await showCachedMaskedEmails(accountId)
             }
+            guard !removedAccounts.contains(accountId) else { return }
             let read = maskedReadGuard(accountId).reading()
             applyMaskedRead(accountId, read: read, list: try await store.maskedEmails(accountId: accountId))
         } catch MailStoreError.noSession {
@@ -48,6 +51,7 @@ extension MailState {
     /// unless a change was applied since it was sent (#256). The list as
     /// changed is newer; the next read brings the rest.
     func applyMaskedRead(_ accountId: String, read: UInt64, list: [MaskedAddress]) {
+        guard !removedAccounts.contains(accountId) else { return }
         guard maskedReadGuard(accountId).current(read) else {
             Self.logger.debug("Dropping a masked list read from before a change")
             return
@@ -58,6 +62,7 @@ extension MailState {
     /// A change applied to the account's list: a read sent before it is
     /// stale (#256).
     func maskedChanged(_ accountId: String, to list: [MaskedAddress]) {
+        guard !removedAccounts.contains(accountId) else { return }
         maskedReadGuard(accountId).changed()
         maskedByAccount[accountId] = .known(list)
     }
@@ -74,7 +79,7 @@ extension MailState {
     private func showCachedMaskedEmails(_ accountId: String) async {
         do {
             let cached = try await store.cachedMaskedEmails(accountId: accountId)
-            if !cached.isEmpty, maskedByAccount[accountId] == nil {
+            if !cached.isEmpty, !removedAccounts.contains(accountId), maskedByAccount[accountId] == nil {
                 maskedByAccount[accountId] = .known(cached)
             }
         } catch {

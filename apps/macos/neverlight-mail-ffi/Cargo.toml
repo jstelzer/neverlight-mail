@@ -13,7 +13,7 @@ crate-type = ["staticlib"]
 neverlight-mail-core.workspace = true
 neverlight-mail-oauth.workspace = true
 swift-bridge = { version = "0.1.59", features = ["async"] }
-tokio = { version = "1", features = ["time", "sync"] }
+tokio = { version = "1", features = ["macros", "sync", "time"] }
 
 [dev-dependencies]
 # #[tokio::test] for the push tests.

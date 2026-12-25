@@ -115,10 +115,6 @@ impl FfiJmapSession {
         .await
     }
 
-    pub fn push_account_id(&self) -> String {
-        self.client.account_id.clone()
-    }
-
     pub async fn push_unsubscribe(
         &self,
         device_client_id: String,

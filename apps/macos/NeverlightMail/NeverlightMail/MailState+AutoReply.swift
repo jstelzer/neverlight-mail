@@ -13,7 +13,9 @@ extension MailState {
 
     func checkAutoReply(_ accountId: String) async {
         do {
-            autoReplyByAccount[accountId] = try await store.autoReply(accountId: accountId)
+            let read = try await store.autoReply(accountId: accountId)
+            guard !removedAccounts.contains(accountId) else { return }
+            autoReplyByAccount[accountId] = read
         } catch MailStoreError.noSession {
             // Connecting reads it.
         } catch {
@@ -32,6 +34,7 @@ extension MailState {
         let label = accounts.first { $0.id == accountId }?.label ?? accountId
         do {
             let read = try await store.autoReply(accountId: accountId)
+            guard !removedAccounts.contains(accountId) else { return }
             autoReplyByAccount[accountId] = read
             guard case .known(let form, _) = read else {
                 status = "\(label) has no auto-reply here (its server, or its sign-in, doesn't offer one)"
@@ -56,6 +59,7 @@ extension MailState {
         autoReplySheet = sheet
         do {
             let saved = try await store.saveAutoReply(accountId: sheet.accountId, form: sheet.form)
+            guard !removedAccounts.contains(sheet.accountId) else { return }
             autoReplyByAccount[sheet.accountId] = saved
             autoReplySheet = nil
             setTransientStatus(saved.summary.map { "Auto-reply saved: \($0)" } ?? "Auto-reply off")

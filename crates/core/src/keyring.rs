@@ -25,6 +25,17 @@ pub(crate) fn works() -> bool {
     find("keyring-check").is_ok()
 }
 
+/// Whether this host has no keyring at all: Linux with no Secret Service.
+/// A locked one isn't missing (it still answers a lookup), and macOS and
+/// Windows always have one, so an error there passes.
+pub(crate) fn missing() -> bool {
+    cfg!(target_os = "linux")
+        && matches!(
+            keyring::Entry::new(service(), "keyring-check").and_then(|e| e.get_password()),
+            Err(keyring::Error::PlatformFailure(_))
+        )
+}
+
 fn entry(service: &str, key: &str) -> Result<keyring::Entry, String> {
     keyring::Entry::new(service, key).map_err(|e| {
         log::error!("keyring Entry::new failed for key={key:?}: {e}");

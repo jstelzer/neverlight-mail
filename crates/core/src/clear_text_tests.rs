@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::engine::config::{AccountCapabilities, HistorySync};
+use crate::engine::secrets::store_for;
 use crate::engine::secrets::tests::Fake;
 
 const URL: &str = "https://mail.example/jmap/session";
@@ -137,6 +138,8 @@ fn the_next_run_finishes_what_one_couldnt() {
     move_out_of(&dir, &first, &Stored::new(&tokens)).expect_err("not written");
     assert_eq!(first.get(&key("a")).unwrap().as_deref(), Some("secret-1"));
     assert!(text(&dir).contains("secret-1"));
+    let restarted = Stored::new(&keyring);
+    assert_eq!(restarted.get(&key("a")), Ok(None), "kept for that run only");
     std::fs::remove_dir(&blocked).expect("unblock");
 
     let next = Stored::new(&keyring);
@@ -153,6 +156,9 @@ fn without_a_keyring_memory_has_it_and_the_file_doesnt() {
     let dir = old_config("memory", accounts);
     let (keyring, tokens) = (Fake::default(), Fake::default());
     keyring.broken(true);
+    keyring
+        .no_keyring
+        .store(true, std::sync::atomic::Ordering::SeqCst);
     let passwords = Stored::new(&keyring);
 
     move_out_of(&dir, &passwords, &Stored::new(&tokens)).expect("moved");
@@ -198,16 +204,78 @@ fn a_change_meanwhile_is_neither_lost_nor_undone() {
     assert_eq!(passwords.get(&key("b")), Ok(None));
     assert!(passwords.get(&key("a")).unwrap().is_some());
 
-    // Account b got another one: not cleared before it's stored.
-    write(&dir, accounts());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// It may hold a newer one, which would lose to the old one in memory.
+#[test]
+fn a_locked_keyring_leaves_the_file_for_later() {
+    let dir = old_config("locked", vec![browser("a", Some("secret-old"))]);
+    let (keyring, tokens) = (Fake::default(), Fake::default());
+    Stored::new(&tokens).set("a", "newer").unwrap();
+    tokens.broken(true);
+    let (passwords, refresh) = (Stored::new(&keyring), Stored::new(&tokens));
+
+    move_out_of(&dir, &passwords, &refresh).expect_err("locked");
+    assert!(text(&dir).contains("secret-old"));
+    tokens.broken(false);
+    assert_eq!(refresh.get("a").unwrap().as_deref(), Some("newer"));
+
+    move_out_of(&dir, &passwords, &refresh).expect("moved");
+    assert!(!text(&dir).contains("secret-"));
+    assert_eq!(refresh.get("a").unwrap().as_deref(), Some("newer"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The file has another password by the time the first one is stored: the
+/// one that ends up stored is the file's.
+#[test]
+fn a_credential_edited_meanwhile_is_the_one_kept() {
+    let accounts = |b| vec![password("a", "secret-1"), password("b", b)];
+    let dir = old_config("edited", accounts("secret-2"));
+    let (keyring, tokens) = (Fake::default(), Fake::default());
     let at = dir.clone();
-    keyring.when_stored(&key("b"), move || {
-        write(
-            &at,
-            vec![password("a", "secret-1"), password("b", "secret-3")],
-        );
+    keyring.when_stored(&key("b"), move || write(&at, accounts("secret-3")));
+
+    move_out_of(&dir, &Stored::new(&keyring), &Stored::new(&tokens)).expect("moved");
+
+    assert!(!text(&dir).contains("secret-"));
+    let restarted = Stored::new(&keyring);
+    assert_eq!(
+        restarted.get(&key("b")).unwrap().as_deref(),
+        Some("secret-3")
+    );
+    assert_eq!(
+        restarted.get(&key("a")).unwrap().as_deref(),
+        Some("secret-1")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Another process signs in between the look and the store: it waits, and
+/// its token is the one that stays.
+#[test]
+fn a_sign_in_during_the_move_wins() {
+    let dir = old_config("signin", vec![browser("a", Some("secret-old"))]);
+    let keyring = Fake::default();
+    let mut fake = Fake::default();
+    fake.lock_dir = Some(dir.clone());
+    let tokens: &'static Fake = Box::leak(Box::new(fake));
+    let (signed_in, done) = std::sync::mpsc::channel();
+    tokens.when_stored("a", move || {
+        std::thread::spawn(move || {
+            let elsewhere = Stored::new(tokens);
+            let stored = store_for(&elsewhere, "a", "signed-in", || Ok(()));
+            signed_in.send(stored).expect("sent");
+        });
+        std::thread::sleep(std::time::Duration::from_millis(50));
     });
-    move_out_of(&dir, &passwords, &Stored::new(&tokens)).expect_err("still one in clear");
-    assert!(text(&dir).contains("secret-3"));
+
+    let refresh = Stored::new(tokens);
+    move_out_of(&dir, &Stored::new(&keyring), &refresh).expect("moved");
+    done.recv().expect("ran").expect("stored");
+
+    assert!(!text(&dir).contains("secret-"));
+    assert_eq!(refresh.get("a").unwrap().as_deref(), Some("signed-in"));
     let _ = std::fs::remove_dir_all(&dir);
 }

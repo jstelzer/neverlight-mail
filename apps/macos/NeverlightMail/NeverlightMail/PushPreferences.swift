@@ -87,6 +87,14 @@ struct PushPreferences {
         Set(verified.keys).union(pending.values).union(leftover)
     }
 
+    /// An account's subscription was made with another key: its server still
+    /// has it, but the next subscribe there replaces it.
+    func supersede(accountId: String) {
+        guard holding.contains(accountId) else { return }
+        forget(accountId: accountId)
+        leftover.insert(accountId)
+    }
+
     /// An account's subscription is gone.
     func forget(accountId: String) {
         verified[accountId] = nil

@@ -65,9 +65,10 @@ enum SettingsStatus: Equatable, Sendable {
 }
 
 /// What to do once the iOS settings sheet has closed.
-enum SettingsFollowUp: Sendable {
+enum SettingsFollowUp {
     case none
     case addAccount
+    case askMailbox(MailboxQuestion)
 }
 
 struct FolderInfo: Identifiable, Hashable, Sendable {

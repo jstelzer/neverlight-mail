@@ -33,6 +33,7 @@ extension MailState {
         ruleAccounts.removeAll { $0.id == accountId }
         closeSheets(of: accountId)
 
+        if mailboxQuestion?.accountId == accountId { mailboxQuestion = nil }
         if selectedFolder?.accountId == accountId { selectedFolder = nil }
         if outboxAccount == accountId { outboxAccount = nil }
         if selectedMessage?.accountId == accountId

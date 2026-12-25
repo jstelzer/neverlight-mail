@@ -13,6 +13,8 @@ use neverlight_mail_core::setup::{
 };
 use neverlight_mail_oauth::{AppInfo, OAuthRedirectHandler};
 
+use crate::transfer::ask_line;
+
 pub use neverlight_mail_core::setup::SetupOutcome as SetupResult;
 
 // ---------------------------------------------------------------------------
@@ -64,14 +66,19 @@ fn run_form(
             && matches!(model.step, SetupStep::SignIn)
             && model.username.is_empty()
             && model.token.is_empty();
-        if ctrl_o || (key.code == KeyCode::Enter && (model.is_reauth() || no_token)) {
+        let asking = model.question().is_some();
+        let by_browser = ctrl_o || (key.code == KeyCode::Enter && (model.is_reauth() || no_token));
+        if by_browser && !asking {
             if let Some(outcome) = sign_in_with_browser(terminal, model)? {
                 return Ok(outcome);
             }
             continue;
         }
 
-        let confirming = matches!(model.step, SetupStep::Confirm(_));
+        let confirming = matches!(
+            model.step,
+            SetupStep::Confirm(_) | SetupStep::ConfirmReauth(_)
+        );
         let input = match key.code {
             // Esc goes back a step; from the first it quits.
             KeyCode::Esc if confirming => SetupInput::Back,
@@ -172,7 +179,14 @@ pub(crate) fn sign_in_again(
     let result = browser_grant(jmap_url)
         .map_err(|e| e.to_string())
         .and_then(|grant| {
-            let reauth = verify_reauth(account_id, grant.clone()).map_err(|e| e.to_string())?;
+            let mut reauth = verify_reauth(account_id, grant.clone()).map_err(|e| e.to_string())?;
+            if let Some(question) = reauth.question() {
+                let answer = ask_line(&format!("{question} [y/N] ")).map_err(|e| e.to_string())?;
+                if !matches!(answer.as_str(), "y" | "Y" | "yes") {
+                    return Err("Nothing changed: that isn't this account's mailbox".into());
+                }
+                reauth = reauth.confirmed();
+            }
             setup::save_reauth(reauth).map(|()| grant)
         });
     terminal::enable_raw_mode()?;
@@ -256,7 +270,10 @@ fn render(frame: &mut Frame, model: &SetupModel) {
     let field_w = inner.width.saturating_sub(16) as usize;
     let new_account = matches!(model.request, SetupRequest::Full);
 
-    let help = if is_reauth {
+    let help = if let Some(question) = model.question() {
+        lines.push(Line::from(question));
+        "  Enter: yes, this account's  Esc: no"
+    } else if is_reauth {
         lines.push(Line::from(format!("  Account:  {}", model.label)));
         lines.push(Line::styled(format!("  Server:   {}", model.jmap_url), dim));
         lines.push(Line::styled(format!("  Username: {}", model.username), dim));

@@ -18,35 +18,11 @@ final class PushNoticeTests: XCTestCase {
         XCTAssertEqual(PushRepeat.quiet(in: delivered), ["filed"])
     }
 
-    /// Encrypt `plain` to `keys` as a mail server would (RFC 8291, one
-    /// aes128gcm record): the other half of `WebPush.decrypt`.
-    private func encrypt(_ plain: Data, to keys: PushKeys) throws -> String {
-        let sender = P256.KeyAgreement.PrivateKey()
-        let senderPublic = sender.publicKey.x963Representation
-        let receiverPublic = keys.privateKey.publicKey.x963Representation
-        let shared = try sender.sharedSecretFromKeyAgreement(with: keys.privateKey.publicKey)
-        let ikm = shared.hkdfDerivedSymmetricKey(
-            using: SHA256.self, salt: keys.authSecret,
-            sharedInfo: Data("WebPush: info\0".utf8) + receiverPublic + senderPublic, outputByteCount: 32)
-        let salt = Data((0..<16).map { _ in UInt8.random(in: 0...255) })
-        let cek = HKDF<SHA256>.deriveKey(
-            inputKeyMaterial: ikm, salt: salt, info: Data("Content-Encoding: aes128gcm\0".utf8),
-            outputByteCount: 16)
-        let nonce = HKDF<SHA256>.deriveKey(
-            inputKeyMaterial: ikm, salt: salt, info: Data("Content-Encoding: nonce\0".utf8), outputByteCount: 12)
-        let sealed = try AES.GCM.seal(
-            plain + Data([2]), using: cek, nonce: AES.GCM.Nonce(data: nonce.withUnsafeBytes { Data($0) }))
-        var header = salt
-        header += Data([0, 0, 16, 0, UInt8(senderPublic.count)])
-        header += senderPublic
-        return Base64URL.encode(header + sealed.ciphertext + sealed.tag)
-    }
-
     private func json(_ text: String) -> Data { Data(text.utf8) }
 
     func testNewMailIsReadFromTheCiphertext() throws {
         let keys = PushKeys.generate()
-        let carried = try encrypt(
+        let carried = try pushed(
             json(#"{"@type":"StateChange","changed":{"u2":{"EmailDelivery":"J9"},"u1":{"EmailDelivery":"J8"}}}"#),
             to: keys)
         XCTAssertEqual(PushNotice(carried: carried, keys: keys), .newMail(states: ["u1": "J8", "u2": "J9"]))
@@ -76,26 +52,29 @@ final class PushNoticeTests: XCTestCase {
     /// account's delivery state: the same state twice is one delivery told twice.
     func testAPushIsLoggedAsReadOrWhyNot() throws {
         let keys = PushKeys.generate()
-        let carried = try encrypt(
+        let keyring = PushKeyring(shared: .generate(), routes: ["a": PushRoute(keys, label: "Work")])
+        let other = PushKeyring(shared: .generate(), routes: [:])
+        let carried = try pushed(
             json(#"{"@type":"StateChange","changed":{"u2":{"EmailDelivery":"J9"},"u1":{"EmailDelivery":"J8"}}}"#),
             to: keys)
         let push: [AnyHashable: Any] = ["aps": [:], "nl": ["c": carried]]
-        let read = PushReading(push, keys: { keys })
-        XCTAssertEqual(read, .read(.newMail(states: ["u1": "J8", "u2": "J9"])))
+        let read = PushReading(push, keyring: { keyring })
+        XCTAssertEqual(read, .read(.newMail(states: ["u1": "J8", "u2": "J9"]), account: "a"))
         XCTAssertEqual(
-            read.logText, "new mail \(PushReading.tag("u1"))@J8 \(PushReading.tag("u2"))@J9",
+            read.logText,
+            "new mail for \(PushReading.tag("a")): \(PushReading.tag("u1"))@J8 \(PushReading.tag("u2"))@J9",
             "account ids as a hash, never in the clear")
         XCTAssertEqual(PushReading.tag("u1").count, 8)
         XCTAssertNotEqual(PushReading.tag("u1"), PushReading.tag("u2"))
         XCTAssertFalse(read.logText.contains("u1"))
-        XCTAssertEqual(PushReading(["aps": [:]], keys: { keys }), .notCarried)
-        XCTAssertEqual(PushReading(push, keys: { nil }), .noKeys)
-        XCTAssertEqual(PushReading(push, keys: { throw CocoaError(.fileReadUnknown) }), .noKeys)
-        XCTAssertEqual(PushReading(push, keys: { PushKeys.generate() }), .unreadable)
-        XCTAssertEqual(PushReading(push, keys: { PushKeys.generate() }).logText, "unreadable")
-        let code = try encrypt(
+        XCTAssertEqual(PushReading(["aps": [:]], keyring: { keyring }), .notCarried)
+        XCTAssertEqual(PushReading(push, keyring: { nil }), .noKeys)
+        XCTAssertEqual(PushReading(push, keyring: { throw CocoaError(.fileReadUnknown) }), .noKeys)
+        XCTAssertEqual(PushReading(push, keyring: { other }), .unreadable)
+        XCTAssertEqual(PushReading(push, keyring: { other }).logText, "unreadable")
+        let code = try pushed(
             json(#"{"@type":"PushVerification","pushSubscriptionId":"s1","verificationCode":"c0de"}"#), to: keys)
-        let verification = PushReading(["nl": ["c": code]], keys: { keys })
+        let verification = PushReading(["nl": ["c": code]], keyring: { keyring })
         XCTAssertEqual(
             verification.logText, "verification for \(PushReading.tag("s1"))", "the code itself is never logged")
     }
@@ -104,14 +83,14 @@ final class PushNoticeTests: XCTestCase {
     /// or a notice without a state, doesn't.
     func testARepeatedDeliveryIsFoundAmongTheBannersShown() {
         let notice = PushNotice.newMail(states: ["u2": "J9", "u1": "J8"])
-        let accounts = PushedAccounts(byId: [
-            "a": PushedAccount(serverId: "u1", label: nil), "b": PushedAccount(serverId: "u2", label: nil),
-        ])
-        XCTAssertEqual(PushRepeat.delivery(notice, accounts: accounts), "a@J8 b@J9")
+        XCTAssertEqual(PushRepeat.delivery(notice, account: "a"), "a u1@J8 u2@J9")
+        XCTAssertNotEqual(
+            PushRepeat.delivery(notice, account: "a"), PushRepeat.delivery(notice, account: "b"),
+            "another server's delivery can look the same")
+        XCTAssertNil(PushRepeat.delivery(notice, account: nil))
         XCTAssertNil(
-            PushRepeat.delivery(.newMail(states: ["u1": ""]), accounts: accounts),
-            "no state: can't tell repeats apart")
-        XCTAssertNil(PushRepeat.delivery(.verification(id: "s1", code: "c"), accounts: accounts))
+            PushRepeat.delivery(.newMail(states: ["u1": ""]), account: "a"), "no state: can't tell repeats apart")
+        XCTAssertNil(PushRepeat.delivery(.verification(id: "s1", code: "c"), account: "a"))
         let shown: [(id: String, userInfo: [AnyHashable: Any])] = [
             ("a", [PushRepeat.key: "u1@J8 u2@J9"]),
             ("b", [PushRepeat.key: "u1@J7"]),
@@ -128,16 +107,39 @@ final class PushNoticeTests: XCTestCase {
     }
 
     func testTheBannerNamesTheAccount() {
-        let accounts = PushedAccounts(byId: [
-            "a": PushedAccount(serverId: "u1", label: "Personal"), "b": PushedAccount(serverId: "u2", label: "Work"),
-        ])
-        let one = PushBanner(.newMail(states: ["u1": "J1"]), accounts: accounts)
+        let mail = PushNotice.newMail(states: ["u1": "J1"])
+        let one = PushBanner(mail, account: "a", label: "Personal")
         XCTAssertEqual([one.title, one.body, one.thread], ["Personal", "New mail", "a"])
+        let unknown = PushBanner(mail, account: nil, label: nil)
+        XCTAssertEqual([unknown.title, unknown.body, unknown.thread], ["Neverlight Mail", "New mail", "new-mail"])
         XCTAssertEqual(
-            PushBanner(.newMail(states: ["u2": "J2", "u1": "J1"]), accounts: accounts).title, "Personal, Work")
-        XCTAssertEqual(PushBanner(.newMail(states: ["u9": ""]), accounts: accounts).title, "Neverlight Mail")
-        XCTAssertEqual(
-            PushBanner(.verification(id: "s1", code: "c"), accounts: accounts).body,
+            PushBanner(.verification(id: "s1", code: "c"), account: "a", label: "Personal").body,
             "Notifications of new mail are on.")
+    }
+}
+
+extension XCTestCase {
+    /// Encrypt `plain` to `keys` as a mail server would (RFC 8291, one
+    /// aes128gcm record): the other half of `WebPush.decrypt`.
+    func pushed(_ plain: Data, to keys: PushKeys) throws -> String {
+        let sender = P256.KeyAgreement.PrivateKey()
+        let senderPublic = sender.publicKey.x963Representation
+        let receiverPublic = keys.privateKey.publicKey.x963Representation
+        let shared = try sender.sharedSecretFromKeyAgreement(with: keys.privateKey.publicKey)
+        let ikm = shared.hkdfDerivedSymmetricKey(
+            using: SHA256.self, salt: keys.authSecret,
+            sharedInfo: Data("WebPush: info\0".utf8) + receiverPublic + senderPublic, outputByteCount: 32)
+        let salt = Data((0..<16).map { _ in UInt8.random(in: 0...255) })
+        let cek = HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: ikm, salt: salt, info: Data("Content-Encoding: aes128gcm\0".utf8),
+            outputByteCount: 16)
+        let nonce = HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: ikm, salt: salt, info: Data("Content-Encoding: nonce\0".utf8), outputByteCount: 12)
+        let sealed = try AES.GCM.seal(
+            plain + Data([2]), using: cek, nonce: AES.GCM.Nonce(data: nonce.withUnsafeBytes { Data($0) }))
+        var header = salt
+        header += Data([0, 0, 16, 0, UInt8(senderPublic.count)])
+        header += senderPublic
+        return Base64URL.encode(header + sealed.ciphertext + sealed.tag)
     }
 }

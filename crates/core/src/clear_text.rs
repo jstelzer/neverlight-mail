@@ -12,7 +12,7 @@ use std::path::Path;
 use crate::engine::config::{AuthBackend, FileAccountConfig, MultiAccountFileConfig, config_dir};
 use crate::engine::keyring::password_key;
 use crate::engine::secrets::{
-    APP_PASSWORDS, Backing, MovedIn, REFRESH_TOKENS, SecretStore, Stored,
+    APP_PASSWORDS, Backing, Held, MovedIn, REFRESH_TOKENS, SecretStore, Stored,
 };
 
 /// A credential in clear text, as an account's entry has it.
@@ -37,6 +37,28 @@ impl ClearText {
                 secret: token.clone(),
             }),
             AuthBackend::OAuth { .. } | AuthBackend::Keyring => None,
+        }
+    }
+
+    /// Where it's stored, by its store's key.
+    fn key(&self) -> &str {
+        match self {
+            Self::AppPassword { key, .. } => key,
+            Self::RefreshToken { account_id, .. } => account_id,
+        }
+    }
+
+    fn secret(&self) -> &str {
+        match self {
+            Self::AppPassword { secret, .. } | Self::RefreshToken { secret, .. } => secret,
+        }
+    }
+
+    /// Its store and key: two accounts can share a password's.
+    fn place(&self) -> (u8, &str) {
+        match self {
+            Self::AppPassword { key, .. } => (0, key),
+            Self::RefreshToken { account_id, .. } => (1, account_id),
         }
     }
 
@@ -71,51 +93,123 @@ pub(crate) fn move_out() -> Result<(), String> {
     move_out_of(&config_dir(), &APP_PASSWORDS, &REFRESH_TOKENS)
 }
 
+/// How often to start over because the file changed meanwhile.
+const TRIES: u32 = 3;
+
 fn move_out_of(
     dir: &Path,
     passwords: &Stored<impl Backing>,
     refresh_tokens: &Stored<impl Backing>,
 ) -> Result<(), String> {
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        match try_move_out(dir, passwords, refresh_tokens)? {
+            Moved::Out => return Ok(()),
+            Moved::ChangedMeanwhile if tries < TRIES => {}
+            Moved::ChangedMeanwhile => return Err("the config file keeps changing".into()),
+        }
+    }
+}
+
+enum Moved {
+    Out,
+    /// A credential in the file isn't the one read. Nothing was changed.
+    ChangedMeanwhile,
+}
+
+fn try_move_out(
+    dir: &Path,
+    passwords: &Stored<impl Backing>,
+    refresh_tokens: &Stored<impl Backing>,
+) -> Result<Moved, String> {
     let config = MultiAccountFileConfig::load_in(dir)?.unwrap_or_default();
-    let found: Vec<ClearText> = config.accounts.iter().filter_map(ClearText::of).collect();
+    let mut found: Vec<ClearText> = config.accounts.iter().filter_map(ClearText::of).collect();
     if found.is_empty() {
-        return Ok(());
+        return Ok(Moved::Out);
     }
+    // Each key once, in one order: two processes doing this can't each wait
+    // for the other.
+    found.sort_by(|a, b| a.place().cmp(&b.place()));
+    let mut to_store = found.clone();
+    to_store.dedup_by(|a, b| a.place() == b.place());
+
+    // Held until the file is written: a sign-in meanwhile waits, then
+    // stores over what was moved.
+    let mut held_still = Vec::new();
+    let store = |credential: &ClearText| -> &dyn SecretStore {
+        match credential {
+            ClearText::AppPassword { .. } => passwords,
+            ClearText::RefreshToken { .. } => refresh_tokens,
+        }
+    };
+    for credential in &to_store {
+        held_still.push(store(credential).lock(credential.key())?);
+    }
+
     // Stored first, and outside the file's lock: a keyring may ask the user.
-    let mut stored = Vec::new();
-    for credential in &found {
+    let mut stored: Vec<(&ClearText, Held)> = Vec::new();
+    let put_back = |stored: Vec<(&ClearText, Held)>| {
+        for (credential, before) in stored {
+            let undone = store(credential).put_back(credential.key(), credential.secret(), before);
+            if let Err(e) = undone {
+                log::warn!("Couldn't undo moving a credential: {e}");
+            }
+        }
+    };
+    for credential in &to_store {
+        let (key, secret) = (credential.key(), credential.secret());
+        let before = store(credential).held(key);
         let moved = match credential {
-            ClearText::AppPassword { key, secret } => passwords.move_in(key, secret)?,
-            ClearText::RefreshToken { account_id, secret } => {
-                refresh_tokens.move_in(account_id, secret)?
-            }
+            ClearText::AppPassword { .. } => passwords.move_in(key, secret),
+            ClearText::RefreshToken { .. } => refresh_tokens.move_in(key, secret),
         };
-        if moved == MovedIn::Stored {
-            stored.push(credential);
+        match moved {
+            Ok(MovedIn::Stored) => stored.push((credential, before)),
+            Ok(MovedIn::HadNewer) => {}
+            Err(e) => {
+                put_back(stored);
+                return Err(e);
+            }
         }
     }
-    let unused = MultiAccountFileConfig::update_in(dir, |config| {
+
+    let written = MultiAccountFileConfig::update_in(dir, |config| {
+        let mut still = config.accounts.iter().filter_map(ClearText::of);
+        if !still.all(|c| found.contains(&c)) {
+            return Ok(None);
+        }
         for account in &mut config.accounts {
-            // One changed since it was read isn't stored yet: it stays, and
-            // stops this write, until the next run.
-            if ClearText::of(account).is_some_and(|c| found.contains(&c)) {
-                ClearText::clear(&mut account.auth);
-            }
+            ClearText::clear(&mut account.auth);
         }
-        let used = |c: &ClearText| config.accounts.iter().any(|a| c.belongs_to(a));
-        Ok(stored.into_iter().filter(|c| !used(c)).collect::<Vec<_>>())
-    })?;
-    // Its account was removed meanwhile, and its credential with it.
-    for credential in unused {
-        let discarded = match credential {
-            ClearText::AppPassword { key, .. } => passwords.discard(key),
-            ClearText::RefreshToken { account_id, .. } => refresh_tokens.discard(account_id),
-        };
-        if let Err(e) = discarded {
-            log::warn!("Couldn't delete a removed account's credential: {e}");
+        Ok(Some(config.accounts.clone()))
+    });
+    match written {
+        Ok(Some(accounts)) => {
+            // An account removed meanwhile takes its credential with it.
+            stored.retain(|(c, _)| !accounts.iter().any(|a| c.belongs_to(a)));
+            put_back(stored);
+            Ok(Moved::Out)
+        }
+        Ok(None) => {
+            put_back(stored);
+            Ok(Moved::ChangedMeanwhile)
+        }
+        Err(e) => {
+            // Still in the file, so not kept anywhere a later run would
+            // take for newer; this run can still sign in.
+            let moved: Vec<ClearText> = stored.iter().map(|(c, _)| (*c).clone()).collect();
+            put_back(stored);
+            for credential in moved {
+                let (key, secret) = (credential.key(), credential.secret());
+                match credential {
+                    ClearText::AppPassword { .. } => passwords.remember(key, secret),
+                    ClearText::RefreshToken { .. } => refresh_tokens.remember(key, secret),
+                }
+            }
+            Err(e)
         }
     }
-    Ok(())
 }
 
 #[cfg(test)]

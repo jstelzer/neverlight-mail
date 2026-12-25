@@ -22,10 +22,14 @@
 //! it here before accounts are resolved, and out of the file.
 
 use std::collections::HashMap;
+use std::fs::{File, TryLockError};
 use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
-use crate::engine::config::{MultiAccountFileConfig, config_dir};
+use sha2::{Digest, Sha256};
+
+use crate::engine::config::{MultiAccountFileConfig, config_dir, open_lock_file};
 use crate::engine::keyring;
 use crate::engine::vault::{VAULT, VaultError};
 
@@ -47,6 +51,87 @@ pub(crate) trait SecretStore: Sync {
     fn lock_dir(&self) -> Option<PathBuf> {
         None
     }
+
+    /// Hold `key`'s secret still while it's read and then changed: a
+    /// sign-in, a renewal's store, a removal and the move out of the config
+    /// file each take this. Never held over a network request (the renewal's
+    /// own lock is, `oauth_refresh`). Taken before the config file's lock,
+    /// never inside it, and never twice.
+    fn lock(&self, key: &str) -> Result<Option<File>, String> {
+        self.lock_dir().map(|dir| lock_secret(dir, key)).transpose()
+    }
+
+    /// Everything kept for `key` now, for `put_back`.
+    fn held(&self, key: &str) -> Held {
+        Held {
+            keyring: self.get(key).ok(),
+            ..Held::default()
+        }
+    }
+
+    /// Undo storing `stored` for `key`, under the same `lock`: what was
+    /// `held` before is back, where it was.
+    fn put_back(&self, key: &str, _stored: &str, held: Held) -> Result<(), String> {
+        match held.keyring.flatten() {
+            Some(secret) => self.set(key, &secret),
+            None => self.discard(key),
+        }
+    }
+}
+
+/// A secret in each place it can be. `None`: that place couldn't be read.
+#[derive(Default)]
+pub(crate) struct Held {
+    memory: Option<String>,
+    vault: Option<Option<String>>,
+    keyring: Option<Option<String>>,
+}
+
+/// A keyring may be asking the user something in the process holding it.
+const LOCK_WAIT: Duration = Duration::from_secs(30);
+
+fn lock_secret(dir: PathBuf, key: &str) -> Result<File, String> {
+    let fail = |e: std::io::Error| format!("Couldn't lock the credential: {e}");
+    // Hashed: a key can hold a username and a server.
+    let name: String = Sha256::digest(key.as_bytes())[..8]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let file = open_lock_file(&dir.join(format!("credential-{name}.lock"))).map_err(fail)?;
+    let give_up_at = Instant::now() + LOCK_WAIT;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) if Instant::now() < give_up_at => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(TryLockError::WouldBlock) => {
+                return Err(
+                    "Another copy of the app is changing this credential; try again".into(),
+                );
+            }
+            Err(TryLockError::Error(e)) => return Err(fail(e)),
+        }
+    }
+}
+
+/// Store `secret`, then run `save`, which puts it to use in the config
+/// file. If that fails, what was stored before is back, exactly: nobody
+/// else can have changed it meanwhile.
+pub(crate) fn store_for<T>(
+    store: &dyn SecretStore,
+    key: &str,
+    secret: &str,
+    save: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let _held_still = store.lock(key)?;
+    let before = store.held(key);
+    store.set(key, secret)?;
+    save().inspect_err(|_| {
+        if let Err(e) = store.put_back(key, secret, before) {
+            log::warn!("Couldn't put the credential back as it was: {e}");
+        }
+    })
 }
 
 /// OAuth refresh tokens, by account id.
@@ -60,7 +145,11 @@ pub(crate) static APP_PASSWORDS: LazyLock<Stored<AppPasswords>> =
 /// Store an app password or API token: the keyring, else memory for this
 /// run. Never fails, never writes a file.
 pub fn store_app_password(username: &str, server: &str, secret: &str) {
-    let _ = APP_PASSWORDS.set(&keyring::password_key(username, server), secret);
+    let key = keyring::password_key(username, server);
+    let _held_still = APP_PASSWORDS
+        .lock(&key)
+        .inspect_err(|e| log::warn!("{e}; storing the token anyway"));
+    let _ = APP_PASSWORDS.set(&key, secret);
 }
 
 /// Where this host can keep credentials, which decides what a frontend
@@ -109,6 +198,11 @@ pub(crate) trait Backing: Sync {
     fn keyring_get(&self, key: &str) -> Result<Option<String>, String>;
     fn keyring_set(&self, key: &str, secret: &str) -> Result<(), String>;
     fn keyring_delete(&self, key: &str) -> Result<(), String>;
+    /// Whether there's no keyring at all, rather than one that can't be
+    /// read now.
+    fn keyring_missing(&self) -> bool {
+        keyring::missing()
+    }
     /// `Err(VaultError::Shut)` when this run hasn't opened the vault.
     fn vault_get(&self, key: &str) -> Result<Option<String>, VaultError>;
     fn vault_set(&self, key: &str, secret: &str) -> Result<(), VaultError>;
@@ -153,16 +247,25 @@ impl<B: Backing> Stored<B> {
     }
 
     /// Store an older version's copy of a secret, unless there's one here:
-    /// that's newer. `Err` if the vault can't say.
+    /// that's newer. `Err` if the vault or the keyring can't say (locked):
+    /// one read later would lose to this older one. Call it under `lock`.
     pub(crate) fn move_in(&self, key: &str, secret: &str) -> Result<MovedIn, String> {
         if self.newer_than_keyring(key)?.is_some() {
             return Ok(MovedIn::HadNewer);
         }
-        if let Ok(Some(_)) = self.backing.keyring_get(key) {
-            return Ok(MovedIn::HadNewer);
+        match self.backing.keyring_get(key) {
+            Ok(Some(_)) => return Ok(MovedIn::HadNewer),
+            Ok(None) => {}
+            Err(_) if self.backing.keyring_missing() => {}
+            Err(e) => return Err(e),
         }
         self.set(key, secret)?;
         Ok(MovedIn::Stored)
+    }
+
+    /// Keep a secret for this run only.
+    pub(crate) fn remember(&self, key: &str, secret: &str) {
+        self.memory().insert(key.into(), secret.into());
     }
 }
 
@@ -230,6 +333,39 @@ impl<B: Backing> SecretStore for Stored<B> {
     fn lock_dir(&self) -> Option<PathBuf> {
         self.backing.lock_dir()
     }
+
+    fn held(&self, key: &str) -> Held {
+        Held {
+            memory: self.memory().get(key).cloned(),
+            vault: self.backing.vault_get(key).ok(),
+            keyring: self.backing.keyring_get(key).ok(),
+        }
+    }
+
+    fn put_back(&self, key: &str, stored: &str, held: Held) -> Result<(), String> {
+        let backing = &self.backing;
+        // One that couldn't be read before is left alone, unless it took
+        // the secret being undone.
+        let keyring = match (held.keyring, backing.keyring_get(key)) {
+            (Some(before), Ok(now)) if before == now => Ok(()),
+            (Some(Some(before)), _) => backing.keyring_set(key, &before),
+            (Some(None), _) => backing.keyring_delete(key),
+            (None, Ok(Some(now))) if now == stored => backing.keyring_delete(key),
+            (None, _) => Ok(()),
+        };
+        let vault = match (held.vault, backing.vault_get(key)) {
+            (Some(before), Ok(now)) if before == now => Ok(()),
+            (Some(Some(before)), _) => backing.vault_set(key, &before),
+            (Some(None), _) => backing.vault_delete(key),
+            (None, Ok(Some(now))) if now == stored => backing.vault_delete(key),
+            (None, _) => Ok(()),
+        };
+        match held.memory {
+            Some(before) => self.memory().insert(key.into(), before),
+            None => self.memory().remove(key),
+        };
+        keyring.and(vault.map_err(|e| e.to_string()))
+    }
 }
 
 /// OAuth refresh tokens: keyring entries by account id.
@@ -288,6 +424,10 @@ impl Backing for AppPasswords {
     }
     fn vault_delete(&self, key: &str) -> Result<(), VaultError> {
         VAULT.delete(key)
+    }
+    /// Every copy of this app on this machine reads the same keyring entry.
+    fn lock_dir(&self) -> Option<PathBuf> {
+        Some(config_dir())
     }
 }
 

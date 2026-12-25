@@ -73,31 +73,33 @@ extension MailState {
             )
             return
         }
-        var leftBehind: String?
+        let removal: FfiRemoval
         do {
-            try await ffi_remove_account(accountId)
+            removal = try await removeStored(accountId)
         } catch {
-            // Its entry goes first, then its cached mail: once the entry is
-            // gone the account is removed, whatever happened to the rest.
-            guard let left = try? ffi_account_settings(), !Self.lists(left, accountId) else {
-                settingsStatus = .failed(errorMessage(error))
-                return
-            }
-            leftBehind = "The account was removed, but not its mail stored on this device: \(errorMessage(error))"
+            settingsStatus = .failed(errorMessage(error))
+            return
         }
+        loadAccountSettings()
+        settingsStatus =
+            removal == .Done
+            ? .idle
+            : .failed(
+                "The account was removed, but not all its mail stored on this device. The next connect tries again.")
+        await connect()
+    }
+
+    /// Delete the account, then drop everything of it here, whether or not
+    /// its stored mail could be deleted. An error: it's still configured.
+    func removeStored(_ accountId: String) async throws -> FfiRemoval {
+        let removal = try await accountRemover(accountId)
         // Its trusted senders (#215) go with it.
         trustPreferences.remove(accountId)
         trustLists[accountId] = nil
         // Before connecting: with no account left, or another that can't be
         // resolved, a connect stops early and would leave this one's mail.
         await forgetAccount(accountId)
-        loadAccountSettings()
-        settingsStatus = leftBehind.map { .failed($0) } ?? .idle
-        await connect()
-    }
-
-    private static func lists(_ accounts: FfiAccountSettingsList, _ accountId: String) -> Bool {
-        (0..<accounts.settings_count()).contains { accounts.settings_at($0)?.id.toString() == accountId }
+        return removal
     }
 
     /// Sign an OAuth account in again from Settings, without waiting for its
@@ -119,9 +121,13 @@ extension MailState {
     }
 
     func settingsSheetDismissed() {
-        guard case .addAccount = settingsFollowUp else { return }
+        let next = settingsFollowUp
         settingsFollowUp = .none
-        needsSetup = true
+        switch next {
+        case .none: break
+        case .addAccount: needsSetup = true
+        case .askMailbox(let question): mailboxQuestion = question
+        }
     }
 
     private static func accountSettings(_ ffi: FfiAccountSettings) -> AccountSettings {

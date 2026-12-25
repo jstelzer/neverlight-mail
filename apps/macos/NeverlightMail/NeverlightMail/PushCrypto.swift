@@ -2,15 +2,27 @@ import CryptoKit
 import Foundation
 import Security
 
-/// This install's Web Push identity (RFC 8291, #311): the P-256 key a mail
-/// server encrypts each push to, and the auth secret mixed into it. Only
-/// this device holds them, so the relay that forwards a push (and Apple)
-/// sees ciphertext. One identity per install, for every account.
+/// A Web Push identity (RFC 8291, #311): the P-256 key a mail server
+/// encrypts each push to, and the auth secret mixed into it. Only this device
+/// holds them, so the relay that forwards a push (and Apple) sees ciphertext.
+/// Each account has its own (`PushRoute`), all with the install's id.
 struct PushKeys: Sendable {
     let privateKey: P256.KeyAgreement.PrivateKey
     let authSecret: Data
     /// The install's own id, in every subscription it makes.
     let installId: String
+
+    init(privateKey: P256.KeyAgreement.PrivateKey, authSecret: Data, installId: String) {
+        self.privateKey = privateKey
+        self.authSecret = authSecret
+        self.installId = installId
+    }
+
+    /// As stored; nil if it's no key.
+    init?(rawKey: Data, authSecret: Data, installId: String) {
+        guard let key = try? P256.KeyAgreement.PrivateKey(rawRepresentation: rawKey) else { return nil }
+        self.init(privateKey: key, authSecret: authSecret, installId: installId)
+    }
 
     /// The public key a subscription sends (`p256dh`): the uncompressed
     /// point, base64url.
@@ -43,15 +55,18 @@ struct PushKeys: Sendable {
 /// What the app and its notification extension share (#311), in the app's
 /// keychain group: readable after the first unlock (a push often arrives
 /// while the device is locked), never backed up or moved to another device.
-/// - the identity: the keys a push is encrypted to;
-/// - the accounts that are pushed: whose a notice is and what its banner
-///   says, by the app's account id;
+/// - the identity: the install's id, and the key subscriptions up to v0.9.2
+///   used;
+/// - the routes: each account's key and what its banner says, by the app's
+///   account id;
 /// - the verification codes the extension received, for the app to send back.
 enum PushKeychain {
     private static let service = "neverlight-mail-push"
 
     private enum Item: String {
         case identity = "web-push-identity"
+        case routes = "account-routes"
+        /// Up to v0.9.2: labels by the server's account id. Only deleted.
         case accountNames = "account-names"
         case verificationCodes = "verification-codes"
         case inboxChecks = "inbox-checks"
@@ -114,9 +129,9 @@ enum PushKeychain {
     static func load() throws -> PushKeys? {
         guard let data = try read(.identity) else { return nil }
         guard let stored = try? JSONDecoder().decode(Stored.self, from: data),
-            let key = try? P256.KeyAgreement.PrivateKey(rawRepresentation: stored.key)
+            let keys = PushKeys(rawKey: stored.key, authSecret: stored.auth, installId: stored.install)
         else { throw Failure.unreadable }
-        return PushKeys(privateKey: key, authSecret: stored.auth, installId: stored.install)
+        return keys
     }
 
     /// The stored identity, made and stored first if there is none.
@@ -132,24 +147,26 @@ enum PushKeychain {
         try write(.identity, JSONEncoder().encode(stored))
     }
 
-    static func pushedAccounts() -> PushedAccounts {
-        pushedAccounts((try? read(.accountNames)) ?? Data(), checks: inboxChecks())
+    /// What opens a push; nil: this install has no push keys. Routes that
+    /// can't be read name nobody.
+    static func keyring() throws -> PushKeyring? {
+        try load().map { PushKeyring(shared: $0, routes: (try? routes()) ?? [:]) }
     }
 
-    /// Up to v0.9.2 the item held labels by the server's account id. Read
-    /// with the checks, which have both ids, until the app writes it again:
-    /// after an update, pushes come before the app is opened.
-    static func pushedAccounts(_ data: Data, checks: [String: PushCheck]) -> PushedAccounts {
-        if let accounts = try? JSONDecoder().decode([String: PushedAccount].self, from: data) {
-            return PushedAccounts(byId: accounts)
-        }
-        let labels = (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
-        return PushedAccounts(
-            byId: checks.mapValues { PushedAccount(serverId: $0.accountId, label: labels[$0.accountId]) })
+    /// Every account's key and name; none stored: none.
+    static func routes() throws -> PushRoutes {
+        guard let data = try read(.routes) else { return [:] }
+        guard let routes = try? JSONDecoder().decode(PushRoutes.self, from: data) else { throw Failure.unreadable }
+        return routes
     }
 
-    static func setPushedAccounts(_ accounts: PushedAccounts) throws {
-        try write(.accountNames, JSONEncoder().encode(accounts.byId))
+    static func setRoutes(_ routes: PushRoutes) throws {
+        try write(.routes, JSONEncoder().encode(routes))
+        SecItemDelete(query(.accountNames) as CFDictionary)
+    }
+
+    static func deleteRoutes() {
+        for item in [Item.routes, .accountNames, .inboxChecks] { SecItemDelete(query(item) as CFDictionary) }
     }
 
     /// What the extension needs to ask each account's server where new mail
@@ -214,7 +231,9 @@ enum PushKeychain {
 
     /// Forget everything (push turned off): the next identity is new.
     static func delete() {
-        for item in [Item.identity, .accountNames, .verificationCodes, .inboxChecks, .inboxSeen, .whenUnchecked] {
+        for item in [
+            Item.identity, .routes, .accountNames, .verificationCodes, .inboxChecks, .inboxSeen, .whenUnchecked,
+        ] {
             SecItemDelete(query(item) as CFDictionary)
         }
     }

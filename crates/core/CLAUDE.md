@@ -47,7 +47,8 @@ crates/core/
 │   │                         writes only if they never reached the server (no double send)
 │   │                         redirects: http_client_builder follows them within the origin only
 │   │                         (#16); one leaving it is JmapError/ConnectError::Redirected
-│   ├── error.rs            — JmapError, ConnectError, Recovery, Failure; /set error parsing
+│   ├── error.rs            — JmapError, Recovery, Failure; /set error parsing; error/connect.rs:
+│   │                         ConnectError
 │   ├── session.rs          — Session discovery, capability negotiation; the mail account is the
 │   │                         session's primaryAccounts entry (#101), else a guess; apiUrl and the
 │   │                         other endpoints must be https when the session is (check_endpoints)
@@ -68,6 +69,11 @@ crates/core/
 │   │                         that can't be read is an error, never the keyring's older copy
 │   │                         (#241); an older config's clear-text copies are moved out together before
 │   │                         accounts are resolved (clear_text.rs);
+│   │                         each credential has its own lock across processes (`lock`): a sign-in,
+│   │                         refresh, move and removal of one can't overlap; taken before the config
+│   │                         lock, never held over a network request. store_for stores a credential
+│   │                         for a config write and puts back what was there if that write fails; a
+│   │                         keyring that can't be read is an error, not an absent entry;
 │   │                         MultiAccountFileConfig::save refuses to write one. storage() tells a
 │   │                         frontend whether to ask for the vault's passphrase (#151)
 │   ├── vault.rs            — A host with no keyring (#151): vault.key (an age key under the
@@ -260,6 +266,10 @@ crates/core/
 │   │                         written only through MultiAccountFileConfig::update, which holds
 │   │                         config.lock from the read to the save, so overlapping changes by other
 │   │                         apps are kept (#378); credentials are stored outside it,
+│   │                         removal.rs (remove_account, then clean_removed: what's left to clean is
+│   │                         in removed.json until it's done, finish_removals at each start),
+│   │                         environment.rs (the account from environment variables: its id comes
+│   │                         from the server and username, its mailbox kept in environment.json),
 │   │                         home.rs (whose files and keyring entries: the desktop app's or the
 │   │                         TUI's, #377; use_tui_home first thing in the TUI's main), adopt.rs
 │   │                         (the TUI's one-time copy of the accounts it used to share; a refresh
@@ -307,10 +317,14 @@ crates/core/
 │   │                         re-auth: verify_reauth asks whose mailbox
 │   │                         the grant opens, and only a VerifiedReauth can be saved; every
 │   │                         connect checks too, account_identity::settle, and refuses another
-│   │                         mailbox as ConnectError::OtherMailbox). mod.rs re-exports; form.rs (fields, input/output events),
+│   │                         mailbox as ConnectError::OtherMailbox; one it can't tell, an entry with
+│   │                         no identity and no matching username, is ConnectError::Unconfirmed: the
+│   │                         user is asked, ConfigNeedsInput::ConfirmMailbox, before anything is
+│   │                         synced or sent; an identity that can't be recorded stops the connect; a
+│   │                         token account's server can't change under its id: add it again). mod.rs re-exports; form.rs (fields, input/output events),
 │   │                         request.rs (what prompted setup), model.rs (the state machine and
 │   │                         its steps), submit.rs (Submit; token-only and edit saves; an edit
-│   │                         that moves a token account to a new server or username discards
+│   │                         that gives a token account a new username discards
 │   │                         the token under the old key, #154; a browser account edits only
 │   │                         its label and addresses, SignsIn),
 │   │                         validate.rs (field checks), credentials.rs (what a failed connect
@@ -528,7 +542,7 @@ the next one (the TUI and the Mac have no timer; COSMIC's is 5 min).
 ### Config resolution order
 
 `config::resolve_all_accounts()`:
-1. Environment variables (`NEVERLIGHT_MAIL_JMAP_TOKEN` + `NEVERLIGHT_MAIL_USER`) → single env account
+1. Environment variables (`NEVERLIGHT_MAIL_JMAP_TOKEN` + `NEVERLIGHT_MAIL_USER`) → single env account (`env-<hash>` of the server and username, so another login has its own cache)
 2. Config file (`~/.config/neverlight-mail/config.json`; the TUI's own is in `neverlight-mail-tui/`, #377) → multi-account with keyring
 3. Returns `Err(ConfigNeedsInput)` if UI input is needed
 

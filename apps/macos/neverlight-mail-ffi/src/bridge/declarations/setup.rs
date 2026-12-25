@@ -66,6 +66,31 @@ mod ffi_setup {
         fn ffi_fixture_echo_oauth_grant(value: FfiOAuthGrant) -> FfiOAuthGrant;
     }
 
+    // What removing an account left.
+    enum FfiRemoval {
+        Done,
+        // The account is gone, but not all its mail stored here: the next
+        // connect tries again (ffi_finish_removals).
+        CleanupPending,
+    }
+
+    extern "Rust" {
+        // Remove an account: its entry, credential and cached mail. An error
+        // means it's still configured.
+        async fn ffi_remove_account(account_id: String) -> Result<FfiRemoval, FfiError>;
+        // Clean what earlier removals couldn't.
+        async fn ffi_finish_removals() -> Result<FfiRemoval, FfiError>;
+
+        // The user said yes to FfiError.ConfirmMailbox's question.
+        fn ffi_confirm_mailbox(
+            account_id: String,
+            question: String,
+        ) -> Result<FfiSavedAccount, FfiError>;
+
+        // Boundary test (#33).
+        fn ffi_fixture_echo_removal(value: FfiRemoval) -> FfiRemoval;
+    }
+
     extern "Rust" {
         // A re-authorization that opened the account's own mailbox, not
         // saved yet. It holds the credential, as FfiVerifiedAccount does.
@@ -79,9 +104,14 @@ mod ffi_setup {
             access_token: String,
             refresh_token: String,
         ) -> Result<FfiVerifiedReauth, FfiError>;
+        // What to ask before saving, if nothing says the mailbox is the
+        // account's; saving fails until ffi_reauth_confirm.
+        fn question(&self) -> Option<String>;
+        // The same, once the user said yes to its question.
+        fn ffi_reauth_confirm(reauth: &FfiVerifiedReauth) -> FfiVerifiedReauth;
         // Replace the account's grant with it.
         fn ffi_reauth_save(reauth: &FfiVerifiedReauth) -> Result<FfiSavedAccount, FfiError>;
     }
 }
 
-pub(in crate::bridge) use ffi_setup::{FfiOAuthGrant, FfiSavedAccount};
+pub(in crate::bridge) use ffi_setup::{FfiOAuthGrant, FfiRemoval, FfiSavedAccount};

@@ -4,14 +4,14 @@
 
 use std::path::Path;
 
-use super::submit::{retire_old_token, store_token};
 use super::verify::{Credential, OAuthGrant, Verified, VerifiedReauth};
 use crate::engine::account_identity::{NewAccount, ensure_new};
 use crate::engine::config::{
     AccountCapabilities, AccountId, FileAccountConfig, HistorySync, MultiAccountFileConfig,
     PasswordBackend, config_dir, new_account_id,
 };
-use crate::engine::secrets::{APP_PASSWORDS, REFRESH_TOKENS, SecretStore};
+use crate::engine::keyring::password_key;
+use crate::engine::secrets::{APP_PASSWORDS, REFRESH_TOKENS, SecretStore, store_for};
 
 /// What the user chose on the confirm step.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,9 +66,17 @@ pub fn save_new_account(verified: Verified, choices: AccountChoices) -> Result<A
     ensure_new(&saved.accounts, &new)?;
 
     let id = new_account_id();
-    let auth = match sign_in.credential {
-        Credential::Token { token, .. } => store_token(&username, &jmap_url, &token),
-        Credential::OAuth(grant) => oauth_backend(&*REFRESH_TOKENS, &id, grant),
+    let (store, key, secret, auth): (&dyn SecretStore, _, _, _) = match sign_in.credential {
+        Credential::Token { token, .. } => (
+            &*APP_PASSWORDS,
+            password_key(&username, &jmap_url),
+            token,
+            PasswordBackend::Keyring,
+        ),
+        Credential::OAuth(grant) => {
+            let auth = oauth_backend(&grant);
+            (&*REFRESH_TOKENS, id.clone(), grant.refresh_token, auth)
+        }
     };
     let label = match choices.label.trim() {
         "" => server_username,
@@ -85,10 +93,12 @@ pub fn save_new_account(verified: Verified, choices: AccountChoices) -> Result<A
         history_sync: choices.history_sync,
         server_identity: Some(identity.clone()),
     };
-    keep_or_forget(&account, |multi| {
-        ensure_new(&multi.accounts, &new)?;
-        multi.accounts.push(account.clone());
-        Ok(())
+    store_for(store, &key, &secret, || {
+        MultiAccountFileConfig::update(|multi| {
+            ensure_new(&multi.accounts, &new)?;
+            multi.accounts.push(account.clone());
+            Ok(())
+        })
     })?;
     Ok(id)
 }
@@ -108,81 +118,31 @@ fn save_reauth_in(
     // Before the token replaces the one stored: the entry may have changed
     // since the check.
     let mut multi = MultiAccountFileConfig::load_in(dir)?.ok_or("No accounts are set up")?;
-    let mut account = multi.account_mut(account_id)?.clone();
-    reauth.check(&account)?;
-    account.auth = oauth_backend(refresh_tokens, account_id, reauth.grant.clone());
-    keep_or_forget_in(dir, &*APP_PASSWORDS, refresh_tokens, &account, |multi| {
-        let current = multi.account_mut(account_id)?;
-        reauth.check(current)?;
-        current.auth = account.auth.clone();
-        current.server_identity = Some(reauth.identity.clone());
-        Ok(())
-    })
+    reauth.check(multi.account_mut(account_id)?)?;
+    store_for(
+        refresh_tokens,
+        account_id,
+        &reauth.grant.refresh_token,
+        || {
+            MultiAccountFileConfig::update_in(dir, |multi| {
+                let current = multi.account_mut(account_id)?;
+                reauth.check(current)?;
+                current.auth = oauth_backend(&reauth.grant);
+                current.server_identity = Some(reauth.identity.clone());
+                Ok(())
+            })
+        },
+    )
 }
 
-/// Save `change`, which puts `account`'s just-stored credential to use. If
-/// it can't be saved (the account was removed meanwhile), the credential
-/// isn't left behind.
-pub(super) fn keep_or_forget<T>(
-    account: &FileAccountConfig,
-    change: impl FnOnce(&mut MultiAccountFileConfig) -> Result<T, String>,
-) -> Result<T, String> {
-    let (passwords, tokens) = (&*APP_PASSWORDS, &*REFRESH_TOKENS);
-    keep_or_forget_in(&config_dir(), passwords, tokens, account, change)
-}
-
-fn keep_or_forget_in<T>(
-    dir: &Path,
-    passwords: &dyn SecretStore,
-    refresh_tokens: &dyn SecretStore,
-    account: &FileAccountConfig,
-    change: impl FnOnce(&mut MultiAccountFileConfig) -> Result<T, String>,
-) -> Result<T, String> {
-    MultiAccountFileConfig::update_in(dir, change).inspect_err(|_| {
-        // Unreadable: it can't say whether the credential is in use.
-        if let Ok(saved) = MultiAccountFileConfig::load_in(dir) {
-            let accounts = saved.unwrap_or_default().accounts;
-            forget_unused(passwords, refresh_tokens, &accounts, account);
-        }
-    })
-}
-
-/// Discard the credential stored for `account`, unless one of the `saved`
-/// accounts signs in with it.
-fn forget_unused(
-    passwords: &dyn SecretStore,
-    refresh_tokens: &dyn SecretStore,
-    saved: &[FileAccountConfig],
-    account: &FileAccountConfig,
-) {
-    match account.auth {
-        PasswordBackend::Keyring | PasswordBackend::Plaintext { .. } => {
-            retire_old_token(passwords, saved, account);
-        }
-        PasswordBackend::OAuth { .. } if saved.iter().any(|a| a.id == account.id) => {}
-        PasswordBackend::OAuth { .. } => {
-            if let Err(e) = refresh_tokens.discard(&account.id) {
-                log::warn!("Couldn't delete the sign-in of an account that wasn't saved: {e}");
-            }
-        }
-    }
-}
-
-/// The refresh token goes to the keyring, else memory, never the config
-/// file (`secrets`).
-fn oauth_backend(
-    refresh_tokens: &dyn SecretStore,
-    account_id: &str,
-    grant: OAuthGrant,
-) -> PasswordBackend {
-    // Infallible: memory takes what the keyring won't.
-    let _ = refresh_tokens.set(account_id, &grant.refresh_token);
+/// What the config file keeps of a grant: not its tokens.
+fn oauth_backend(grant: &OAuthGrant) -> PasswordBackend {
     PasswordBackend::OAuth {
-        issuer: grant.issuer,
-        client_id: grant.client_id,
-        resource: grant.resource,
-        token_endpoint: grant.token_endpoint,
-        scope: Some(grant.scope),
+        issuer: grant.issuer.clone(),
+        client_id: grant.client_id.clone(),
+        resource: grant.resource.clone(),
+        token_endpoint: grant.token_endpoint.clone(),
+        scope: Some(grant.scope.clone()),
         refresh_token_plaintext: None,
     }
 }

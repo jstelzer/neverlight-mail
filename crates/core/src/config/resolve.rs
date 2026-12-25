@@ -2,12 +2,12 @@
 //! first, then the config file with its credentials, and what to ask the user
 //! when that fails.
 
-use super::account::{
-    AccountConfig, AccountId, AuthMethod, DEFAULT_JMAP_SESSION_URL, ENV_ACCOUNT_ID,
-};
+use super::account::{AccountConfig, AccountId, AuthMethod, DEFAULT_JMAP_SESSION_URL};
+use super::environment;
 use super::file::{
     AccountCapabilities, AuthBackend, FileAccountConfig, HistorySync, MultiAccountFileConfig,
 };
+use crate::engine::account_identity::Unconfirmed;
 use crate::engine::clear_text;
 use crate::engine::keyring::password_key;
 use crate::engine::secrets::{APP_PASSWORDS, REFRESH_TOKENS, SecretStore};
@@ -34,6 +34,9 @@ pub enum ConfigNeedsInput {
         username: String,
         error: String,
     },
+    /// The sign-in works, but nothing says the mailbox it opens is this
+    /// account's: ask, before anything of the account's goes there.
+    ConfirmMailbox(Unconfirmed),
 }
 
 /// Per-account resolution failure — enough context for the UI to guide the fix.
@@ -187,7 +190,7 @@ fn account_from_env() -> Option<AccountConfig> {
         .unwrap_or_else(|_| DEFAULT_JMAP_SESSION_URL.into());
 
     Some(AccountConfig {
-        id: ENV_ACCOUNT_ID.to_string(),
+        id: environment::account_id(&jmap_url, &username),
         label: username.clone(),
         jmap_url,
         username,

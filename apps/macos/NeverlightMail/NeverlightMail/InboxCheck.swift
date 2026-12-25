@@ -72,30 +72,22 @@ enum InboxCheck {
         let reason: String
     }
 
-    /// Check each account a new-mail notice names, by the id it names.
-    /// `checks` and `seen` go by the app's id. An account that can't be told
-    /// for sure isn't asked about, and leaves nothing in `seen`.
-    static func each(
-        _ notice: PushNotice, of accounts: PushedAccounts, checks: [String: PushCheck], seen: inout [String: Seen],
-        now: Date, fetch: Fetch
-    ) -> [(serverId: String, outcome: Outcome)] {
-        let outcomes = notice.accounts.map { serverId -> (serverId: String, outcome: Outcome) in
-            switch accounts.source(serverId) {
-            case .account(let id):
-                // One shared before the account's id on its server changed is no use.
-                let check = checks[id].flatMap { $0.accountId == serverId ? $0 : nil }
-                let (outcome, kept) = run(check, seen: seen[id], now: now, fetch: fetch)
-                if let kept { seen[id] = kept }
-                return (serverId, outcome)
-            case .unknown:
-                return (serverId, .couldNotCheck("nothing shared for this account"))
-            case .unclear:
-                return (serverId, .couldNotCheck("more than one account could have sent it"))
-            }
-        }
+    /// Check the account a new-mail notice is from (`account`, by the app's
+    /// id), and only there: other accounts the notice names are ones shared
+    /// with it. With no account nobody is asked, and `seen` stays as it was.
+    /// `accounts`: every account pushed now.
+    static func check(
+        _ notice: PushNotice, from account: String?, checks: [String: PushCheck], accounts: Set<String>,
+        seen: inout [String: Seen], now: Date, fetch: Fetch
+    ) -> Outcome {
+        guard let account else { return .couldNotCheck("can't tell which account sent it") }
+        // One shared before the account's id on its server changed is no use.
+        let check = checks[account].flatMap { notice.accounts.contains($0.accountId) ? $0 : nil }
+        let (outcome, kept) = run(check, seen: seen[account], now: now, fetch: fetch)
+        if let kept { seen[account] = kept }
         // Of accounts since removed, or kept by the server's id (up to v0.9.2).
-        if !accounts.byId.isEmpty { seen = seen.filter { accounts.byId[$0.key] != nil } }
-        return outcomes
+        seen = seen.filter { accounts.contains($0.key) }
+        return outcome
     }
 
     /// Check one account; the `Seen` to keep when it was checked.
@@ -195,18 +187,5 @@ enum InboxCheck {
         let remember = Array((announced + new.map(\.id)).suffix(remembered))
         let outcome: Outcome = new.isEmpty ? .nothingNew : .newInboxMail(new.count)
         return (outcome, Seen(after: latest, announced: remember))
-    }
-
-    /// Several accounts in one notice: loud if any has new Inbox mail.
-    static func combined(_ outcomes: [Outcome]) -> Outcome {
-        let new = outcomes.reduce(0) { total, outcome in
-            if case .newInboxMail(let count) = outcome { return total + count }
-            return total
-        }
-        if new > 0 { return .newInboxMail(new) }
-        if let failed = outcomes.first(where: { if case .couldNotCheck = $0 { true } else { false } }) {
-            return failed
-        }
-        return .nothingNew
     }
 }

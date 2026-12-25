@@ -233,8 +233,8 @@ check-architecture:
     # over one stored already;
     # oauth_refresh.rs renews them, with the store it's given. Anything else
     # stores over a sign-in or brings a removed account back.
-    token_refs='crates/core/src/secrets.rs crates/core/src/session.rs crates/core/src/config/file.rs crates/core/src/config/adopt.rs crates/core/src/config/resolve.rs crates/core/src/setup/save.rs crates/core/src/clear_text.rs'
-    token_writes='crates/core/src/config/file.rs crates/core/src/setup/save.rs'
+    token_refs='crates/core/src/secrets.rs crates/core/src/session.rs crates/core/src/config/removal.rs crates/core/src/config/adopt.rs crates/core/src/config/resolve.rs crates/core/src/setup/save.rs crates/core/src/clear_text.rs'
+    token_writes='crates/core/src/config/removal.rs crates/core/src/setup/save.rs'
     for f in $(git ls-files '*.rs' | grep -v '_tests\.rs$'); do
         grep -vE '^[[:space:]]*//' "$f" | grep -q 'REFRESH_TOKENS' || continue
         [[ " $token_refs " == *" $f "* ]] || fail "$f uses REFRESH_TOKENS: only $token_refs do; renew through oauth_refresh (#279)"
