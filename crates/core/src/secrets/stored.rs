@@ -23,6 +23,8 @@ pub(crate) struct Stored<B: Backing> {
     memory: Mutex<HashMap<String, String>>,
     /// What the vault and the keyring had when this process last looked.
     seen: Mutex<HashMap<String, Seen>>,
+    /// Every secret this process has used: a sign-in here replaces them all.
+    used: Mutex<HashMap<String, HashSet<String>>>,
     /// Copies of what the config file has or had in clear text: older than
     /// anything stored anywhere.
     file_copies: Mutex<HashMap<String, FromFile>>,
@@ -93,6 +95,7 @@ impl<B: Backing> Stored<B> {
             backing,
             memory: Mutex::default(),
             seen: Mutex::default(),
+            used: Mutex::default(),
             file_copies: Mutex::default(),
             outdated: Mutex::default(),
             in_doubt: Mutex::default(),
@@ -208,17 +211,8 @@ impl<B: Backing> Stored<B> {
         }
     }
 
-    /// Whatever the config file has is older than what's done here now, and
-    /// any doubt is settled.
-    fn decided(&self, key: &str) {
-        locked(&self.file_copies).remove(key);
-        locked(&self.outdated).insert(key.into());
-        locked(&self.in_doubt).remove(key);
-    }
-}
-
-impl<B: Backing> SecretStore for Stored<B> {
-    fn get(&self, key: &str) -> Result<Option<String>, String> {
+    /// What to use now, as far as this process can tell.
+    fn newest(&self, key: &str) -> Result<Option<String>, String> {
         if locked(&self.in_doubt).contains(key) {
             return Ok(None);
         }
@@ -251,11 +245,32 @@ impl<B: Backing> SecretStore for Stored<B> {
         Ok(self.alive(key, self.look(key)?))
     }
 
+    /// Whatever the config file has is older than what's done here now, and
+    /// any doubt is settled.
+    fn decided(&self, key: &str) {
+        locked(&self.file_copies).remove(key);
+        locked(&self.outdated).insert(key.into());
+        locked(&self.in_doubt).remove(key);
+    }
+}
+
+impl<B: Backing> SecretStore for Stored<B> {
+    fn get(&self, key: &str) -> Result<Option<String>, String> {
+        let secret = self.newest(key)?;
+        locked(&self.used)
+            .entry(key.into())
+            .or_default()
+            .extend(secret.clone());
+        Ok(secret)
+    }
+
     /// Always succeeds, in memory if nowhere else. It replaces whatever this
     /// process has seen, which may still be stored where it can't be reached.
     fn set(&self, key: &str, secret: &str) -> Result<(), String> {
         let from_file = locked(&self.file_copies).get(key).cloned();
         self.bury(key, from_file.map(|copy| copy.secret));
+        let used = locked(&self.used).get(key).cloned();
+        self.bury(key, used.unwrap_or_default());
         self.decided(key);
         let seen = locked(&self.seen).get(key).cloned().unwrap_or_default();
         self.bury(
@@ -437,8 +452,7 @@ impl<B: Backing> SecretStore for Stored<B> {
         restore(&self.seen, key, held.seen);
         mark(&self.outdated, key, held.outdated);
         mark(&self.in_doubt, key, held.in_doubt);
-        // Not what was undone; as it is now, if it can be read.
-        locked(&self.seen).remove(key);
+        // As it is now, where it can be read.
         let _ = self.look(key);
         keyring.and(vault.map_err(|e| e.to_string()))
     }

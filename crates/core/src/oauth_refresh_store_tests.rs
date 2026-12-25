@@ -362,3 +362,41 @@ async fn what_an_undone_sign_in_put_back_isnt_a_later_one() {
     assert_eq!(store.get("put-back").unwrap().as_deref(), Some("r2"));
     assert_eq!(fake.in_vault("put-back").as_deref(), Some("r2"));
 }
+
+/// Another process's sign-in was read here after the renewal began, and then
+/// the user signed in here: that's still newer than what the renewal got.
+#[tokio::test]
+async fn a_sign_in_here_replaces_every_token_used_before_it() {
+    let fake = Fake::default();
+    let store = Stored::new(&fake);
+    store.set("both", "r1").unwrap();
+    assert_eq!(store.get("both").unwrap().as_deref(), Some("r1"));
+    Stored::new(&fake).set("both", "theirs").unwrap();
+    assert_eq!(store.get("both").unwrap().as_deref(), Some("theirs"));
+    store.set("both", "mine").unwrap();
+
+    assert!(store.keep_for_now("both", "r1", "r2"));
+
+    assert_eq!(store.get("both").unwrap().as_deref(), Some("mine"));
+}
+
+/// Undoing a sign-in while the keyring can't be read doesn't forget what was
+/// in it, so a later sign-in there is still recognised.
+#[tokio::test]
+async fn a_later_sign_in_is_recognised_after_an_undone_one() {
+    let fake = Fake::default();
+    let store = Stored::new(&fake);
+    store.set("later", "r1").unwrap();
+    assert_eq!(store.get("later").unwrap().as_deref(), Some("r1"));
+    fake.broken(true);
+    let failed: Result<(), String> =
+        crate::engine::secrets::store_for(&store, "later", "undone", || Err("disk full".into()));
+    failed.unwrap_err();
+    assert!(store.keep_for_now("later", "r1", "r2"));
+    fake.broken(false);
+    Stored::new(&fake).set("later", "theirs").unwrap();
+
+    store.finish_discard("later").unwrap();
+
+    assert_eq!(store.get("later").unwrap().as_deref(), Some("theirs"));
+}
