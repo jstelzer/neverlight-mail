@@ -186,6 +186,14 @@ async fn drain_at(
                     .await?;
                 drained.failed.push((id, error));
             }
+            Err(SendError::CopyChanged(copy)) => {
+                let error = SendError::CopyChanged(String::new()).to_string();
+                log::warn!("Send of {}: its copy {copy} changed", id.as_str());
+                cache
+                    .outbox_fail_copy_changed(id.clone(), claim.at(), error.clone(), copy)
+                    .await?;
+                drained.failed.push((id, error));
+            }
             Err(e) if retries(&e) => {
                 let tried = attempts.iter().find(|(i, _)| *i == id).map_or(0, |a| a.1) + 1;
                 let next_at = now_ms() + backoff(tried);
@@ -243,7 +251,7 @@ async fn send_one(
     {
         // A previous version may have gone out while local edits were pending.
         if matches!(saved.sync, DraftSync::Behind { .. }) {
-            return Err(SendError::CopyChanged);
+            return Err(SendError::CopyChanged(server_email_id.clone()));
         }
         log::info!("{} was already sent (copy {server_email_id})", id.as_str());
         cache.discard_draft(id.clone()).await?;

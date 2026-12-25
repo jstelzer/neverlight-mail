@@ -286,7 +286,9 @@ crates/core/
 │   │                         before sending a pushed copy again, its state, then EmailSubmission/query
 │   │                         (#155: a lost reply's submission is found, the copy moved to Sent;
 │   │                         #240: canceled ones only fail it, kept as seen so a retry sends);
-│   │                         submitted with ifInState from before its last check (#266, #385)
+│   │                         submitted with ifInState from before its last check (#266, #385);
+│   │                         a copy moved, or sent without the last edits, fails it and is let go,
+│   │                         so a retry uploads a new one (SendError::CopyChanged, #385)
 │   ├── drafts/reconcile.rs — the server checks before sending: already_sent (copy, submissions) and
 │   │                         guard (the copy's submissions and the EmailSubmission state, #266)
 │   ├── drafts/send.rs      — send a draft (SendError; the server's refusals named, SendRefusal,

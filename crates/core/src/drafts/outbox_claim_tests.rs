@@ -293,3 +293,92 @@ async fn moving_a_copy_to_trash_keeps_the_unsent_edits() {
     let kept = cache.load_draft(id).await.expect("load").expect("kept");
     assert!(kept.draft.body.ends_with(" local-only edits"));
 }
+
+/// A draft whose copy, `M1`, is in Trash: each send of it fails once, then
+/// a new copy, `M2`, is made.
+async fn trashed_copy() -> (FakeJmap, CacheHandle, DraftId) {
+    let (cache, id) = cache_with_draft("bob@example.com").await;
+    let saved = cache.load_draft(id.clone()).await.expect("load");
+    let updated_at = saved.expect("saved").updated_at;
+    cache
+        .mark_draft_synced(id.clone(), "M1".into(), updated_at)
+        .await
+        .expect("synced");
+    queue(&cache, &id).await.expect("queue");
+    let fake = FakeJmap::start().await;
+    sending_server(&fake);
+    super::tests::submitted_as(&fake, &[]);
+    fake.on(
+        "Email/get",
+        |_| json!({"list":[{"id":"M1","keywords":{"$draft":true},"mailboxIds":{"trash":true}}]}),
+    )
+    .on("Email/set", |args| match args.get("create") {
+        Some(_) => json!({ "created": { "draft": { "id": "M2" } } }),
+        None => json!({}),
+    });
+    let drained = drain(&fake.client(), &cache, "a").await.expect("drain");
+    assert_eq!(drained.failed.len(), 1, "reported first");
+    assert!(fake.args("EmailSubmission/set").is_empty());
+    (fake, cache, id)
+}
+
+async fn sends_a_new_copy(fake: &FakeJmap, cache: &CacheHandle, id: DraftId) {
+    let drained = drain(&fake.client(), cache, "a").await.expect("drain");
+    assert_eq!(drained.sent, [id]);
+    let sent = fake.args("EmailSubmission/set");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["create"]["send"]["emailId"], "M2");
+    assert!(
+        fake.args("Email/set")
+            .iter()
+            .all(|args| args.get("destroy").is_none()),
+        "the trashed copy is left where the user put it"
+    );
+}
+
+#[tokio::test]
+async fn retrying_after_the_copy_was_trashed_sends_a_new_one() {
+    let (fake, cache, id) = trashed_copy().await;
+    retry(&cache, &id).await.expect("retry");
+    sends_a_new_copy(&fake, &cache, id).await;
+}
+
+#[tokio::test]
+async fn editing_after_the_copy_was_trashed_sends_a_new_one() {
+    let (fake, cache, id) = trashed_copy().await;
+    unqueue(&cache, &id).await.expect("unqueue");
+    let mut saved = cache
+        .load_draft(id.clone())
+        .await
+        .expect("load")
+        .expect("saved");
+    saved.draft.body.push_str(" edited");
+    cache.save_draft(saved.draft).await.expect("save");
+    queue(&cache, &id).await.expect("queue");
+    sends_a_new_copy(&fake, &cache, id).await;
+}
+
+#[tokio::test]
+async fn a_newer_copy_is_kept_when_the_old_one_changed() {
+    let (cache, id) = cache_with_draft("bob@example.com").await;
+    let saved = cache.load_draft(id.clone()).await.expect("load");
+    let updated_at = saved.expect("saved").updated_at;
+    queue(&cache, &id).await.expect("queue");
+    let now = now_ms();
+    assert!(cache.outbox_claim(id.clone(), now, 0).await.expect("claim"));
+    cache
+        .mark_draft_synced(id.clone(), "M2".into(), updated_at)
+        .await
+        .expect("synced");
+    cache
+        .outbox_fail_copy_changed(id.clone(), now, "changed".into(), "M1".into())
+        .await
+        .expect("fail");
+    let kept = cache.load_draft(id).await.expect("load").expect("kept");
+    assert_eq!(
+        kept.sync,
+        DraftSync::Synced {
+            server_email_id: "M2".into()
+        }
+    );
+}

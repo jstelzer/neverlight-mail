@@ -37,7 +37,7 @@ pub(super) async fn already_sent(
     let (submissions, _) = submissions(client, email_id).await?;
     match submissions {
         Submissions::None => match copy {
-            Copy::Moved | Copy::Filed(_) => Err(SendError::CopyChanged),
+            Copy::Moved | Copy::Filed(_) => Err(SendError::CopyChanged(email_id.to_owned())),
             Copy::Draft | Copy::Gone => Ok(false),
         },
         Submissions::Canceled(canceled) => {

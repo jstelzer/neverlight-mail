@@ -28,6 +28,7 @@ pub(super) enum OutboxCmd {
     Requeue(DraftId, i64, i64, String, Reply<()>),
     Fail(DraftId, i64, String, Reply<()>),
     FailCanceled(DraftId, i64, String, Vec<String>, Reply<()>),
+    FailCopyChanged(DraftId, i64, String, String, Reply<()>),
     CanceledSeen(DraftId, Reply<Vec<String>>),
     Unqueue(DraftId, Reply<Unqueued>),
     List(String, Reply<Vec<OutboxItem>>),
@@ -137,6 +138,23 @@ impl CacheHandle {
         .await
     }
 
+    /// A message claimed at `claim` found its server copy `copy` moved or
+    /// sent without the last edits (#385): fail it, and forget that copy, so
+    /// a retry uploads a new one. A newer copy recorded meanwhile stays.
+    /// Nothing if the claim was taken over.
+    pub(crate) async fn outbox_fail_copy_changed(
+        &self,
+        id: DraftId,
+        claim: i64,
+        error: String,
+        copy: String,
+    ) -> Result<(), CacheError> {
+        self.ask(|reply| {
+            CacheCmd::Outbox(OutboxCmd::FailCopyChanged(id, claim, error, copy, reply))
+        })
+        .await
+    }
+
     /// The canceled submissions already reported for this draft (#240).
     pub(crate) async fn outbox_canceled_seen(
         &self,
@@ -181,6 +199,9 @@ pub(super) fn run(conn: &Connection, cmd: OutboxCmd) {
         }
         OutboxCmd::FailCanceled(id, claim, error, submissions, reply) => {
             let _ = reply.send(do_fail_canceled(conn, &id, claim, &error, &submissions));
+        }
+        OutboxCmd::FailCopyChanged(id, claim, error, copy, reply) => {
+            let _ = reply.send(do_fail_copy_changed(conn, &id, claim, &error, &copy));
         }
         OutboxCmd::CanceledSeen(id, reply) => {
             let _ = reply.send(do_canceled_seen(conn, &id));
@@ -306,6 +327,25 @@ pub(super) fn do_fail_canceled(
              send_next_at = NULL, send_claimed_at = NULL, send_error = ?2, canceled_seen = ?3
          WHERE draft_id = ?1 AND send_state = 'sending' AND send_claimed_at = ?4",
         params![id.as_str(), error, seen, claim],
+    )
+    .map(|_| ())
+    .map_err(sqlite("Outbox fail error"))
+}
+
+fn do_fail_copy_changed(
+    conn: &Connection,
+    id: &DraftId,
+    claim: i64,
+    error: &str,
+    copy: &str,
+) -> Result<(), CacheError> {
+    conn.execute(
+        "UPDATE drafts.draft SET send_state = 'failed', send_attempts = send_attempts + 1,
+             send_next_at = NULL, send_claimed_at = NULL, send_error = ?2,
+             synced_at = CASE WHEN server_email_id = ?3 THEN NULL ELSE synced_at END,
+             server_email_id = NULLIF(server_email_id, ?3)
+         WHERE draft_id = ?1 AND send_state = 'sending' AND send_claimed_at = ?4",
+        params![id.as_str(), error, copy, claim],
     )
     .map(|_| ())
     .map_err(sqlite("Outbox fail error"))

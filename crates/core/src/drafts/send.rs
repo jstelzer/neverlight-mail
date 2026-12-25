@@ -37,8 +37,11 @@ pub enum SendError {
     /// the canceled submissions' IDs.
     #[error("Sending was canceled in another app; retry to send it anyway")]
     Canceled(Vec<String>),
-    #[error("The server copy changed. Check Sent and review the saved draft before sending again.")]
-    CopyChanged,
+    /// The server copy (its ID) was moved, or sent before the draft's last
+    /// edits (#385). The outbox holds it as failed and lets go of that copy,
+    /// so sending again, once the user has seen this, uploads a new one.
+    #[error("The server copy changed. Check Sent first: sending again sends it as a new message")]
+    CopyChanged(String),
     #[error(transparent)]
     Api(#[from] JmapError),
 }
@@ -52,7 +55,7 @@ impl SendError {
             | Self::NoSender
             | Self::NoIdentity(_)
             | Self::NoDraft(_)
-            | Self::CopyChanged
+            | Self::CopyChanged(_)
             | Self::BeingSent
             | Self::Refused(_)
             | Self::Canceled(_) => Recovery::Permanent,
