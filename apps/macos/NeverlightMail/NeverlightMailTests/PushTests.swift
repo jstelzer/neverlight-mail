@@ -235,6 +235,20 @@ final class PushTests: XCTestCase {
         XCTAssertNotEqual(new.auth, old.auth)
     }
 
+    /// v0.9.2 kept them by the subscription's id; one of an account's two is
+    /// enough to know it holds one.
+    func testWaitingSubscriptionsFromAnOlderVersionKeepTheirAccountsHeld() throws {
+        let name = "push-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        defaults.set(["s1": "a", "s2": "a", "s3": "b"], forKey: "push.pending")
+        let prefs = PushPreferences(defaults: defaults)
+        XCTAssertEqual(prefs.holding, ["a", "b"])
+        prefs.supersede(accountId: "a")
+        XCTAssertEqual(prefs.pending, ["b": "s3"])
+        XCTAssertEqual(prefs.holding, ["a", "b"])
+    }
+
     func testClearingKeepsTheChoice() throws {
         let prefs = try preferences()
         prefs.choice = .on
@@ -299,13 +313,6 @@ final class PushVerificationOrderTests: XCTestCase {
         await state.inPushLane { order.append("unsubscribe") }
         await first
         XCTAssertEqual(order, ["subscribe", "unsubscribe"])
-    }
-
-    /// Turning off with an account that holds a subscription but isn't
-    /// connected: it isn't done, so the keys must stay.
-    func testAnUnconnectedAccountHoldingASubscriptionFails() async {
-        let failed = await MailStore().pushUnsubscribeAll(deviceClientId: "neverlight-ios-1", holding: ["acct"])
-        XCTAssertEqual(Set(failed.keys), ["acct"])
     }
 
     func testACodeBeforeItsSubscriptionIsKept() async {

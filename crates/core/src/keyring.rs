@@ -26,14 +26,42 @@ pub(crate) fn works() -> bool {
 }
 
 /// Whether this host has no keyring at all: Linux with no Secret Service.
-/// A locked one isn't missing (it still answers a lookup), and macOS and
-/// Windows always have one, so an error there passes.
+/// Any other failure (locked, a timeout, a bus that hung up) may pass, and
+/// macOS and Windows always have one.
+#[cfg(not(target_os = "linux"))]
 pub(crate) fn missing() -> bool {
-    cfg!(target_os = "linux")
-        && matches!(
-            keyring::Entry::new(service(), "keyring-check").and_then(|e| e.get_password()),
-            Err(keyring::Error::PlatformFailure(_))
-        )
+    false
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn missing() -> bool {
+    let looked = keyring::Entry::new(service(), "keyring-check").and_then(|e| e.get_password());
+    let Err(keyring::Error::PlatformFailure(e)) = looked else {
+        return false;
+    };
+    e.source()
+        .and_then(|e| e.downcast_ref::<dbus::Error>())
+        .and_then(dbus::Error::name)
+        .is_some_and(says_missing)
+}
+
+/// Whether the D-Bus error `name` says there's no Secret Service, or no
+/// session bus one could be on.
+#[cfg(any(target_os = "linux", test))]
+fn says_missing(name: &str) -> bool {
+    let Some(error) = name.strip_prefix("org.freedesktop.DBus.Error.") else {
+        return false;
+    };
+    matches!(
+        error,
+        "ServiceUnknown"
+            | "NameHasNoOwner"
+            | "Spawn.ServiceNotFound"
+            | "NoServer"
+            | "FileNotFound"
+            | "NotSupported"
+            | "Spawn.ExecFailed"
+    )
 }
 
 fn entry(service: &str, key: &str) -> Result<keyring::Entry, String> {
@@ -85,5 +113,23 @@ pub(crate) fn delete_in(service: &str, key: &str) -> Result<(), String> {
             log::warn!("keyring delete failed for key={key:?}: {e}");
             Err(format!("keyring delete: {e}"))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::says_missing;
+
+    #[test]
+    fn only_an_absent_service_is_missing() {
+        for error in ["ServiceUnknown", "NoServer", "FileNotFound"] {
+            assert!(says_missing(&format!("org.freedesktop.DBus.Error.{error}")));
+        }
+        for error in ["Timeout", "NoReply", "Disconnected", "AccessDenied"] {
+            assert!(!says_missing(&format!(
+                "org.freedesktop.DBus.Error.{error}"
+            )));
+        }
+        assert!(!says_missing("org.freedesktop.Secret.Error.IsLocked"));
     }
 }

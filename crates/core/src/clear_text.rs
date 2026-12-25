@@ -93,6 +93,19 @@ pub(crate) fn move_out() -> Result<(), String> {
     move_out_of(&config_dir(), &APP_PASSWORDS, &REFRESH_TOKENS)
 }
 
+/// Whether the config file in `dir` still has `secret` for `key` in clear
+/// text; not if it can't be read.
+pub(crate) fn still_has(dir: &Path, key: &str, secret: &str) -> bool {
+    let Ok(Some(config)) = MultiAccountFileConfig::load_in(dir) else {
+        return false;
+    };
+    config
+        .accounts
+        .iter()
+        .filter_map(ClearText::of)
+        .any(|c| c.key() == key && c.secret() == secret)
+}
+
 /// How often to start over because the file changed meanwhile.
 const TRIES: u32 = 3;
 
@@ -105,7 +118,11 @@ fn move_out_of(
     loop {
         tries += 1;
         match try_move_out(dir, passwords, refresh_tokens)? {
-            Moved::Out => return Ok(()),
+            Moved::Out => {
+                passwords.none_in_file();
+                refresh_tokens.none_in_file();
+                return Ok(());
+            }
             Moved::ChangedMeanwhile if tries < TRIES => {}
             Moved::ChangedMeanwhile => return Err("the config file keeps changing".into()),
         }
@@ -164,8 +181,8 @@ fn try_move_out(
         for credential in &to_store {
             let (key, secret) = (credential.key(), credential.secret());
             match credential {
-                ClearText::AppPassword { .. } => passwords.use_from_file(key, secret),
-                ClearText::RefreshToken { .. } => refresh_tokens.use_from_file(key, secret),
+                ClearText::AppPassword { .. } => passwords.use_from_file(dir, key, secret),
+                ClearText::RefreshToken { .. } => refresh_tokens.use_from_file(dir, key, secret),
             }
         }
     };

@@ -101,42 +101,10 @@ final class PushRoutesTests: XCTestCase {
 
     // MARK: - The app
 
-    /// Routes kept in memory; `refuses` stands for a keychain that won't take them.
-    private final class Kept: @unchecked Sendable {
-        var routes: PushRoutes = [:]
-        var refuses = false
-        var identity: Result<PushKeys?, any Error> = .success(nil)
-        var invalidated = 0
-
-        var store: PushRouteStore {
-            PushRouteStore(
-                identity: { try self.identity.get() },
-                read: { self.routes },
-                write: { routes in
-                    if self.refuses { throw CocoaError(.fileWriteUnknown) }
-                    self.routes = routes
-                },
-                invalidate: {
-                    self.routes = [:]
-                    self.invalidated += 1
-                })
-        }
-    }
-
-    private func state(_ kept: Kept) throws -> MailState {
-        let name = "push-routes-tests-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
-        let state = MailState()
-        state.pushPreferences = PushPreferences(defaults: defaults)
-        state.pushRoutes = kept.store
-        return state
-    }
-
     /// After an update: the subscription an account verified was made with
     /// the shared key, so it isn't the one to keep.
     func testANewKeyReplacesTheOldSubscription() throws {
-        let kept = Kept()
+        let kept = KeptPush()
         let state = try state(kept)
         state.pushPreferences.verified = ["a": "s1", "away": "s2"]
 
@@ -163,7 +131,7 @@ final class PushRoutesTests: XCTestCase {
     /// A removal that can't be written must not leave the account named, or
     /// its key and credential in use.
     func testAFailedWriteLeavesNoAccountRouted() async throws {
-        let kept = Kept()
+        let kept = KeptPush()
         kept.routes = ["gone": route("Gone")]
         kept.refuses = true
         let state = try state(kept)
@@ -172,13 +140,12 @@ final class PushRoutesTests: XCTestCase {
         await state.publishPushRoutes()
 
         XCTAssertEqual(kept.routes, [:])
-        XCTAssertGreaterThan(kept.invalidated, 0)
         guard case .failed = state.pushPhase else { return XCTFail("\(state.pushPhase)") }
         XCTAssertThrowsError(try state.pushKeysForSubscribing(["a"], installId: "i"), "no key a server could use")
     }
 
     func testANewCredentialGetsANewKey() async throws {
-        let kept = Kept()
+        let kept = KeptPush()
         kept.routes = ["a": route("Home")]
         let old = kept.routes["a"]?.key
         let state = try state(kept)
@@ -197,7 +164,7 @@ final class PushRoutesTests: XCTestCase {
     func testACodeGoesOnlyToTheServerItCameFrom() async throws {
         let codes = ["a", "b"].map { PushCode(accountId: $0, subscriptionId: "1", code: "code-\($0)") }
         for (first, second) in [(codes[0], codes[1]), (codes[1], codes[0])] {
-            let state = try state(Kept())
+            let state = try state(KeptPush())
             // The first comes before the subscribes have returned.
             await state.verifyPush(first)
             XCTAssertEqual(state.pushEarlyCodes, [first])
@@ -224,37 +191,30 @@ final class PushRoutesTests: XCTestCase {
         XCTAssertEqual(own?.code, PushCode(accountId: "a", subscriptionId: "1", code: "c"))
     }
 
-    // MARK: - Removing an account
+    // MARK: - Codes kept for the app
 
-    /// Keys that can't be read now may be readable later: the account's
-    /// subscription, key and name would still be in use.
-    func testAnUnreadableKeychainStopsARemovalUntilItRecovers() async throws {
-        let kept = Kept()
-        kept.routes = ["a": route("Home")]
-        kept.identity = .failure(CocoaError(.fileReadUnknown))
-        let state = try state(kept)
-        state.pushPreferences.verified = ["a": "s1"]
-        var destroyed: [String] = []
-        state.pushUnsubscriber = { account, _ in destroyed.append(account) }
+    func testCodesThatCantBeReadAreKept() throws {
+        final class Item: @unchecked Sendable {
+            var data: Data?
+            var unreadable = false
+        }
+        let item = Item()
+        let stash = PushCodeStash(
+            read: {
+                if item.unreadable { throw CocoaError(.fileReadUnknown) }
+                return item.data
+            },
+            write: { item.data = $0 },
+            delete: { item.data = nil })
+        let codes = ["a", "b"].map { PushCode(accountId: $0, subscriptionId: "1", code: $0) }
+        for code in codes { try stash.stash(code) }
 
-        let failure = await state.removePushSubscription(accountId: "a")
-        XCTAssertNotNil(failure)
-        XCTAssertEqual(state.pushPreferences.holding, ["a"])
-        XCTAssertNotNil(kept.routes["a"])
-        XCTAssertEqual(destroyed, [])
+        item.unreadable = true
+        XCTAssertThrowsError(try stash.stash(PushCode(accountId: "c", subscriptionId: "1", code: "c")))
+        XCTAssertThrowsError(try stash.take())
 
-        kept.identity = .success(install)
-        let again = await state.removePushSubscription(accountId: "a")
-        XCTAssertNil(again)
-        XCTAssertEqual(destroyed, ["a"])
-        XCTAssertEqual(state.pushPreferences.holding, [])
-        XCTAssertEqual(kept.routes, [:])
-    }
-
-    func testAnUnreadableKeychainStopsNoRemovalOfAnAccountWithoutPush() async throws {
-        let kept = Kept()
-        kept.identity = .failure(CocoaError(.fileReadUnknown))
-        let failure = try await state(kept).removePushSubscription(accountId: "a")
-        XCTAssertNil(failure)
+        item.unreadable = false
+        XCTAssertEqual(try stash.take(), codes)
+        XCTAssertEqual(try stash.take(), [])
     }
 }

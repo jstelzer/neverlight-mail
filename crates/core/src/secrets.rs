@@ -23,15 +23,20 @@
 
 use std::collections::HashMap;
 use std::fs::{File, TryLockError};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
-use crate::engine::config::{MultiAccountFileConfig, config_dir, open_lock_file};
+use crate::engine::clear_text;
+use crate::engine::config::open_lock_file;
 use crate::engine::keyring;
 use crate::engine::vault::{VAULT, VaultError};
+
+mod backings;
+
+pub(crate) use backings::{AppPasswords, RefreshTokens};
 
 /// A place secrets are kept, by key.
 pub(crate) trait SecretStore: Sync {
@@ -83,7 +88,7 @@ pub(crate) trait SecretStore: Sync {
 #[derive(Default)]
 pub(crate) struct Held {
     memory: Option<String>,
-    still_in_file: Option<String>,
+    still_in_file: Option<FromFile>,
     vault: Option<Option<String>>,
     keyring: Option<Option<String>>,
 }
@@ -190,8 +195,16 @@ pub(crate) struct Stored<B: Backing> {
     backing: B,
     memory: Mutex<HashMap<String, String>>,
     /// Copies of what the config file still has in clear text, because it
-    /// couldn't be moved out yet: older than anything stored anywhere.
-    still_in_file: Mutex<HashMap<String, String>>,
+    /// couldn't be moved out yet: older than anything stored anywhere, and
+    /// used only while the file has them (another process may move them).
+    still_in_file: Mutex<HashMap<String, FromFile>>,
+}
+
+/// A secret the config file in `dir` has in clear text.
+#[derive(Clone)]
+struct FromFile {
+    dir: PathBuf,
+    secret: String,
 }
 
 /// The OS keyring and the vault, behind a trait so the policy can be tested
@@ -229,7 +242,7 @@ impl<B: Backing> Stored<B> {
         }
     }
 
-    fn still_in_file(&self) -> std::sync::MutexGuard<'_, HashMap<String, String>> {
+    fn still_in_file(&self) -> std::sync::MutexGuard<'_, HashMap<String, FromFile>> {
         self.still_in_file
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -259,9 +272,14 @@ impl<B: Backing> Stored<B> {
     /// that's newer. `Err` if the vault or the keyring can't say (locked):
     /// one read later would lose to this older one; or if only memory took
     /// it on a host with a keyring: the file's copy is then the only one that
-    /// outlives this run. Call it under `lock`, and undo an `Err` with
-    /// `put_back`.
+    /// outlives this run. A newer one only memory has is stored first, on the
+    /// same terms. Call it under `lock`, and undo an `Err` with `put_back`.
     pub(crate) fn move_in(&self, key: &str, secret: &str) -> Result<MovedIn, String> {
+        let in_memory = self.memory().get(key).cloned();
+        if let Some(newer) = in_memory {
+            self.set_to_last(key, &newer)?;
+            return Ok(MovedIn::HadNewer);
+        }
         if self.newer_than_keyring(key)?.is_some() {
             return Ok(MovedIn::HadNewer);
         }
@@ -271,17 +289,34 @@ impl<B: Backing> Stored<B> {
             Err(_) if self.backing.keyring_missing() => {}
             Err(e) => return Err(e),
         }
+        self.set_to_last(key, secret)?;
+        Ok(MovedIn::Stored)
+    }
+
+    /// Store it where it outlives this run, or in memory if this host has no
+    /// keyring. `Err`: only memory has it, and a keyring may take it later.
+    fn set_to_last(&self, key: &str, secret: &str) -> Result<(), String> {
         self.set(key, secret)?;
         if self.memory().contains_key(key) && !self.backing.keyring_missing() {
             return Err("The keyring didn't take the credential".into());
         }
-        Ok(MovedIn::Stored)
+        Ok(())
     }
 
-    /// Let this run sign in with a secret the config file still has, unless
-    /// there's one stored. The next `move_in` doesn't count it as stored.
-    pub(crate) fn use_from_file(&self, key: &str, secret: &str) {
-        self.still_in_file().insert(key.into(), secret.into());
+    /// Let this run sign in with a secret the config file in `dir` still has,
+    /// unless there's one stored. The next `move_in` doesn't count it as
+    /// stored.
+    pub(crate) fn use_from_file(&self, dir: &Path, key: &str, secret: &str) {
+        let from_file = FromFile {
+            dir: dir.to_path_buf(),
+            secret: secret.into(),
+        };
+        self.still_in_file().insert(key.into(), from_file);
+    }
+
+    /// The config file has no clear text any more.
+    pub(crate) fn none_in_file(&self) {
+        self.still_in_file().clear();
     }
 }
 
@@ -297,12 +332,20 @@ impl<B: Backing> SecretStore for Stored<B> {
         if let Some(secret) = self.newer_than_keyring(key)? {
             return Ok(Some(secret));
         }
-        let from_file = self.still_in_file().get(key).cloned();
-        match self.backing.keyring_get(key) {
-            Ok(None) => Ok(from_file),
-            Err(_) if from_file.is_some() && self.backing.keyring_missing() => Ok(from_file),
-            stored => stored,
+        let stored = self.backing.keyring_get(key);
+        let Some(copy) = self.still_in_file().get(key).cloned() else {
+            return stored;
+        };
+        match &stored {
+            Ok(None) => {}
+            Err(_) if self.backing.keyring_missing() => {}
+            _ => return stored,
         }
+        if clear_text::still_has(&copy.dir, key, &copy.secret) {
+            return Ok(Some(copy.secret));
+        }
+        // Another process moved it, perhaps since the look above.
+        self.backing.keyring_get(key)
     }
 
     /// Always succeeds: the keyring, else the vault if it's open, else
@@ -393,69 +436,6 @@ impl<B: Backing> SecretStore for Stored<B> {
             None => self.still_in_file().remove(key),
         };
         keyring.and(vault.map_err(|e| e.to_string()))
-    }
-}
-
-/// OAuth refresh tokens: keyring entries by account id.
-pub(crate) struct RefreshTokens;
-
-impl Backing for RefreshTokens {
-    fn keyring_get(&self, account_id: &str) -> Result<Option<String>, String> {
-        keyring::find(&keyring::refresh_key(account_id))
-    }
-    fn keyring_set(&self, account_id: &str, token: &str) -> Result<(), String> {
-        keyring::set(&keyring::refresh_key(account_id), token)
-    }
-    fn keyring_delete(&self, account_id: &str) -> Result<(), String> {
-        keyring::delete(&keyring::refresh_key(account_id))
-    }
-    fn vault_get(&self, account_id: &str) -> Result<Option<String>, VaultError> {
-        VAULT.get(&keyring::refresh_key(account_id))
-    }
-    fn vault_set(&self, account_id: &str, token: &str) -> Result<(), VaultError> {
-        VAULT.set(&keyring::refresh_key(account_id), token)
-    }
-    fn vault_delete(&self, account_id: &str) -> Result<(), VaultError> {
-        VAULT.delete(&keyring::refresh_key(account_id))
-    }
-    /// In the config file, unless it can't say (none, or unreadable).
-    fn account_exists(&self, account_id: &str) -> bool {
-        match MultiAccountFileConfig::load() {
-            Ok(Some(config)) => config.accounts.iter().any(|a| a.id == account_id),
-            Ok(None) | Err(_) => true,
-        }
-    }
-    /// Every copy of this app on this machine reads the same keyring entry.
-    fn lock_dir(&self) -> Option<PathBuf> {
-        Some(config_dir())
-    }
-}
-
-/// App passwords and API tokens: keyring entries by `username@server`.
-pub(crate) struct AppPasswords;
-
-impl Backing for AppPasswords {
-    fn keyring_get(&self, key: &str) -> Result<Option<String>, String> {
-        keyring::find(key)
-    }
-    fn keyring_set(&self, key: &str, secret: &str) -> Result<(), String> {
-        keyring::set(key, secret)
-    }
-    fn keyring_delete(&self, key: &str) -> Result<(), String> {
-        keyring::delete(key)
-    }
-    fn vault_get(&self, key: &str) -> Result<Option<String>, VaultError> {
-        VAULT.get(key)
-    }
-    fn vault_set(&self, key: &str, secret: &str) -> Result<(), VaultError> {
-        VAULT.set(key, secret)
-    }
-    fn vault_delete(&self, key: &str) -> Result<(), VaultError> {
-        VAULT.delete(key)
-    }
-    /// Every copy of this app on this machine reads the same keyring entry.
-    fn lock_dir(&self) -> Option<PathBuf> {
-        Some(config_dir())
     }
 }
 

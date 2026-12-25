@@ -125,6 +125,13 @@ enum PushKeychain {
         guard status == errSecSuccess else { throw Failure.keychain(status) }
     }
 
+    /// Delete every one of `items` that can be; one already gone is deleted.
+    private static func remove(_ items: [Item]) throws {
+        let refused = items.map { SecItemDelete(query($0) as CFDictionary) }
+            .first { $0 != errSecSuccess && $0 != errSecItemNotFound }
+        if let refused { throw Failure.keychain(refused) }
+    }
+
     /// The stored identity; nil if there is none.
     static func load() throws -> PushKeys? {
         guard let data = try read(.identity) else { return nil }
@@ -162,17 +169,17 @@ enum PushKeychain {
 
     static func setRoutes(_ routes: PushRoutes) throws {
         try write(.routes, JSONEncoder().encode(routes))
-        SecItemDelete(query(.accountNames) as CFDictionary)
+        try? remove([.accountNames])
     }
 
-    static func deleteRoutes() {
-        for item in [Item.routes, .accountNames, .inboxChecks] { SecItemDelete(query(item) as CFDictionary) }
-    }
+    static func deleteRoutes() throws { try remove([.routes, .accountNames, .inboxChecks]) }
 
     /// What the extension needs to ask each account's server where new mail
     /// went (#365), by the app's account id.
-    static func inboxChecks() -> [String: PushCheck] {
-        guard let data = try? read(.inboxChecks) else { return [:] }
+    static func inboxChecks() -> [String: PushCheck] { (try? storedInboxChecks()) ?? [:] }
+
+    private static func storedInboxChecks() throws -> [String: PushCheck] {
+        guard let data = try read(.inboxChecks) else { return [:] }
         let checks = (try? JSONDecoder().decode([String: PushCheck].self, from: data)) ?? [:]
         // Up to v0.9.2 they were kept by the server's.
         return Dictionary(checks.values.map { ($0.appAccountId, $0) }, uniquingKeysWith: { first, _ in first })
@@ -180,6 +187,13 @@ enum PushKeychain {
 
     static func setInboxChecks(_ checks: [String: PushCheck]) throws {
         try write(.inboxChecks, JSONEncoder().encode(checks))
+    }
+
+    /// Forget what's shared to ask these accounts' servers.
+    static func dropInboxChecks(_ accounts: Set<String>) throws {
+        let checks = try storedInboxChecks()
+        let kept = checks.filter { !accounts.contains($0.key) }
+        if kept != checks { try setInboxChecks(kept) }
     }
 
     /// What the extension's last checks found, by the app's account id:
@@ -204,37 +218,20 @@ enum PushKeychain {
         try write(.whenUnchecked, Data(choice.rawValue.utf8))
     }
 
-    /// The shared credentials go as soon as push is turned off, before any
-    /// unsubscribe: a retry needs only the identity.
-    static func deleteInboxChecks() {
-        SecItemDelete(query(.inboxChecks) as CFDictionary)
-    }
+    static func deleteInboxChecks() throws { try remove([.inboxChecks]) }
 
-    /// Keep a verification code the extension received.
-    static func stashVerification(_ code: PushCode) throws {
-        try write(.verificationCodes, JSONEncoder().encode(PushCode.adding(code, to: verificationCodes())))
-    }
+    /// The verification codes the extension received, for the app to send back.
+    static let codes = PushCodeStash(
+        read: { try read(.verificationCodes) },
+        write: { try write(.verificationCodes, $0) },
+        delete: { try remove([.verificationCodes]) })
 
-    /// The codes the extension kept, now the app's to send back.
-    static func takeVerificationCodes() -> [PushCode] {
-        let codes = verificationCodes()
-        SecItemDelete(query(.verificationCodes) as CFDictionary)
-        return codes
-    }
-
-    /// Up to v0.9.2 they had no account: those aren't read.
-    private static func verificationCodes() -> [PushCode] {
-        guard let data = try? read(.verificationCodes) else { return [] }
-        return (try? JSONDecoder().decode([PushCode].self, from: data)) ?? []
-    }
-
-    /// Forget everything (push turned off): the next identity is new.
-    static func delete() {
-        for item in [
-            Item.identity, .routes, .accountNames, .verificationCodes, .inboxChecks, .inboxSeen, .whenUnchecked,
-        ] {
-            SecItemDelete(query(item) as CFDictionary)
-        }
+    /// Forget everything (push turned off, or reset); the identity last, and
+    /// replaced if there's a `replacement`: another try needs its install id.
+    static func wipe(_ replacement: PushKeys?) throws {
+        try remove([.routes, .accountNames, .verificationCodes, .inboxChecks, .inboxSeen, .whenUnchecked])
+        guard let replacement else { return try remove([.identity]) }
+        try store(replacement)
     }
 }
 

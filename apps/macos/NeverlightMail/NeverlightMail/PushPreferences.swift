@@ -40,6 +40,8 @@ struct PushPreferences {
         /// Up to v0.9.2: subscription id → account.
         static let pending = "push.pending"
         static let leftover = "push.leftover"
+        static let cleanup = "push.cleanup"
+        static let wiping = "push.wiping"
         static let endpointToken = "push.endpoint.token"
         static let endpointURL = "push.endpoint.url"
         static let whenUnchecked = "push.when-unchecked"
@@ -100,6 +102,34 @@ struct PushPreferences {
         Set(verified.keys).union(pending.keys).union(leftover)
     }
 
+    /// Accounts whose key and shared credential must leave the keychain
+    /// (their subscription is gone, or was another credential's). Until they
+    /// have, no server is given a key for them. One in `holding` too still
+    /// has a subscription to destroy or replace.
+    var cleanup: Set<String> {
+        get { Set(defaults.stringArray(forKey: Key.cleanup) ?? []) }
+        nonmutating set { defaults.set(newValue.sorted(), forKey: Key.cleanup) }
+    }
+
+    /// Turning push off, or a reset, began and hasn't deleted everything yet.
+    var wiping: Bool {
+        get { defaults.bool(forKey: Key.wiping) }
+        nonmutating set { defaults.set(newValue, forKey: Key.wiping) }
+    }
+
+    /// An account's subscription is gone, or out of reach; its key is next.
+    func retire(accountId: String) {
+        cleanup.insert(accountId)  // First: a crash between forgets nothing.
+        forget(accountId: accountId)
+    }
+
+    /// An account needs a new key, whether or not its server still has the
+    /// subscription made with this one.
+    func rotate(accountId: String) {
+        cleanup.insert(accountId)
+        supersede(accountId: accountId)
+    }
+
     /// An account's subscription was made with another key: its server still
     /// has it, but the next subscribe there replaces it.
     func supersede(accountId: String) {
@@ -150,7 +180,10 @@ struct PushPreferences {
 
     /// Forget everything but the choice.
     func clear() {
-        for key in [Key.verified, Key.awaiting, Key.pending, Key.leftover, Key.endpointToken, Key.endpointURL] {
+        for key in [
+            Key.verified, Key.awaiting, Key.pending, Key.leftover, Key.cleanup, Key.wiping, Key.endpointToken,
+            Key.endpointURL,
+        ] {
             defaults.removeObject(forKey: key)
         }
     }

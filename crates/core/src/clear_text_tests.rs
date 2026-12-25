@@ -178,6 +178,59 @@ fn a_retry_in_the_same_run_stores_what_it_clears() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A renewal while the keyring was away left its token in memory only: it's
+/// stored before the file's older one is cleared, or nothing is cleared.
+#[test]
+fn a_newer_credential_in_memory_is_stored_before_the_file_is_cleared() {
+    let dir = old_config("renewed", vec![browser("a", Some("secret-old"))]);
+    let (keyring, tokens) = (Fake::default(), Fake::default());
+    let (passwords, refresh) = (Stored::new(&keyring), Stored::new(&tokens));
+    let blocked = dir.join("config.tmp");
+    std::fs::create_dir(&blocked).expect("block");
+    move_out_of(&dir, &passwords, &refresh).expect_err("not written");
+    std::fs::remove_dir(&blocked).expect("unblock");
+    tokens.broken(true);
+    refresh.set("a", "renewed").unwrap();
+
+    move_out_of(&dir, &passwords, &refresh).expect_err("nowhere to keep it");
+    assert!(text(&dir).contains("secret-old"));
+    assert_eq!(refresh.get("a").unwrap().as_deref(), Some("renewed"));
+
+    tokens.broken(false);
+    move_out_of(&dir, &passwords, &refresh).expect("moved");
+    assert!(!text(&dir).contains("secret-"));
+    let restarted = Stored::new(&tokens);
+    assert_eq!(restarted.get("a").unwrap().as_deref(), Some("renewed"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Once it has left the file, by this process or another, the file's copy is
+/// no credential: one discarded since doesn't come back as it.
+#[test]
+fn a_cleared_credential_doesnt_come_back() {
+    for moved_by_another in [false, true] {
+        let dir = old_config(
+            &format!("back-{moved_by_another}"),
+            vec![browser("a", Some("secret-old"))],
+        );
+        let (keyring, tokens) = (Fake::default(), Fake::default());
+        let (passwords, refresh) = (Stored::new(&keyring), Stored::new(&tokens));
+        let another = Stored::new(&tokens);
+        let blocked = dir.join("config.tmp");
+        std::fs::create_dir(&blocked).expect("block");
+        move_out_of(&dir, &passwords, &refresh).expect_err("not written");
+        std::fs::remove_dir(&blocked).expect("unblock");
+        another.set("a", "newer").unwrap();
+
+        let mover = if moved_by_another { &another } else { &refresh };
+        move_out_of(&dir, &passwords, mover).expect("moved");
+        another.discard("a").unwrap();
+
+        assert_eq!(refresh.get("a"), Ok(None), "by another: {moved_by_another}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 #[test]
 fn without_a_keyring_memory_has_it_and_the_file_doesnt() {
     let accounts = vec![password("a", "secret-1"), password("b", "secret-2")];

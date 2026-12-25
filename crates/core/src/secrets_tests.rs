@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use super::*;
+use crate::engine::config::MultiAccountFileConfig;
 
 // Where `Stored` keeps a token: the keyring, else the vault if it's open,
 // else memory, never a file in clear text.
