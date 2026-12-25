@@ -160,7 +160,6 @@ fn oauth_backend(grant: &OAuthGrant) -> PasswordBackend {
         token_endpoint: grant.token_endpoint.clone(),
         scope: Some(grant.scope.clone()),
         refresh_token_plaintext: None,
-        tokens_carry_grant: true,
     }
 }
 

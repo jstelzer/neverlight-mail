@@ -39,10 +39,8 @@ mod backings;
 mod issued;
 mod stored;
 
-#[cfg(test)]
-pub(crate) use backings::bare_grant_in;
 pub(crate) use backings::{AppPasswords, RefreshTokens};
-pub(crate) use issued::{BareGrant, Issued, IssuedTo, Kept};
+pub(crate) use issued::{Issued, IssuedTo, Kept};
 use stored::{FromFile, Seen};
 pub(crate) use stored::{MovedIn, Stored};
 
@@ -111,11 +109,6 @@ pub(crate) trait SecretStore: Sync {
     /// what another process stored. Takes `lock` itself, if there's any.
     fn finish_discard(&self, _key: &str) -> Result<(), String> {
         Ok(())
-    }
-
-    /// Which grant goes with a refresh token stored without its own.
-    fn bare_grant(&self, _key: &str) -> Result<BareGrant, String> {
-        Ok(BareGrant::AsAsked)
     }
 
     /// The secrets stored for `key` besides `secret`, still usable.
@@ -271,15 +264,6 @@ pub(crate) trait Backing: Sync {
     fn vault_set(&self, key: &str, secret: &str) -> Result<(), VaultError>;
     /// A shut vault is no error: nothing in it is reachable this run.
     fn vault_delete(&self, key: &str) -> Result<(), VaultError>;
-    /// As `SecretStore::bare_grant`.
-    fn bare_grant(&self, _key: &str) -> Result<BareGrant, String> {
-        Ok(BareGrant::AsAsked)
-    }
-    /// Whether there's a vault this run hasn't opened: it may hold a newer
-    /// secret than the keyring.
-    fn vault_hidden(&self) -> bool {
-        false
-    }
     /// As `SecretStore::account_exists`.
     fn account_exists(&self, _key: &str) -> bool {
         true

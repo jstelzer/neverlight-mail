@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use crate::engine::secrets::{Issued, SecretStore};
+use crate::engine::secrets::{Issued, IssuedTo, SecretStore};
 use crate::test_http::Step;
 
 /// Whether writes to the store work.
@@ -12,6 +12,20 @@ use crate::test_http::Step;
 pub(crate) enum Writes {
     Work,
     Fail,
+}
+
+/// `token` as a sign-in stores it, issued to `client` by `endpoint`.
+pub(crate) fn issued_by(endpoint: &str, token: &str) -> String {
+    let issued = Issued {
+        token: token.into(),
+        grant: IssuedTo {
+            token_endpoint: endpoint.into(),
+            client_id: "client".into(),
+            resource: "https://mail.example.com".into(),
+            scope: None,
+        },
+    };
+    issued.secret().expect("a secret")
 }
 
 pub(crate) struct Memory {
@@ -30,6 +44,11 @@ impl Memory {
             reads_fail: false,
             lock_dir: None,
         }
+    }
+
+    /// Signed in, with a token `endpoint` issued.
+    pub(crate) fn signed_in(account_id: &str, endpoint: &str, token: &str) -> Self {
+        Self::holding(account_id, &issued_by(endpoint, token))
     }
 
     /// The stored token, without its grant.

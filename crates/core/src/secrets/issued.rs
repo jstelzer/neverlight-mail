@@ -6,7 +6,8 @@
 use serde::{Deserialize, Serialize};
 
 /// Marks a secret that carries its grant; no refresh token starts with it.
-/// Without it, the secret is a bare token from an older version.
+/// Without it, the secret is a bare token from an older version. Nothing says
+/// which sign-in that's from, so it's never sent: the user signs in once.
 const PREFIX: &str = "neverlight-grant-1:";
 
 /// What a refresh token was issued to: a server refuses it from another
@@ -40,17 +41,6 @@ pub(crate) enum Kept {
     Bare,
     /// Marked as carrying its grant, but it can't be read.
     Garbled,
-}
-
-/// Which grant goes with a bare token.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum BareGrant {
-    /// The config file's: nobody has signed in since tokens carry theirs.
-    Saved(IssuedTo),
-    /// Nothing says, so it's never sent.
-    Unknown,
-    /// This store has no config file; the caller knows (tests).
-    AsAsked,
 }
 
 impl Issued {

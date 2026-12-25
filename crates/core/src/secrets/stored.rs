@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use super::{Backing, BareGrant, Held, SecretStore};
+use super::{Backing, Held, SecretStore};
 use crate::engine::clear_text;
 use crate::engine::vault::VaultError;
 
@@ -360,13 +360,6 @@ impl<B: Backing> SecretStore for Stored<B> {
         let _held_still = self.lock(key)?;
         self.store_pending(key)?;
         self.delete_dead(key)
-    }
-
-    fn bare_grant(&self, key: &str) -> Result<BareGrant, String> {
-        match self.backing.vault_hidden() {
-            true => Ok(BareGrant::Unknown),
-            false => self.backing.bare_grant(key),
-        }
     }
 
     fn others(&self, key: &str, secret: &str) -> Result<Vec<String>, String> {

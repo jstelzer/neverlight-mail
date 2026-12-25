@@ -95,7 +95,6 @@ fn a_browser_account_has_no_token_to_retire() {
         token_endpoint: "https://auth.example/token".into(),
         scope: None,
         refresh_token_plaintext: None,
-        tokens_carry_grant: false,
     };
 
     retire_old_token(&store, &[], &account("a", "me", URL, oauth));

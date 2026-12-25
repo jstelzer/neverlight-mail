@@ -114,7 +114,6 @@ fn oauth() -> AuthBackend {
         token_endpoint: "https://mail.example/token".into(),
         scope: None,
         refresh_token_plaintext: None,
-        tokens_carry_grant: false,
     }
 }
 

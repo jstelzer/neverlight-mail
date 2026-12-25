@@ -1,9 +1,9 @@
 //! The keyring and the vault, as each kind of credential is kept in them.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use super::{Backing, BareGrant, IssuedTo};
-use crate::engine::config::{AuthBackend, MultiAccountFileConfig, config_dir};
+use super::Backing;
+use crate::engine::config::{MultiAccountFileConfig, config_dir};
 use crate::engine::keyring;
 use crate::engine::vault::{VAULT, VaultError};
 
@@ -29,12 +29,6 @@ impl Backing for RefreshTokens {
     fn vault_delete(&self, account_id: &str) -> Result<(), VaultError> {
         VAULT.delete(&keyring::refresh_key(account_id))
     }
-    fn bare_grant(&self, account_id: &str) -> Result<BareGrant, String> {
-        bare_grant_in(&config_dir(), account_id)
-    }
-    fn vault_hidden(&self) -> bool {
-        VAULT.exists() && matches!(VAULT.get(""), Err(VaultError::Shut))
-    }
     /// In the config file, unless it can't say (none, or unreadable).
     fn account_exists(&self, account_id: &str) -> bool {
         match MultiAccountFileConfig::load() {
@@ -46,29 +40,6 @@ impl Backing for RefreshTokens {
     fn lock_dir(&self) -> Option<PathBuf> {
         Some(config_dir())
     }
-}
-
-/// The grant `config.json` in `dir` has for the account, if a token without
-/// one may go with it.
-pub(crate) fn bare_grant_in(dir: &Path, account_id: &str) -> Result<BareGrant, String> {
-    let config = MultiAccountFileConfig::load_in(dir)?.unwrap_or_default();
-    let account = config.accounts.into_iter().find(|a| a.id == account_id);
-    Ok(match account.map(|a| a.auth) {
-        Some(AuthBackend::OAuth {
-            client_id,
-            resource,
-            token_endpoint,
-            scope,
-            tokens_carry_grant: false,
-            ..
-        }) => BareGrant::Saved(IssuedTo {
-            token_endpoint,
-            client_id,
-            resource,
-            scope,
-        }),
-        _ => BareGrant::Unknown,
-    })
 }
 
 /// App passwords and API tokens: keyring entries by `username@server`.

@@ -71,14 +71,7 @@ impl JmapSession {
             AuthMethod::AppPassword { token } => {
                 Self::connect_with_app_password(&config.jmap_url, &config.username, token).await
             }
-            AuthMethod::OAuth {
-                access_token,
-                token_endpoint,
-                client_id,
-                resource,
-                scope,
-                ..
-            } => {
+            AuthMethod::OAuth { access_token, .. } => {
                 // If we have a cached access token, try it first
                 if let Some(token) = access_token.as_deref() {
                     match Self::connect_with_token(&config.jmap_url, token).await {
@@ -91,19 +84,12 @@ impl JmapSession {
 
                 // -08 §6.4, §6.5: one at a time, the stored token, the new
                 // one stored before the access token is used.
-                let grant = crate::engine::oauth_refresh::Grant {
-                    account_id: &config.id,
-                    token_endpoint,
-                    client_id,
-                    resource,
-                    scope: scope.as_deref(),
-                };
                 let store = &*crate::engine::secrets::REFRESH_TOKENS;
-                let fresh = crate::engine::oauth_refresh::refresh(&grant, store).await?;
+                let fresh = crate::engine::oauth_refresh::refresh(&config.id, store).await?;
 
                 // Renewed before it expires, while the account is in use
                 // (-08 §6.3; `client/renewal.rs`).
-                let renewal = Renewal::after(&grant, store, fresh.expires_in);
+                let renewal = Renewal::after(&config.id, store, fresh.expires_in);
                 Self::connect_with_token(&config.jmap_url, &fresh.access_token)
                     .await
                     .map(|(session, client)| (session, client.with_renewal(renewal)))

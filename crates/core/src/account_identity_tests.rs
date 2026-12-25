@@ -97,7 +97,6 @@ fn browser(username: &str, identity: Option<ServerIdentity>) -> FileAccountConfi
             token_endpoint: "https://auth.example/token".into(),
             scope: None,
             refresh_token_plaintext: None,
-            tokens_carry_grant: false,
         },
         ..existing(username, identity)
     }

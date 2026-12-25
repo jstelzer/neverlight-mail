@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::engine::secrets::tests::{Fake, shared::VaultShut};
-use crate::engine::secrets::{Backing, Stored};
+use crate::engine::secrets::{Backing, IssuedTo, Stored};
 use crate::test_http::{Step, serve_each};
 use crate::test_secrets::{answer, tokens};
 
@@ -48,22 +48,6 @@ fn token_in(store: &Stored<impl Backing>, id: &str) -> Option<String> {
     store.get(id).unwrap().map(|s| Issued::token_in(&s))
 }
 
-/// As a running client asks: with the grant it read when it started.
-async fn refresh_as<B: Backing>(
-    store: &Stored<B>,
-    account_id: &str,
-    grant: &IssuedTo,
-) -> Result<Fresh, ConnectError> {
-    let grant = Grant {
-        account_id,
-        token_endpoint: &grant.token_endpoint,
-        client_id: &grant.client_id,
-        resource: &grant.resource,
-        scope: None,
-    };
-    refresh(&grant, store).await
-}
-
 /// Ours is in the vault. Another process, with the vault shut, signed in
 /// again as a new client. Ours goes on as the old client; once it's refused,
 /// the next refresh sends theirs as the new one.
@@ -78,7 +62,7 @@ async fn each_token_is_sent_as_the_client_it_was_issued_to() {
     let ours = Stored::new(&fake);
     ours.set("two-clients", &kept("r1", &old)).unwrap();
 
-    refresh_as(&ours, "two-clients", &old).await.expect("r1");
+    refresh("two-clients", &ours).await.expect("r1");
     assert_eq!(next(&mut bodies), sent("r1", "old"));
 
     fake.broken(false);
@@ -89,11 +73,11 @@ async fn each_token_is_sent_as_the_client_it_was_issued_to() {
         )
         .unwrap();
 
-    let refused = refresh_as(&ours, "two-clients", &old).await;
+    let refused = refresh("two-clients", &ours).await;
     assert!(matches!(refused, Err(ConnectError::Refresh(_))));
     assert_eq!(next(&mut bodies), sent("r2", "old"));
 
-    let fresh = refresh_as(&ours, "two-clients", &old).await;
+    let fresh = refresh("two-clients", &ours).await;
     assert_eq!(fresh.expect("theirs works").access_token, "b2");
     assert_eq!(next(&mut bodies), sent("theirs", "new"));
     let stored = token_in(&Stored::new(&fake), "two-clients");
@@ -109,12 +93,12 @@ async fn a_newer_sign_ins_token_goes_only_to_its_own_endpoint() {
     let old = issued(&format!("{old_base}/token"), "old");
     let fake = Fake::default();
     let ours = Stored::new(&fake);
-    ours.set("moved", "r1").unwrap();
+    ours.set("moved", &kept("r1", &old)).unwrap();
     let new = issued(&format!("{new_base}/token"), "new");
     let theirs = kept("theirs", &new);
     Stored::new(&fake).set("moved", &theirs).unwrap();
 
-    refresh_as(&ours, "moved", &old).await.expect("theirs");
+    refresh("moved", &ours).await.expect("theirs");
 
     assert_eq!(next(&mut at_new), sent("theirs", "new"));
     assert_eq!(next(&mut at_old), None);
@@ -141,26 +125,27 @@ async fn a_token_replaced_during_an_outage_isnt_sent_again() {
             fake.broken(true);
         }
         let store = Stored::new(&fake);
-        store.set(&id, "r1").unwrap();
+        let (r1, r2) = (kept("r1", &grant), kept("r2", &grant));
+        store.set(&id, &r1).unwrap();
         fake.broken(false);
         let works = |works: bool| match fails {
             Fails::Keyring => fake.broken(!works),
             Fails::Vault => fake.vault_reads(works),
         };
 
-        assert_eq!(store.get(&id).unwrap().as_deref(), Some("r1"));
+        assert_eq!(token_in(&store, &id).as_deref(), Some("r1"));
         works(false);
-        store_over(&store, &id, "r1", "r2").expect("kept in memory");
-        assert_eq!(store.get(&id).unwrap().as_deref(), Some("r2"), "{fails:?}");
+        store_over(&store, &id, &r1, &r2).expect("kept in memory");
+        assert_eq!(token_in(&store, &id).as_deref(), Some("r2"), "{fails:?}");
         works(true);
 
         // A crash from here on loses nothing.
         store.finish_discard(&id).unwrap();
         let other = Stored::new(&fake);
-        assert_eq!(other.get(&id).unwrap().as_deref(), Some("r2"), "{fails:?}");
+        assert_eq!(token_in(&other, &id).as_deref(), Some("r2"), "{fails:?}");
         assert_eq!(fake.in_vault(&id), None, "the old one is gone");
 
-        refresh_as(&store, &id, &grant).await.expect("r2 works");
+        refresh(&id, &store).await.expect("r2 works");
         assert_eq!(next(&mut bodies), sent("r2", "client"), "{fails:?}");
         assert_eq!(next(&mut bodies), None);
     }
@@ -279,11 +264,11 @@ async fn a_replacement_kept_for_now_isnt_kept_over_a_sign_in() {
 #[tokio::test]
 async fn a_token_refused_while_the_lock_is_unavailable_isnt_sent_again() {
     let (base, mut bodies) = serve_each(vec![tokens("a9", "r9")]).await;
-    let grant = issued(&format!("{base}/token"), "client");
+    let secret = kept("r1", &issued(&format!("{base}/token"), "client"));
     let dir = std::env::temp_dir().join(format!("nl-refused-lock-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut fake = Fake::default();
-    Stored::new(&fake).set("refused", "r1").unwrap();
+    Stored::new(&fake).set("refused", &secret).unwrap();
     // A file, so no lock file can be made in it.
     let lock_dir = dir.join("file");
     std::fs::write(&lock_dir, "").unwrap();
@@ -295,13 +280,13 @@ async fn a_token_refused_while_the_lock_is_unavailable_isnt_sent_again() {
         description: None,
     };
 
-    give_up(&store, "refused", "r1", invalid);
+    give_up(&store, "refused", &secret, invalid);
     let stored = Stored::new(&fake).get("refused").unwrap();
-    assert_eq!(stored.as_deref(), Some("r1"), "couldn't be deleted");
+    assert_eq!(stored, Some(secret), "couldn't be deleted");
 
     std::fs::remove_file(&lock_dir).unwrap();
     std::fs::create_dir(&lock_dir).unwrap();
-    let signed_out = refresh_as(&store, "refused", &grant).await;
+    let signed_out = refresh("refused", &store).await;
     assert!(matches!(signed_out, Err(ConnectError::SignedOut)));
     assert_eq!(next(&mut bodies), None);
     assert_eq!(Stored::new(&fake).get("refused"), Ok(None));
@@ -427,14 +412,7 @@ async fn a_sign_in_here_wins_over_a_renewal_of_the_token_chosen_instead() {
         let other = Stored::new(VaultShut(&fake));
         other.set("chosen", &kept("r1", &grant)).unwrap();
         let store = Stored::new(&fake);
-        let asked = Grant {
-            account_id: "chosen",
-            token_endpoint: &grant.token_endpoint,
-            client_id: &grant.client_id,
-            resource: &grant.resource,
-            scope: None,
-        };
-        let sending = to_send(&store, &asked).unwrap().expect("the keyring's");
+        let sending = to_send(&store, "chosen").unwrap().expect("the keyring's");
         assert_eq!(sending.issued.token, "r1");
 
         other.set("chosen", &kept("theirs", &grant)).unwrap();

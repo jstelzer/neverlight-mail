@@ -3,7 +3,7 @@
 //! re-authorization into a real config file, over a fake keyring and vault.
 
 use super::*;
-use crate::engine::oauth_refresh::{Fresh, Grant, refresh};
+use crate::engine::oauth_refresh::refresh;
 use crate::engine::secrets::tests::{Fake, shared::VaultShut};
 use crate::engine::secrets::{Backing, Kept, Stored};
 use crate::test_http::{Step, serve_each};
@@ -41,28 +41,6 @@ fn refused() -> Vec<Step> {
     answer("400 Bad Request", r#"{"error":"unauthorized_client"}"#)
 }
 
-/// As a process that just started: with the config file's grant.
-async fn restarted(store: &Stored<impl Backing>, dir: &Path) -> Result<Fresh, ConnectError> {
-    let config = MultiAccountFileConfig::load_in(dir).unwrap().unwrap();
-    let PasswordBackend::OAuth {
-        client_id,
-        token_endpoint,
-        resource,
-        ..
-    } = &config.accounts[0].auth
-    else {
-        panic!("a browser account");
-    };
-    let grant = Grant {
-        account_id: "a",
-        token_endpoint,
-        client_id,
-        resource,
-        scope: None,
-    };
-    refresh(&grant, store).await
-}
-
 fn sent(bodies: &mut Sent) -> Vec<String> {
     std::iter::from_fn(|| bodies.try_recv().ok())
         .map(|body| String::from_utf8(body).unwrap())
@@ -83,7 +61,7 @@ async fn an_old_vault_token_never_reaches_the_new_endpoint() {
         let (new_base, mut at_new) = serve_each(vec![tokens("a2", "new2")]).await;
         let name = format!("pair-vault-{old:?}");
         let dir = alices_config(&name, &signs_in_as("alice@x", "u1").await);
-        let fake = Fake::with_config(&dir);
+        let fake = Fake::default();
         fake.open_vault();
         fake.broken(true);
         let store = Stored::new(&fake);
@@ -93,8 +71,8 @@ async fn an_old_vault_token_never_reaches_the_new_endpoint() {
         sign_in_again(&dir, &Stored::new(VaultShut(&fake)), new).await;
 
         let store = Stored::new(&fake);
-        let first = restarted(&store, &dir).await;
-        let second = restarted(&store, &dir).await;
+        let first = refresh("a", &store).await;
+        let second = refresh("a", &store).await;
 
         match old {
             // The new sign-in's is used at once, and renewed.
@@ -128,7 +106,7 @@ async fn an_old_keyring_token_never_reaches_the_new_endpoint() {
         let (new_base, mut at_new) = serve_each(vec![tokens("a2", "new2")]).await;
         let name = format!("pair-keyring-{old:?}");
         let dir = alices_config(&name, &signs_in_as("alice@x", "u1").await);
-        let fake = Fake::with_config(&dir);
+        let fake = Fake::default();
         let secret = old.secret(&old_base);
         Stored::new(&fake).set("a", &secret).unwrap();
         fake.open_vault();
@@ -139,7 +117,7 @@ async fn an_old_keyring_token_never_reaches_the_new_endpoint() {
 
         let shut = Stored::new(VaultShut(&fake));
         for _ in 0..2 {
-            let refused = restarted(&shut, &dir).await;
+            let refused = refresh("a", &shut).await;
             let signed_out = matches!(refused, Err(ConnectError::SignedOut));
             assert_eq!(signed_out, matches!(old, Old::Bare), "{old:?}");
         }
@@ -149,7 +127,7 @@ async fn an_old_keyring_token_never_reaches_the_new_endpoint() {
         assert_eq!(shut.get("a"), Ok(Some(secret)), "kept");
 
         // The process with the vault open has the new one, and renews it.
-        let fresh = restarted(&Stored::new(&fake), &dir).await;
+        let fresh = refresh("a", &Stored::new(&fake)).await;
         assert_eq!(fresh.expect("the new one").access_token, "a2");
         assert!(sent(&mut at_new)[0].contains("refresh_token=new-token"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -160,83 +138,71 @@ fn signed_in(old: Old) -> bool {
     matches!(old, Old::WithGrant)
 }
 
-/// After an update: the only stored token has no grant, and nobody signed in
-/// since, so the config's is its. It's stored with it from then on.
-#[tokio::test]
-async fn a_token_from_before_the_update_keeps_working() {
-    let (base, mut bodies) = serve_each(vec![tokens("a2", "r2")]).await;
-    let dir = alices_config("pair-update", &signs_in_as("alice@x", "u1").await);
-    token_endpoint_at(&dir, &base);
-    let fake = Fake::with_config(&dir);
-    Stored::new(&fake).set("a", "r1").unwrap();
-
-    let fresh = restarted(&Stored::new(&fake), &dir).await;
-
-    assert_eq!(fresh.expect("works").access_token, "a2");
-    assert!(sent(&mut bodies)[0].contains("refresh_token=r1"));
-    let stored = Stored::new(&fake).get("a").unwrap().unwrap();
-    let Kept::WithGrant(issued) = Issued::read(&stored) else {
-        panic!("without its grant");
-    };
-    assert_eq!(issued.token, "r2");
-    assert_eq!(issued.grant.token_endpoint, format!("{base}/token"));
-    assert!(!format!("{issued:?}").contains("r2"), "never printed");
-    let _ = std::fs::remove_dir_all(&dir);
+/// What this session can read after an update.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Session {
+    /// The old token is in the keyring.
+    Keyring,
+    /// It's in the vault: the keyring has none, isn't there (SSH), or is
+    /// locked. Only this process's memory ever had a newer one, or a keyring
+    /// it can't see has.
+    VaultKeyringEmpty,
+    VaultNoKeyring,
+    VaultKeyringLocked,
 }
 
-/// After an update, with two different tokens and no grant on either: nothing
-/// is sent, and both stay.
+/// A token from an older version is never sent, retried or after a restart,
+/// whatever this session can read. It stays until the user signs in, once,
+/// and the new sign-in renews.
 #[tokio::test]
-async fn two_tokens_without_grants_are_not_guessed_between() {
-    let dir = alices_config("pair-two", &signs_in_as("alice@x", "u1").await);
-    let fake = Fake::with_config(&dir);
-    Stored::new(&fake).set("a", "r0").unwrap();
-    fake.open_vault();
-    fake.broken(true);
-    Stored::new(&fake).set("a", "r1").unwrap();
-    fake.broken(false);
-
-    let store = Stored::new(&fake);
-    for _ in 0..2 {
-        let asked = restarted(&store, &dir).await;
-        assert!(matches!(asked, Err(ConnectError::SignedOut)));
-    }
-
-    assert_eq!(fake.in_vault("a").as_deref(), Some("r1"));
-    let in_keyring = Stored::new(VaultShut(&fake)).get("a").unwrap();
-    assert_eq!(in_keyring.as_deref(), Some("r0"));
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// After an update, with the keyring locked: it may hold another token, so
-/// the user is asked rather than shown a storage error for good. Once it can
-/// be read and has none, the vault's is used.
-#[tokio::test]
-async fn a_token_without_a_grant_waits_for_a_locked_keyring() {
-    let dir = alices_config("pair-locked", &signs_in_as("alice@x", "u1").await);
-    let (base, mut bodies) = serve_each(vec![tokens("a2", "r2")]).await;
-    token_endpoint_at(&dir, &base);
-    let fake = Fake::with_config(&dir);
-    fake.open_vault();
-    fake.broken(true);
-    Stored::new(&fake).set("a", "r1").unwrap();
-    let store = Stored::new(&fake);
-
-    let asked = restarted(&store, &dir).await;
-    assert!(matches!(asked, Err(ConnectError::SignedOut)));
-    assert!(sent(&mut bodies).is_empty());
-
-    fake.broken(false);
-    restarted(&store, &dir).await.expect("r1 works");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-fn token_endpoint_at(dir: &Path, base: &str) {
-    MultiAccountFileConfig::update_in(dir, |config| {
-        if let PasswordBackend::OAuth { token_endpoint, .. } = &mut config.accounts[0].auth {
-            *token_endpoint = format!("{base}/token");
+async fn a_token_from_an_older_version_asks_for_one_sign_in() {
+    use std::sync::atomic::Ordering::SeqCst;
+    for session in [
+        Session::Keyring,
+        Session::VaultKeyringEmpty,
+        Session::VaultNoKeyring,
+        Session::VaultKeyringLocked,
+    ] {
+        let replies = vec![tokens("a2", "new2"), tokens("a3", "new3")];
+        let (base, mut bodies) = serve_each(replies).await;
+        let name = format!("pair-update-{session:?}");
+        let dir = alices_config(&name, &signs_in_as("alice@x", "u1").await);
+        let fake = Fake::default();
+        if session != Session::Keyring {
+            fake.open_vault();
+            fake.broken(true);
         }
-        Ok(())
-    })
-    .unwrap();
+        Stored::new(&fake).set("a", "old-token").unwrap();
+        fake.no_keyring
+            .store(session == Session::VaultNoKeyring, SeqCst);
+        let unreadable = [Session::VaultNoKeyring, Session::VaultKeyringLocked];
+        fake.broken(unreadable.contains(&session));
+
+        let store = Stored::new(&fake);
+        for store in [&store, &store, &Stored::new(&fake)] {
+            let asked = refresh("a", store).await;
+            assert!(matches!(asked, Err(ConnectError::SignedOut)), "{session:?}");
+        }
+        assert!(sent(&mut bodies).is_empty(), "{session:?}");
+        let kept = Stored::new(&fake).get("a").unwrap();
+        assert_eq!(kept.as_deref(), Some("old-token"), "{session:?}");
+
+        sign_in_again(&dir, &store, at(&base, "new", "new-token")).await;
+        refresh("a", &store).await.expect("renews");
+        let restarted = refresh("a", &Stored::new(&fake)).await;
+        assert_eq!(restarted.expect("renews").access_token, "a3");
+        let sent = sent(&mut bodies);
+        assert!(sent[0].contains("refresh_token=new-token"), "{sent:?}");
+        assert!(sent[1].contains("refresh_token=new2"), "{sent:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Never printed, whatever it's in.
+#[test]
+fn a_token_kept_with_its_grant_isnt_in_debug() {
+    let secret = refresh_secret(&at("https://auth.example", "c", "r1")).unwrap();
+    let kept = Issued::read(&secret);
+    assert!(matches!(&kept, Kept::WithGrant(issued) if issued.token == "r1"));
+    assert!(!format!("{kept:?}").contains("r1"));
 }

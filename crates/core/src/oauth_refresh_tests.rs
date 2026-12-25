@@ -3,18 +3,9 @@
 
 use super::*;
 use crate::engine::error::Recovery;
+use crate::engine::secrets::IssuedTo;
 use crate::test_http::{Step, serve_each};
-use crate::test_secrets::{Memory, Writes, answer, tokens};
-
-fn grant<'a>(account_id: &'a str, endpoint: &'a str) -> Grant<'a> {
-    Grant {
-        account_id,
-        token_endpoint: endpoint,
-        client_id: "client",
-        resource: "https://mail.example.com",
-        scope: None,
-    }
-}
+use crate::test_secrets::{Memory, Writes, answer, issued_by, tokens};
 
 /// The `refresh_token` a token request carried.
 fn sent(body: &[u8]) -> String {
@@ -29,9 +20,9 @@ fn sent(body: &[u8]) -> String {
 async fn a_new_refresh_token_is_stored_before_the_access_token_is_used() {
     let (base, mut bodies) = serve_each(vec![tokens("a2", "r2")]).await;
     let endpoint = format!("{base}/token");
-    let store = Memory::holding("rotates", "r1");
+    let store = Memory::signed_in("rotates", &endpoint, "r1");
 
-    let access = refresh(&grant("rotates", &endpoint), &store)
+    let access = refresh("rotates", &store)
         .await
         .expect("refreshed")
         .access_token;
@@ -46,12 +37,10 @@ async fn an_access_token_whose_refresh_token_cant_be_stored_isnt_used() {
     let endpoint = format!("{base}/token");
     let store = Memory {
         writes: Writes::Fail,
-        ..Memory::holding("cant-store", "r1")
+        ..Memory::signed_in("cant-store", &endpoint, "r1")
     };
 
-    let err = refresh(&grant("cant-store", &endpoint), &store)
-        .await
-        .expect_err("not used");
+    let err = refresh("cant-store", &store).await.expect_err("not used");
     assert!(matches!(err, ConnectError::TokenStore(_)), "{err}");
     assert_eq!(err.recovery(), Recovery::RetryLater);
     assert_eq!(store.stored("cant-store").as_deref(), Some("r1"));
@@ -68,10 +57,10 @@ async fn a_renewal_doesnt_store_over_a_sign_in_made_while_it_waited() {
     reply.extend(tokens("a2", "r2"));
     let (base, mut bodies) = serve_each(vec![reply]).await;
     let endpoint = format!("{base}/token");
-    let store = Memory::holding("signs-in", "r1");
+    let store = Memory::signed_in("signs-in", &endpoint, "r1");
 
     let renewal = async {
-        refresh(&grant("signs-in", &endpoint), &store)
+        refresh("signs-in", &store)
             .await
             .expect("refreshed")
             .access_token
@@ -96,10 +85,9 @@ async fn a_renewal_doesnt_store_for_an_account_removed_while_it_waited() {
     reply.extend(tokens("a2", "r2"));
     let (base, mut bodies) = serve_each(vec![reply]).await;
     let endpoint = format!("{base}/token");
-    let store = Memory::holding("removed", "r1");
+    let store = Memory::signed_in("removed", &endpoint, "r1");
 
-    let grant = grant("removed", &endpoint);
-    let renewal = refresh(&grant, &store);
+    let renewal = refresh("removed", &store);
     let removal = async {
         bodies.recv().await.unwrap();
         store.discard("removed").expect("discarded");
@@ -117,10 +105,10 @@ async fn a_renewal_doesnt_store_for_an_account_removed_while_it_waited() {
 async fn refreshes_of_one_account_run_one_at_a_time() {
     let (base, mut bodies) = serve_each(vec![tokens("a2", "r2"), tokens("a3", "r3")]).await;
     let endpoint = format!("{base}/token");
-    let store = Memory::holding("concurrent", "r1");
-    let grant = grant("concurrent", &endpoint);
+    let store = Memory::signed_in("concurrent", &endpoint, "r1");
 
-    let (first, second) = tokio::join!(refresh(&grant, &store), refresh(&grant, &store));
+    let (first, second) =
+        tokio::join!(refresh("concurrent", &store), refresh("concurrent", &store));
     first.expect("first");
     second.expect("second");
 
@@ -142,17 +130,13 @@ async fn a_refused_refresh_token_is_discarded_and_not_tried_again() {
         )])
         .await;
         let endpoint = format!("{base}/token");
-        let store = Memory::holding(&account, "r1");
+        let store = Memory::signed_in(&account, &endpoint, "r1");
 
-        let err = refresh(&grant(&account, &endpoint), &store)
-            .await
-            .expect_err(code);
+        let err = refresh(&account, &store).await.expect_err(code);
         assert_eq!(err.recovery(), Recovery::NeedsCredentials, "{code}");
         assert_eq!(store.stored(&account), None, "{code}: discarded");
 
-        let again = refresh(&grant(&account, &endpoint), &store)
-            .await
-            .expect_err("signed out");
+        let again = refresh(&account, &store).await.expect_err("signed out");
         assert!(matches!(again, ConnectError::SignedOut), "{code}: {again}");
         assert_eq!(again.recovery(), Recovery::NeedsCredentials);
         bodies.recv().await.expect("the first request");
@@ -164,11 +148,9 @@ async fn a_refused_refresh_token_is_discarded_and_not_tried_again() {
 async fn a_server_error_keeps_the_refresh_token() {
     let (base, _) = serve_each(vec![answer("503 Service Unavailable", "{}")]).await;
     let endpoint = format!("{base}/token");
-    let store = Memory::holding("busy", "r1");
+    let store = Memory::signed_in("busy", &endpoint, "r1");
 
-    let err = refresh(&grant("busy", &endpoint), &store)
-        .await
-        .expect_err("503");
+    let err = refresh("busy", &store).await.expect_err("503");
     assert_eq!(err.recovery(), Recovery::RetryLater);
     assert_eq!(store.stored("busy").as_deref(), Some("r1"));
 }
@@ -177,12 +159,10 @@ async fn a_server_error_keeps_the_refresh_token() {
 async fn an_unreadable_store_sends_nothing() {
     let store = Memory {
         reads_fail: true,
-        ..Memory::holding("locked", "r1")
+        ..Memory::signed_in("locked", "http://127.0.0.1:9/token", "r1")
     };
     // Nothing listens here: a request would fail as Transport instead.
-    let err = refresh(&grant("locked", "http://127.0.0.1:9/token"), &store)
-        .await
-        .expect_err("unreadable");
+    let err = refresh("locked", &store).await.expect_err("unreadable");
     assert!(matches!(err, ConnectError::TokenStore(_)), "{err}");
 }
 
@@ -205,19 +185,18 @@ async fn a_renewal_waits_for_another_processs_and_sends_its_token() {
     let endpoint = format!("{base}/token");
     let store = Memory {
         lock_dir: Some(dir.clone()),
-        ..Memory::holding("shared", "r1")
+        ..Memory::signed_in("shared", &endpoint, "r1")
     };
     let other = crate::engine::config::open_lock_file(&lock_path(&dir, "shared")).unwrap();
     other.lock().unwrap();
 
-    let shared = grant("shared", &endpoint);
-    let (renewed, ()) = tokio::join!(refresh(&shared, &store), async {
+    let (renewed, ()) = tokio::join!(refresh("shared", &store), async {
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert!(
             bodies.try_recv().is_err(),
             "nothing sent while the other renews"
         );
-        store.set("shared", "r2").unwrap(); // what the other process got
+        store.set("shared", &issued_by(&endpoint, "r2")).unwrap(); // what the other process got
         drop(other);
     });
 
@@ -231,14 +210,14 @@ async fn a_renewal_waits_for_another_processs_and_sends_its_token() {
 /// process that didn't take the lock (an older version).
 struct WrittenElsewhere {
     inner: Memory,
-    then: &'static str,
+    then: String,
     reads: std::sync::atomic::AtomicUsize,
 }
 
 impl SecretStore for WrittenElsewhere {
     fn get(&self, key: &str) -> Result<Option<String>, String> {
         if self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1 {
-            self.inner.set(key, self.then)?;
+            self.inner.set(key, &self.then)?;
         }
         self.inner.get(key)
     }
@@ -250,10 +229,10 @@ impl SecretStore for WrittenElsewhere {
     }
 }
 
-fn written_elsewhere(account: &str) -> WrittenElsewhere {
+fn written_elsewhere(account: &str, endpoint: &str) -> WrittenElsewhere {
     WrittenElsewhere {
-        inner: Memory::holding(account, "r1"),
-        then: "r2",
+        inner: Memory::signed_in(account, endpoint, "r1"),
+        then: issued_by(endpoint, "r2"),
         reads: Default::default(),
     }
 }
@@ -268,9 +247,9 @@ fn refused() -> Vec<crate::test_http::Step> {
 async fn a_refusal_never_discards_a_newer_token_stored_meanwhile() {
     let (base, mut bodies) = serve_each(vec![refused(), tokens("a3", "r3")]).await;
     let endpoint = format!("{base}/token");
-    let store = written_elsewhere("raced");
+    let store = written_elsewhere("raced", &endpoint);
 
-    let renewed = refresh(&grant("raced", &endpoint), &store).await;
+    let renewed = refresh("raced", &store).await;
 
     assert_eq!(renewed.expect("the newer token works").access_token, "a3");
     let presented = [
@@ -286,9 +265,9 @@ async fn a_refusal_never_discards_a_newer_token_stored_meanwhile() {
 async fn a_newer_token_refused_too_is_discarded() {
     let (base, _) = serve_each(vec![refused(), refused()]).await;
     let endpoint = format!("{base}/token");
-    let store = written_elsewhere("both-dead");
+    let store = written_elsewhere("both-dead", &endpoint);
 
-    let err = refresh(&grant("both-dead", &endpoint), &store)
+    let err = refresh("both-dead", &store)
         .await
         .expect_err("both refused");
 
@@ -296,7 +275,6 @@ async fn a_newer_token_refused_too_is_discarded() {
     assert_eq!(store.inner.stored("both-dead"), None);
 }
 
-/// The `scope` a token request carried, decoded.
 /// The keyring locked while the server was asked, so the refused token
 /// couldn't be deleted: once it's back, it isn't sent again.
 #[tokio::test]
@@ -307,26 +285,29 @@ async fn a_token_refused_during_an_outage_isnt_sent_again() {
     let endpoint = format!("{base}/token");
     let fake = Fake::default();
     let store = Stored::new(&fake);
-    store.set("outage", "r1").unwrap();
+    let secret = issued_by(&endpoint, "r1");
+    store.set("outage", &secret).unwrap();
     fake.broken(true);
     let invalid = OAuthError::Token {
         status: 400,
         error: Some("invalid_grant".into()),
         description: None,
     };
-    give_up(&store, "outage", "r1", invalid);
+    give_up(&store, "outage", &secret, invalid);
     fake.broken(false);
 
-    let signed_out = refresh(&grant("outage", &endpoint), &store).await;
+    let signed_out = refresh("outage", &store).await;
     assert!(matches!(signed_out, Err(ConnectError::SignedOut)));
 
-    Stored::new(&fake).set("outage", "theirs").unwrap();
-    refresh(&grant("outage", &endpoint), &store)
+    let theirs = issued_by(&endpoint, "theirs");
+    Stored::new(&fake).set("outage", &theirs).unwrap();
+    refresh("outage", &store)
         .await
         .expect("another process's sign-in");
     assert_eq!(sent(&bodies.recv().await.unwrap()), "theirs");
 }
 
+/// The `scope` a token request carried, decoded.
 fn scope_sent(body: &[u8]) -> String {
     let body = String::from_utf8_lossy(body);
     let raw = body
@@ -343,33 +324,26 @@ fn scope_sent(body: &[u8]) -> String {
 /// narrow the grant; an account from before it was kept asks for mail.
 #[tokio::test]
 async fn a_renewal_asks_for_the_scope_the_sign_in_was_granted() {
-    let (base, mut bodies) = serve_each(vec![
-        tokens("a2", "r2"),
-        tokens("a3", "r3"),
-        tokens("a4", "r4"),
-    ])
-    .await;
-    let endpoint = format!("{base}/token");
-    let store = Memory::holding("scoped", "r1");
     let granted = "urn:ietf:params:oauth:scope:mail https://www.fastmail.com/dev/maskedemail";
-
-    let scoped = Grant {
-        scope: Some(granted),
-        ..grant("scoped", &endpoint)
+    let replies = vec![tokens("a2", "r2"), tokens("a3", "r3"), tokens("a4", "r4")];
+    let (base, mut bodies) = serve_each(replies).await;
+    let scoped = Issued {
+        token: "r1".into(),
+        grant: IssuedTo {
+            token_endpoint: format!("{base}/token"),
+            client_id: "client".into(),
+            resource: "https://mail.example.com".into(),
+            scope: Some(granted.into()),
+        },
     };
-    refresh(&scoped, &store).await.expect("refreshed");
-    assert_eq!(scope_sent(&bodies.recv().await.unwrap()), granted);
+    let store = Memory::holding("scoped", &scoped.secret().unwrap());
+    for _ in 0..2 {
+        refresh("scoped", &store).await.expect("refreshed");
+        assert_eq!(scope_sent(&bodies.recv().await.unwrap()), granted);
+    }
 
-    // Renewed again as an app that read the config before the sign-in would:
-    // the token keeps its own.
-    let older = grant("scoped", &endpoint);
-    refresh(&older, &store).await.expect("refreshed");
-    assert_eq!(scope_sent(&bodies.recv().await.unwrap()), granted);
-
-    // Signed in before the scope was kept: mail only.
-    let store = Memory::holding("unscoped", "r1");
-    let unscoped = grant("unscoped", &endpoint);
-    refresh(&unscoped, &store).await.expect("refreshed");
+    let store = Memory::signed_in("unscoped", &format!("{base}/token"), "r1");
+    refresh("unscoped", &store).await.expect("refreshed");
     assert_eq!(scope_sent(&bodies.recv().await.unwrap()), OAUTH_SCOPE);
 }
 
@@ -406,10 +380,10 @@ async fn a_token_stored_just_after_its_account_was_removed_is_discarded() {
     let (base, _) = serve_each(vec![tokens("a2", "r2")]).await;
     let endpoint = format!("{base}/token");
     let store = RemovedMeanwhile {
-        held: Mutex::new(Some("r1".into())),
+        held: Mutex::new(Some(issued_by(&endpoint, "r1"))),
         removed: Default::default(),
     };
-    refresh(&grant("removed-meanwhile", &endpoint), &store)
+    refresh("removed-meanwhile", &store)
         .await
         .expect("refreshed");
     assert_eq!(store.get("").unwrap(), None, "the token came back");

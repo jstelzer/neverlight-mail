@@ -102,11 +102,6 @@ pub enum AuthBackend {
         /// read, then moved out (`clear_text`). Nothing writes it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         refresh_token_plaintext: Option<String>,
-        /// Signed in since stored tokens carry their own grant
-        /// (`secrets/issued.rs`): one that doesn't is from an earlier sign-in,
-        /// and this grant isn't its.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        tokens_carry_grant: bool,
     },
 }
 

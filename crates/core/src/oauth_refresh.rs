@@ -33,20 +33,7 @@ use neverlight_mail_oauth::{OAuthError, ScopeRequest, TokenSet};
 use crate::engine::config::open_lock_file;
 use crate::engine::error::ConnectError;
 use crate::engine::oauth_scopes::OAUTH_SCOPE;
-use crate::engine::secrets::{BareGrant, Issued, IssuedTo, Kept, SecretStore};
-
-/// What a refresh needs from the account's OAuth config, as the caller read
-/// it. Only the id is relied on: a sign-in since then may have changed the
-/// rest, and each stored token carries its own (`to_send`).
-pub(crate) struct Grant<'a> {
-    pub(crate) account_id: &'a str,
-    pub(crate) token_endpoint: &'a str,
-    pub(crate) client_id: &'a str,
-    pub(crate) resource: &'a str,
-    /// What the sign-in was granted (#176): asked for again, so a renewal
-    /// keeps it. `None`: mail only.
-    pub(crate) scope: Option<&'a str>,
-}
+use crate::engine::secrets::{Issued, Kept, SecretStore};
 
 /// One lock per account, held for the whole read, refresh and store.
 static IN_FLIGHT: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
@@ -85,55 +72,47 @@ const OTHER_PROCESS_POLL: Duration = Duration::from_millis(50);
 /// Refresh the account's access token and return it, once its new refresh
 /// token, if any, is stored.
 pub(crate) async fn refresh(
-    grant: &Grant<'_>,
+    account_id: &str,
     store: &(impl SecretStore + ?Sized),
 ) -> Result<Fresh, ConnectError> {
-    let lock = account_lock(grant.account_id);
+    let lock = account_lock(account_id);
     let _one_at_a_time = lock.lock().await;
     // After this process's lock, so this process never waits on itself.
     let _other_processes = match store.lock_dir() {
-        Some(dir) => Some(other_processes(&dir, grant.account_id).await?),
+        Some(dir) => Some(other_processes(&dir, account_id).await?),
         None => None,
     };
 
-    if let Err(e) = store.finish_discard(grant.account_id) {
+    if let Err(e) = store.finish_discard(account_id) {
         log::warn!("Couldn't delete a refused refresh token: {e}");
     }
-    let mut current = to_send(store, grant)
+    let mut current = to_send(store, account_id)
         .map_err(ConnectError::TokenStore)?
         .ok_or(ConnectError::SignedOut)?;
 
-    log::info!("Refreshing OAuth token for account {}", grant.account_id);
+    log::info!("Refreshing OAuth token for account {}", account_id);
     let tokens = match renew(&current.issued).await {
         Ok(tokens) => tokens,
-        Err(e) => match stored_since(store, grant, &current, &e) {
+        Err(e) => match stored_since(store, account_id, &current, &e) {
             Some(newer) => {
                 log::info!("A newer refresh token was stored meanwhile; trying it");
                 current = newer;
                 renew(&current.issued)
                     .await
-                    .map_err(|e| give_up(store, grant.account_id, &current.secret, e))?
+                    .map_err(|e| give_up(store, account_id, &current.secret, e))?
             }
-            None => return Err(give_up(store, grant.account_id, &current.secret, e)),
+            None => return Err(give_up(store, account_id, &current.secret, e)),
         },
     };
 
     let ToSend { secret, issued } = current;
-    let rotated = tokens
-        .refresh_token
-        .as_ref()
-        .is_some_and(|new| *new != issued.token);
     let renewed = Issued {
         token: tokens.refresh_token.unwrap_or(issued.token),
         grant: issued.grant,
     };
     let new = renewed.secret().map_err(ConnectError::TokenStore)?;
     if new != secret {
-        match store_over(store, grant.account_id, &secret, &new) {
-            // Only its grant is new; what's stored still works.
-            Err(e) if !rotated => log::warn!("Couldn't store the token's grant with it: {e}"),
-            stored => stored?,
-        }
+        store_over(store, account_id, &secret, &new)?;
     }
     Ok(Fresh {
         access_token: tokens.access_token,
@@ -190,13 +169,13 @@ struct ToSend {
 }
 
 /// The stored token with the grant it was issued to, which decides where it's
-/// sent and as which client. `None`: there's none, or nothing says which grant
-/// goes with it, so it stays where it is and the user signs in.
+/// sent and as which client. `None`: there's none, or only one from an older
+/// version, which nothing says the grant of. That one is never sent: it stays
+/// where it is, and the user signs in once.
 fn to_send(
     store: &(impl SecretStore + ?Sized),
-    grant: &Grant<'_>,
+    account_id: &str,
 ) -> Result<Option<ToSend>, String> {
-    let account_id = grant.account_id;
     let _held_still = store.lock(account_id)?;
     let Some(secret) = store.get(account_id)? else {
         return Ok(None);
@@ -209,44 +188,22 @@ fn to_send(
         }
         Kept::Bare => {}
     }
-    // From an older version. One with its grant is safe to send, and newer.
-    let others = match store.others(account_id, &secret) {
-        Ok(others) => others,
-        // It may hold another one, and may stay locked: ask.
-        Err(e) => {
-            log::warn!("Can't tell which sign-in {account_id}'s token is from: {e}");
-            return Ok(None);
-        }
-    };
-    let with_grant = others.iter().find_map(|other| match Issued::read(other) {
-        Kept::WithGrant(issued) => Some(ToSend {
-            secret: other.clone(),
-            issued,
-        }),
-        Kept::Bare | Kept::Garbled => None,
+    // A sign-in since may be in the other place.
+    let others = store.others(account_id, &secret).unwrap_or_else(|e| {
+        log::warn!("Couldn't look for a newer sign-in to {account_id}: {e}");
+        Vec::new()
     });
-    if let Some(chosen) = with_grant {
-        store.set_aside(account_id, &secret, &chosen.secret);
-        return Ok(Some(chosen));
+    let chosen = others
+        .into_iter()
+        .find_map(|secret| match Issued::read(&secret) {
+            Kept::WithGrant(issued) => Some(ToSend { secret, issued }),
+            Kept::Bare | Kept::Garbled => None,
+        });
+    match &chosen {
+        Some(chosen) => store.set_aside(account_id, &secret, &chosen.secret),
+        None => log::warn!("{account_id}'s token is from an older version; sign in again"),
     }
-    let saved = match store.bare_grant(account_id)? {
-        BareGrant::Saved(saved) if others.is_empty() => saved,
-        BareGrant::AsAsked => IssuedTo {
-            token_endpoint: grant.token_endpoint.into(),
-            client_id: grant.client_id.into(),
-            resource: grant.resource.into(),
-            scope: grant.scope.map(str::to_owned),
-        },
-        BareGrant::Saved(_) | BareGrant::Unknown => {
-            log::warn!("Nothing says which sign-in {account_id}'s token is from; sign in again");
-            return Ok(None);
-        }
-    };
-    let issued = Issued {
-        token: secret.clone(),
-        grant: saved,
-    };
-    Ok(Some(ToSend { secret, issued }))
+    Ok(chosen)
 }
 
 async fn renew(issued: &Issued) -> Result<TokenSet, OAuthError> {
@@ -268,14 +225,14 @@ async fn renew(issued: &Issued) -> Result<TokenSet, OAuthError> {
 /// that one (stored since it was read).
 fn stored_since(
     store: &(impl SecretStore + ?Sized),
-    grant: &Grant<'_>,
+    account_id: &str,
     refused: &ToSend,
     e: &OAuthError,
 ) -> Option<ToSend> {
     if !revoked(e) {
         return None;
     }
-    to_send(store, grant)
+    to_send(store, account_id)
         .ok()
         .flatten()
         .filter(|now| now.issued.token != refused.issued.token)
