@@ -9,6 +9,19 @@ use neverlight_mail_core::setup::SetupModel;
 
 use super::{AppModel, Message, Phase};
 
+/// The account's Inbox: by its role, since its name can be localized
+/// (#385); by name only among folders with no role.
+pub(super) fn inbox_index(folders: &[Folder]) -> Option<usize> {
+    folders
+        .iter()
+        .position(|f| f.role.as_deref() == Some("inbox"))
+        .or_else(|| {
+            folders
+                .iter()
+                .position(|f| f.role.is_none() && f.path.eq_ignore_ascii_case("INBOX"))
+        })
+}
+
 fn revalidated_selected_folder_index(
     selected_mailbox_id: Option<&str>,
     selected_folder_index: Option<usize>,
@@ -42,11 +55,8 @@ impl AppModel {
         let Some(acct) = self.accounts.get(account_idx) else {
             return Task::none();
         };
-        let folder_idx = acct
-            .folders
-            .iter()
-            .position(|f| f.path == "INBOX")
-            .or_else(|| (!acct.folders.is_empty()).then_some(0));
+        let folder_idx =
+            inbox_index(&acct.folders).or_else(|| (!acct.folders.is_empty()).then_some(0));
 
         self.active_account = Some(account_idx);
         if let Some(folder_idx) = folder_idx {
@@ -354,7 +364,7 @@ impl AppModel {
 
 #[cfg(test)]
 mod tests {
-    use super::revalidated_selected_folder_index;
+    use super::{inbox_index, revalidated_selected_folder_index};
     use neverlight_mail_core::models::Folder;
 
     fn folder(mailbox_id: &str, name: &str) -> Folder {
@@ -369,6 +379,18 @@ mod tests {
             unread_count: 0,
             total_count: 0,
         }
+    }
+
+    #[test]
+    fn the_inbox_is_found_by_role_whatever_its_name() {
+        let mut inbox = folder("M1", "Posteingang");
+        inbox.role = Some("inbox".into());
+        let named = folder("M2", "INBOX");
+        assert_eq!(inbox_index(&[named.clone(), inbox]), Some(1));
+        assert_eq!(inbox_index(&[folder("M3", "Sent"), named]), Some(1));
+        let mut archive = folder("M4", "Inbox");
+        archive.role = Some("archive".into());
+        assert_eq!(inbox_index(&[archive]), None);
     }
 
     #[test]
