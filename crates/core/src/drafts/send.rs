@@ -37,6 +37,8 @@ pub enum SendError {
     /// the canceled submissions' IDs.
     #[error("Sending was canceled in another app; retry to send it anyway")]
     Canceled(Vec<String>),
+    #[error("The server copy changed. Check Sent and review the saved draft before sending again.")]
+    CopyChanged,
     #[error(transparent)]
     Api(#[from] JmapError),
 }
@@ -50,6 +52,7 @@ impl SendError {
             | Self::NoSender
             | Self::NoIdentity(_)
             | Self::NoDraft(_)
+            | Self::CopyChanged
             | Self::BeingSent
             | Self::Refused(_)
             | Self::Canceled(_) => Recovery::Permanent,

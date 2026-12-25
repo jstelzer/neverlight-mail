@@ -207,3 +207,89 @@ async fn a_message_only_to_bcc_is_queued() {
     queue(&cache, &id).await.expect("queue");
     assert_eq!(list(&cache, "a").await.expect("list").len(), 1);
 }
+
+#[tokio::test]
+async fn a_submission_between_query_and_get_blocks_the_second_send() {
+    // A previous sender renewed its claim, then stalled before its request landed.
+    let fake = FakeJmap::start().await;
+    let sent = keeps_submissions(&fake);
+    let (cache, id) = cache_with_draft("you@example.com").await;
+    let saved = cache
+        .load_draft(id.clone())
+        .await
+        .expect("load")
+        .expect("saved");
+    cache
+        .mark_draft_synced(id.clone(), "M1".into(), saved.updated_at)
+        .await
+        .expect("fixture");
+    queue(&cache, &id).await.expect("fixture");
+    let now = now_ms();
+    assert!(
+        cache
+            .outbox_claim(id.clone(), now, now - CLAIM_EXPIRES_MS)
+            .await
+            .expect("fixture")
+    );
+    let mut reads = 0;
+    fake.on("EmailSubmission/get", {
+        let sent = sent.clone();
+        move |args| {
+            let mut sent = sent.lock().expect("sent");
+            if args["ids"] == json!([]) {
+                return json!({"state":format!("es{}",sent.len()),"list":[]});
+            }
+            assert_eq!(args["#ids"]["resultOf"], "q");
+            reads += 1;
+            // The second query, in guard(), matched no submissions. A's
+            // request lands before the get, so the get has no IDs to look
+            // up but returns the advanced state.
+            if reads == 2 {
+                sent.push("M1".into());
+            }
+            json!({"state":format!("es{}",sent.len()),"list":[]})
+        }
+    });
+    let drained = drain_at(&fake.client(), &cache, "a", &later)
+        .await
+        .expect("drain");
+    assert!(drained.sent.is_empty());
+    assert_eq!(fake.args("EmailSubmission/set")[0]["ifInState"], "es0");
+    let sent = sent.lock().expect("fixture").clone();
+    assert_eq!(
+        sent,
+        ["M1"],
+        "duplicate, second send used {:?}",
+        fake.args("EmailSubmission/set")
+    );
+}
+
+#[tokio::test]
+async fn moving_a_copy_to_trash_keeps_the_unsent_edits() {
+    let (cache, id) = cache_with_draft("bob@example.com").await;
+    let mut saved = cache
+        .load_draft(id.clone())
+        .await
+        .expect("load")
+        .expect("saved");
+    cache
+        .mark_draft_synced(id.clone(), "M1".into(), saved.updated_at)
+        .await
+        .expect("fixture");
+    saved.draft.body.push_str(" local-only edits");
+    cache.save_draft(saved.draft).await.expect("fixture");
+    queue(&cache, &id).await.expect("fixture");
+    let fake = FakeJmap::start().await;
+    sending_server(&fake);
+    super::tests::submitted_as(&fake, &[]);
+    fake.on(
+        "Email/get",
+        |_| json!({"list":[{"id":"M1","keywords":{"$draft":true},"mailboxIds":{"trash":true}}]}),
+    );
+    let drained = drain(&fake.client(), &cache, "a").await.expect("fixture");
+    assert!(drained.sent.is_empty());
+    assert_eq!(drained.failed[0].0, id);
+    assert!(fake.args("EmailSubmission/set").is_empty());
+    let kept = cache.load_draft(id).await.expect("load").expect("kept");
+    assert!(kept.draft.body.ends_with(" local-only edits"));
+}

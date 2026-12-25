@@ -14,7 +14,8 @@ use crate::engine::store::CacheHandle;
 /// clears `$draft`. A copy still a draft in Drafts, or gone, may have been
 /// sent anyway, if the submission's reply was lost and the server applied
 /// those changes late or not at all, so the submissions decide (#155); a
-/// sent copy kept as a draft is then moved to Sent.
+/// sent copy kept as a draft is then moved to Sent. A different move
+/// without a live submission leaves the local draft for review (#385).
 ///
 /// A submission canceled in another app was never delivered, so it isn't
 /// a send (#240). Canceled ones only, any not yet reported: `Canceled`, and
@@ -28,12 +29,17 @@ pub(super) async fn already_sent(
     mailboxes: SendMailboxes<'_>,
 ) -> Result<bool, SendError> {
     let copy = copy_state(client, email_id, mailboxes.drafts).await?;
-    if copy == Copy::LeftDrafts {
+    if let Copy::Filed(mailbox_ids) = &copy
+        && mailbox_ids[mailboxes.sent] == true
+    {
         return Ok(true);
     }
     let (submissions, _) = submissions(client, email_id).await?;
     match submissions {
-        Submissions::None => Ok(false),
+        Submissions::None => match copy {
+            Copy::Moved | Copy::Filed(_) => Err(SendError::CopyChanged),
+            Copy::Draft | Copy::Gone => Ok(false),
+        },
         Submissions::Canceled(canceled) => {
             let seen = cache.outbox_canceled_seen(id.clone()).await?;
             match canceled.iter().all(|s| seen.contains(s)) {
@@ -42,7 +48,7 @@ pub(super) async fn already_sent(
             }
         }
         Submissions::Live => {
-            log::info!("{email_id} was submitted, though its copy says otherwise ({copy:?})");
+            log::info!("{email_id} was submitted despite its copy being outside Sent");
             if copy == Copy::Draft {
                 mark_sent(client, email_id, mailboxes).await;
             }
@@ -56,8 +62,10 @@ pub(super) async fn already_sent(
 pub(super) enum Copy {
     /// Still a draft in Drafts.
     Draft,
-    /// Moved out of Drafts, or no longer a draft: sent.
-    LeftDrafts,
+    /// A draft moved out of Drafts, for example to Trash.
+    Moved,
+    /// No longer marked as a draft. Only a copy in Sent confirms a send.
+    Filed(serde_json::Value),
     Gone,
 }
 
@@ -78,9 +86,10 @@ pub(super) async fn copy_state(
     };
     let is_draft = copy["keywords"]["$draft"].as_bool() == Some(true);
     let in_drafts = copy["mailboxIds"][drafts_mailbox].as_bool() == Some(true);
-    Ok(match is_draft && in_drafts {
-        true => Copy::Draft,
-        false => Copy::LeftDrafts,
+    Ok(match (is_draft, in_drafts) {
+        (true, true) => Copy::Draft,
+        (true, false) => Copy::Moved,
+        (false, _) => Copy::Filed(copy["mailboxIds"].clone()),
     })
 }
 
@@ -132,8 +141,8 @@ enum Submissions {
     Live,
 }
 
-/// `email_id`'s submissions and their `undoStatus`, in one request, with
-/// the server's `EmailSubmission` state they were read in. A server that
+/// `email_id`'s submissions and their `undoStatus`, with
+/// the server's `EmailSubmission` state before the query. A server that
 /// can't be asked (no `EmailSubmission/query`, or no `emailIds` filter)
 /// answers `None` and no state, leaving it to the copy's state as before;
 /// any other failure is returned, so a message isn't sent while that's
@@ -155,8 +164,11 @@ async fn submissions(
         }),
         "g",
     );
-    let resp = match client.call(vec![query, get]).await {
-        Ok(resp) => resp,
+    let (state, resp) = match client
+        .call_from_state("EmailSubmission/get", vec![query, get])
+        .await
+    {
+        Ok(pair) => pair,
         Err(JmapError::Method {
             kind: MethodErrorKind::UnknownMethod | MethodErrorKind::UnsupportedFilter,
             ..
@@ -167,7 +179,7 @@ async fn submissions(
         Err(e) => return Err(e),
     };
     let got = response(&resp, "g", "EmailSubmission/get")?;
-    let state = got["state"].as_str().map(str::to_owned);
+    let state = Some(state);
     let list = got["list"].as_array().cloned().unwrap_or_default();
     if list.is_empty() {
         return Ok((Submissions::None, state));

@@ -103,8 +103,8 @@ pub(super) async fn replaced_notice(
 ) -> Result<Option<PushNotice>, JmapError> {
     match copy_state(client, replaced, drafts_mailbox).await? {
         Copy::Draft => Ok(None),
-        Copy::LeftDrafts => Ok(Some(PushNotice::AlreadySent)),
-        Copy::Gone => {
+        Copy::Filed(_) => Ok(Some(PushNotice::AlreadySent)),
+        Copy::Moved | Copy::Gone => {
             // An overlapping push here may have replaced it: not a notice.
             let still = cache
                 .draft_push_plan(id.clone())
