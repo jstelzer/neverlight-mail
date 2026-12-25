@@ -378,3 +378,16 @@ fn a_credential_that_cant_be_locked_isnt_stored() {
 
 #[path = "secrets_shared_tests.rs"]
 pub(crate) mod shared;
+
+#[test]
+fn a_discarded_secret_isnt_remembered() {
+    let fake = Fake::default();
+    let stored = Stored::new(&fake);
+    stored.set("a", "r1").unwrap();
+    stored.get("a").unwrap();
+    assert!(stored.remembers("a"));
+
+    stored.discard("a").unwrap();
+
+    assert!(!stored.remembers("a"));
+}

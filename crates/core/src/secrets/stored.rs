@@ -106,6 +106,16 @@ impl<B: Backing> Stored<B> {
         locked(&self.memory)
     }
 
+    /// Whether this process still has a secret of `key`'s, used or replaced.
+    #[cfg(test)]
+    pub(super) fn remembers(&self, key: &str) -> bool {
+        self.memory().contains_key(key)
+            || locked(&self.seen).contains_key(key)
+            || locked(&self.used).contains_key(key)
+            || locked(&self.dead).contains_key(key)
+            || locked(&self.file_copies).contains_key(key)
+    }
+
     fn in_memory(&self, key: &str) -> Option<String> {
         self.memory().get(key).cloned()
     }
@@ -396,6 +406,7 @@ impl<B: Backing> SecretStore for Stored<B> {
         }
         locked(&self.dead).remove(key);
         locked(&self.seen).remove(key);
+        locked(&self.used).remove(key);
         locked(&self.unfinished).remove(key);
         Ok(())
     }
