@@ -88,7 +88,7 @@ fn a_refusal_during_an_outage_lasts() {
         let fake = Fake::default();
         let ours = after_an_outage(&fake, None);
         fake.broken(true);
-        ours.discard_refused("a", "r2").unwrap();
+        ours.discard_refused("a", "r2").unwrap_err();
         assert!(ours.get("a").is_err(), "it may hold a good one");
         fake.broken(false);
         if let Some(theirs) = theirs {
@@ -113,7 +113,7 @@ fn an_unreadable_vault_is_neither_written_nor_deleted_from() {
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let changes: [fn(&Stored<&Fake>); 2] = [
         |ours| assert_eq!(ours.rotate("a", "r2", "r3"), Ok(true)),
-        |ours| ours.discard_refused("a", "r2").unwrap(),
+        |ours| ours.discard_refused("a", "r2").unwrap_err().clear(),
     ];
     for change in changes {
         *fake.vault.lock().unwrap() = None;
@@ -128,42 +128,116 @@ fn an_unreadable_vault_is_neither_written_nor_deleted_from() {
     }
 }
 
-/// The vault took a newer one while the keyring was locked, with an older one
-/// in it, and that newer one is refused before the unlock: the older one never
-/// comes back, in this run or the next, but a later sign-in stays.
+/// The older one in the keyring was seen before the lock, so it's known to be
+/// replaced by the vault's: refusing that one doesn't bring it back.
 #[test]
-fn a_refused_vault_secret_doesnt_uncover_the_keyrings_older_one() {
-    for (restarts, theirs) in [
-        (false, None),
-        (true, None),
-        (false, Some("theirs")),
-        (true, Some("theirs")),
-    ] {
+fn a_refused_vault_secret_doesnt_uncover_the_one_it_replaced() {
+    for theirs in [None, Some("theirs")] {
         let fake = Fake::default();
-        Stored::new(&fake).set("a", "r0").unwrap();
         fake.open_vault();
+        let ours = Stored::new(&fake);
+        ours.set("a", "r0").unwrap();
+        ours.get("a").unwrap();
         fake.broken(true);
-        Stored::new(&fake).set("a", "r1").unwrap();
+        ours.set("a", "r1").unwrap();
         assert_eq!(fake.in_vault("a").as_deref(), Some("r1"));
 
-        let mut ours = Stored::new(&fake);
         ours.discard_refused("a", "r1").unwrap_err();
-        assert_eq!(ours.get("a"), Ok(None), "asks to sign in");
+        assert_eq!(fake.in_vault("a"), None);
+        fake.broken(false);
+        if let Some(theirs) = theirs {
+            Stored::new(VaultShut(&fake)).set("a", theirs).unwrap();
+        }
+
+        assert_eq!(ours.get("a").unwrap().as_deref(), theirs);
+        ours.finish_discard("a").unwrap();
+        assert_eq!(Stored::new(&fake).get("a").unwrap().as_deref(), theirs);
+    }
+}
+
+/// A process whose user skipped the vault.
+struct VaultShut<'a>(&'a Fake);
+
+impl Backing for VaultShut<'_> {
+    fn keyring_get(&self, key: &str) -> Result<Option<String>, String> {
+        self.0.keyring_get(key)
+    }
+    fn keyring_set(&self, key: &str, secret: &str) -> Result<(), String> {
+        self.0.keyring_set(key, secret)
+    }
+    fn keyring_delete(&self, key: &str) -> Result<(), String> {
+        self.0.keyring_delete(key)
+    }
+    fn vault_get(&self, _: &str) -> Result<Option<String>, VaultError> {
+        Err(VaultError::Shut)
+    }
+    fn vault_set(&self, _: &str, _: &str) -> Result<(), VaultError> {
+        Err(VaultError::Shut)
+    }
+    fn vault_delete(&self, _: &str) -> Result<(), VaultError> {
+        Ok(())
+    }
+}
+
+/// Ours is in the vault from an outage. Another process, with the vault shut,
+/// signed in since: that's in the keyring, and ours neither replaces it when
+/// renewed nor takes it along when refused, before the recovery or after.
+#[test]
+fn a_sign_in_past_a_shut_vault_stays() {
+    let setup = |fake: &Fake| {
+        fake.open_vault();
+        fake.broken(true);
+        Stored::new(fake).set("a", "r1").unwrap();
+    };
+    let sign_in = |fake: &Fake| {
+        fake.broken(false);
+        Stored::new(VaultShut(fake)).set("a", "theirs").unwrap();
+    };
+    let in_keyring = |fake: &Fake| fake.keyring.lock().unwrap().get("a").cloned();
+
+    let fake = Fake::default();
+    setup(&fake);
+    sign_in(&fake);
+    let ours = Stored::new(&fake);
+    assert_eq!(ours.rotate("a", "r1", "r2"), Ok(true));
+    assert_eq!(in_keyring(&fake).as_deref(), Some("theirs"));
+    assert_eq!(
+        fake.in_vault("a").as_deref(),
+        Some("r2"),
+        "goes on with its own"
+    );
+    assert_eq!(ours.get("a").unwrap().as_deref(), Some("r2"));
+
+    ours.discard_refused("a", "r2").unwrap();
+    assert_eq!(in_keyring(&fake).as_deref(), Some("theirs"));
+    assert_eq!(fake.in_vault("a"), None);
+    assert_eq!(ours.get("a").unwrap().as_deref(), Some("theirs"));
+
+    let fake = Fake::default();
+    setup(&fake);
+    let ours = Stored::new(&fake);
+    ours.discard_refused("a", "r1").unwrap_err();
+    sign_in(&fake);
+    ours.finish_discard("a").unwrap();
+    assert_eq!(in_keyring(&fake).as_deref(), Some("theirs"));
+}
+
+/// The keyring locks between sending its token and the refusal.
+#[test]
+fn a_refusal_the_keyring_cant_confirm_is_remembered() {
+    for theirs in [None, Some("theirs")] {
+        let fake = Fake::default();
+        Stored::new(&fake).set("a", "r1").unwrap();
+        let ours = Stored::new(&fake);
+        assert_eq!(ours.get("a").unwrap().as_deref(), Some("r1"));
+        fake.broken(true);
+        ours.discard_refused("a", "r1").unwrap_err();
         fake.broken(false);
         if let Some(theirs) = theirs {
             Stored::new(&fake).set("a", theirs).unwrap();
         }
-        if restarts {
-            // It tries the vault's again, which is refused again.
-            ours = Stored::new(&fake);
-            ours.discard_refused("a", "r1").unwrap();
-        } else {
-            assert_eq!(ours.get("a").unwrap().as_deref(), theirs);
-            ours.finish_discard("a").unwrap();
-        }
-
         assert_eq!(ours.get("a").unwrap().as_deref(), theirs);
+        ours.finish_discard("a").unwrap();
         assert_eq!(Stored::new(&fake).get("a").unwrap().as_deref(), theirs);
-        assert_eq!(fake.in_vault("a"), None);
     }
 }

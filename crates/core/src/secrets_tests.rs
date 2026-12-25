@@ -192,10 +192,7 @@ fn a_shut_vault_leaves_it_in_memory_as_before() {
 
     stored.set("a", "r1").unwrap();
 
-    assert_eq!(
-        stored.memory().get("a").map(|m| m.secret.as_str()),
-        Some("r1")
-    );
+    assert_eq!(stored.memory().get("a").map(String::as_str), Some("r1"));
 }
 
 /// A secret is in one place: the keyring taking it again deletes the

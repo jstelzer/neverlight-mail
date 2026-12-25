@@ -37,7 +37,7 @@ mod backings;
 mod stored;
 
 pub(crate) use backings::{AppPasswords, RefreshTokens};
-use stored::{FromFile, InMemory};
+use stored::FromFile;
 pub(crate) use stored::{MovedIn, Stored};
 
 /// A place secrets are kept, by key.
@@ -88,8 +88,8 @@ pub(crate) trait SecretStore: Sync {
         }
     }
 
-    /// Delete what `discard_refused` couldn't, now that it can be read, unless
-    /// another process has stored a different one. Call it under `lock`.
+    /// Delete what `discard_refused` couldn't, if it can be read now; nothing
+    /// another process stored. Takes `lock` itself, if there's any.
     fn finish_discard(&self, _key: &str) -> Result<(), String> {
         Ok(())
     }
@@ -115,7 +115,7 @@ pub(crate) trait SecretStore: Sync {
 /// A secret in each place it can be. `None`: that place couldn't be read.
 #[derive(Default)]
 pub(crate) struct Held {
-    memory: Option<InMemory>,
+    memory: Option<String>,
     from_file: Option<FromFile>,
     outdated: bool,
     in_doubt: bool,

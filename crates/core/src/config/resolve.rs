@@ -228,6 +228,10 @@ fn resolve_account(fac: &FileAccountConfig) -> Result<AccountConfig, String> {
             scope,
             ..
         } => {
+            // Signed out, it may never get to a refresh, which does this too.
+            if let Err(e) = REFRESH_TOKENS.finish_discard(&fac.id) {
+                log::warn!("Couldn't delete a refused refresh token: {e}");
+            }
             let refresh_token = REFRESH_TOKENS
                 .get(&fac.id)?
                 .ok_or_else(|| "Signed out: no refresh token is stored".to_string())?;

@@ -297,6 +297,36 @@ async fn a_newer_token_refused_too_is_discarded() {
 }
 
 /// The `scope` a token request carried, decoded.
+/// The keyring locked while the server was asked, so the refused token
+/// couldn't be deleted: once it's back, it isn't sent again.
+#[tokio::test]
+async fn a_token_refused_during_an_outage_isnt_sent_again() {
+    use crate::engine::secrets::{Stored, tests::Fake};
+
+    let (base, mut bodies) = serve_each(vec![tokens("a9", "r9")]).await;
+    let endpoint = format!("{base}/token");
+    let fake = Fake::default();
+    let store = Stored::new(&fake);
+    store.set("outage", "r1").unwrap();
+    fake.broken(true);
+    let invalid = OAuthError::Token {
+        status: 400,
+        error: Some("invalid_grant".into()),
+        description: None,
+    };
+    give_up(&store, "outage", "r1", invalid);
+    fake.broken(false);
+
+    let signed_out = refresh(&grant("outage", &endpoint), &store).await;
+    assert!(matches!(signed_out, Err(ConnectError::SignedOut)));
+
+    Stored::new(&fake).set("outage", "theirs").unwrap();
+    refresh(&grant("outage", &endpoint), &store)
+        .await
+        .expect("another process's sign-in");
+    assert_eq!(sent(&bodies.recv().await.unwrap()), "theirs");
+}
+
 fn scope_sent(body: &[u8]) -> String {
     let body = String::from_utf8_lossy(body);
     let raw = body
