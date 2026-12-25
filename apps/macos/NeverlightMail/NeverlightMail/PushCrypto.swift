@@ -44,7 +44,8 @@ struct PushKeys: Sendable {
 /// keychain group: readable after the first unlock (a push often arrives
 /// while the device is locked), never backed up or moved to another device.
 /// - the identity: the keys a push is encrypted to;
-/// - the account names: what a banner says, by the server's account id;
+/// - the accounts that are pushed: whose a notice is and what its banner
+///   says, by the app's account id;
 /// - the verification codes the extension received, for the app to send back.
 enum PushKeychain {
     private static let service = "neverlight-mail-push"
@@ -131,28 +132,40 @@ enum PushKeychain {
         try write(.identity, JSONEncoder().encode(stored))
     }
 
-    /// Account names by the server's account id, for the banner.
-    static func accountNames() -> [String: String] {
-        guard let data = try? read(.accountNames) else { return [:] }
-        return (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
+    static func pushedAccounts() -> PushedAccounts {
+        pushedAccounts((try? read(.accountNames)) ?? Data(), checks: inboxChecks())
     }
 
-    static func setAccountNames(_ names: [String: String]) throws {
-        try write(.accountNames, JSONEncoder().encode(names))
+    /// Up to v0.9.2 the item held labels by the server's account id. Read
+    /// with the checks, which have both ids, until the app writes it again:
+    /// after an update, pushes come before the app is opened.
+    static func pushedAccounts(_ data: Data, checks: [String: PushCheck]) -> PushedAccounts {
+        if let accounts = try? JSONDecoder().decode([String: PushedAccount].self, from: data) {
+            return PushedAccounts(byId: accounts)
+        }
+        let labels = (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
+        return PushedAccounts(
+            byId: checks.mapValues { PushedAccount(serverId: $0.accountId, label: labels[$0.accountId]) })
+    }
+
+    static func setPushedAccounts(_ accounts: PushedAccounts) throws {
+        try write(.accountNames, JSONEncoder().encode(accounts.byId))
     }
 
     /// What the extension needs to ask each account's server where new mail
-    /// went (#365), by the server's account id.
+    /// went (#365), by the app's account id.
     static func inboxChecks() -> [String: PushCheck] {
         guard let data = try? read(.inboxChecks) else { return [:] }
-        return (try? JSONDecoder().decode([String: PushCheck].self, from: data)) ?? [:]
+        let checks = (try? JSONDecoder().decode([String: PushCheck].self, from: data)) ?? [:]
+        // Up to v0.9.2 they were kept by the server's.
+        return Dictionary(checks.values.map { ($0.appAccountId, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
     static func setInboxChecks(_ checks: [String: PushCheck]) throws {
         try write(.inboxChecks, JSONEncoder().encode(checks))
     }
 
-    /// What the extension's last checks found, by the server's account id:
+    /// What the extension's last checks found, by the app's account id:
     /// its own, never written by the app.
     static func inboxSeen() -> [String: InboxCheck.Seen] {
         guard let data = try? read(.inboxSeen) else { return [:] }
@@ -232,9 +245,9 @@ struct PushCheck: Codable, Equatable, Sendable {
         var checks: [String: PushCheck] = [:]
         for check in previous.values where holding.contains(check.appAccountId) && !reached.contains(check.appAccountId)
         {
-            checks[check.accountId] = check
+            checks[check.appAccountId] = check
         }
-        for check in fresh { checks[check.accountId] = check }
+        for check in fresh { checks[check.appAccountId] = check }
         return checks
     }
 }

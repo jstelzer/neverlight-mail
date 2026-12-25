@@ -104,10 +104,14 @@ final class PushNoticeTests: XCTestCase {
     /// or a notice without a state, doesn't.
     func testARepeatedDeliveryIsFoundAmongTheBannersShown() {
         let notice = PushNotice.newMail(states: ["u2": "J9", "u1": "J8"])
-        let delivery = PushRepeat.delivery(notice)
-        XCTAssertEqual(delivery, "u1@J8 u2@J9")
-        XCTAssertNil(PushRepeat.delivery(.newMail(states: ["u1": ""])), "no state: can't tell repeats apart")
-        XCTAssertNil(PushRepeat.delivery(.verification(id: "s1", code: "c")))
+        let accounts = PushedAccounts(byId: [
+            "a": PushedAccount(serverId: "u1", label: nil), "b": PushedAccount(serverId: "u2", label: nil),
+        ])
+        XCTAssertEqual(PushRepeat.delivery(notice, accounts: accounts), "a@J8 b@J9")
+        XCTAssertNil(
+            PushRepeat.delivery(.newMail(states: ["u1": ""]), accounts: accounts),
+            "no state: can't tell repeats apart")
+        XCTAssertNil(PushRepeat.delivery(.verification(id: "s1", code: "c"), accounts: accounts))
         let shown: [(id: String, userInfo: [AnyHashable: Any])] = [
             ("a", [PushRepeat.key: "u1@J8 u2@J9"]),
             ("b", [PushRepeat.key: "u1@J7"]),
@@ -124,12 +128,16 @@ final class PushNoticeTests: XCTestCase {
     }
 
     func testTheBannerNamesTheAccount() {
-        let names = ["u1": "Personal", "u2": "Work"]
-        let one = PushBanner(.newMail(states: ["u1": "J1"]), names: names)
-        XCTAssertEqual([one.title, one.body, one.thread], ["Personal", "New mail", "u1"])
-        XCTAssertEqual(PushBanner(.newMail(states: ["u2": "J2", "u1": "J1"]), names: names).title, "Personal, Work")
-        XCTAssertEqual(PushBanner(.newMail(states: ["u9": ""]), names: names).title, "Neverlight Mail")
+        let accounts = PushedAccounts(byId: [
+            "a": PushedAccount(serverId: "u1", label: "Personal"), "b": PushedAccount(serverId: "u2", label: "Work"),
+        ])
+        let one = PushBanner(.newMail(states: ["u1": "J1"]), accounts: accounts)
+        XCTAssertEqual([one.title, one.body, one.thread], ["Personal", "New mail", "a"])
         XCTAssertEqual(
-            PushBanner(.verification(id: "s1", code: "c"), names: names).body, "Notifications of new mail are on.")
+            PushBanner(.newMail(states: ["u2": "J2", "u1": "J1"]), accounts: accounts).title, "Personal, Work")
+        XCTAssertEqual(PushBanner(.newMail(states: ["u9": ""]), accounts: accounts).title, "Neverlight Mail")
+        XCTAssertEqual(
+            PushBanner(.verification(id: "s1", code: "c"), accounts: accounts).body,
+            "Notifications of new mail are on.")
     }
 }

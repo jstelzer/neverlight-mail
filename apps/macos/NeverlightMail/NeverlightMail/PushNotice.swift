@@ -112,11 +112,17 @@ enum PushRepeat {
     /// Where a banner keeps its delivery.
     static let key = "nl.delivery"
 
-    /// The delivery a notice tells of; none for a verification, or when an
-    /// account's state is missing (two such can't be told apart).
-    static func delivery(_ notice: PushNotice) -> String? {
+    /// The delivery a notice tells of; none for a verification, when an
+    /// account's state is missing (two such can't be told apart), or when
+    /// it isn't sure whose server sent it (another's delivery can look the
+    /// same).
+    static func delivery(_ notice: PushNotice, accounts: PushedAccounts) -> String? {
         guard case .newMail(let states) = notice, !states.values.contains("") else { return nil }
-        return states.sorted { $0.key < $1.key }.map { "\($0.key)@\($0.value)" }.joined(separator: " ")
+        let sources = states.keys.map(accounts.source)
+        guard !sources.contains(.unclear), sources.contains(where: { $0.account != nil }) else { return nil }
+        return states.sorted { $0.key < $1.key }
+            .map { "\(accounts.source($0.key).account ?? $0.key)@\($0.value)" }
+            .joined(separator: " ")
     }
 
     /// The banners already shown for `delivery`, by notification id.
@@ -132,6 +138,60 @@ enum PushRepeat {
     }
 }
 
+/// One account holding a push subscription, as the app tells the extension.
+struct PushedAccount: Codable, Equatable, Sendable {
+    /// Its id on its server, which its notices name. Unique only there: two
+    /// servers can both have an account "1". Nil: not known yet.
+    let serverId: String?
+    /// What a banner calls it.
+    let label: String?
+}
+
+/// Every account holding a subscription, connected or not, by the app's own
+/// id. A notice says only an account's id on its server, so it's an
+/// account's only if no other could have sent it.
+struct PushedAccounts: Equatable, Sendable {
+    enum Source: Equatable, Sendable {
+        case account(String)
+        /// None of ours: one shared with an account of ours, say.
+        case unknown
+        /// More than one account's server could have sent it.
+        case unclear
+
+        var account: String? {
+            if case .account(let id) = self { return id }
+            return nil
+        }
+    }
+
+    let byId: [String: PushedAccount]
+
+    func source(_ serverId: String) -> Source {
+        if byId.values.contains(where: { $0.serverId == nil }) && byId.count > 1 { return .unclear }
+        let having = byId.filter { $0.value.serverId == serverId }.map(\.key)
+        switch having.count {
+        case 0: return .unknown
+        case 1: return .account(having[0])
+        default: return .unclear
+        }
+    }
+
+    /// Each account `holding` a subscription: as it is now if it's
+    /// connected (`serverIds`), else as last known.
+    static func merged(
+        previous: PushedAccounts, holding: Set<String>, serverIds: [String: String], labels: [String: String]
+    ) -> PushedAccounts {
+        PushedAccounts(
+            byId: Dictionary(
+                uniqueKeysWithValues: holding.map { id in
+                    let last = previous.byId[id]
+                    return (
+                        id, PushedAccount(serverId: serverIds[id] ?? last?.serverId, label: labels[id] ?? last?.label)
+                    )
+                }))
+    }
+}
+
 /// What a banner says. The account's name only (v1): nothing about the mail
 /// is in a notice anyway.
 struct PushBanner: Equatable, Sendable {
@@ -140,14 +200,14 @@ struct PushBanner: Equatable, Sendable {
     /// Groups an account's banners.
     let thread: String
 
-    init(_ notice: PushNotice, names: [String: String]) {
+    init(_ notice: PushNotice, accounts pushed: PushedAccounts) {
         switch notice {
         case .newMail:
-            let accounts = notice.accounts
-            let known = accounts.compactMap { names[$0] }
+            let accounts = notice.accounts.compactMap { pushed.source($0).account }
+            let known = accounts.compactMap { pushed.byId[$0]?.label }
             title = known.isEmpty ? "Neverlight Mail" : known.joined(separator: ", ")
             body = "New mail"
-            thread = accounts.joined(separator: ",")
+            thread = accounts.isEmpty ? "new-mail" : accounts.joined(separator: ",")
         case .verification:
             title = "Neverlight Mail"
             body = "Notifications of new mail are on."

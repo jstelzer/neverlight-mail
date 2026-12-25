@@ -233,18 +233,18 @@ extension MailState {
             + "alongside the new one until you revoke the old sign-in at your mail provider."
     }
 
-    /// Tell the notification extension each subscribed account's name, by
-    /// the id its server's notices use. A failure is shown: banners would
-    /// say only "Neverlight Mail".
+    /// Tell the notification extension every account holding a subscription:
+    /// its name, and the id its server's notices use. One not connected
+    /// counts too: its notices still come, and mustn't pass for another's.
+    /// A failure is shown: banners would say only "Neverlight Mail".
     private func nameAccountsForBanners() async {
         let serverIds = await store.pushServerAccountIds()
-        var names: [String: String] = [:]
-        for account in accounts where pushPreferences.holding.contains(account.id) {
-            guard let serverId = serverIds[account.id] else { continue }
-            names[serverId] = account.label
-        }
+        let previous = PushKeychain.pushedAccounts()
+        let pushed = PushedAccounts.merged(
+            previous: previous, holding: pushPreferences.holding, serverIds: serverIds,
+            labels: Dictionary(accounts.map { ($0.id, $0.label) }, uniquingKeysWith: { first, _ in first }))
         do {
-            try PushKeychain.setAccountNames(names)
+            try PushKeychain.setPushedAccounts(pushed)
         } catch {
             pushPhase = .failed("Banners can't name the account: \(error)")
         }
@@ -303,7 +303,15 @@ extension MailState {
     }
 
     func requestShareInboxChecks() {
-        Task { await inPushLane { await self.shareInboxChecks() } }
+        Task {
+            await inPushLane {
+                switch self.pushPreferences.choice {
+                // An account that connected since has its server's id now.
+                case .on: await self.nameAccountsForBanners()
+                case .off: await self.shareInboxChecks()
+                }
+            }
+        }
     }
 
     /// Codes that came before their subscription's id did.

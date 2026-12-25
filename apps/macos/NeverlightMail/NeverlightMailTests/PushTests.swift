@@ -100,9 +100,9 @@ final class PushTests: XCTestCase {
                 appAccountId: app, apiUrl: "https://api.example/", accountId: server, inboxId: "inbox",
                 authorization: "Bearer \(token)", validUntil: nil)
         }
-        let previous = ["u1": check("a", "u1", "old"), "u2": check("b", "u2", "old"), "u3": check("c", "u3", "old")]
+        let previous = ["a": check("a", "u1", "old"), "b": check("b", "u2", "old"), "c": check("c", "u3", "old")]
         let merged = PushCheck.merged(previous: previous, fresh: [check("a", "u1", "new")], holding: ["a", "b"])
-        XCTAssertEqual(merged, ["u1": check("a", "u1", "new"), "u2": check("b", "u2", "old")])
+        XCTAssertEqual(merged, ["a": check("a", "u1", "new"), "b": check("b", "u2", "old")])
         XCTAssertEqual(PushCheck.merged(previous: previous, fresh: [], holding: []), [:], "push off: none")
     }
 

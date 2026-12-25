@@ -31,16 +31,19 @@ final class NotificationService: UNNotificationServiceExtension {
             // subscription unverified, and the app's next subscribe replaces it.
             try? PushKeychain.stashVerification(id: id, code: code)
         }
-        let banner = PushBanner(notice, names: PushKeychain.accountNames())
+        let accounts = PushKeychain.pushedAccounts()
+        let banner = PushBanner(notice, accounts: accounts)
         content.title = banner.title
         content.body = banner.body
         content.threadIdentifier = banner.thread
-        guard case .newMail(let states) = notice else {
+        guard case .newMail = notice else {
             contentHandler(content)
             return
         }
         var level: InboxCheck.Level?
-        if let delivery = PushRepeat.delivery(notice) {
+        // Every new-mail banner is marked, so opening the app can clear it.
+        content.userInfo[PushRepeat.key] = ""
+        if let delivery = PushRepeat.delivery(notice, accounts: accounts) {
             content.userInfo[PushRepeat.key] = delivery
             let repeats = Self.shown(delivery)
             if !repeats.isEmpty {
@@ -50,27 +53,24 @@ final class NotificationService: UNNotificationServiceExtension {
                     "push \(push, privacy: .public): a repeat; \(repeats.count) banner(s) replaced")
             }
         }
-        let decided = level ?? Self.check(Array(states.keys), push: push)
+        let decided = level ?? Self.check(notice, of: accounts, push: push)
         content.interruptionLevel = decided == .active ? .active : .passive
         contentHandler(content)
     }
 
     /// Check each account the notice names; remember what was found.
-    private static func check(_ accounts: [String], push: String) -> InboxCheck.Level {
-        let checks = PushKeychain.inboxChecks()
+    private static func check(_ notice: PushNotice, of accounts: PushedAccounts, push: String) -> InboxCheck.Level {
         var seen = PushKeychain.inboxSeen()
-        var outcomes: [InboxCheck.Outcome] = []
-        for account in accounts.sorted() {
-            let (outcome, kept) = InboxCheck.run(checks[account], seen: seen[account], now: Date(), fetch: fetch)
-            if let kept { seen[account] = kept }
-            outcomes.append(outcome)
+        let outcomes = InboxCheck.each(
+            notice, of: accounts, checks: PushKeychain.inboxChecks(), seen: &seen, now: Date(), fetch: fetch)
+        for (account, outcome) in outcomes {
             PushReading.log.notice(
                 "push \(push, privacy: .public): \(PushReading.tag(account), privacy: .public) \(outcome.logText, privacy: .public)"
             )
         }
         // Not kept: the next check looks again from the last one kept.
         try? PushKeychain.setInboxSeen(seen)
-        return InboxCheck.combined(outcomes).level(PushKeychain.whenUnchecked())
+        return InboxCheck.combined(outcomes.map(\.outcome)).level(PushKeychain.whenUnchecked())
     }
 
     /// One request, waited on at most 12 s; no redirects followed (a
