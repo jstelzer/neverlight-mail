@@ -94,6 +94,12 @@ pub(crate) async fn refresh(
         None => None,
     };
 
+    let finished = store
+        .lock(grant.account_id)
+        .and_then(|_held_still| store.finish_discard(grant.account_id));
+    if let Err(e) = finished {
+        log::warn!("Couldn't delete a refused refresh token: {e}");
+    }
     let mut current = store
         .get(grant.account_id)
         .map_err(ConnectError::TokenStore)?

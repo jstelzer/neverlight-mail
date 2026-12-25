@@ -448,3 +448,6 @@ fn a_sign_in_during_the_move_wins() {
     assert_eq!(refresh.get("a").unwrap().as_deref(), Some("signed-in"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[path = "clear_text_vault_tests.rs"]
+mod vault;

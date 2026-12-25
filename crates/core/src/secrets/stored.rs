@@ -28,6 +28,25 @@ pub(crate) struct Stored<B: Backing> {
     /// nothing to say which is newer: this process uses neither until one is
     /// stored here (a sign-in).
     in_doubt: Mutex<HashSet<String>>,
+    /// Secrets the server refused for good, and those they had replaced, that
+    /// may still be stored: never used here again.
+    dead: Mutex<HashMap<String, HashSet<String>>>,
+}
+
+/// Why what's stored couldn't be read.
+enum Unread {
+    /// It may hold a secret newer than any other.
+    Vault(String),
+    Keyring(String),
+}
+
+impl From<Unread> for String {
+    fn from(e: Unread) -> Self {
+        match e {
+            Unread::Vault(e) => format!("The vault couldn't be read: {e}"),
+            Unread::Keyring(e) => e,
+        }
+    }
 }
 
 /// A secret only this process has.
@@ -83,6 +102,7 @@ impl<B: Backing> Stored<B> {
             file_copies: Mutex::default(),
             outdated: Mutex::default(),
             in_doubt: Mutex::default(),
+            dead: Mutex::default(),
         }
     }
 
@@ -100,14 +120,38 @@ impl<B: Backing> Stored<B> {
     /// An open vault that can't be read is an error, not a reason to ask
     /// the keyring: it may hold an older secret the vault's replaced (#241),
     /// and an old refresh token can cost the sign-in.
-    fn look(&self, key: &str) -> Result<Option<String>, String> {
+    fn look(&self, key: &str) -> Result<Option<String>, Unread> {
         let stored = match self.backing.vault_get(key) {
             Ok(Some(secret)) => Some(secret),
-            Ok(None) | Err(VaultError::Shut) => self.backing.keyring_get(key)?,
-            Err(e) => return Err(format!("The vault couldn't be read: {e}")),
+            Ok(None) | Err(VaultError::Shut) => {
+                self.backing.keyring_get(key).map_err(Unread::Keyring)?
+            }
+            Err(e) => return Err(Unread::Vault(e.to_string())),
         };
         locked(&self.seen).insert(key.into(), stored.clone());
         Ok(stored)
+    }
+
+    /// Whether `e` says only that this host has no keyring: nothing is stored.
+    fn nowhere_to_look(&self, e: &Unread) -> bool {
+        matches!(e, Unread::Keyring(_)) && self.backing.keyring_missing()
+    }
+
+    /// Whether another process may have stored something newer than `ours`,
+    /// going by what's `stored` now.
+    fn may_be_newer(&self, key: &str, stored: &Option<String>, ours: &InMemory) -> bool {
+        ours.may_be_older_than(stored) && !stored.as_ref().is_some_and(|s| self.is_dead(key, s))
+    }
+
+    fn is_dead(&self, key: &str, secret: &str) -> bool {
+        locked(&self.dead)
+            .get(key)
+            .is_some_and(|dead| dead.contains(secret))
+    }
+
+    /// `stored`, unless it's dead.
+    fn alive(&self, key: &str, stored: Option<String>) -> Option<String> {
+        stored.filter(|secret| !self.is_dead(key, secret))
     }
 
     /// Store an older version's copy of a secret, unless there's one here, or
@@ -120,12 +164,12 @@ impl<B: Backing> Stored<B> {
     /// may have stored a newer one, which then stays (`in_doubt`).
     pub(crate) fn move_in(&self, key: &str, secret: &str) -> Result<MovedIn, String> {
         let stored = match self.look(key) {
-            Err(_) if self.backing.keyring_missing() => None,
+            Err(e) if self.nowhere_to_look(&e) => None,
             looked => Some(looked?),
         };
         let ours = self.in_memory(key);
         if let (Some(stored), Some(ours)) = (&stored, &ours)
-            && ours.may_be_older_than(stored)
+            && self.may_be_newer(key, stored, ours)
         {
             self.doubt(key);
             return Ok(MovedIn::HadNewer);
@@ -167,12 +211,14 @@ impl<B: Backing> Stored<B> {
         locked(&self.in_doubt).insert(key.into());
     }
 
-    /// `Err` if only memory took it, though a keyring may take it later.
+    /// `Err` if only memory took it, though a keyring or an open vault may
+    /// take it later.
     fn took_it(&self, key: &str) -> Result<(), String> {
-        if self.memory().contains_key(key) && !self.backing.keyring_missing() {
-            return Err("The keyring didn't take the credential".into());
+        let no_vault = || matches!(self.backing.vault_get(key), Err(VaultError::Shut));
+        if !self.memory().contains_key(key) || (self.backing.keyring_missing() && no_vault()) {
+            return Ok(());
         }
-        Ok(())
+        Err("Neither the keyring nor the vault took the credential".into())
     }
 
     /// Let this run sign in with a secret the config file in `dir` still has,
@@ -245,30 +291,31 @@ impl<B: Backing> SecretStore for Stored<B> {
         let stored = self.look(key);
         let copy = locked(&self.file_copies).get(key).cloned();
         let Some(copy) = copy.filter(|_| !locked(&self.outdated).contains(key)) else {
-            return stored;
+            return Ok(self.alive(key, stored?));
         };
         match &stored {
             Ok(Some(secret)) => {
                 if copy.still_in.is_none() || *secret != copy.secret {
                     locked(&self.outdated).insert(key.into());
                 }
-                return stored;
+                return Ok(self.alive(key, stored?));
             }
             Ok(None) => {}
-            Err(_) if self.backing.keyring_missing() => {}
-            Err(_) => return stored,
+            Err(e) if self.nowhere_to_look(e) => {}
+            Err(_) => return Ok(stored?),
         }
         let still_there = |dir: &PathBuf| clear_text::still_has(dir, key, &copy.secret);
         if copy.still_in.as_ref().is_none_or(still_there) {
             return Ok(Some(copy.secret));
         }
         // Another process moved it, perhaps since the look above.
-        self.look(key)
+        Ok(self.alive(key, self.look(key)?))
     }
 
     /// Always succeeds, in memory if nowhere else.
     fn set(&self, key: &str, secret: &str) -> Result<(), String> {
         self.decided(key);
+        locked(&self.dead).remove(key);
         self.put(key, secret);
         Ok(())
     }
@@ -285,12 +332,12 @@ impl<B: Backing> SecretStore for Stored<B> {
             return Ok(false);
         }
         match self.look(key) {
-            Ok(stored) if ours.may_be_older_than(&stored) => {
+            Ok(stored) if self.may_be_newer(key, &stored, &ours) => {
                 self.doubt(key);
                 return Ok(false);
             }
             Ok(_) => {}
-            Err(_) if self.backing.keyring_missing() => {}
+            Err(e) if self.nowhere_to_look(&e) => {}
             Err(_) => {
                 // It may hold a newer one, so it isn't written either.
                 let new = InMemory {
@@ -306,25 +353,45 @@ impl<B: Backing> SecretStore for Stored<B> {
     }
 
     fn discard_refused(&self, key: &str, refused: &str) -> Result<(), String> {
-        let Some(ours) = self.in_memory(key) else {
-            return match self.get(key)?.as_deref() == Some(refused) {
-                true => self.discard(key),
-                false => Ok(()),
-            };
+        let ours = self.in_memory(key);
+        let current = match &ours {
+            Some(ours) => Some(ours.secret.clone()),
+            None => self.get(key)?,
         };
-        if ours.secret != refused {
+        if current.as_deref() != Some(refused) {
             return Ok(());
         }
+        // Whatever can't be deleted now stays dead, and so does the one it
+        // replaced: that would come back once the keyring does.
+        let replaced = ours.as_ref().and_then(|ours| ours.over.clone()).flatten();
+        locked(&self.dead)
+            .entry(key.into())
+            .or_default()
+            .extend(replaced.into_iter().chain([refused.to_owned()]));
+        let Some(ours) = ours else {
+            return self.discard(key);
+        };
         let ours_is_newest = match self.look(key) {
-            Ok(stored) => !ours.may_be_older_than(&stored),
-            Err(_) => self.backing.keyring_missing(),
+            Ok(stored) => !self.may_be_newer(key, &stored, &ours),
+            Err(e) => self.nowhere_to_look(&e),
         };
         if ours_is_newest {
             return self.discard(key);
         }
-        // Ours is dead, so what's stored is no worse: the next try uses it.
+        // Another process's may be newer: the next try uses it, once it can be
+        // read and if it isn't one of the dead.
         self.memory().remove(key);
         Ok(())
+    }
+
+    fn finish_discard(&self, key: &str) -> Result<(), String> {
+        if self.in_memory(key).is_some() || !locked(&self.dead).contains_key(key) {
+            return Ok(());
+        }
+        match self.look(key)? {
+            Some(stored) if self.is_dead(key, &stored) => self.discard(key),
+            _ => Ok(()),
+        }
     }
 
     fn discard(&self, key: &str) -> Result<(), String> {
@@ -340,6 +407,7 @@ impl<B: Backing> SecretStore for Stored<B> {
         if !failed.is_empty() {
             return Err(failed.join("; "));
         }
+        locked(&self.dead).remove(key);
         locked(&self.seen).insert(key.into(), None);
         Ok(())
     }
@@ -358,6 +426,7 @@ impl<B: Backing> SecretStore for Stored<B> {
             from_file: locked(&self.file_copies).get(key).cloned(),
             outdated: locked(&self.outdated).contains(key),
             in_doubt: locked(&self.in_doubt).contains(key),
+            dead: locked(&self.dead).get(key).cloned(),
             vault: self.backing.vault_get(key).ok(),
             keyring: self.backing.keyring_get(key).ok(),
         }
@@ -395,6 +464,7 @@ impl<B: Backing> SecretStore for Stored<B> {
         };
         restore(&self.memory, key, held.memory);
         restore(&self.file_copies, key, held.from_file);
+        restore(&self.dead, key, held.dead);
         mark(&self.outdated, key, held.outdated);
         mark(&self.in_doubt, key, held.in_doubt);
         // Not what was undone; as it is now, if it can be read.

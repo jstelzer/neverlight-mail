@@ -21,6 +21,7 @@
 //! (`refresh_token_plaintext`, the `plaintext` backend); `clear_text` moves
 //! it here before accounts are resolved, and out of the file.
 
+use std::collections::HashSet;
 use std::fs::{File, TryLockError};
 use std::path::PathBuf;
 use std::sync::LazyLock;
@@ -87,6 +88,12 @@ pub(crate) trait SecretStore: Sync {
         }
     }
 
+    /// Delete what `discard_refused` couldn't, now that it can be read, unless
+    /// another process has stored a different one. Call it under `lock`.
+    fn finish_discard(&self, _key: &str) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Everything kept for `key` now, for `put_back`.
     fn held(&self, key: &str) -> Held {
         Held {
@@ -112,6 +119,7 @@ pub(crate) struct Held {
     from_file: Option<FromFile>,
     outdated: bool,
     in_doubt: bool,
+    dead: Option<HashSet<String>>,
     vault: Option<Option<String>>,
     keyring: Option<Option<String>>,
 }
