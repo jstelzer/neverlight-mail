@@ -369,6 +369,13 @@ fn run(conn: &Connection, cmd: CacheCmd) {
                 created,
             ));
         }
+        CacheCmd::SortedNew {
+            account_id,
+            email_ids,
+            reply,
+        } => {
+            let _ = reply.send(super::pending_sort::sorted(conn, &account_id, &email_ids));
+        }
         CacheCmd::ExpirePendingOps {
             account_id,
             max_age_secs,

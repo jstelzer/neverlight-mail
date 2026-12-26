@@ -156,9 +156,22 @@ fn a_cache_that_cant_take_a_step_is_set_aside() {
 }
 
 #[tokio::test]
-async fn unfinished_sorting_survives_reopening_until_the_last_page() {
+async fn unsorted_mail_survives_reopening_until_a_run_covered_it() {
     use crate::engine::store::{BatchCreated, BatchSaved, StateBase};
     let dir = temp_dir();
+    async fn last(cache: &CacheHandle, since: &str, state: &str) -> BatchSaved {
+        cache
+            .delta_email_batch(
+                ACCOUNT.into(),
+                vec!["gone".into()],
+                vec![],
+                StateBase(Some(since.into())),
+                state.into(),
+                BatchCreated::Last(vec![]),
+            )
+            .await
+            .expect("last page")
+    }
     {
         let cache = CacheHandle::open_in(&dir, "t").expect("open");
         cache
@@ -173,29 +186,31 @@ async fn unfinished_sorting_survives_reopening_until_the_last_page() {
             .await
             .expect("first page");
     }
-    let cache = CacheHandle::open_in(&dir, "t").expect("reopen");
-    let last = |since: &str, state: &str| {
-        cache.delta_email_batch(
-            ACCOUNT.into(),
-            vec!["gone".into()],
-            vec![],
-            StateBase(Some(since.into())),
-            state.into(),
-            BatchCreated::Last(vec![]),
-        )
-    };
-    assert!(matches!(
-        last("stale", "e2").await.expect("stale"),
-        BatchSaved::Stale
-    ));
-    let BatchSaved::Written(ids) = last("e1", "e2").await.expect("last page") else {
-        panic!("stale last page");
-    };
-    assert_eq!(ids, ["keep"]);
-    let BatchSaved::Written(ids) = last("e2", "e3").await.expect("next sync") else {
+    {
+        let cache = CacheHandle::open_in(&dir, "t").expect("reopen");
+        assert!(matches!(
+            last(&cache, "stale", "e2").await,
+            BatchSaved::Stale
+        ));
+        let BatchSaved::Written(ids) = last(&cache, "e1", "e2").await else {
+            panic!("stale last page");
+        };
+        assert_eq!(ids, ["keep"]);
+    }
+    // #388: handed to a run that never finished, in an app that quit.
+    let cache = CacheHandle::open_in(&dir, "t").expect("reopen again");
+    let BatchSaved::Written(ids) = last(&cache, "e2", "e3").await else {
         panic!("stale next sync");
     };
-    assert!(ids.is_empty(), "already handed off");
+    assert_eq!(ids, ["keep"], "not sorted yet");
+    cache
+        .sorted_new(ACCOUNT.into(), vec!["keep".into()])
+        .await
+        .expect("sorted");
+    let BatchSaved::Written(ids) = last(&cache, "e3", "e4").await else {
+        panic!("stale sync after");
+    };
+    assert!(ids.is_empty(), "sorted once");
     drop(cache);
     let _ = std::fs::remove_dir_all(&dir);
 }

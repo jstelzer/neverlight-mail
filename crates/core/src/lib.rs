@@ -195,9 +195,9 @@ pub mod rules {
         sort, text_of,
     };
     pub use crate::engine::rules::{
-        Found, Home, Looks, NotSorted, Run, SETTLE_WAIT, SaveError, Settled, Sorted, Version,
-        Watcher, find_home, holds_rules, is_rules_folder, load, save, settle, sort_created,
-        sort_new,
+        Found, Home, Looks, NotSorted, Rules, Run, SETTLE_WAIT, SaveError, Settled, Sorted,
+        Version, Watcher, find_home, holds_rules, is_rules_folder, load, save, settle, skip_new,
+        sort_created, sort_new,
     };
 }
 

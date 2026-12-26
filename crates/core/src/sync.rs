@@ -178,7 +178,8 @@ pub enum EmailChanges {
     /// fetched (`threads::threads_page`) seeds it.
     NotStarted,
     /// Changes applied (possibly none). `created`: the emails new in the
-    /// account since the last sync, for the sorting rules (`rules::sort_new`).
+    /// account that the sorting rules haven't covered yet (`rules::sort_new`):
+    /// this sync's, and any an earlier run left (#388).
     Applied {
         changed: usize,
         destroyed: usize,

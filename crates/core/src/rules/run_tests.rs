@@ -7,16 +7,16 @@ use crate::engine::rules::store::Version;
 use crate::engine::store::StateBase;
 use crate::fake_jmap::FakeJmap;
 
-const ACCOUNT: &str = "acct";
+pub(super) const ACCOUNT: &str = "acct";
 
-fn me() -> ServerIdentity {
+pub(super) fn me() -> ServerIdentity {
     ServerIdentity {
         username: "me@example.com".into(),
         account_id: "u1".into(),
     }
 }
 
-fn rule(id: &str, conditions: Vec<Condition>, actions: Vec<Action>) -> Rule {
+pub(super) fn rule(id: &str, conditions: Vec<Condition>, actions: Vec<Action>) -> Rule {
     Rule {
         id: id.into(),
         name: id.into(),
@@ -30,21 +30,21 @@ fn rule(id: &str, conditions: Vec<Condition>, actions: Vec<Action>) -> Rule {
     }
 }
 
-fn from_bank() -> Condition {
+pub(super) fn from_bank() -> Condition {
     Condition::From {
         text: Text::Contains("bank.example".into()),
         check: SenderCheck::None,
     }
 }
 
-fn rules(rules: Vec<Rule>) -> RuleSet {
+pub(super) fn rules(rules: Vec<Rule>) -> RuleSet {
     RuleSet {
         rules,
         ..RuleSet::default()
     }
 }
 
-fn email(id: &str, from: &str, mailbox: &str, keywords: Value) -> Value {
+pub(super) fn email(id: &str, from: &str, mailbox: &str, keywords: Value) -> Value {
     json!({
         "id": id,
         "mailboxIds": { mailbox: true },
@@ -60,7 +60,7 @@ fn email(id: &str, from: &str, mailbox: &str, keywords: Value) -> Value {
 
 /// The Inbox is `inbox`; Email/get answers `emails`, the state moving on
 /// with every read.
-fn fake_mail(fake: &FakeJmap, emails: Vec<Value>) {
+pub(super) fn fake_mail(fake: &FakeJmap, emails: Vec<Value>) {
     let reads = Arc::new(Mutex::new(0));
     fake.on("Mailbox/query", |_| json!({ "ids": ["inbox"] }))
         .on("Email/get", move |_| {
@@ -70,7 +70,7 @@ fn fake_mail(fake: &FakeJmap, emails: Vec<Value>) {
         });
 }
 
-async fn cache() -> CacheHandle {
+pub(super) async fn cache() -> CacheHandle {
     CacheHandle::open_in_memory().expect("cache")
 }
 

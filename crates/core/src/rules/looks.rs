@@ -13,7 +13,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 
 use super::format::RuleSet;
-use super::run::{Run, Settled, settle, sort_new};
+use super::run::{Run, Settled, settle, skip_new, sort_new};
 use super::store::{Found, Version};
 use crate::engine::account_identity::ServerIdentity;
 use crate::engine::client::JmapClient;
@@ -25,8 +25,30 @@ use crate::engine::sync::EmailChanges;
 enum Now {
     /// Not every account has been looked at yet.
     Unsettled,
-    /// These, or none.
-    Settled(Option<Arc<RuleSet>>),
+    /// As far as the looks tell.
+    Settled(Rules),
+}
+
+/// The rules as published.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Rules {
+    #[default]
+    /// Not known: not published in time, or no rules were found and an
+    /// account that may hold them couldn't be read. New mail waits (#388).
+    Unknown,
+    /// None to run: no account holds any, several do, or this app can't
+    /// read them.
+    NoRules,
+    Run(Arc<RuleSet>),
+}
+
+impl Rules {
+    pub fn runs(&self) -> Option<&RuleSet> {
+        match self {
+            Self::Run(set) => Some(set),
+            Self::Unknown | Self::NoRules => None,
+        }
+    }
 }
 
 /// Each account's last look, by the client's key for it.
@@ -111,8 +133,13 @@ impl<K: Clone + Eq + Hash> Looks<K> {
     /// Give syncs the rules as they stand. Call once every account the
     /// client waits for was looked at, and after each look from then on.
     pub fn publish(&self) {
-        let runs = self.settled().runs().cloned().map(Arc::new);
-        self.now.send_replace(Now::Settled(runs));
+        let unread = self.failed.keys().any(|k| !self.found.contains_key(k));
+        let rules = match self.settled().runs() {
+            Some(set) => Rules::Run(Arc::new(set.clone())),
+            None if unread => Rules::Unknown,
+            None => Rules::NoRules,
+        };
+        self.now.send_replace(Now::Settled(rules));
     }
 
     /// Whether `publish` has been called.
@@ -131,28 +158,30 @@ impl<K: Clone + Eq + Hash> Looks<K> {
 pub struct Watcher(watch::Receiver<Now>);
 
 impl Watcher {
-    /// The rules once published, or none if that takes longer than `wait`.
-    pub async fn rules(mut self, wait: Duration) -> Option<Arc<RuleSet>> {
+    /// The rules once published; unknown if that takes longer than `wait`.
+    pub async fn rules(mut self, wait: Duration) -> Rules {
         let published = self.0.wait_for(|now| matches!(now, Now::Settled(_)));
         match tokio::time::timeout(wait, published).await {
             Ok(Ok(now)) => match &*now {
                 Now::Settled(rules) => rules.clone(),
-                Now::Unsettled => None,
+                Now::Unsettled => Rules::Unknown,
             },
             _ => {
-                log::warn!("Sorting rules not found in time: this sync sorts nothing");
-                None
+                log::warn!("Sorting rules not found in time: new mail waits for a later sync");
+                Rules::Unknown
             }
         }
     }
 }
 
-/// How long a sync waits for the rules before it goes on unsorted.
+/// How long a sync waits for the rules before it goes on; its new mail is
+/// sorted by a later one.
 pub const SETTLE_WAIT: Duration = Duration::from_secs(30);
 
 /// Sort the mail a sync found created (`changes`) with the rules `watcher`
 /// gives; a line for each message they couldn't change, or for the run's
-/// failure, for the client to show.
+/// failure, for the client to show. Mail a failed run didn't reach, or
+/// found while the rules weren't known, comes with the next sync's.
 pub async fn sort_created(
     client: &JmapClient,
     cache: &CacheHandle,
@@ -166,8 +195,15 @@ pub async fn sort_created(
     if created.is_empty() {
         return Vec::new();
     }
-    let Some(set) = watcher.rules(SETTLE_WAIT).await else {
-        return Vec::new();
+    let set = match watcher.rules(SETTLE_WAIT).await {
+        Rules::Unknown => return Vec::new(),
+        Rules::NoRules => {
+            return match skip_new(cache, account_id, created).await {
+                Ok(()) => Vec::new(),
+                Err(e) => vec![format!("Sorting new mail failed: {e}")],
+            };
+        }
+        Rules::Run(set) => set,
     };
     let identity = ServerIdentity::of_client(client);
     let run = Run {

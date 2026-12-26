@@ -110,7 +110,7 @@ crates/core/
 │   │                         message starts on the last one used
 │   ├── sync.rs             — Delta sync loop: Email/changes + Mailbox/changes; a new email's
 │   │                         thread comes with it, the uncached emails only (#13);
-│   │                         pending_sort.rs keeps created IDs across interrupted pages (#385)
+│   │                         pending_sort.rs keeps created IDs until the sorting rules covered them: across interrupted pages (#385), failed runs and restarts (#388)
 │   │                         sync_failure_tests.rs: each failure against fake_jmap;
 │   │                         sync_race_tests.rs: syncs and fetches overtaking each other (#269, #271)
 │   ├── fake_jmap.rs        — (tests) A fake JMAP API that fails on cue (#16): a status, a drop,
@@ -168,7 +168,9 @@ crates/core/
 │   │                         run.rs: holds_rules (one account), find_home, settle (each account's
 │   │                         Found → Settled: NoRules, Several, Home; runs() the set to run) (the account holding the rules message: Nothing,
 │   │                         One, Several); sort_new(Run, created): the mail a sync found created
-│   │                         (EmailChanges::Applied.created) in the Inbox without $neverlight-sorted,
+│   │                         (EmailChanges::Applied.created: its own and what earlier runs left,
+│   │                         #388; each part a run covered is forgotten, skip_new forgets it when
+│   │                         there are no rules, looks.rs's Rules::Unknown keeps it) in the Inbox without $neverlight-sorted,
 │   │                         facts read (From/To/Cc, Subject, List-Id, the account's own server's
 │   │                         DMARC, the sender in the cached contacts), sort, then one Email/set
 │   │                         with ifInState: move, marks, $neverlight-sorted; a moved state is read
