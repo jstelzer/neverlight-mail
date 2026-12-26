@@ -165,7 +165,7 @@ impl AppModel {
         let watcher = self.rules.looks.watcher();
         let account_id = account_id.to_owned();
         cosmic::task::future(async move {
-            if watcher.clone().rules(SETTLE_WAIT).await.is_none() {
+            if watcher.clone().rules(SETTLE_WAIT).await.runs().is_none() {
                 return Message::Noop;
             }
             let result =

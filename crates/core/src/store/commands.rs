@@ -193,6 +193,12 @@ pub(super) enum CacheCmd {
         state: String,
         reply: oneshot::Sender<Result<BatchSaved, CacheError>>,
     },
+    /// The sorting rules covered these emails (#388).
+    SortedNew {
+        account_id: String,
+        email_ids: Vec<String>,
+        reply: oneshot::Sender<Result<(), CacheError>>,
+    },
     /// Expire pending ops older than max_age_secs by reverting to server flags.
     ExpirePendingOps {
         account_id: String,
@@ -245,6 +251,7 @@ impl CacheCmd {
             CacheCmd::SaveFoldersAndSetState { .. } => "SaveFoldersAndSetState",
             CacheCmd::AdvanceState { .. } => "AdvanceState",
             CacheCmd::DeltaEmailBatch { .. } => "DeltaEmailBatch",
+            CacheCmd::SortedNew { .. } => "SortedNew",
             CacheCmd::ExpirePendingOps { .. } => "ExpirePendingOps",
             CacheCmd::Drafts(_) => "Drafts",
             CacheCmd::DraftSync(_) => "DraftSync",

@@ -110,6 +110,21 @@ impl CacheHandle {
         .await
     }
 
+    /// A run of the sorting rules covered these emails: no later sync hands
+    /// them out again (#388).
+    pub(crate) async fn sorted_new(
+        &self,
+        account_id: String,
+        email_ids: Vec<String>,
+    ) -> Result<(), CacheError> {
+        self.ask(|reply| CacheCmd::SortedNew {
+            account_id,
+            email_ids,
+            reply,
+        })
+        .await
+    }
+
     /// The account's cached messages `query` finds, at most 200, in `order`.
     pub async fn search(
         &self,

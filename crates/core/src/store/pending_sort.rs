@@ -1,8 +1,10 @@
-//! If a sync stops between batches, its next run starts after the mail
-//! already cached. Keep those created IDs with the cursor until a batch
-//! finishes the run and hands them to the sorting rules (#385).
+//! The mail the sorting rules haven't been run on yet: every ID a sync
+//! found created stays here, saved with the sync's cursor, until a run
+//! covered it (`sorted`). So a sync that stops between batches, a run that
+//! fails and an app that quits before its run all leave the work for the
+//! next sync (#385, #388).
 
-use rusqlite::{Transaction, params};
+use rusqlite::{Connection, Transaction, params};
 
 use super::error::{CacheError, sqlite};
 use super::state_base::Current;
@@ -26,7 +28,8 @@ pub(crate) enum BatchCreated {
 
 pub(crate) enum BatchSaved {
     Stale,
-    /// The IDs ready for sorting. Empty while paging.
+    /// The IDs to sort now: everything not yet sorted, oldest first. Empty
+    /// while paging.
     Written(Vec<String>),
 }
 
@@ -50,35 +53,49 @@ pub(super) fn save(
         )
         .map_err(sqlite("forget destroyed email for sorting"))?;
     }
-    match created {
-        BatchCreated::More(ids) => {
-            let mut statement = tx
-                .prepare_cached(
-                    "INSERT OR IGNORE INTO pending_sort (account_id, email_id) VALUES (?1, ?2)",
-                )
-                .map_err(sqlite("prepare pending sort"))?;
-            for id in ids {
-                statement
-                    .execute(params![account, id])
-                    .map_err(sqlite("save pending sort"))?;
-            }
-            Ok(BatchSaved::Written(Vec::new()))
-        }
-        BatchCreated::Last(ids) => {
-            let mut pending = tx
-                .prepare_cached(
-                    "SELECT email_id FROM pending_sort WHERE account_id = ?1 ORDER BY rowid",
-                )
-                .map_err(sqlite("prepare pending sort read"))?
-                .query_map([account], |row| row.get::<_, String>("email_id"))
-                .map_err(sqlite("read pending sort"))?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(sqlite("read pending sort ID"))?;
-            if !pending.is_empty() {
-                clear(tx, account)?;
-            }
-            pending.extend(ids);
-            Ok(BatchSaved::Written(pending))
+    let (ids, last) = match created {
+        BatchCreated::More(ids) => (ids, false),
+        BatchCreated::Last(ids) => (ids, true),
+    };
+    {
+        let mut statement = tx
+            .prepare_cached(
+                "INSERT OR IGNORE INTO pending_sort (account_id, email_id) VALUES (?1, ?2)",
+            )
+            .map_err(sqlite("prepare pending sort"))?;
+        for id in ids {
+            statement
+                .execute(params![account, id])
+                .map_err(sqlite("save pending sort"))?;
         }
     }
+    if !last {
+        return Ok(BatchSaved::Written(Vec::new()));
+    }
+    let pending = tx
+        .prepare_cached("SELECT email_id FROM pending_sort WHERE account_id = ?1 ORDER BY rowid")
+        .map_err(sqlite("prepare pending sort read"))?
+        .query_map([account], |row| row.get::<_, String>("email_id"))
+        .map_err(sqlite("read pending sort"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(sqlite("read pending sort ID"))?;
+    Ok(BatchSaved::Written(pending))
+}
+
+/// A run of the rules covered these: they're not sorted again.
+pub(super) fn sorted(conn: &Connection, account: &str, ids: &[String]) -> Result<(), CacheError> {
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(sqlite("Cache tx error"))?;
+    {
+        let mut statement = tx
+            .prepare_cached("DELETE FROM pending_sort WHERE account_id = ?1 AND email_id = ?2")
+            .map_err(sqlite("prepare sorted"))?;
+        for id in ids {
+            statement
+                .execute(params![account, id])
+                .map_err(sqlite("forget sorted email"))?;
+        }
+    }
+    tx.commit().map_err(sqlite("Cache commit error"))
 }

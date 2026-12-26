@@ -165,7 +165,7 @@ impl App {
         let account_id = self.active_account_id();
         let tx = self.bg_tx.clone();
         // The sync and its sort run in a task of their own: the lane may
-        // abort the page, but a sync reports what it created only once.
+        // abort the page, and a sort cut short waits for the next sync.
         let sorting = {
             let (client, cache, account_id) = (client.clone(), cache.clone(), account_id.clone());
             let (tx, watcher) = (tx.clone(), self.rules_watcher());

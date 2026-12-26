@@ -1,12 +1,14 @@
 //! The sorting rules (#339) for Swift: core's `rules`. A session keeps the
 //! rules Swift gives it (`use_rules`) and runs them on the mail its own sync
 //! finds new (`session.rs`), keeping what failed for `take_sort_report`.
+//! Until Swift has said what the rules are, new mail waits for a later
+//! sync (#388).
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use neverlight_mail_core::account_identity::ServerIdentity;
 use neverlight_mail_core::rules::{
-    self, Action, Condition, Found, Rule, RuleSet, Run, SaveError, Scope, SenderCheck, Text,
+    self, Action, Condition, Found, Rule, RuleSet, Rules, Run, SaveError, Scope, SenderCheck, Text,
     Version, When,
 };
 
@@ -21,7 +23,7 @@ use super::types::FfiJmapSession;
 /// The rules a session runs, and what running them failed to do.
 #[derive(Default)]
 pub(crate) struct SessionRules {
-    rules: Mutex<Option<RuleSet>>,
+    rules: Mutex<Rules>,
     report: Mutex<Vec<String>>,
 }
 
@@ -338,12 +340,15 @@ impl FfiJmapSession {
     }
 
     pub fn use_rules(&self, rules: &FfiRules) {
-        let set = rules.set().filter(|s| !s.rules.is_empty()).cloned();
+        let rules = match rules.set().filter(|s| !s.rules.is_empty()) {
+            Some(set) => Rules::Run(Arc::new(set.clone())),
+            None => Rules::NoRules,
+        };
         *self
             .rules
             .rules
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = set;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = rules;
     }
 
     pub fn clear_rules(&self) {
@@ -351,7 +356,7 @@ impl FfiJmapSession {
             .rules
             .rules
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Rules::NoRules;
     }
 
     pub fn take_sort_report(&self) -> Vec<String> {
@@ -375,24 +380,33 @@ impl FfiJmapSession {
     /// Run the rules on what a sync found new; what failed goes to the
     /// report, never the sync.
     pub(super) async fn sort_created(&self, created: &[String]) {
-        let set = self
+        let rules = self
             .rules
             .rules
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        let (Some(set), Ok(cache)) = (set, self.cache()) else {
+        let Ok(cache) = self.cache() else {
             return;
         };
-        let identity = ServerIdentity::of_client(&self.client);
-        let run = Run {
-            client: &self.client,
-            cache,
-            account_id: &self.account_id,
-            identity: &identity,
-            rules: &set,
+        let sorted = match rules {
+            Rules::Unknown => return,
+            Rules::NoRules => rules::skip_new(cache, &self.account_id, created)
+                .await
+                .map(|()| rules::Sorted::default()),
+            Rules::Run(set) => {
+                let identity = ServerIdentity::of_client(&self.client);
+                let run = Run {
+                    client: &self.client,
+                    cache,
+                    account_id: &self.account_id,
+                    identity: &identity,
+                    rules: &set,
+                };
+                rules::sort_new(&run, created).await
+            }
         };
-        let lines: Vec<String> = match rules::sort_new(&run, created).await {
+        let lines: Vec<String> = match sorted {
             Ok(sorted) => sorted
                 .failed
                 .iter()

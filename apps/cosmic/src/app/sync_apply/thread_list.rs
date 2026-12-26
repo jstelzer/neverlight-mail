@@ -118,8 +118,8 @@ impl AppModel {
         self.message_abort = Some(abort_handle);
         let rules = self.rules.looks.watcher();
         cosmic::task::future(async move {
-            // The sync and the sorting rules aren't aborted: a sync reports
-            // what it found created once, so it's sorted now or never (#339).
+            // The sync and the sorting rules aren't aborted with the page:
+            // what a run doesn't finish waits for the next sync (#339, #388).
             let changes =
                 neverlight_mail_core::sync::sync_email_changes(&client, &cache, &account_id).await;
             let sorted = match &changes {

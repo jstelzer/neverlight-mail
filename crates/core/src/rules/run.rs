@@ -128,10 +128,18 @@ pub struct Run<'a> {
     pub rules: &'a RuleSet,
 }
 
-/// Run the rules on `created`, the mail a sync found new.
+/// Run the rules on `created`, the mail a sync found new. What a run
+/// covered isn't handed out again: mail the rules changed, mail no rule
+/// matched or that left the Inbox, and mail the server refused to change
+/// (reported in `failed`, once). After a failure the rest waits for the
+/// next sync (#388).
 pub async fn sort_new(run: &Run<'_>, created: &[String]) -> Result<Sorted, JmapError> {
     let mut sorted = Sorted::default();
-    if created.is_empty() || run.rules.rules.is_empty() {
+    if created.is_empty() {
+        return Ok(sorted);
+    }
+    if run.rules.rules.is_empty() {
+        skip_new(run.cache, run.account_id, created).await?;
         return Ok(sorted);
     }
     let contacts: HashSet<String> = run
@@ -148,10 +156,22 @@ pub async fn sort_new(run: &Run<'_>, created: &[String]) -> Result<Sorted, JmapE
         .max(1);
     for ids in created.chunks(chunk) {
         let part = sort_some(run, &contacts, ids).await?;
+        skip_new(run.cache, run.account_id, ids).await?;
         sorted.done.extend(part.done);
         sorted.failed.extend(part.failed);
     }
     Ok(sorted)
+}
+
+/// There are no rules to run on `created`: rules made later don't sort it.
+pub async fn skip_new(
+    cache: &CacheHandle,
+    account_id: &str,
+    created: &[String],
+) -> Result<(), JmapError> {
+    Ok(cache
+        .sorted_new(account_id.to_owned(), created.to_vec())
+        .await?)
 }
 
 async fn sort_some(
@@ -333,3 +353,7 @@ fn refusal(err: &Value) -> String {
 #[cfg(test)]
 #[path = "run_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "run_pending_tests.rs"]
+mod pending_tests;

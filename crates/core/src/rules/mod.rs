@@ -16,7 +16,9 @@ pub use format::{
     Action, Condition, FORMAT, Loaded, Problem, Rule, RuleProblem, RuleSet, Scope, SenderCheck,
     Text, When, decode, encode, new_rule_id, problem_lines, problems,
 };
-pub use looks::{Looks, SETTLE_WAIT, Watcher, sort_created};
+pub use looks::{Looks, Rules, SETTLE_WAIT, Watcher, sort_created};
 pub use matching::{Address, Incoming, Mark, Outcome, Sender, sort};
-pub use run::{Home, NotSorted, Run, Settled, Sorted, find_home, holds_rules, settle, sort_new};
+pub use run::{
+    Home, NotSorted, Run, Settled, Sorted, find_home, holds_rules, settle, skip_new, sort_new,
+};
 pub use store::{Found, SaveError, Version, is_rules_folder, load, save};
