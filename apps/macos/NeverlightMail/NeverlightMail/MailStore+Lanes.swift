@@ -75,11 +75,13 @@ extension MailStore {
         refreshIntentTask = nil
     }
 
+    /// A browser sign-in stays: its own prompt makes the scene inactive,
+    /// and the user may leave for a password and come back (#393).
     func cancelLifecycleIntentTasks() {
-        for task in lifecycleIntentTasks.values {
+        for (intent, task) in lifecycleIntentTasks where !intent.isSignIn {
             task.cancel()
+            lifecycleIntentTasks.removeValue(forKey: intent)
         }
-        lifecycleIntentTasks.removeAll()
     }
 
     // MARK: - Lane Serialization

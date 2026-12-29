@@ -174,6 +174,10 @@ final class MailState {
     /// Adding an account: sign in, then confirm what the server suggested (#128).
     var setupStep: SetupStep = .signIn
     var isOAuthInProgress: Bool = false
+    /// The account the open browser sign-in is for; none for a new account's.
+    var signingInAccountId: String?
+    /// Accounts whose credential prompt waits for that sign-in to end (#394).
+    var promptsAfterSignIn: Set<String> = []
     var oauthSessionRef: AnyObject?
     var oauthContextRef: AnyObject?
 

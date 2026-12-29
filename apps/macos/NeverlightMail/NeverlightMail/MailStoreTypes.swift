@@ -137,6 +137,11 @@ enum MailStoreLifecycleIntent: Sendable {
     case removeAccount
     case sendCompose
     case refreshDiagnostics
+
+    /// A sign-in in the browser, which the user is in the middle of.
+    var isSignIn: Bool {
+        self == .oauthSetup || self == .oauthReauth
+    }
 }
 
 enum MailStoreMutationAction: String, Sendable {
