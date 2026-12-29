@@ -168,6 +168,7 @@ extension MailState {
     }
 
     func requestOAuthSetup() {
+        guard beginSignIn() else { return }
         Task {
             await store.scheduleLatestLifecycleIntent(.oauthSetup) {
                 await self.submitOAuthSetup()
@@ -184,6 +185,7 @@ extension MailState {
     }
 
     func requestOAuthReauth() {
+        guard beginSignIn() else { return }
         Task {
             await store.scheduleLatestLifecycleIntent(.oauthReauth) {
                 await self.submitOAuthReauth()

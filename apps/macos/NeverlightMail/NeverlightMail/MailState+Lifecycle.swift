@@ -111,6 +111,8 @@ extension MailState {
         case .active:
             diagnosticsScenePhase = "active"
             trace(beginOperation("lifecycle"), "active")
+            // The sign-in's own sheet made the scene active (#393).
+            if isOAuthInProgress { return }
             await clearQuietBanners()
             if !hasPerformedInitialConnect && !isConnecting {
                 await connect(opId: beginOperation("connect-on-active"))
@@ -166,7 +168,7 @@ extension MailState {
         let redirectUri = "com.neverlight.mail://callback"
         isOAuthInProgress = true
         status = "Discovering OAuth server..."
-        defer { isOAuthInProgress = false }
+        defer { signInEnded() }
 
         do {
             let oauthStart = try await ffi_oauth_start(setupJmapUrl, redirectUri)
@@ -258,6 +260,7 @@ extension MailState {
     /// Prompt for what a rejected credential needs: sign in again (OAuth) or
     /// a new token. False for any other error.
     func promptForCredential(_ error: FfiError?, opId: String) -> Bool {
+        if holdsPrompt(for: error, opId: opId) { return true }
         switch error {
         case .TokenNeeded(let accountId, let username, let jmapUrl):
             let asked = (accountId.toString(), username.toString(), jmapUrl.toString())
@@ -316,8 +319,9 @@ extension MailState {
         let jmapUrl = reauthJmapUrl
         let redirectUri = "com.neverlight.mail://callback"
         isOAuthInProgress = true
+        signingInAccountId = accountId
         status = "Discovering OAuth server..."
-        defer { isOAuthInProgress = false }
+        defer { signInEnded() }
 
         do {
             // A new registration, as for a new account (-08 §4.5).
